@@ -24,7 +24,7 @@ consumers:
   - ".github/workflows/assay-statusgen.yml: fixed-here (this repo's own workflow; the human pushes workflow files)"
   - "examples/adopter-scaffold/.github/workflows/*: fixed-here"
   - "statusgen init scaffold (the workflow it writes for adopters): fixed-here"
-version: 2
+version: 3
 id: f48aa289-b2e2-4de0-83a7-f530c67f33f1
 ---
 
@@ -74,6 +74,14 @@ facts:
 | 6 | `python3 -c "import yaml;w=yaml.safe_load(open('.github/workflows/assay-statusgen.yml'));p=w['jobs']['reconcile']['permissions'];assert p=={'contents':'read','pull-requests':'read','issues':'read'},p;print('ok')"` | `ok` (the reconcile job's token is exactly read-only contents, pull-requests and issues — scoped to that job, so other jobs' grants in the file do not move the count) |
 | 7 | `grep -c 'statusgen:briefs:begin' docs/streams/derived-board/README.md` | `1` |
 | 8 | `cd statusgen && go run . init --dry-run /tmp/adopter-x \| grep -c 'reconcile'` | ≥ 1 (scaffold parity) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The old check printed a diff summary that nothing compared. The new one regenerates a copy, requires the text outside the generated table to match the committed file, then damages a table row and adds a line outside, and requires only the table row to be repaired.
+- **Row 3 (Command+Expect).** The old check printed a count of changed files that nothing compared. The new one damages a table in a copy of all the streams, regenerates twice, and requires the second run to leave every file exactly as the first run left it.
 
 ## Evidence
 ### Non-implementer verifier run — VERIFY: HELD (rows 1-3,7,8 PASS; rows 5-6 FAIL on the unlanded human-gated workflow half; row 4 could-not-check — env writeguard blocked the mutation, mechanism corroborated green) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5d20ff9`

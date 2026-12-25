@@ -33,7 +33,7 @@ exec-tier: strong
 exec-tier-why: "safety plumbing. A subtle pass-through bug — the guard resolving itself, the
   invoked name lost, the opt-in check inverted, an unclassified verb defaulting to allowed —
   survives every happy-path test and leaves the control looking installed while it does nothing."
-version: 2
+version: 3
 id: 691efcfa-40d4-4382-aeb1-5f565d2415dc
 ---
 
@@ -216,6 +216,21 @@ do-nothing stub before the implementation existed: every one of them failed, whi
 establishes that a green result here measures the guard rather than the harness. Row 10's
 absolute-path control is the exception and deliberately so — it PASSES against the stub, because
 what it asserts is the ABSENCE of interception.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 4 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 5 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 6 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 7 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 8 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 9 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 10 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 13 (Command+Expect).** It passed when the package did not exist; the package must now be there and the formatter must run cleanly.
 
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —

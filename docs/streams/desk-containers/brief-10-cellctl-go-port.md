@@ -35,7 +35,7 @@ why: >-
   re-implements slices of by hand. Porting the launcher onto that shape ends the drift class
   (one binary, one pin), reuses the custody and forge code instead of re-deriving it in bash,
   and makes a native-Windows launcher possible by construction — the shell script never can.
-version: 2
+version: 3
 id: ab4443e0-f127-41d0-9679-121a699dbdc0
 gate-why: >-
   irreversible: yes — this replaces the operator's launcher. Once a release ships the Go binary
@@ -253,6 +253,18 @@ Default if no answer: none — blocks until answered (the cutover is the irrever
 | 13 | `d=$(mktemp -d) && (cd tools/desk && go build -o "$d/rel" ./cmd/cellctl) && export CELLS_ROOT="$d/cells" && "$d/rel" new s --kind scrubbed --repo "$PWD" --repo-slug example-org/example-repo > "$d/new.out" 2>&1; tail -n 5 "$d/new.out"; a=$(DRY_RUN=1 "$d/rel" desk s the-desk 2>&1 \| sed -E 's/[0-9]{8}T[0-9]{6}Z/STAMP/g'); b=$(CELLCTL_PARITY_MUTATE=KUBECONFIG DRY_RUN=1 "$d/rel" desk s the-desk 2>&1 \| sed -E 's/[0-9]{8}T[0-9]{6}Z/STAMP/g'); printf '%s\n' "$a" \| tail -n 5 \| cut -c1-200; test -n "$a" && test "$a" = "$b" && case "$a" in *KUBECONFIG=/dev/null*) true;; *) false;; esac` | exit 0 — claim, as first written: a binary built with NO `-tags parity` IGNORES `CELLCTL_PARITY_MUTATE` entirely (mutated and unmutated dry-run plans byte-identical) and still emits the `KUBECONFIG=/dev/null` isolation line the mutation would have dropped. Proves the fail-open guard is inert in what ships. Red on the merge-base: the package does not build (non-zero) | check:ci +mutation |
 | 14 | `f=$(grep -rl --include='*.go' 'CELLCTL_PARITY_MUTATE' tools/desk/cmd/cellctl/ \| grep -vE '/(envkeys\|defaults_test)[.]go$' \| sort) && test -n "$f" && for x in $f; do grep -q '//go:build parity' "$x" \|\| { echo "unguarded: $x"; exit 1; }; done && test "$(grep -c 'CELLCTL_PARITY_MUTATE' tools/desk/cmd/cellctl/envkeys.go)" -eq 1 && grep -q 'envKey{key: "CELLCTL_PARITY_MUTATE", class: envNotLever, from: envInternal,' tools/desk/cmd/cellctl/envkeys.go && test "$(grep -c 'CELLCTL_PARITY_MUTATE' tools/desk/cmd/cellctl/defaults_test.go)" -eq 1 && ! grep -nE '(Getenv\|LookupEnv\|Setenv)[(]"CELLCTL_PARITY_MUTATE' tools/desk/cmd/cellctl/defaults_test.go` | exit 0 — claim, as first written: every source file naming `CELLCTL_PARITY_MUTATE` carries the `//go:build parity` constraint, so a release compile (no tag) contains none of that code. Red on the merge-base: the package does not exist, the `for` iterates nothing, exit 0 — so this row is paired with row 13, which fails to build on the merge-base | check:ci +dereference |
 | 15 | `test -f tools/desk/cmd/cellctl/main.go && { grep -rnE --exclude='*_test.go' -e 'crypto/rsa' -e 'crypto/x509' -e '[Jj][Ww][Tt]' -e 'openssl' tools/desk/cmd/cellctl/; test $? -eq 1; }` | exit 0 — claim, as first written: no file in the Go `cellctl` package signs an App JWT or shells to `openssl`; the `deskd` mint runs only through `deskkit.RoleTokenForRepo` (row 10), never a re-derivation of the bash `deskd_mint_github` RS256 flow. Red on the merge-base: the package does not exist, grep matches nothing, `!` makes it exit 0 — paired with row 10, which fails on the merge-base (no such package) | check:ci +dereference |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** Full parity matrix. The row runs a built program that is not in the repository, so it now builds it first; and the grader read the formula in the Expect column as a count of 4, so the command now checks the number of cells itself.
+- **Row 4 (Command).** The old check assumed the cellctl program had already been built. The new one builds it first, then runs the same test suites against it and stops at the first failing suite.
+- **Row 8 (Command+Expect).** It printed the build result without judging it; the Windows port has since landed, so the build must now succeed. A cold cross-compile takes over three minutes.
+- **Row 13 (Command+Expect).** The old check used a hand-made cell that current code no longer accepts because it has no repository list. The new one lets cellctl create the cell, which uses the default harness instead of codex, and compares the two plans. The run timestamp is masked before comparing, because it differs from second to second; everything else must still be identical.
+- **Row 14 (Command+Expect).** The old check failed on a later list of environment names that mentions this variable without reading it. The new one still requires the test-only build tag on every other file that names the variable, and that at least one such file exists. The list and its test are the only two files excused from the tag.
+- **Row 15 (Command+Expect).** It passed when the package did not exist; the package must now be there and the search must run and find nothing.
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer; row 8's value recorded.

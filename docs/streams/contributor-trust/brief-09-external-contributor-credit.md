@@ -40,7 +40,7 @@ consumers:
   - "tools/changelog/README.md: follow-up contributor-trust/09 (this brief; the credits map's shape and its three states)"
   - "tools/changelog/check.sh: out-of-scope (the PR-gate check decides whether a fragment EXISTS for a pull request; credit is an aggregate-time concern and the gate's verdict is unchanged — a fragment with no credit is exactly as valid as one with)"
   - "CHANGELOG.md sections already published: out-of-scope (forward-only by construction; a released section is a record of what was said at the time and is never rewritten to add a credit)"
-version: 3
+version: 4
 ---
 
 # Brief 09 — External-contributor credit in release notes
@@ -168,6 +168,13 @@ property of what the change does not do, and a check cannot prove a negative her
 reviewer confirms `roll` writes only the section for the tag being cut, as it does today.
 "The credit wording reads as grudging or as over-familiar" — no row; wording is the review
 gate's judgement, and the form is configurable precisely so an adopter can change it.
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 16 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

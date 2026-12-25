@@ -48,7 +48,7 @@ consumers:
   - "tools/desk/cmd/deskpost/{comment,review,ready}.go, tools/desk/cmd/deskpr/{deskpr,edit}.go, tools/desk/cmd/deskreply/exec.go, tools/desk/cmd/deskevidence/deskevidence.go, tools/desk/cmd/deskrelease/cut.go: call sites of the changed signature — each drops the now-removed issue-number argument and is otherwise unchanged. Behaviour reaches them through the single choke point, not through per-site edits: fixed-here."
   - "~/.config/assay/public-app-ok (the standing-bless sentinel): retired by this brief — the reader is removed, so the file stops having any effect. Operators move each listed repo into the allowed-repos set with the `:public` token. The file itself is the operator's and is never written or deleted by any tool. (Non-conforming routing token, deliberately: this is neither `fixed-here` nor a follow-up brief — it is a retirement, and saying so truthfully outranks fitting the grammar.)"
   - "tools/desk/README.md § allowed repos, § standing per-repo authorization: follow-up in this brief's own Task step 5."
-version: 1
+version: 2
 id: 9d346af4-6df6-45cc-9f3e-4e983ee5ad0e
 ---
 
@@ -203,6 +203,20 @@ Pre-mortem → detection map:
 | The issue-number parameter is kept and defaulted to 0, so the unsatisfiable state survives in some caller | row 1 (the parameter is gone; a caller passing it does not compile) + row 3 |
 | The sentinel reader is left in place, so two authorization paths coexist and only one is documented | row 7 |
 | The README still promises a `+1` that no longer runs | row 7 covers code references; prose adequacy stays review-only |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 2 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 3 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 5 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 6 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 10 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
+- **Row 11 (Command+Expect).** The old check described a fault to plant by hand, mixed into the command text. The new one runs the test on the real code, then builds a version with that exact fault without touching the source, and requires all three named cases to fail.
 
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —

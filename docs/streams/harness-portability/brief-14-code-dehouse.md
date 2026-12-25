@@ -41,7 +41,7 @@ exec-tier-why: >-
   every moved path must satisfy commands this brief does not contain; and the
   neutralisation must be complete across all 7 affected files at once, since one missed
   instance fails the whole gate.
-version: 2
+version: 3
 id: f176c2e5-d180-420a-a96c-84a8befcda4b
 ---
 
@@ -261,6 +261,22 @@ both live outside this repository and are named, not embedded, on purpose.
 | 10 | `n=0; for p in $(sed -n '/^## Verify/,/^## Evidence/p' docs/streams/harness-portability/brief-0{1,2,6,7}-*.md docs/streams/harness-portability/brief-12-*.md \| grep -oE '(tools\|plugins\|docs\|statusgen)/[A-Za-z0-9._/-]+' \| sed 's/[.,)]*$//' \| sort -u); do case "$p" in *codex-smoke-runs*\|plugins/assay/cursor-no-such-token\|plugins/assay/skills/zzz-ctl\|plugins/assay/skills/zzz-ctl/SKILL.md) continue;; docs/research/codex-harness-capabilities\|plugins/assay/references/claude-code\|plugins/assay/references/codex) p="$p.md";; esac; test -e "$p" \|\| { echo "UNRESOLVED $p"; n=$((n+1)); }; done; echo "unresolved=$n"; test "$n" -eq 0` | exit 0; every named path exists. Claim, as first written: `unresolved=0`. `docs/codex-smoke-runs/` is excluded by name and by name only: it is brief 07 row 7's BLOCKED live-run output, which no de-house can produce. Any other unresolved path is a file this brief failed to list, and it is reported by name |
 | 11 | `b=$(echo docs/streams/harness-portability/brief-02-*.md) && o=$(mktemp) && sed -n '/^## Verify/,/^## Evidence/p' $b > "$o" && test "$(grep -c -F 'commit: [0-9a-f]{40}' "$o")" -ge 2 && c=$(mktemp) && cp plugins/assay/SOURCES.yaml "$c" && test "$(grep -cE '^ +commit: [0-9a-f]{40}$' "$c" \|\| true)" -eq 0 && printf '    commit: 0000000000000000000000000000000000000000\n' >> "$c" && test "$(grep -cE '^ +commit: [0-9a-f]{40}$' "$c")" -eq 1` | exit 0; two search rows, no pin today, and a planted pin is counted. Claim, as first written: the grep count is `2` or more (rows 2 and 2a both still carry a structural count assertion — neither was deleted) and `actual-pins=0` matches what row 2 now expects. A row rewritten to assert whatever the file happens to contain is only honest while it can still go red: adding a `source:` block with a `commit:` line to a scratch copy must move the count |
 | 12 | `{ git grep -n '^<<<<<<< ' -- . ':(exclude)*/testdata/*' \|\| [ $? -eq 1 ]; } \| wc -l` and `git diff --stat origin/main...HEAD -- ':(exclude)docs/streams/harness-portability'` | output is `0` (line-start `<<<<<<< ` markers outside `testdata/` fixtures; the unanchored `<<<<<<<` also matched prose, Verify rows and test strings that merely quote the marker); the diffstat touches **only** the paths this brief declares under `files:` — no incidental edit rode along in a 44-file copy. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 1 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 1a (Command+Expect).** Later work added files, so today's count is higher; the row now counts the files in the delivery commit itself.
+- **Row 6 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 6a (Command+Expect).** It changed the tree and compared nothing; it now bends a copy, requires the generator to refuse and name the file, and requires the clean copy to pass.
+- **Row 7 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 8a (Command+Expect).** It printed a count nobody compared; it now requires all five to read stale at a later date.
+- **Row 9 (Command+Expect).** The old check ended by printing the exit code, so it always passed, and it ran whichever statusgen was installed. The new one runs the lint straight from the source in this tree and passes only if it finds no problem.
+- **Row 10 (Command+Expect).** The old check printed a count that nothing compared, and it also counted names that were never meant to exist. The new one fails on any missing path. It skips three made-up names used as controls, and reads three names written without their .md ending as the files they stand for, each listed by its exact name.
+- **Row 11 (Command+Expect).** Its count was read as a pass mark by mistake; it now requires both rows to keep their search, no pinned commit today, and a planted pin to be counted.
 
 ## Evidence
 

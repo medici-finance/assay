@@ -102,7 +102,7 @@ consumers:
   - "docs/streams/forge-neutral/brief-13-write-verbs-c-deskpr-deskfile-deskclose.md: fixed-here
     (the `unblocks:` edge `newbrief` wrote there is graph housekeeping for this brief's `depends:`,
     and IS part of this authoring PR's diff; no other content in brief 13 changes)"
-version: 3
+version: 4
 id: 9abfee7a-f0af-48d7-89aa-e36cf5d67ddb
 ---
 
@@ -368,6 +368,27 @@ below are this brief's planned test deliverables, created by the implementer:
 | 15 | check | `m=tools/desk/cmd/deskclose/main.go; i=docs/streams/forge-gitlab/inventory.md; grep -c -e self-withdraw $m && grep -c -e verify-gate-refire $m && grep -c -e ReopenIssue $i` | exit 0 — claim, as first written: each grep's total across both files 1 or more — both new modes are named in the usage text and (for the op they introduce) the inventory |
 | 16 | check +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestSelfWithdrawIDPinRejectsLoginOnlyMatch$' ./cmd/deskclose > "$o" && grep -F -- '--- PASS: TestSelfWithdrawIDPinRejectsLoginOnlyMatch ' "$o")` | exit 0 on the unmutated tree. **Mutation for the self-withdraw authorship pin:** in the id-comparison this brief adds (the line comparing `pr.Author.ID` against the roster's pinned bot id), disable the id half — change it to always pass (e.g. `id == id \|\| true`-shaped) — and re-run the command: exit **1** on the mutant, `TestSelfWithdrawIDPinRejectsLoginOnlyMatch` fails (a login-only match now closes a draft it did not author). Restore and re-run: exit 0. Proves the id half of the pin is a LIVE control, not a comment |
 | 17 | check:ci +dereference | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d/c" && git -C "$d/c" checkout -q --detach 5f906464ad7e37de2e7e861367fb374cb5214dc6 && { statusgen --root "$d/c" --consumers --brief forge-neutral/16 --base d97abb672~1 > "$d/o" 2>&1; s=$?; } && grep -e '^summary' -e DISPROVED "$d/o"; test $s -eq 0 && grep -q -e '^summary: 4 corroborated, 0 disproved, 1 unchecked' "$d/o" && git diff --name-only 5f906464ad7e37de2e7e861367fb374cb5214dc6^1 5f906464ad7e37de2e7e861367fb374cb5214dc6 \| grep -x tools/desk/cmd/deskclose/lanes.go` | exit 0 — claim, as first written: summary `4 corroborated, 0 disproved, 1 unchecked` — every `consumers:` routing claim is judged against this brief's own implementation diff (the authoring merge's parent to the implementation merge), pinned in a throwaway clone so later changes on main cannot be read as this brief's. The one UNCHECKED entry is `.github/workflows/verify-gate-close.yml` (`out-of-scope`, a reviewer judgement; row 13 is its spot-check). Needs full history (not a shallow clone) |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** It never checked that the two new modes are in the suite; it now requires their tests to pass along with the whole suite.
+- **Row 3 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 8 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 9 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 10 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 11 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 12 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 13 (Command+Expect).** A count in a file nobody changed says nothing about this change; it now checks that the delivery leaves the workflows alone while adding the new modes, and that the server-side guard is still there.
+- **Row 14 (Command+Expect).** It never checked that the new cases ran; it now requires the reopen test and the reopen golden case on both forges.
+- **Row 15 (Command+Expect).** It printed counts nobody compared; it now requires both modes in the usage text and the new operation in the inventory.
+- **Row 17 (Command+Expect).** Its totals were only in prose; the row now requires them (4 confirmed, none disproved, 1 left to a reviewer) and requires that the delivery itself changed the lanes file.
 
 ## Pre-mortem → detection map
 

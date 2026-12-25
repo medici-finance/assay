@@ -45,7 +45,7 @@ consumers:
   - "brief 06's GitLab and Windows rows, routed here from assay:assay:desktools-v2:12 (which does not edit brief 06): follow-up desktools-v2/13 (deliverable 5)"
   - "the behavior #1145, #1146 and #1223 fixed: follow-up desktools-v2/14 (pinned as regression tests there once dropped from brief 06's basis)"
   - "desktools-v2/11 (the house-callout brief) — no Windows or GitLab row today: out-of-scope (a gap #1836 did not catalog; raised as a follow-up issue at implementation, not silently absorbed here)"
-version: 4
+version: 5
 id: c3f52e25-c133-4e70-a242-c6392d215efb
 ---
 
@@ -191,6 +191,15 @@ Row 6 uses the Rule 51 host lane. Run `verifyrun --rule51` for the pinned forge-
 | 11 | check | `grep -q -E -e '^[\|] 10 [\|].*[\|] implemented [\|]' -e '^[\|] 10 [\|].*[\|] verified [\|]' -e '^[\|] 10 [\|].*[\|] done [\|]' docs/streams/desk-containers/README.md` | exit 0 — the desk-containers board row 10 itself (not any other row) reads `implemented` (this brief's correction), or `verified`/`done` once the verifier or CI has flipped it; never `todo` |
 | 12 | check | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/13 --delivery 85aeeb8e1f8debccae0cfed9b3477fa7cfa4374f --base 3a06803b579afea9cab0cf65c27e9a799ef29f7d > "$o" && cat "$o" && grep -Fx -- 'summary: 3 corroborated, 0 disproved, 6 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 3 corroborated, 0 disproved, 6 unchecked. The six unchecked entries are still reviewed separately; no brief route is disproved in the delivered diff. |
 | 13 | check | `miss=0; for n in 641 642 1604 1621 1418 1424 1805 1435 1644 678 1569 1693 1573 1203 655 676 677 1477 1411 1412 1415 865 1667 1794; do c=$(statusgen rowread comments --issue medici-finance/assay#$n --body-contains '(desktools-v2/13 triage)') \|\| { echo "READ FAILED #$n"; miss=1; continue; }; test -n "$c" \|\| { echo "NO TRIAGE COMMENT #$n"; miss=1; }; done; c=$(statusgen rowread comments --issue medici-finance/assay#1836 --body-contains '(desktools-v2/13 triage)') \|\| { echo "READ FAILED #1836"; miss=1; }; test -z "$c" \|\| { echo "CONTROL MATCHED #1836"; miss=1; }; test $miss -eq 0` | exit 0 and nothing printed — each of the 24 §3 issues carries its triage comment on the tracker (the DoD bullet below), and the control #1836, which carries none, matches nothing, so the filter discriminates; a failed read prints `READ FAILED` and fails the row rather than reading as empty. The reads go through `statusgen rowread`, a read-only verb that holds the forge credential inside its own reader process, so the row names no credential and needs none in its environment |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 6 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
+- **Row 7 (Command+Expect).** The old check printed an exit code instead of acting on it. The new one fails if any workflow names a Windows runner, and also requires the CI job that compiles the test programs for Windows to still be there.
 
 ## DoD
 

@@ -44,7 +44,7 @@ consumers:
   - "tools/desk/cmd/deskflip: fixed-here (the ready-flip decision reads an ABSENT required leak-gate verdict as could-not-check, never a pass — task 1's three-state contract, verify row 10)"
   - "the private control-based sweep that posts the verdict: out-of-scope (it is house-side publication infrastructure, absent from this tree by design — this brief specifies the VERDICT SURFACE it must post to on a merge request, not the sweep)"
   - "plugins/assay/skills/install/SKILL.md: follow-up forge-neutral/11 (the install prose names the optional CLI per forge; cellctl's own prerequisites are fixed here)"
-version: 2
+version: 3
 id: a7231cc4-611d-44e3-8a14-ce5a0d9fe3f0
 ---
 
@@ -152,6 +152,24 @@ facts:
 | 10 | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestMissingLeakGateIsCouldNotCheck[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: a change whose leak-gate verdict is ABSENT is treated as could-not-check by the ready-flip decision, not as a pass; the row fails if absence is silently tolerated |
 | 11 | `test "$(grep -c -e 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md)" -ge 1` | exit 0 — claim, as first written: 1 or more — the pipeline-side sweep job is part of the GitLab CI half `forge-neutral/08` templates, not a separate thing an adopter must remember |
 | 12 | `o=$(mktemp) && git merge-base --is-ancestor 39ec71f0c7aded876ee4914f384170f976e3f14f HEAD && statusgen --root . --consumers --brief forge-neutral/09 --delivery 39ec71f0c7aded876ee4914f384170f976e3f14f --base 199bd5dd7bc8fbe5ef0c64abbde067dba3bbebb2 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The script is not at this path on the older tree, so nothing could run there; a planted unclosed quote stops it from parsing, which is exactly what this row checks, and turns the row red.
+- **Row 2 (Command+Expect).** It printed a count nobody compared; it now requires the tables.
+- **Row 3 (Command+Expect).** It printed a count; it now requires the help text to mark the App key as required on the GitHub path only.
+- **Row 4 (Command+Expect).** The old check ended by printing the exit code, so it always passed, and it gave no cell name. The new one requires the command to refuse, to name the missing GitLab group and the role token store, and not to ask for the GitHub App key option.
+- **Row 5 (Command+Expect).** Its exit code was hidden by a trailing echo; it now requires the refusal that names the missing App key.
+- **Row 6 (Command+Expect).** The old check named no cell, so it never reached the preconditions and relied on someone reading the output. The new one creates a throwaway GitLab cell and requires a line for each of the four GitLab preconditions and a not-applicable line for the two GitHub-only ones.
+- **Row 7 (Command+Expect).** It printed a count nobody compared; it now fails when the script names the GitHub host.
+- **Row 8 (Command+Expect).** It printed a count nobody compared; it now requires at least three mentions.
+- **Row 9 (Command+Expect).** It printed a count nobody compared; it now requires the leak sweep in the GitLab guide.
+- **Row 10 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 11 (Command+Expect).** It printed a count nobody compared; it now requires the sweep job in the GitLab pipeline text.
+- **Row 12 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Pre-mortem → detection map
 

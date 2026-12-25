@@ -30,7 +30,7 @@ consumers:
 - 'tools/desk/internal/deskkit: fixed-here'
 - 'tools/desk/internal/loopengine: follow-up graph-execution/14'
 - 'statusgen/assayscore.go: out-of-scope (formula and history unchanged)'
-version: 1
+version: 2
 id: 31e146c5-2294-437b-9314-55d1dbef8558
 ---
 
@@ -99,6 +99,15 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 | 3 | check:ci +flow | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestAgenticAdmissionRiskInputUnion)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestAgenticAdmissionRiskInputUnion (" "$o"` | exit 0; each named test reports PASS. Claim, as first written: output includes PASS for TestAgenticAdmissionRiskInputUnion, with no [no tests to run] for its owning package |
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The old check ran through every package, which took too long, and would have passed with no matching test. The new one runs the one package that holds these tests, all of them, and requires seven by name to report a pass.
+- **Row 2 (Command+Expect).** It ran every package, which hits the time limit; it now runs the one package that holds the tests and requires each to report PASS.
+- **Row 3 (Command+Expect).** It ran every package, which hits the time limit; it now runs the one package that holds the tests and requires each to report PASS.
 
 ## Evidence
 

@@ -25,7 +25,7 @@ consumers:
   - "tools/desk/cmd/deskavatar/main.go: fixed-here"
   - "docs/desk-tools/deskavatar.md: fixed-here"
   - "docs/streams/apps-installer/design.md: fixed-here"
-version: 2
+version: 3
 id: a45786fd-217c-4794-9e43-1391edcd0d95
 ---
 
@@ -80,6 +80,13 @@ facts:
 | 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | ≥ 1 — a forced review tile identical to read (same glyph and colours) makes `Generate` return a `*ProofError` naming both Apps | check +mutation |
 | 5 | `cd tools/desk && go test ./internal/avatar/ -count=1 && test "$(od -An -j19 -N1 -tu1 internal/avatar/testdata/golden/team-20px.png \| tr -d ' ')" = 60` | exit 0 — the whole package, including the updated `TestGenerateTeamNamesAndCount` and `TestGolden20px` against the regenerated team strip | check |
 | 6 | `o=$(statusgen --root . --consumers --brief apps-installer/10 --delivery f52610f4e036de6b8e01e16c6f7aadde168b5b25 --base 59246f0b7a95c5ac600ef209d6731fd378125e6e 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 4 corroborated, 0 disproved, 0 unchecked'` | exit 0 — routing claims corroborated against the diff | check |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** It printed a count nobody compared; the count must now be 6.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item -->

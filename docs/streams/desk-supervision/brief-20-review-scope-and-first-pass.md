@@ -21,7 +21,7 @@ consumers: ["tools/desk/cmd/deskdispatch/references/review-prompt.md: fixed-here
 exec-tier: "strong"
 exec-tier-why: "Must distinguish genuine changed evidence from a bypass of a standing review rejection."
 domain: "complicated"
-version: 1
+version: 2
 id: "ca278906-2fd7-45ce-a4b8-aa2921d2ba9c"
 ---
 
@@ -113,6 +113,15 @@ Prompt assertions alone do not prove reviewer behavior. The planned case corpus 
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 4 | gate:model +flow | `cat docs/streams/desk-supervision/review-scope-cases.md` | independent reviewer records that the synthetic packets satisfy all three scope outcomes above; any disagreement prevents acceptance |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
 
 ## Evidence
 

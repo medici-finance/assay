@@ -68,7 +68,7 @@ consumers:
   - "The loop image's own invocation — passing `--tick` or setting `ASSAY_TICK=1`: out-of-scope (the image lives in another repository and is changed there; named here as the operator knob and implemented nowhere in this repo. Until it lands the contract is inert by construction, because absent both spellings every run is a window — which is what makes landing the contract first the safe order rather than a gap)."
   - "`ASSAY_TICK_DEADLINE`, the CronJob schedule, and the per-role width: out-of-scope as VALUES (operator settings). This brief fixes only how a tick READS the budget and what reserve arithmetic it applies; it sets no number in any manifest."
   - "`tools/desk` and `deskboot`: out-of-scope (read, NOT changed — boot is identical in both modes; what a tick skips is the skill's OWN first-boot residue, not anything a desk verb does)."
-version: 1
+version: 2
 id: 09e5e77a-2e96-4bbc-8694-f45f1151af8b
 ---
 
@@ -414,6 +414,17 @@ Pre-mortem → detection map:
 | A pre-existing red in `harnesslint bindings` is absorbed into this change and read as caused by it — or, worse, silenced | row 4 asserts the DELTA against the base run, and names the pre-existing red rather than fixing it inside this brief |
 | A budget-short tick drops a CHECK rather than dropping WORK | review-only — the reviewer confirms the reserve arithmetic gates dispatch and nothing else; a gate never reached in a run cannot be asserted absent by a row |
 | The contract is landed and the image never passes the flag, so nothing changes and nobody notices | review-only — the follow-up is named in `consumers:`, and the inert-by-default property is what makes landing first the safe order rather than a gap |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 2 (Command).** The review skill was renamed from pr-review-desk to review-desk on 2026-12-03 (fc7cb6c47), leaving a redirect stub at the old path; the row now reads the skill where it lives. Nothing else changed.
+- **Row 3 (Command).** The review skill was renamed from pr-review-desk to review-desk on 2026-12-03 (fc7cb6c47), leaving a redirect stub at the old path; the row now reads the skill where it lives. Nothing else changed.
+- **Row 5 (Command).** The review skill was renamed from pr-review-desk to review-desk on 2026-12-03 (fc7cb6c47), leaving a redirect stub at the old path; the row now reads the skill where it lives. Nothing else changed.
+- **Row 13 (Command).** As written it also passed when the board scan refused to run. It now requires a real scan with no problem about this brief; damaging the brief turns it red.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one witness row per Verify item

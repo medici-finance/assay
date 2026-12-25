@@ -37,7 +37,7 @@ consumers:
   - "tools/desk/cmd/deskroster/roster.go (the beacon `set` write): fixed-here (gains optional vitals flags; unset ⇒ the field is written null, never 0)"
   - "tools/desk/internal/deskkit/vitals.go (beacon write pattern): fixed-here (a sibling field-preserving merge writes `resource`; it must not drop `acks`/`open_work`)"
   - "an operator console consuming the JSON (deskd's repo): out-of-scope (a private consumer; the versioned schema is the contract it reads. Because `tokens` moves from a claim-level const into `resource`, the console's reader is updated in its own repo when this lands — noted, not owned here)"
-version: 3
+version: 4
 id: f167b9b6-ec90-4766-87de-da21aa47ee2b
 ---
 
@@ -203,6 +203,15 @@ the console reads" → rows 7, 8; "tokens stays a dead const stub" → row 8; "a
 name is joined into the beacon path unvalidated" (security review finding S-1) → row 11.
 Review-only: whether the chosen field set is the right vitals to collect (a knob for brief 14 to
 consume, not a defect here).
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 5 (Command+Expect).** The tool refuses without a trusted-people list; the row now supplies a placeholder list and requires the exact three values.
+- **Row 6 (Command+Expect).** The tool refuses without a trusted-people list; the row now supplies a placeholder list and requires the exact word.
+- **Row 10 (Command+Expect).** As written it compares with three months of later work. The tool reads the brief as it stood at delivery, where two paths were misnamed and since corrected; this checks the four corrected paths against the delivery itself.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

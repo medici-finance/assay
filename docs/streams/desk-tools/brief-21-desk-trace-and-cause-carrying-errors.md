@@ -38,7 +38,7 @@ exec-tier-why: >-
 consumers:
   - "Every other desk verb: OUT OF SCOPE and unchanged. `deskkit.ReportError` is opt-in per verb — a verb that still calls `fmt.Fprintln(os.Stderr, err.Error())` behaves exactly as it does today. The four retrofitted here are the first wave, chosen because each carries a symptom that was actually observed."
   - "`tools/desk/internal/deskkit/bodycheck.go`: read, not changed. The new redactor REUSES its compiled patterns; a prefix added there is redacted in traces on the same commit."
-version: 3
+version: 4
 id: b82e4e2e-0694-4c7e-a014-b71838743803
 ---
 
@@ -231,6 +231,25 @@ Pre-mortem → detection map:
 | `deskfile`'s `StripControl` on attacker-influenceable gh stderr is lost in the move | row 11 |
 | A control is present but does not actually redden when the guarded thing is broken | row 16 (ten mutations, each the real inverse of one control) |
 | A second runner is written instead of the existing one being lifted | review-only — the reuse ladder; `ToolMessage`'s provenance is stated in its doc comment |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 2 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 3 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 5 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 6 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 7 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 8 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 9 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 10 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 11 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 13 (Command+Expect).** The two prefixes were never required to match a test; it now needs a pass from each half, and dropping one leak rule turns it red.
+- **Row 15 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
 
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —

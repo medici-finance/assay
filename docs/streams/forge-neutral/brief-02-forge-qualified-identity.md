@@ -41,7 +41,7 @@ consumers:
   - "statusgen/autoflip.go: follow-up forge-neutral/08"
   - "plugins/assay/skills/install/SKILL.md, plugins/assay/skills/adopt/SKILL.md: follow-up forge-neutral/11 (the two-principals prerequisite is stated from this grammar)"
   - "tools/cellctl/cellctl: follow-up forge-neutral/09"
-version: 1
+version: 2
 id: 9c18ec3c-2dc0-4735-b54e-a9d9ec40fec3
 ---
 
@@ -132,6 +132,21 @@ facts:
 | 9 | `test "$(grep -c -e '^[\|] ' docs/streams/forge-neutral/identity.md)" -ge 2` | exit 0 — claim, as first written: 2 or more — the per-forge rendering table and the corroboration table are present as tables, not prose |
 | 10 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestRosterKnownKeySet)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestRosterKnownKeySet (" "$o"` | exit 0; the named test reports PASS. Claim, as first written: no new unregistered `ASSAY_*` key; the grammar change rides the existing key so no deployment fails closed on an unknown name |
 | 11 | `o=$(mktemp) && git merge-base --is-ancestor b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff HEAD && statusgen --root . --consumers --brief forge-neutral/02 --delivery b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff --base 1f52f6a63a4ccc060ee4d2f60f86d2079e016212 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 9 (Command+Expect).** It printed a count nobody compared; it now requires the tables to be there.
+- **Row 10 (Command+Expect).** The key was registered after the change, so an older tree says nothing; removing the key from the known list turns the row red.
+- **Row 11 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Pre-mortem → detection map
 

@@ -37,7 +37,7 @@ consumers:
   - "docs/adopting-assay.md §3: follow-up composability/05 (the runbook gains the removal path in the adopter-doc delta)"
   - "tools/desk/cmd/deskinstall: fixed-here (the binary installer writes its ledger line)"
   - "tools/desk/cmd/clusterguard shim-off-PATH note: fixed-here (superseded by the shim's inverse)"
-version: 2
+version: 3
 id: 3c7ab933-8f9d-4de7-831f-dabc170095dc
 ---
 
@@ -114,6 +114,18 @@ facts:
 | 8 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/deskdisable/... ./cmd/deskmanifest/...` | exit 0 |
 | 9 | neighbour: `deskinstall --help` and a normal `deskinstall` dry-run against the fixture | exit 0; installer still works and now prints the ledger path |
 | 10 | flow: fixture install → `deskdisable` → re-install → `deskmanifest lint` | all exit 0; second install identical to first (idempotent after a full reverse) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The row was prose with no runnable command; the named test installs both components in a fixture repository, disables them in this order and requires a byte-identical tree.
+- **Row 3 (Command+Expect).** The row was prose with no runnable command; the named test requires exactly one ledger line, of kind label, after the outside step.
+- **Row 4 (Command+Expect).** The row was prose with no runnable command; the named test requires a clean dry run where every step reads list-for-human and neither tree nor ledger changes.
+- **Row 5 (Command+Expect).** The row was prose with no runnable command; the named test requires a refusal that names the active dependent and changes nothing.
+- **Row 6 (Command+Expect).** The old check described a change to make by hand and was not a runnable command. The new one removes the ledger line on a throwaway copy of the tree, and requires the lint to be clean before and to exit 1 afterwards with a message naming the step at fault.
+- **Row 7 (Command+Expect).** The row was prose with no runnable command; the named test swaps in a no-op inverse, requires the tree comparison to catch it, then restores it.
 
 ## Threat model
 

@@ -18,7 +18,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [4163]
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-22 by an authoring session for the coordinator desk (issue 4163, with the driver's correction of the same day)
 exec-tier: strong
 exec-tier-why: >-
@@ -257,6 +257,14 @@ already reads (Task 1, Task 4; Verify rows 1-6).
 | The verify-desk never passes `--perf-work`, so every cost block is could-not-check in production | row 9 (skill line); the report's own reason text names the missing work ref |
 | `--perf-work` carries `<stream>/<NN>` or a zero-padded number, so perfrec silently drops the work ref and no attempt ever joins a cost row | rows 9 (skill pins the qualified placeholder, never the short form), 12 (mapping and join through the real resolver) |
 | Verifiers stop reporting discarded runs because it looks bad | no row — review-only (a reporting norm stated in the verifier kit; the count is a measure of environment waste, never of the verifier) |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 8 (Command+Expect).** The test existed before this brief, so old code passed too; the row now also requires the delivered attempts case to print PASS.
+- **Row 11 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

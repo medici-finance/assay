@@ -25,7 +25,7 @@ exec-tier: strong
 exec-tier-why: "The change crosses about 45 Go source files, two binaries' on-disk state, three spec closed sets, a skill bundle and its mirrors. If any reader misses the alias, a stop flag, claim or inbox silently stops matching, and that failure shows up as a quiet pass, not an error."
 domain: complicated
 outcome: none
-version: 2
+version: 3
 id: 9a74aa56-1059-4e4e-bd53-d59b62b0f0f9
 consumers:
   - "tools/desk/internal/deskkit/loopnames.go: fixed-here (this brief: review-desk canonical, pr-review-desk retired alias)"
@@ -191,6 +191,14 @@ Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVER
 | 11 | `test -f plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: review-desk" plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: pr-review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && grep -q -F -e "/assay:review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && test "$(wc -l < plugins/assay/skills/pr-review-desk/SKILL.md)" -lt 60` | exit 0. The canonical skill home exists under the new name, and the stub exists under the old name, redirects to `/assay:review-desk` and stays thin. Presence only: the review gate judges the stub's wording and routing narrowness | check +dereference |
 | 12 | `cd tools/desk && go test ./internal/deskkit/ ./internal/comms/ ./internal/cellcontainer/ ./internal/tick/ ./internal/weight/ ./cmd/cellctl/ ./cmd/deskwt/ ./cmd/deskclaim-ref/ ./cmd/issueboard/ ./cmd/fanoutloop/ ./cmd/deskflip/ ./cmd/deskautolane/ ./cmd/scanloop/ ./cmd/commsloop/ ./cmd/reviewloop/ ./cmd/deskboard/ -count=1 -timeout 900s && cd ../../statusgen && go test ./... -count=1` | exit 0. Neighbour suites stay green, including the existing `TestIssueLoopRenameAliasHolds` and `TestHeldFlagSurvivesTheBatchFanoutRename` | check:ci +neighbour |
 | 13 | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-53-rename-pr-review-desk-to-review-desk.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/53 --delivery d99aaaf5cb10c39a265016483be3957796e3fbaa --base 4cb868b12420cb6d18dee2db664968848cb15439 > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e 'summary: 50 corroborated, 0 disproved, 5 unchecked' "$o"` | exit 0 — claim, as first written: Exact delivering head/base, no deferred route left, and all 50 owed sites corroborated by the implementation diff. The 5 unchecked entries are the out-of-scope judgements (the two image-contract files, CHANGELOG, generated quality file, and the digest-pinned implementation-v1 pattern; amended at delivery). The reviewer confirms that none of them has a live reader the rename breaks | check +flow +dereference |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 7b (Command+Expect).** One of 155 cases checks that a read-only folder blocks a write, but the grader runs rows with powers that ignore file permissions; the row now gives those powers up first, and otherwise checks exactly what it did.
+- **Row 13 (Command+Expect).** It could only run with the delivery itself checked out; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Evidence
 

@@ -41,7 +41,7 @@ consumers:
   - "tools/desk/cmd/desksupervise/actions.go: fixed-here (after_run when a claim is released or landed by the observer — the runAction seam lives in actions.go, not main.go)"
   - "tools/desk/cmd/deskdispatch/references/common-clauses.md KUBECONFIG clause: fixed-here (the clause stays as the agent-facing rule; the shipped before_run hook makes it checked, not remembered)"
   - "plugins/assay/skills/worker-desk/SKILL.md §Boot 'two residues': follow-up desk-supervision/04 (the residue paragraph shrinks to a pointer at the hooks file in the implementation PR, after the hooks are proven)"
-version: 2
+version: 3
 id: 9896223f-e63f-4fe6-a7c9-f7e935a2e884
 ---
 
@@ -122,6 +122,18 @@ Pre-mortem → detection: "an untrusted head ships a hooks.yaml and it runs" →
 "a hung hook wedges the dispatcher" → row 3; "a hook leaks the App token into a log" →
 row 4; "before_run fails and the claim is left held" → row 5; "after_create re-runs on an
 existing worktree and clobbers identity" → row 6.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 4 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 5 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 6 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

@@ -47,7 +47,7 @@ consumers:
   - "plugins/assay/skills/pr-review-desk/references/verdict-format.md: fixed-here (the Coverage block: where it sits in the body, the line shape, the 16 KiB budget note, the statement that deskpost neither requires nor refuses the block today)"
   - "plugins/assay/skills/pr-review-desk/SKILL.md: fixed-here (one neutral paragraph in the reviewer's bar: the coverage contract and the project-layer extension rule)"
   - "tools/desk/cmd/deskpost: out-of-scope (deskpost does NOT grow a bodycheck rule for the Coverage block in this brief; whether the block becomes enforced is a follow-up named in ## Context, ruled separately — this brief adds doctrine, not a gate)"
-version: 2
+version: 3
 id: 3f2b9c52-8e1d-4f7a-9c46-2d15a8e7b6d0
 ---
 
@@ -170,6 +170,13 @@ once the Task lands. Row 6 passes today and must still pass. Run every row from 
 | 4 | check | `grep -q 'coverage contract' plugins/assay/skills/review-desk/SKILL.md && grep -q 'never removes a base' plugins/assay/skills/review-desk/SKILL.md && echo ok` | prints `ok`: the skill states the contract and carries the append-only sentence Task 3 fixes verbatim (`never removes a base` appears nowhere in the skill today). House-neutrality is Review-gate question 4, not a grep — a withheld-name negative grep would itself publish the names. FAILS today: both strings appear 0 times in the skill. |
 | 5 | check +flow | READ FROM THE FORGE after the first dispatched correctness review post-landing: its verdict body carries an `## Coverage` section with one line per register class in the stated scope's set, each line a finding reference, a `checked-clean:` naming what was examined, an `n/a:` with a reason, or a `could-not-check:` with what was missing — and no examined-and-sound class written as `n/a`; and deskpost accepted the body (the review exists as the reviewer App's review at that head). | A real correctness verdict on a real PR demonstrates the contract end to end. Could-not-check at authoring: no review has run under the contract yet. |
 | 6 | check +neighbour | `(cd statusgen && GOWORK=off go run . --root .. --lint) && cd tools/skillslint && go run . --root ../..` | exit 0 — claim, as first written: prints `ok`: the tree lints clean (statusgen brief/board lint — the new brief file must parse and the README table stays generated) and skillslint passes. The changelog fragment is deliberately NOT tested here — the release workflow clears `changelog/` when it aggregates, so a fragment-existence check cannot survive a release. Passes today and must still pass. |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 6 (Command+Expect).** The old check hid the output of both tools and printed only a final word, so a failure gave no reason. The new one runs the board lint and then the skill lint, shows their output, and passes only if both succeed.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

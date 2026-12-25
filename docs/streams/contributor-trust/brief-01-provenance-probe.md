@@ -46,7 +46,7 @@ consumers:
   - "tools/desk/cmd/deskprovenance/main.go: follow-up contributor-trust/01 (this brief; the verb that renders and posts the card)"
   - "docs/contributor-provenance.md: follow-up contributor-trust/01 (this brief; the published description of what the card measures and what it deliberately does not)"
   - ".github/workflows/inbound-triage.yml: out-of-scope (the card is posted by a desk verb under a role identity, not by a workflow; folding it into the pull_request_target job would put signal-gathering network reads next to a write-capable token, which that job's safety argument rests on not doing)"
-version: 2
+version: 3
 ---
 
 # Brief 01 — Contributor provenance probe
@@ -182,6 +182,20 @@ verb fetches the head to compute a diff-touches-continuous-integration signal" �
 can prove a negative mechanically; the ground rule forbids it and the reviewer reads the
 gatherer for a fetch, which is review-only. "The wording is technically neutral and still
 lands badly" — no row; review-only by design, since tone is the review gate's judgement.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 0 and no flag.
+- **Row 3 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 1 with no score or verdict wording.
+- **Row 4 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 6 and the could-not-check line.
+- **Row 5 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 1 and the continuous-integration flag.
+- **Row 6 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 7 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 1 and the abstention text.
+- **Row 8 (Command+Expect).** It passed when the file did not exist; the file must now be there and name none of the excluded categories.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

@@ -10,7 +10,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-10-24 by maintainer-directed mutation review
 sources:
   - medici-finance/assay#4359
@@ -59,6 +59,15 @@ design-fit:
 | 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt59-anchors.log"` | exit 0; every manifest anchor still lands | check:ci |
 | 4 | `cd tools/desk && N=$(jq '.mutations \| length' cmd/deskwt/prune-mutations.json) && test "$N" -gt 0 && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf '%s\n' "$report" && case "$report" in *"Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate."*) ;; *) exit 1;; esac` | exit 0; every mutation in the manifest caught, the count read from the manifest, zero survivors and zero unapplied mutations | check +mutation +flow |
 | 5 | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/59 --delivery ecee257bd06719468d82522013ff160272e85c3e --base 8aedd1b42291da9429dd959545e4a167e79ff785 > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e 'summary: 1 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0 — claim, as first written: the implementation diff contains the manifest and its routing is corroborated | check +flow +dereference |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 2 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 5 (Command+Expect).** It depended on two environment variables; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->

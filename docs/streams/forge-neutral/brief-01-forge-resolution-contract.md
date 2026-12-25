@@ -41,7 +41,7 @@ consumers:
   - "tools/desk/cmd/deskboard, issueboard, scanloop: follow-up forge-neutral/06"
   - "tools/desk/cmd/desktoken: fixed-here (its --forge flag becomes the custody path selector the resolver drives, not an independent switch)"
   - "statusgen: follow-up forge-neutral/08 (statusgen resolves its own forge; it does not import deskkit)"
-version: 1
+version: 2
 id: 38a45459-d392-4a7c-a84e-8bf599ed0f75
 ---
 
@@ -143,6 +143,21 @@ facts:
 | 9 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeNoPassthrough\|TestNoForgeCLIShellout)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestNoForgeCLIShellout (" "$o" && grep -q -F -e "--- PASS: TestForgeNoPassthrough (" "$o" && GOWORK=off go test ./internal/forgeban/... -count=1` | exit 0; both named tests report PASS and the forgeban suite passes. Claim, as first written: the ratchet still reads 24 and the surface is still closed; this brief adds no shell-out and no passthrough |
 | 10 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterKnownKeySet[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: the test sets the new forge key in a roster fixture and asserts the load succeeds; an unregistered key would fail the roster closed, so this row fails if the key was added without registering it |
 | 11 | `statusgen --root . --consumers --brief forge-neutral/01` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** It printed a count and compared nothing; it now fails when any backend is built outside the resolver. A comment that only mentions one is left out.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 8 (Command+Expect).** The suite passes on the old code too; the row now also requires that the tool gets its forge from the resolver, which the old code did not.
+- **Row 9 (Command+Expect).** These safeguards existed before the change; planting a direct launch of the forge command turns the row red.
+- **Row 10 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
 
 ## Pre-mortem → detection map
 

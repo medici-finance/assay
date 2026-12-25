@@ -15,7 +15,7 @@ decision-issue: 5364
 ruling: "https://github.com/medici-finance/assay/issues/5364#issuecomment-6923603705"
 issues: []
 schema: brief-v2
-version: 10
+version: 11
 id: 91f28e5a-12cc-4e3d-8e9a-846bef0fd93d
 outcome: none
 design: DR-forge-library
@@ -136,6 +136,13 @@ Named tests are planned deliverables; require exact PASS lines so missing/skippe
 | 6 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/47 --delivery 16ead8da012b57e0865f354e55447f55ca7c5600 --base 192433c1578f4417137ab48670534405f4de25ca` | The literal pins name the actual /47 mainline delivery and its first parent, fetched from main. Exit 0 corroborates the consumer declarations recorded at that immutable snapshot; unchecked exclusions remain reviewer obligations. This proves path routing, not newer Task/Verify semantics, independent acceptance or activation. |
 | 7 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReadOnlyForgeRefusesEveryWriteMethod$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestReadOnlyForgeRefusesEveryWriteMethod ' "$o" && GOWORK=off go test -count=1 -v -run '^TestCITransportRefusesWriteMethods$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCITransportRefusesWriteMethods ' "$o" && GOWORK=off go test -count=1 -v -run '^TestOutboundForgeWrapsEveryWriteMethod$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestOutboundForgeWrapsEveryWriteMethod ' "$o")` | Existing read-only and CI write fences still refuse every write and outbound classification covers the new methods; each named test runs/PASS. Removing a write fence or misclassifying an added method fails its production-path control. |
 | 8 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off GOPROXY=off GOSUMDB=off go test -count=1 -v -run '^TestReaderSDKExternalConsumer$/^a_consumer_builds_against_the_published_module_with_no_workspace$' . > "$o" && grep -F -- '--- PASS: TestReaderSDKExternalConsumer/a_consumer_builds_against_the_published_module_with_no_workspace ' "$o" && GOWORK=off GOPROXY=off GOSUMDB=off go test -count=1 -v -run '^TestReaderSDKExternalConsumer$/^omitting_the_module_publication_fails_the_build$' . > "$o" && grep -F -- '--- PASS: TestReaderSDKExternalConsumer/omitting_the_module_publication_fails_the_build ' "$o")` | The isolated external-consumer fixture publishes current source through its file proxy, builds without a workspace and prints unchanged schema plus API1.2.0. Missing publication fails the build as a negative control; both named subtests run/PASS. No production online-reader/import change. |
+
+## Acceptance amendment — 2026-12-25 (version 11)
+
+Version 11 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 5 (Command+Expect).** The old check passed on the code from before the change too. The new one keeps the same three tests and adds the two new read operations: they must be on the shared interface, and their recorded examples must pass for both GitHub and GitLab.
 
 ## Evidence
 

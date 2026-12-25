@@ -23,7 +23,7 @@ exec-tier: strong
 exec-tier-why: "Cross-component queue, input provenance and effect boundaries must agree; a subtle error can suppress needed verification or advance the wrong state."
 domain: complicated
 outcome: none
-version: 3
+version: 4
 id: b5cb55be-755f-4166-8f27-cfe3af63556c
 consumers:
   - "tools/desk/internal/deskkit/flow_50_test.go: fixed-here (planned test contract)"
@@ -110,6 +110,13 @@ Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVER
 | 3 | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-50-bind-verifier-environment-evidence-to-the-run-admission.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/50 --delivery 5a195f3b5a1e1825fdd688c415d9ea145672de48 --base 3761878af174c90fc33c872b9552e754a6a2ce7f > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e 'summary: 9 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0 — claim, as first written: exact delivering head/base, no deferred route, and all 9 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
 | 4 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-50-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-50-consumer-negative.log"` | exit 0; named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0 | check:ci +mutation +dereference |
 
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** It could only run with the delivery itself checked out; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Evidence
 

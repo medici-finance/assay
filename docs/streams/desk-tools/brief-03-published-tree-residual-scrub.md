@@ -36,7 +36,7 @@ gate-why: >-
   is a silent detection regression no green suite reports). `sensitive-data: no` here: this
   re-homed brief carries the mechanism only — the enumerated residue set was the withheld value
   and is not restated on a public surface.
-version: 2
+version: 3
 id: 81a0f56b-2959-4b38-8c31-13e58b440b28
 ---
 
@@ -161,6 +161,14 @@ separate row that must also pass: row 3 is green only together with row 3a.
 | 10 | check | `cmd: test -r "$DT03_TOKENS" && test -r "$DT03_TOKENS_BASE" && yq eval '.tokens[].allow[]?.path' "$DT03_TOKENS" > /tmp/dt03allow.txt && { grep -e '/$' /tmp/dt03allow.txt > /tmp/dt03prefix.txt; test $? -eq 1; } && yq eval '.tokens[].token' "$DT03_TOKENS_BASE" \| sort > /tmp/dt03tokbase.txt && yq eval '.tokens[].token' "$DT03_TOKENS" \| sort > /tmp/dt03tokhead.txt && test -s /tmp/dt03tokbase.txt && comm -23 /tmp/dt03tokbase.txt /tmp/dt03tokhead.txt > /tmp/dt03tokgone.txt && test ! -s /tmp/dt03tokgone.txt && yq eval '.tokens[] \| .token + "::" + .match + "::" + .control' "$DT03_TOKENS_BASE" \| sort > /tmp/dt03tupbase.txt && yq eval '.tokens[] \| .token + "::" + .match + "::" + .control' "$DT03_TOKENS" \| sort > /tmp/dt03tuphead.txt && comm -23 /tmp/dt03tupbase.txt /tmp/dt03tuphead.txt > /tmp/dt03tupgone.txt && test ! -s /tmp/dt03tupgone.txt` | exit 0 — the token-file floors hold: no `allow:` path ends in a slash (no directory-prefix allow), every base token is still present, and every base (token, match, control) tuple is still present (ADD-only) |
 | 11 | check | `cmd: grep -nE '^- Cold-read verdict: CLEAN; runner: .+; tree: [0-9a-f]{12,40}$' docs/streams/desk-tools/brief-03-published-tree-residual-scrub.md` | exit 0 — the Evidence section carries the FRESH INDEPENDENT COLD-READ verdict line: an independent session (NOT the implementer, NOT this brief's author) cold-read the committed `tools/desk` end-to-end for origin/product identity and its verbatim verdict, runner identity and the tree's commit are recorded. PRESENCE gate only; its quality and independence are the human review gate's item. HAS-BLOCKERS re-opens the residue set, and the sweep's green (row 8) does not overrule it |
 | 12 | check | `cd statusgen && go run . --root .. --lint; echo $?` | `0` |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** It ignored a formatter error and a missing folder; both now fail the row. The old tree was formatted too, so a planted unformatted line proves it.
+- **Row 7 (Command+Expect).** The tree was already published before; the row now also checks the module carries its public name, and renaming the module turns it red.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

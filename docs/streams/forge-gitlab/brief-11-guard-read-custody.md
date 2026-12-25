@@ -66,7 +66,7 @@ consumers:
   - "tools/desk/cmd/deskroster/*.go: out-of-scope (delivered by #841, open at authoring; absorbed into this brief only if #841 closes unmerged — the custody answer for those two reads, the session's own role token, is decided here either way)"
   - "the adopter's hardening checklist document (its Read cells): out-of-scope (it lives outside this tree; its `gh api <endpoint>` cells move to the `read <kind>` vocabulary when the adopter re-pins — the parser refuses the old form by name, never silently)"
   - "GitLab hardening kinds (protected branches, protected tags, push rules, approvals) + per-forge checklist rows: follow-up forge-gitlab/12"
-version: 2
+version: 3
 id: 20cb61a4-6f57-4722-8d52-812b6dd8c989
 ---
 
@@ -359,6 +359,20 @@ recorded ruling).
 [x] 7. Shared value → consumers: enumerated; row 6 is the flow row (checklist → kind → backend → status → verdict).
 [x] 8. Pre-mortem run; the two row-less failures are recorded as review-only / out-of-scope.
 ```
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The old check printed a count that nothing compared, and one launch of the GitHub command was later allowed by a recorded ruling. The new one fails on any launch outside that one file, and requires that file to hold exactly one.
+- **Row 3 (Command+Expect).** It never checked that the tests ran or that the new read exists; it now requires the surface tests and each new hardening-read golden case to pass.
+- **Row 4 (Command+Expect).** It printed the number of permits without comparing it; it now requires zero permits for the two tools and a ceiling of at most 6.
+- **Row 5 (Command+Expect).** The test runner exits 0 when no such case exists; the row now requires the named golden case to pass.
+- **Row 6 (Command+Expect).** The test runner exits 0 when no such test exists; the row now requires all four named tests to pass.
+- **Row 10 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
+- **Row 11 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 13 (Command+Expect).** The old command was cut short by its own quoting. The new one runs every search term, and first requires that the documents mention the auditor at all. It excuses one phrase only: the write permission of a different identity, in a table row that merely refers to the auditor.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

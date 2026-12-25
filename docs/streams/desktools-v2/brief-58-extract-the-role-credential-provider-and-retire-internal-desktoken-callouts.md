@@ -12,7 +12,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 issues: []
 schema: brief-v2
 outcome: none
-version: 3
+version: 4
 id: 8c796b94-21a4-4f83-94a0-e1954671972b
 authored: 2026-10-16 by performance brief authoring
 sources:
@@ -139,6 +139,13 @@ break planted, not a duplicate checker.
 | 4 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderGuardAuditParity$' ./cmd/desktoken/ > "$out" && grep -F -- '--- PASS: TestProviderGuardAuditParity ' "$out")` | exit 0; named PASS; stop and expiry fail through both adapters, reuse is not a mint row and a real fake-provider mint is recorded once; planted guard/audit bypass fails |
 | 5 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderGitLabReadRotationParity$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestProviderGitLabReadRotationParity ' "$out")` | exit 0; named PASS; read-only performs zero rotations; explicit concurrent rotation preserves the existing per-role lock and new-token self-check, with wrong-role custody refused |
 | 6 | check +dereference | `statusgen --root . --consumers --delivery a4cdf6cde5b9b222cf9a8fd44fa68e438c63b1a0 --base 53263a097c5224700e600942e87edc247731780c --brief desktools-v2/58` | exit 0 — claim, as first written: actual implementation diff corroborates declared routing; out-of-scope sufficiency remains review, and no unavailable check is recorded as a pass. |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 6 (Command+Expect).** Pinned to the delivery commit and its parent, because otherwise the tool compares with a moving base; handing it the parent commit instead makes it fail.
 
 ## Pre-mortem and detection
 

@@ -36,7 +36,7 @@ gate-why: >-
 decision-trigger: creation
 issues: [2910]
 schema: brief-v2
-version: 2
+version: 3
 id: 22ce73f5-1c40-4fc9-9f58-fcad9624341d
 supersedes: []
 gates: []
@@ -518,6 +518,14 @@ Test names are this brief's planned deliverables, all under `tools/desk/cmd/desk
 | 20 | gate:human +dereference | `GITLAB_API_BASE="$PT_API_BASE" deskfleet push-token rotate --project "$PT_PROJECT" --rotator-token-file "$PT_ROTATOR_FILE" --token-name "$PT_TOKEN_NAME"` | Run by the human after implementation, after row 19. Exit 0, three proof lines (the `self` line passes, or reads `not-permitted-by-scope` under choice 6 A) and a flags line showing masked, protected and the chosen hidden state. The terminal shows no value. These lines re-confirm choices 5 and 6 on the target; if they contradict the ratified answer, the human revises the decision record. **Only if part A (#2913) is merged on main at the time**: the next `statusgen-regen` run on the default branch completes its push with no credential failure from part A's pre-push check. If it is not merged, the human records that clause as not applicable, and liveness rests on the three probes alone |
 | 21 | check | `o=$(mktemp) && git merge-base --is-ancestor 167cecb995a11760768ee3d1fa9e01d149accb0c HEAD && statusgen --root . --consumers --brief forge-gitlab/18 --delivery 167cecb995a11760768ee3d1fa9e01d149accb0c --base 7f61cff94b188d46b4e38e6259798d85bb5d4510 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved. Claim, as first written: on the implementing change; the two entries routed `follow-up forge-gitlab/18` are flipped to `fixed-here` there and corroborate against its diff, and the out-of-scope entries carry a reason |
 | 22 | check:ci +flow | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenCreatePath$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r22.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenCreatePath' "${TMPDIR:-/tmp}/b18-r22.out"` | exit 0, `--- PASS:` printed. The fake holds the token by name only as expired (inactive), as after #2910. `rotate` without `--create` exits 5 naming zero active tokens and the `--create` re-run, with zero writes. `rotate --create` then sends a create body with the name, scopes exactly `[write_repository]`, level 40 and the requested expiry; it installs, passes all three probes and exits 0, and the fake holds exactly one active token by name. **Containment recovery**: after a `contained: revoked` run, a `--create` re-run against the same fake state exits 0 with exactly one active token |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 16 (Command+Expect).** It could only run before the merge; it now checks the delivery commit: it touches none of the forbidden paths and does change the push-rotation test.
+- **Row 21 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Named mutations
 

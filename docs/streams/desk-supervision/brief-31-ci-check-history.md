@@ -15,7 +15,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-06 by an ad-hoc authoring session for the driver (pipeline analysis records)
 exec-tier: strong
 exec-tier-why: >-
@@ -140,6 +140,13 @@ Pre-mortem → detection map:
 | Someone later adds a URL, output or actor field | row 7 |
 | Records claim a conclusion the forge never reported | row 10 |
 | A recorded check name itself carries sensitive text | review-only — names are repo CI configuration, already visible to anyone who can read the PR; the file is local 0600 |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 9 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

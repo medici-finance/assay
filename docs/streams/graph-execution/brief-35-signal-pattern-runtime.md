@@ -24,7 +24,7 @@ ruling: "https://github.com/medici-finance/assay/issues/5147#issuecomment-656064
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [5144, 5147]
 schema: brief-v2
-version: 1
+version: 2
 id: 31425dd0-3363-46ef-8c59-b73f491dbde3
 authored: 2026-11-01 by the-desk (author-brief)
 sources:
@@ -340,6 +340,16 @@ and 12 exit 3 on the missing file or fixture; row 18 exits 4 on the missing text
 | 16 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGatePatternPin$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGatePatternPin (' "$T/out" \|\| exit 4)` | exit 0; an absent, malformed or differing expected digest is refused with `pattern-revision`, an absent one even when the file is missing; a right digest admits; a file changed between two calls with the same expected digest admits the first and refuses the second, so a run cannot change its own route by rewriting the pattern |
 | 17 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateUnlintedEdges$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateUnlintedEdges (' "$T/out" \|\| exit 4)` | exit 0; `no-effects-no-admission.yaml` is refused with `admission-missing` for its class with no `admission`, and `half-pair.yaml`, `empty-source.yaml`, `duplicate-key.yaml`, `two-documents.yaml`, `unknown-class-key.yaml`, `merge-key-class.yaml`, `merge-key-node.yaml`, `merge-key-aliased-edge.yaml` and `merge-key-unread.yaml` are refused with `pattern-invalid`, so these ten shapes fail closed |
 | 18 | check:ci | `(f=spec/workflow-pattern-v1.md; test -f "$f" \|\| exit 3; T=$(mktemp) \|\| exit 3; tr '\n' ' ' < "$f" \| tr -s ' ' > "$T" \|\| exit 3; for p in 'MUST NOT be activated except through the signal gate' 'MUST carry its own human gate' 'trigger, ref, liveness, class, culprit class, node, root, pattern and expected digest' 'a value the run cannot choose' 'an observation made at run time, never a value fixed in source' 'output produced during the run, so that condition does not cover it until the activating brief supplies the binding' 'MUST supply the culprit-class binding before its caller passes a culprit class, and until it does its caller MUST pass none, so a class with two exits takes its judgement exit and a run cannot select the mechanical exit' 'from outside any root the run can write, and reading it from a writable checkout does not count' 'MUST proceed only on the admit exit' 'never blocks a person' 'MUST name the source whose result it passes and the brief that owns that result, and a constant or otherwise unprobed value is not a liveness result' 'MUST observe liveness again for each node, and a result from an earlier node does not count'; do grep -Fq -- "$p" "$T" \|\| exit 4; done; for p in 'until a dispatch brief' 'no runtime in this version'; do if grep -Fq -- "$p" "$T"; then exit 1; fi; done)` | exit 0; the spec file carries Task 10's eight statements and the binding's words for liveness, culprit class and the digest, across line wraps, and 34's hold wording is gone. The row shows the words are in the file. It doesn't show that they sit in §4.3 or that nothing contradicts them; review of the spec's text checks that |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 11 (Command+Expect).** A later line in the change log names the mode, which is history and not a caller; the row now leaves the change log out.
+- **Row 14 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
+- **Row 15 (Command+Expect).** The lint is the same whole-board check as before. The old row left the "LINT: PASS" line for a reader to look for; the new command itself requires that line and a successful exit.
 
 ## Pre-mortem
 

@@ -34,7 +34,7 @@ consumers:
   - "plugins/assay/paired-versions.yaml: fixed-here"
   - "examples/adopter-scaffold/.assay-versions + its briefs (schema: brief-v2): fixed-here"
   - ".assay-versions of each consumer repo: follow-up derived-board/07"
-version: 2
+version: 3
 id: 0786889c-9b51-4b97-b02d-333c757cca9a
 ---
 
@@ -96,6 +96,18 @@ facts:
 > below: every pin line's sha256 equals the one the published release's own checksum manifest
 > carries for that artifact. Row 8 is kept, not deleted, so the pre-cut history stays readable;
 > a verifier reads it together with this note.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** It ran without a trusted-people list, so the tool refused before doing anything, and the tail hid that; it now supplies a placeholder list, stands alone and requires exit 0, the migration listed and nothing written.
+- **Row 4 (Command+Expect).** The old check ran without a list of trusted people, so the tool refused to start and the end of the command hid that. The new one supplies a placeholder list, requires both runs to succeed and the second to change nothing, and requires every migrated brief to carry the three new fields.
+- **Row 4b (Command+Expect).** It ran without a trusted-people list, so the tool refused before doing anything, and the tail hid that; it now supplies a placeholder list, stands alone and requires exit 5 naming the missing registry.
+- **Row 6 (Command+Expect).** It ran without a trusted-people list, so the tool refused before doing anything, and the tail hid that; it now supplies a placeholder list, stands alone and requires exit 6 for the stated reason.
+- **Row 8 (Command+Expect).** It also passed when the file was missing or unreadable; the file must now be there and carry no such line. A planted line turns it red.
 
 ## Command amendment — 2026-12-01
 

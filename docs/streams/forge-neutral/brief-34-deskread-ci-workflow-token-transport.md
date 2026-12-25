@@ -44,7 +44,7 @@ decision-trigger: creation
 decision-issue: 2315
 issues: [2315]
 schema: brief-v2
-version: 5
+version: 6
 outcome: none
 id: a6651bd7-de82-48d4-b80e-38c7d6663222
 authored: 2026-10-06 by forge-neutral authoring session (the #2253 ruling); revised 2026-10-06 for the correctness and security reviews of #2314
@@ -543,6 +543,14 @@ Test names are this brief's planned deliverables:
 | 18 | check:ci +flow | `cd tools/desk && go test ./cmd/deskread/ -run '^TestCITransportActivatesWithEnvRoster$' -count=1 -v > "${TMPDIR:-/tmp}/b34-r18.out" 2>&1 && grep -F -e '--- PASS: TestCITransportActivatesWithEnvRoster' "${TMPDIR:-/tmp}/b34-r18.out"` | exit 0, `--- PASS:` printed. The test builds `deskread` and runs it from a checkout with an empty config home, the CI variables and a roster in the environment. With the flag and a deliberately non-installation token it exits 5 with the `[ci-transport:token-shape]` tag and no `inactive` line: activation passed and `run` was reached, with no network call. **Negative path**: the same environment without the flag exits 6 with the `assay/desk-tools inactive` line, as at the base |
 | 19 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCITokenConstructorConfined$' -count=1 -v > "${TMPDIR:-/tmp}/b34-r19.out" 2>&1 && grep -F -e '--- PASS: TestCITokenConstructorConfined' "${TMPDIR:-/tmp}/b34-r19.out"` | exit 0, `--- PASS:` printed. The scan covers non-`_test.go` files only. In them, the real tree has exactly the one allowed caller of `ReadOnlyForgeForCIToken` and no caller of `SetCITokenAPIBaseForTest`. **Negative path**: over a fixture tree with a planted second caller in another `cmd` package, and a planted non-test call to the seam, the scanner reports both |
 | 20 | check:ci +mutation | `cd tools/desk && go test ./internal/deskkit/ -run '^TestEveryActingMainPassesFalse$' -count=1 -v > "${TMPDIR:-/tmp}/b34-r20a.out" 2>&1 && grep -F -e '--- PASS: TestEveryActingMainPassesFalse' "${TMPDIR:-/tmp}/b34-r20a.out" && go test ./internal/deskkit/ -run '^TestActingMainGuardRefusesUnlistedTrueBranch$' -count=1 -v > "${TMPDIR:-/tmp}/b34-r20b.out" 2>&1 && grep -F -e '--- PASS: TestActingMainGuardRefusesUnlistedTrueBranch' "${TMPDIR:-/tmp}/b34-r20b.out"` | exit 0, both `--- PASS:` lines printed. On the real tree, `deskread` is listed in `reportClassMains` with its flag-gated reason, and no unlisted main contains `ClassForTool(true)`. **Negative path**: over a fixture `cmd` tree, an unlisted `main.go` that contains both `ClassForTool(true)` and `ClassForTool(false)` is reported, and a listed fixture main with no `ClassForTool(true)` is still reported. Mutations M7 and M8 turn it red |
+
+## Acceptance amendment — 2026-12-25 (version 6)
+
+Version 6 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 15 (Command+Expect).** It only runs the whole-board check, which the build server runs.
 
 ## Named mutations
 

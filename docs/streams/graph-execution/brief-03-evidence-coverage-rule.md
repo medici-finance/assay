@@ -39,7 +39,7 @@ consumers:
   - "spec/workflow-pattern-v1.md (the `observe` kind's fields): fixed-here"
   - ".github/workflows/verify-gate-open.yml and verify-gate-close.yml (the human sign-off pair): out-of-scope (unchanged — a human sign-off is a `decision` node; coverage governs the model lane's transitions and reports for the human lane)"
   - "statusgen/evidenceactor.go (attribution stays advisory): out-of-scope (this brief adds no identity gate; attribution and coverage are different questions and stay separate rules)"
-version: 5
+version: 6
 id: d94aa822-65e3-44ad-ba9a-479ddcb47fdc
 ---
 
@@ -103,6 +103,17 @@ Row 9 uses the Rule 51 host lane. Run `verifyrun --rule51` for the pinned forge-
 | 12 | check:ci +mutation | `cd statusgen && go test -count=1 -v -run TestCoverageAcceptanceDigestChanged ./...` | exit 0; named test PASS; changed acceptance invalidates the affected witness |
 | 13 | check:ci +mutation | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestCoveragePolicyDependencyChanged.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCoveragePolicyDependencyChanged$" ./... > "$wi_out" && grep -q -- "--- PASS: TestCoveragePolicyDependencyChanged " "$wi_out")` | exit 0; named PASS; a policy edit outside touched files holds the affected claim and preserves the old receipt; mutation: bypass the policy-fingerprint comparison — the named test must fail |
 | 14 | check:ci +flow | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestCoverageReuseDoesNotRetargetPass.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCoverageReuseDoesNotRetargetPass$" ./... > "$wi_out" && grep -q -- "--- PASS: TestCoverageReuseDoesNotRetargetPass " "$wi_out")` | exit 0; named PASS; unchanged analysis can be reused but an old-head PASS cannot release the new subject |
+
+## Acceptance amendment — 2026-12-25 (version 6)
+
+Version 6 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 6 (Command+Expect).** It computes coverage for the whole board, which takes several minutes; it now also fails on any result outside the allowed set.
+- **Row 7 (Command+Expect).** It printed counts nobody compared; and the word was there before; it now requires the word in all three files, the four new schema fields, and the coverage rule in the lifecycle text.
+- **Row 9 (Command+Expect).** It only runs the whole-board check, which the build server runs.
+- **Row 10 (Command+Expect).** It allowed a could-not-check result; it now requires corroborated claims and none disproved at the delivery commit.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

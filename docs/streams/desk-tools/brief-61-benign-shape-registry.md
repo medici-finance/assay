@@ -32,7 +32,7 @@ ruling: "https://github.com/medici-finance/assay/issues/6804#issuecomment-710296
 outcome: none
 design: DR-scan-admission
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-11-10 by a desk-dispatched authoring session (error-class design brief for issue 4284)
 sources:
   - "medici-finance/assay#4284 — the error-class seed: the scan clears benign shapes by enumerated exception; hypothesised invariant: an enumerated, tested class list whose every entry carries a refused-before and admitted-after repro set"
@@ -249,6 +249,15 @@ to a credential control is never adopted by silence.
 | 5 | check +flow | `test -n "$(git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/benignshapes.go)" && git diff --quiet 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/testdata/corpus ':(exclude)tools/desk/internal/deskkit/testdata/corpus/README.md' && o=$(mktemp) && trap 'rm -f "$o"' 0 && git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit > "$o" && ! grep -v -x -e 'tools/desk/internal/deskkit/corpus_test.go' -e 'tools/desk/internal/deskkit/benignshapes_test.go' -e 'tools/desk/internal/deskkit/benigngolden_test.go' -e 'tools/desk/internal/deskkit/testdata/benign-golden.txt' -e 'tools/desk/internal/deskkit/benignshapes.go' -e 'tools/desk/internal/deskkit/bodycheck.go' -e 'tools/desk/internal/deskkit/structured.go' -e 'tools/desk/internal/deskkit/explain.go' -e 'tools/desk/internal/deskkit/mutations.json' -e 'tools/desk/internal/deskkit/testdata/corpus/README.md' "$o"` | exit 0 — claim, as first written: no corpus fixture changed (the corpus README may, for task 9), and no other deskkit test or source file changed |
 | 6 | check:ci +neighbour | `cd tools/desk && test -f internal/deskkit/benignshapes.go && go test ./internal/arch/ -run '^TestOneImplementationPerMeaning$' -count=1 -v > "${TMPDIR:-/tmp}/dt61-arch.log" 2>&1 && grep -F -e '--- PASS: TestOneImplementationPerMeaning ' "${TMPDIR:-/tmp}/dt61-arch.log" && grep -F -x -e 'S-publication-scan 1' internal/arch/markers.txt && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt61-anch.log" 2>&1 && grep -F -e '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt61-anch.log"` | exit 0; the scan still has one implementation with a ceiling of 1, and every mutation anchor lands |
 | 7 | check +flow +dereference | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-61-benign-shape-registry.md && grep -q -F -e 'TestBenignEntriesBounded' docs/contracts.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/61 --delivery 382ea1c3e5f4f4f5970ece363e25aad7b093d115 --base 96cdf390cda823c874e601c286520c72563c07a4 > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e 'summary: 3 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0 — claim, as first written: the README table, the contract row and the corpus README are in the delivering diff |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** It depended on an environment variable, and it compared the old scanner with today's record, which was changed on purpose on 12 December. It now names both commits: 10,268 inputs match the record as delivered, and the same command fails with a record that differs.
+- **Row 5 (Command+Expect).** It depended on two environment variables and would also pass on an empty range; the two commits are now named and the range must contain the new shape registry, so handing it the parent commit instead makes it fail.
+- **Row 7 (Command+Expect).** It could only run with the delivery itself checked out; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Threat model and detection
 

@@ -39,7 +39,7 @@ exec-tier-why: >-
   two scan functions plus the issue board (question b), and it is trust plumbing where a wrong
   actor, ordering or read-failure rule still passes a happy-path test (question c).
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-08 by the-desk session (on behalf of the driver)
 sources:
   - "ruled by the driver, 2026-10-08: hold a placeholder whose excluded label was removed by a non-human actor until a comment from the ratifying identity exists on that issue. No record of this ruling is linked on this tracker yet; the decision issue filed from this brief's Human decision section becomes that record"
@@ -605,6 +605,13 @@ that test's `--- PASS:` line, so a missing or renamed test fails the row.
 | 19 | `cd tools/desk && go test -count=1 -timeout 900s ./cmd/deskread/ ./cmd/issueboard/ ./internal/deskkit/` | exit 0; all three packages pass, so the existing kinds, the existing board rows, the existing label-event readers, the forge surface list, the outbound class map and both golden corpora agree with the change | check:ci |
 | 20 | `grep -n -F -e 'ratifying identity' plugins/assay/skills/intake-desk/SKILL.md && grep -n -F -e 'label history' plugins/assay/skills/worker-desk/SKILL.md && cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg16-skl" . && "${TMPDIR:-/tmp}/sg16-skl" --root ../..` | exit 0; the lines printed are the reactivate sentence stating the hold and the un-briefed sentence stating that an `AWAIT` row for label history is not un-briefed work, and both skills still pass every skill check. The greps match under any of the three Human decision options: that the reactivate sentence states the release of the option the human chose is the reviewer's read of the line printed | check:ci +dereference |
 | 21 | `o=$(mktemp) && statusgen --root . --consumers --brief statusgen/16 --delivery 5e8a1707355905a52e7cb7a98986955bb6dd92e1 --base e3710c261a56ed65cdd25af9e7846d1eb8707e58 > "$o" 2>&1; s=$?; tail -n 8 "$o"; test $s -eq 0 && test "$(grep -c -E -e 'CORROBORATED +[^ ]+: fixed-here' "$o")" -eq 13 && grep -F -e ', 0 disproved,' "$o"` | exit 0; thirteen entries corroborated as fixed-here by the delivered change and none disproved. Claim, as first written: run on the implementing branch before merge, after Task 14: thirteen entries are reported corroborated as `fixed-here` by the branch's diff and none is disproved. A branch that leaves the routings as `follow-up` fails on the count (they are corroborated, but not as `fixed-here`); a branch that flips one without touching its path is disproved, which fails both the checker's exit code and the summary line. On merged main the merge-base is the head, the diff holds no brief file, the checker prints that there is nothing to corroborate and the count is 0, so the row fails there: its Evidence is the run at the implementing branch's head before the merge | check |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 21 (Command+Expect).** The check compared against a moving base; it now names the delivered commit and its parent, so it proves this change carried the sites it claims.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

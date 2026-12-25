@@ -24,7 +24,7 @@ exec-tier: strong
 exec-tier-why: "Cross-component queue, input provenance and effect boundaries must agree; a subtle error can suppress needed verification or advance the wrong state."
 domain: complicated
 outcome: none
-version: 4
+version: 5
 id: b40ce6af-2881-4f1a-874e-59182406b326
 consumers:
   - "tools/desk/cmd/verifyloop/flow_45_test.go: fixed-here (planned test contract)"
@@ -125,6 +125,15 @@ The consumer diff's first-parent base is distinct from the acceptance table's di
 | 5 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-45-consumer-negative.log"` | exit 0; named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0 | check:ci +mutation +dereference |
 | 6 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestVerifyPlanParity$' ./cmd/verifyloop/ > "$o" && grep -F -- '--- PASS: TestVerifyPlanParity ' "$o")` | exit 0; named PASS. canonical observation and plan values match an independent base-queue oracle under explicit policy, with second-root work visible. Missing repair-source coverage is unknown and cannot establish whole-desk idle. Unsupported base contracts and copied classifiers fail. Actual repair/skill integration belongs to dependent /51 and discrete integration to graph-execution/27, not this upstream test. Existing positive consumer-count proof remains unchanged. | check:ci +flow +mutation |
 
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Expect).** The command was right, but the Expect cell named an output the grader could not read; it now states the exit code, which the named PASS line decides.
+- **Row 3 (Expect).** The command was right, but the Expect cell named an output the grader could not read; it now states the exit code, which the named PASS line decides.
+- **Row 6 (Command).** The test was searched for across the whole module, which ran out of time; it now runs in the package that holds it and still requires the named PASS line.
 
 ## Evidence
 

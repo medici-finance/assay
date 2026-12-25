@@ -22,7 +22,7 @@ ruling: "https://github.com/medici-finance/assay/issues/4401#issuecomment-639933
 design: DR-cell-stop-flags
 issues: []
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-10-14 by a worker-desk fan-out session (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Driver request 2026-10-14: a `drain <cell>` that drains the loops first and then shuts down; the driver's stated preference (relayed, pending ratification via the medici-finance/assay#2890 merge): drain/pause/resume/restart/handoff are runner-lifecycle states and transitions, with today's STOP-flag/cadence mechanism labelled interim"
@@ -120,6 +120,19 @@ The ruling keeps the implementation already on main, delivered by medici-finance
 | 6 | check | `statusgen --root . --lint` | exit 0 |
 | 6a | check | `statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6` | exit 0 — the `consumers:` routing holds against the branch diff |
 | 6b | check +mutation | `go -C tools/desk run ./cmd/muhar -spec cmd/deskboard/cellstopbanner-mutations.json` | exit 0 — baseline GREEN, positive control CAUGHT, `Totals: 3 caught, 0 NOT CAUGHT, 0 could-not-mutate`. The three mutants are planted in `tools/desk/cmd/deskboard/main.go`'s stop banner and each reddens `TestBannerShowsCellStopFlags` (`go -C tools/desk test ./cmd/deskboard/ -run '^TestBannerShowsCellStopFlags$' -count=1 -v` is `--- PASS` unmutated): the INERT tag dropped (a flag that halts nothing reads as armed), the INERT tag inverted (a live `STOP.cell.<cell>[.<loop>]` flag reads as inert), and the banner's read of active flags switched off (a cell-scoped drain is invisible on every board read) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 4 (Command+Expect).** The review skill was renamed from pr-review-desk to review-desk on 2026-12-03 (fc7cb6c47), leaving a redirect stub at the old path; the row now reads the skill where it lives. Each of the three files must match on its own.
+- **Row 4b (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 4c (Command+Expect).** The two tests were on main before this brief; both must now print PASS, proven by letting an inherited cell marker survive, which turns it red.
+- **Row 5 (Command+Expect).** The row described steps for a person. It is now one command: with the stop flag present the tool must refuse and name the flag, and with the flag removed the same command must get past the guard and stop only at the next step, a missing app key.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

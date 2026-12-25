@@ -44,7 +44,7 @@ consumers:
   - "tools/desk/cmd/deskpost/github.go (trustGate / prTrustGate): out-of-scope — deskpost is the reference bar this brief aligns TO; it is read, asserted against, and left unchanged."
   - "tools/desk/internal/deskkit/trust.go (TrustedHumanAuthor): out-of-scope for BEHAVIOUR — the accountable-human axis (the board's review-neglect metric) keeps excluding shared machine accounts and is not widened here; only its doc comment, which defines its excluded set by reference to the retired function, is rewritten to stand on its own terms."
   - "tools/desk/README.md § trust gate, § quarantine visibility: follow-up in this brief's own Task step 4 (the documented bar must not outlive the code)."
-version: 1
+version: 2
 id: 960831d3-99c5-4efa-8fd7-df2706c20317
 ---
 
@@ -163,6 +163,18 @@ Pre-mortem → detection map:
 | An unconfigured roster starts trusting everyone because the fail-closed arm was refactored away | row 5 |
 | `TrustedHumanAuthor`'s excluded set is quietly widened while its doc comment is edited | row 6 (its own tests are unchanged and must still pass) |
 | A stale doc keeps promising a higher public bar that no longer exists | row 7 (comment references) + Task step 4; adequacy of the prose stays review-only |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 2 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 3 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 5 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 9 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
 
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —

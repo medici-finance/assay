@@ -36,7 +36,7 @@ exec-tier-why: >-
   ruled degradation matrix (plugins/assay/references/cursor.md) and the two-surface ruling
   (headless-first, IDE secondary); a protocol that drifts from the binding it is supposed
   to prove is exactly the failure class this stream exists to prevent.
-version: 1
+version: 2
 id: ab8934e7-cfe3-4a52-bb3e-679ceb33a414
 ---
 
@@ -168,6 +168,21 @@ revisit window on a date nobody ruled on.
 | 6 | `o=$(mktemp) && awk '/^## v/{p = ($0 ~ /v0[.]4[.]0/)} p' "${TRACKING_ROOT:?set to the tool source checkout}"/plugins/assay/RELEASE-NOTES.md > "$o" && grep -iE -e 'cursor.*smoke' -e 'smoke.*cursor' "$o"` | exit 0; the 0.4.0 notes name the Cursor smoke run. Claim, as first written: `0` — scoped to the section headed by the CURRENT version, not a whole-file grep (mirrors HP/07 row 6's guard against 12's own version-bump entry passing this vacuously) |
 | 7 | `grep -E -e '^[*][*]03, 07, 13 and 14 are .gate: human' docs/streams/harness-portability/README.md` | exit 0; the list of human-gated briefs includes 13 |
 | 8 | **BLOCKED (needs live Cursor + Ian)** — the first run log exists and is complete: `ls docs/cursor-smoke-runs/ && f=$(ls docs/cursor-smoke-runs/ \| head -1) && grep -cE -e '^Result: PASS' -e '^Result: FAIL' -e '^Result: BLOCKED' "docs/cursor-smoke-runs/$f"` | count equals the protocol's step count, every step carries a `Result:`, and step 8 (the full desk loop) carries a real draft-PR URL/number in its transcript excerpt. Until the environment exists this row is BLOCKED — it is this brief's acceptance row and is never greened from the protocol text alone |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 2 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 3 (Command+Expect).** The exit code was hidden and the search could stop early; it now requires step 8 to name both a draft pull request and a review cycle.
+- **Row 3a (Command+Expect).** It printed an exit code nobody compared; it now requires the search to miss a word that was never written.
+- **Row 4 (Command+Expect).** The old text already named the file without a link; the row now requires the link.
+- **Row 4a (Command+Expect).** The old check printed an exit code that nothing compared. The new one requires the guide to exist and a made-up file name to be absent from it, which shows that the search in the row before can fail.
+- **Row 5 (Command+Expect).** The old check compared this repository's version with its own main branch, which can never differ once the change is merged. The version was raised in the tool's source checkout, so the new one reads it there and requires 0.4.0 or later. The location of that checkout must be supplied, or the row fails.
+- **Row 6 (Command+Expect).** The old check looked in this repository under its current version, but the note was written in the tool's source checkout under version 0.4.0. The new one reads that version's section there and requires it to mention the Cursor smoke run. The location of that checkout must be supplied, or the row fails.
+- **Row 7 (Command+Expect).** The line was already there before the change; it now requires the exact sentence, and dropping 13 from it turns the row red.
 
 ## Evidence
 

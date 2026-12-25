@@ -41,7 +41,7 @@ consumers:
   - "docs/streams/issue-flow/rulings.md (planned, NEW — the register does not exist on main today; the implementation CREATES it under either mechanism, because the ruled record needs a repo home either way): fixed-here (the R-8 enactment line for this area, citing #2688 in its ratified form; under mechanism A the Sign-off line completes per the lane's own discipline, under B it records the conversion and ships EMPTY — inert)"
   - "the reconcile workflow / ruleset: fixed-here ONLY if mechanism B (direct-CI) is chosen — a human runsheet carries any .github/workflows/ or ruleset change (the worker App lacks the workflows scope); under mechanism A no workflow file changes"
   - "docs/runsheets/reconcile-lane-hunk.md (planned): fixed-here under mechanism B (the exact workflow/ruleset diff + one-line apply command)"
-version: 1
+version: 2
 id: 7e2c4a18-d50b-4f61-9a3e-64c8f2d1b7a3
 ---
 
@@ -115,6 +115,14 @@ repo root.
 | 2 | check | `shasum -a 256 docs/runsheets/reconcile-lane-hunk.diff \| grep -q '^1c9cb1953c9b9a8bd11d3a73d09a1ae2f43f2a0c3d093a25c2641fe2f210b680 ' && { git apply --check docs/runsheets/reconcile-lane-hunk.diff 2>/dev/null \|\| git apply --reverse --check docs/runsheets/reconcile-lane-hunk.diff; } && echo ok` | prints `ok`: the carried conversion is the pinned bytes, and it either applies cleanly to this tree or is already applied. This is the mechanism-B half of the delivery. FAILS when main has moved under the diff and it is neither applicable nor applied, which is the stale-serialization state the 2026-10-18 to 2026-10-30 passes recorded. |
 | 3 | check +flow | `git fetch -q origin main && test "$(gh pr list -R medici-finance/assay --head board/reconcile --state open --json number --jq length)" = 0 && git log FETCH_HEAD --first-parent --no-merges --since=7.days --format=%s \| grep -q '^chore(board): reconcile' && echo ok` | prints `ok`: no `board/reconcile` pull request is open, and a reconcile commit landed directly on main's first-parent line in the last 7 days. A reconcile that comes in through a pull request sits on a merge's second parent, so the log check only passes for a direct-CI landing. This is the ruling's caught-by: the class stops consuming a reviewer slot and a human gate. Run it after the first scheduled tick that follows the driver's apply of the runsheet (row 2). Until that apply lands it FAILS by design. |
 | 4 | check +neighbour | `statusgen --root . --lint` | exit 0 — claim, as first written: prints `ok`: the tree lints clean. Passes today and must still pass. |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 4 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

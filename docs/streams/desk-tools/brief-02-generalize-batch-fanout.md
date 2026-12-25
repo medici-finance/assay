@@ -26,7 +26,7 @@ why: >-
   effort × exec-tier instead of a flat floor. If the engine contract survives this consumer
   unchanged, it is real; if it needs a new hook, that is a design finding to file, not a hook
   to add.
-version: 1
+version: 2
 id: edc0d376-9699-4fa4-aa64-d10c8006f318
 ---
 
@@ -89,6 +89,15 @@ facts:
 | 4 | `git diff --stat origin/main -- tools/desk/internal/loopengine/ \| tail -1` | empty (contract untouched — the validation claim) |
 | 5 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'DispatchPrompt_CarriesSkill' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestDispatchPrompt_CarriesSkillEssentials ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: (the dispatch template carries the batch worker essentials and the gate:human cutover stop-point; the staged batch-fanout skill repoint diff is the human cutover's input, read at the gate, not by this row) |
 | 6 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The pipe into a count hid a failing test run; it now requires the run to pass and one passing test for each of the two behaviours.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 5 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
 
 ## Evidence
 <!-- appended at verification time by a NON-implementer: one row per Verify item. -->

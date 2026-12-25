@@ -32,7 +32,7 @@ ruling: "https://github.com/medici-finance/assay/issues/9407#issuecomment-787482
 design: DR-row-path-inputs
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 id: fed5efed-1fa2-42aa-b43a-3872920d26a8
 outcome: none
 authored: 2026-12-14 by the intake desk (class brief for a held-row-input decision)
@@ -195,6 +195,13 @@ Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 | The lint and admission disagree on one declaration | rows 4, 8 |
 | A container-lane row silently runs without its input and fails as a defect | row 7 |
 | The adopting rows still cannot run after merge | no row here: adopting rows change in their own repositories; this is review-only for this brief |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 10 (Command).** It took the commit from the environment; it now names the delivered commit and its parent.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

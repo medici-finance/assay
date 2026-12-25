@@ -37,7 +37,7 @@ consumers:
   - "tools/desk/cmd/deskrelease/github.go:32 (resolve desktoken from PATH via exec.LookPath, fall back to the install dir the installer records): follow-up windows-port/12 (this brief)"
   - "docs/streams/windows-port/portability-audit.md (flip the two rows to works): follow-up windows-port/12 (this brief)"
   - ".claude/skills/author-brief/SKILL.md house copies in adopter repos: out-of-scope (the bundle re-syncs downstream per SYNC-FROM)"
-version: 1
+version: 2
 id: 68b6b898-f0a8-44c8-9b3a-bfd572e2cbb6
 ---
 
@@ -84,6 +84,14 @@ single-point-of-failure: for the prose half the control is the skillslint PARITY
 | 11 | **Mutation — the foreign-hook control reddens**: `cd tools/desk && go test -count=1 -v -run 'TestHookInstallIdempotentAndForeignRefusal$' ./cmd/deskpushguard/ \| grep -c -e '^--- PASS: TestHookInstallIdempotentAndForeignRefusal '` | exit 0; output is `1` — the test plants a foreign (non-`deskpushguard`) `pre-push` hook and asserts `writeHooks` REFUSES to overwrite it without `--force`, then asserts it succeeds and overwrites WITH `--force`; pre-delivery base prints `0`. Mutating `hookinstall.go`'s `if force {` to `if true \|\| force {` reddens it with `writeHooks over a foreign hook without --force should refuse, got no error` | `check +mutation` |
 | 12 | **PRODUCTION-ONLY — real Windows host**: on native Windows with Git for Windows, `deskpushguard hook-install` writes `.githooks/pre-push` and `pre-push.cmd`, and a real `git push` fires the hook and runs `deskpushguard.exe` from PATH. Not checkable offline or on a non-Windows host (row 5 covers the file content for a windows target, not git's hook dispatch under Windows). The Windows CI leg that could once have run it was retired (medici-finance/assay#4106), so native Windows execution is not CI-proven and this row needs a person on a Windows host | the push is refused or passed by `deskpushguard.exe`, not by a missing-shim error | `gate:human` |
 | 13 | **PRODUCTION-ONLY — live flow**: follow pr-review-desk SKILL.md's rewritten step with a real identity that can read open PRs on every watched repo: `t=$(mktemp -d) && trap 'rm -rf "$t"' EXIT && deskboard actions --out "$t/actions.json" && reviewloop plan --actions "$t/actions.json" > "$t/plan.txt" && grep -c -e '^dispositions: ' "$t/plan.txt"` (needs a live forge identity; unreachable from an offline verifier, medici-finance/assay#4159) | exit 0; output is `1` — the plan read the live board and printed its one dispositions line (a could-not-check idle gate exits 6 before the grep runs) | `gate:human +flow` |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The review skill was renamed to review-desk and the old file is only a pointer (fc7cb6c47), so the row read the wrong file; it now reads the skill itself.
+- **Row 8 (Command+Expect).** The review skill was renamed to review-desk and the old file is only a pointer (fc7cb6c47), so the row found nothing; it now reads the skill itself.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

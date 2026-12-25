@@ -13,7 +13,7 @@ issues: []
 delivery:
   - {in: "assay#2655", covers: partial, note: "analyzer action, runner, baseline and local controls only; CI acquisition and the human-applied workflow with an actual job run (Task 1 and 5) remain owed"}
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-10-11 by statusgen newbrief
 sources:
   - "Maintainer direction 2026-10-11: ratchet lint/vulnerability checks over existing debt rather than rewrite old code wholesale; feed findings into qualgen reporting."
@@ -202,6 +202,13 @@ not a pass.
 | 5 | check | `o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/34 --delivery 7efb00ce3faddc7d0fe871a67204a88dded01ca0 --base 2dc4ad0446b0aca5265b7bc8bebb97b09b7a5d46 > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e ' 0 disproved' "$o"` | exit 0 — claim, as first written: routes match the implementation diff; update this brief's own future routes as sites land. |
 | 6 | check +dereference | `git diff --check && test -n "${VERIFY_BASE:?set to the implementation merge commit on main}" && git merge-base --is-ancestor "$VERIFY_BASE" HEAD && git log --format='%H %an %ae' "$VERIFY_BASE..HEAD" -- .github/workflows/ci.yml && gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion` | Run at the head of the first pull request after the implementation merged whose CI runs the go-lint job, with main's baseline the re-measured one. The listed commits identify the human-applied workflow commit(s), their authors and patches; no worker-authored workflow changes. Confirm forge attribution, then record the pull_request run ID at this exact head and inspect its go-lint steps/logs: the candidate is compared with main's trusted baseline and admitted, with no migration refusal. The implementation's own pre-merge branch run is expected to refuse and cannot satisfy this row. Missing run is could-not-check, not pass. |
 | 7 | gate:model +flow | `gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion` | On merged main, record actual run ID, successful go-lint job, pin acquisition and per-module/configuration logs. Match job commands to rows 1–3; a different job or head is insufficient. |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 5 (Command+Expect).** The whole-board scan half is covered by the one scan ruling; the routing half compared with a moving base and is now pinned to the delivery commit and its parent.
 
 ## Pre-mortem
 

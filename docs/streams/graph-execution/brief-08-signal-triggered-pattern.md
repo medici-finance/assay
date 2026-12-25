@@ -33,7 +33,7 @@ domain: complicated
 consumers:
   - "spec/workflow-patterns/signal-triggered-v1.yaml (the pattern bank 02 creates gains a third file): fixed-here (the pattern file lands in this change)"
   - "plugins/assay/skills/ (the desk procedures that would DISPATCH into this pattern): out-of-scope (this brief ships the reviewed pattern definition only; wiring a desk to dispatch on a live signal is a later, not-yet-authored brief, which must depend on graph-execution/35, the run-time layer that refuses a run failing a class's admission, runs only a class's route, and holds an instance whose liveness check is could-not-check)"
-version: 2
+version: 3
 id: 3482df1a-a5e1-4cd5-9c8d-0d423c2541ae
 ---
 
@@ -119,6 +119,17 @@ implement this contract; where the two differ, the stricter rule applies. The cl
 | 10 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredRemedySetClosed$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredRemedySetClosed ' | exit 0; mutated copies (e) and (e2) redden: the gate-red class cannot name a remedy outside the closed set or drop the gate-configuration floor from `refused-paths`, with `pattern-remedy-set-open` (contract from auto-triage/02) |
 | 11 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredJudgementCarriesDefault$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredJudgementCarriesDefault ' | exit 0; mutated copy (f) reddens: a judgement decision without a recommended default is invalid, with `pattern-judgement-no-default` (contract from auto-triage/03) |
 | 12 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredWithheldNeverMechanical$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredWithheldNeverMechanical ' | exit 0; mutated copy (g) reddens: a withheld-detail gate can only be `judgement` with `file: null`, with `pattern-culprit-record` (contract from auto-triage/01) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 5 (Command+Expect).** It printed a count nobody compared; it now requires exactly the four steps.
+- **Row 6 (Command+Expect).** Escaped characters broke the command and it only printed; it now fails on any role that the topology file does not list.
+- **Row 7 (Command+Expect).** It measured from the branch point to whatever main holds today, and a trailing echo hid the exit code; it is now pinned to the delivery commit and its parent.
+- **Row 8 (Command+Expect).** It only runs the whole-board check, which the build server runs.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code, output line(s) or hash, date, runner). "verified" requires this section filled by someone who did NOT implement. -->

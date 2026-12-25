@@ -10,7 +10,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-11-15 by statusgen newbrief
 sources:
   - "Measured on this repository's tree with the released v1.0.84 binary, 14 November 2026 (see Context facts): the gap between the bare load and the hydrated load"
@@ -126,6 +126,14 @@ the exact PASS line, so a selector that matches nothing fails the row.
 | The budget passes because the corpus never had the cost | row 2: the planted fixture must fail it |
 | The profile file names a function that was never the cost | row 5: review against the tree |
 | The timing check flakes on a slow host | review-only: the count guard is the primary assertion where one exists; the timing check takes the best of three |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 6 (Command).** The check is the same whole-board lint as before, run from the statusgen source in this tree so that the code being changed is what runs. Only its form changed: it starts from the top folder, and it passes only if the lint finds no problem.
 
 ## Verify command amendment — 2026-12-15
 

@@ -42,7 +42,7 @@ consumers:
   - "tools/desk/cmd/deskfile: follow-up forge-neutral/13 (the same rescope follow-on as deskpr — the amendment's `04b`, authored as brief 13)"
   - "tools/desk/cmd/deskclose: follow-up forge-neutral/13 (the same rescope follow-on as deskpr — the amendment's `04b`, authored as brief 13)"
   - "plugins/assay/skills/verify-desk/SKILL.md: follow-up forge-neutral/10 (the Evidence-landing lane gains a hop on a forge with no direct-default-branch push; the conformance round trip is where the loop shape is proved before the skill text is changed)"
-version: 3
+version: 4
 id: 929d765d-2ce6-4907-90c6-52e613f197cb
 ---
 
@@ -180,6 +180,18 @@ facts:
 | 9 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestWriteFileOpBothBackends -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestWriteFileOpBothBackends[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: the new file ops run the same scenario names (including a `ReadFile` case) against both backends' recorded fixtures |
 | 10 | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskevidence/... -run TestEvidenceLandsAsChangeWhenDefaultBranchClosed -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestEvidenceLandsAsChangeWhenDefaultBranchClosed[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: with the resolved forge reporting the default branch not directly writable, the run opens a draft change and performs NO direct write to that branch — asserted by the recording fake forge showing zero writes to the default branch — and exits 0 with the change named on stdout |
 | 11 | `o=$(mktemp) && statusgen --root . --consumers --brief forge-neutral/04 --base deae2479679242b1404e2edb4474b091eb38177e > "$o" 2>&1; s=$?; grep -e '^summary' -e DISPROVED "$o"; test $s -eq 0 && grep -q -e '^summary: 7 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0 — claim, as first written: it prints `summary: 7 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`. `--consumers` judges only briefs that sit inside the diff it reads, and `210f3ce4ff` is the commit that first added this brief file (with a six-entry `consumers:` list, rewritten to the slice-C entries in `fe05b33c0`), so pinning the base to that commit's parent (`deae247`), where the brief file is absent, keeps the brief in scope on merged main and leaves no entry inherited: all seven are judged — run without `--base` on merged main, the check reports COULD-NOT-CHECK because the brief is not in the diff (#1281). The three `fixed-here` entries are judged against that pinned diff: `deskevidence`, `forge.go` and the inventory all changed after the base (PR #532 and its fix-ups), so the claims stay corroborated on any later main. The four `follow-up` entries are judged against the CURRENT tree: each target must be a brief listed in its stream README and reference this brief back. An entry retargeted to a brief that does not exist, or a target dropped from its stream README, is DISPROVED (exit 1); a target that stops referencing this brief is UNCHECKED (exit 0), which the summary line above no longer matches — in that case the row fails on the summary line, not on the exit status, so read both. The diff runs from the pinned parent to the working tree, uncommitted edits included, so run the row on a clean checkout of merged main. Needs full history: a clone that cannot resolve `deae247` is COULD-NOT-CHECK. Re-authored per #1281 |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 4 (Command+Expect).** The old check used a short commit id and would also have passed for other changes that left the file alone. The new one names the full delivery commit, requires the limit to be 16 and unchanged by it, and requires that commit to include the new file-write tests.
+- **Row 6 (Command+Expect).** It passes on the old code too; it now also requires the two new file operations on the shared interface.
+- **Row 7 (Command+Expect).** It never checked that the new cases ran; it now requires each read and write golden case on both forges.
+- **Row 9 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 10 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 11 (Command+Expect).** Its totals were only in prose; the row now requires them: all seven routing claims confirmed, measured from just before the brief was written.
 
 ## Pre-mortem → detection map
 

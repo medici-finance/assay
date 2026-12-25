@@ -53,7 +53,7 @@ consumers:
   - "tools/desk/cmd/deskrun: follow-up forge-neutral/17-implementation (the `log`/`retry` subcommands on the verb brief 14 creates)"
   - "docs/streams/forge-gitlab/inventory.md: follow-up forge-neutral/17-implementation (two appended rows, numbered after whichever rows brief 14 lands first)"
   - "tools/desk/internal/forgeban/allowlist.go: out-of-scope (this brief adds no new call site outside the enumerated ops, so no permit row is added or retired here)"
-version: 2
+version: 3
 id: f7a8021b-db1e-433d-9ef7-40afb1b6f0b5
 ---
 
@@ -217,6 +217,19 @@ implementer: `TestDeskrunLogSucceedsWorkerAndReviewer` (planned), `TestDeskrunRe
 | 8 | check | `f=tools/desk/README.md; grep -c -e 'deskrun log' $f && grep -c -e 'deskrun retry' $f` | exit 0; both commands are in the index |
 | 9 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/17` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff, not merely counted as present |
 | 10 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskrun/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the retry refusal and the custody gate.** In `cmdRetry`, ignore the resolver's refusal so a human-bound repo proceeds (then, separately, make `githubCustodyMint` accept any role, and widen the `log` role check) — run the command above on each mutated tree; restore each file and re-run it | exit **0** on the unmutated tree; exit non-zero on every mutated tree (the committed `cmd/deskrun/mutations.json` entries, run with `muhar -spec`, all report CAUGHT) — exit **0** again after restoring. Proves the human-bound refusal and the closed credential set are live controls, not checks nothing exercises |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** It never checked that the new cases ran; it now requires the log and retry golden cases on both forges.
+- **Row 7 (Command+Expect).** The old check printed a count that nothing compared, and any mention of the names would have counted. The new one requires each of the two operations to have its own numbered table row whose GitLab column reads implemented.
+- **Row 8 (Command+Expect).** It printed a count nobody compared; it now requires both commands in the index.
 
 ## Pre-mortem → detection map
 

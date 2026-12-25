@@ -70,7 +70,7 @@ exec-tier-why: >-
   subtle error survives the brief's own tests — a token that reaches an argv, an environment
   variable, a debug log, or a file whose DACL was never tightened all produce a green run and a
   leaked fleet credential.
-version: 1
+version: 2
 id: e3b5f1aa-b73a-40e7-b011-179b99ea51cf
 ---
 
@@ -310,6 +310,25 @@ guessed; guessing bakes in exactly the decision this gate exists to make.
 | 17 | `deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> --dry-run && deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> && desktoken --forge gitlab <role>` — **A live provisioning run against a real GitLab group** — a human, in their own identity, substitutes the placeholders and runs it: `--dry-run` first and then for real | the dry run's enumeration matches what the real run did; the seven token files exist with owner-only access; `desktoken --forge gitlab <role>` reads one successfully. **BLOCKED for any agent** — this contacts live infrastructure; it is the human gate's own row | `gate:human` |
 | 18 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 6ced25a97e9a && statusgen --root "$d" --consumers --brief windows-port/08 --base 6ced25a97e9a^; rc=$?; rm -rf "$d"; exit $rc` | exit 0 — `0` DISPROVED over the implementing diff | `check` |
 | 19 | Board lint stays clean: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 4 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 5 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The sentence around the command stopped it running; it now stands alone and requires the named test to report PASS.
+- **Row 7 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 8 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 10 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 11 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 12 (Command+Expect).** The sentence around the command stopped it running; it now stands alone and requires the named test to report PASS.
+- **Row 13 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 14 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 15 (Command+Expect).** It printed one table and left the comparison to the reader; it now compares the shell table and the Go table field by field and requires all seven roles to match.
+- **Row 18 (Command).** The trailing sentence stopped it running; the command is unchanged and names the delivered commit.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

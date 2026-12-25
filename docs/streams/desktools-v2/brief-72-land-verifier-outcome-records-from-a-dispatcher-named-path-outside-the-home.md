@@ -10,7 +10,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-10-22 by statusgen newbrief
 sources:
   - 'desktools-v2: Land verifier outcome records from a dispatcher-named path outside the home'
@@ -106,6 +106,15 @@ is caught by row 4. Mutation checks: rewriting the claim key instead of refusing
 row 1's `a/b` case red, and dropping the `pathWithin` check turns row 2's in-home cases red.
 
 The implementation must create the exact named tests; an empty go-test match is not PASS.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so this row passes only when it runs outside one.
+- **Row 2 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command+Expect).** It would also pass on an empty range; the range must now contain the file this brief added, so handing it the parent commit instead makes it fail.
 
 ## Evidence
 

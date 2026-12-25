@@ -32,7 +32,7 @@ why: >-
   that runs the harness on the host inside an environment it fully composes — nothing from the
   parent shell leaks in — plus the three verbs the bridge had to invent (`smoke`, `status`, the
   session lock) retires the reason the bridge exists.
-version: 1
+version: 2
 id: de019175-8488-4b78-a2f9-f7d804e44220
 exec-tier: strong
 exec-tier-why: (a) the env-composition and lock designs are fixed here but the codex/claude one-shot probe shapes must be verified against the installed CLIs at pickup; (c) an env leak that survives the tests is exactly the fault class this kind exists to close
@@ -227,6 +227,22 @@ wired house-style even when the launch env is right.
 | 13 | `grep -c '^## Scrubbed cells' docs/cellctl.md` | exit 0; prints `1` | check |
 | 14 | `o=$(mktemp) && statusgen --root . --consumers --brief desk-containers/09 --delivery 58a019271393631e2f57b7b7a94887082d2618a6 --base 4e213c78271bb82baec36dbb0bdb6762e0a0fdac > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved. Claim, as first written: every `consumers:` routing above is corroborated or deferred by the diff | check:ci |
 | 15 | `b=$(mktemp -d)/cellctl && (cd tools/desk && go build -o "$b" ./cmd/cellctl) && CELLCTL="$b" bash tools/cellctl/tests/scrubbed-cell.test.sh --case check-home-mode` | exit 0 — claim, as first written: a cell whose `home/.config/assay` is mode 0755 → `check` prints a `MISS` naming `0700` and exits 1; the same cell at 0700 → `ok` — the directory holding the PEMs carries its own custody row, not only the 0600 file row. Red on the merge-base: `--case check-home-mode` is unknown to the suite (exit 2) | check:ci +mutation |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** It tested the retired shell script; it now builds and tests the program that ships.
+- **Row 3 (Command+Expect).** It tested the retired shell script; it now builds and tests the program that ships.
+- **Row 4 (Command+Expect).** The suite tests the retired shell script by default, so a fault in the shipped Go program would go unseen; the row now builds the shipped program and runs the same case against it.
+- **Row 5 (Command+Expect).** It tested the retired shell script; it now builds and tests the program that ships.
+- **Row 6 (Command+Expect).** It tested the retired shell script; it now builds and tests the program that ships.
+- **Row 7 (Command+Expect).** It tested the retired shell script; it now builds and tests the program that ships.
+- **Row 8 (Command+Expect).** The suite tests the retired shell script by default, so a fault in the shipped Go program would go unseen; the row now builds the shipped program and runs the same case against it.
+- **Row 10 (Command+Expect).** The suite tests the retired shell script by default, so a fault in the shipped Go program would go unseen; the row now builds the shipped program and runs the same case against it.
+- **Row 14 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
+- **Row 15 (Command+Expect).** The suite tests the retired shell script by default, so a fault in the shipped Go program would go unseen; the row now builds the shipped program and runs the same case against it.
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer.

@@ -15,7 +15,7 @@ decision-issue: 5398
 ruling: "https://github.com/medici-finance/assay/issues/5398#issuecomment-6621135023"
 issues: []
 schema: brief-v2
-version: 4
+version: 5
 id: 1a152bcf-dd69-451a-b02c-438e7ecc8e63
 outcome: none
 design: DR-forge-library
@@ -125,6 +125,13 @@ All rows use offline synthetic fixtures. Named PASS output is mandatory; no test
 | 5 | check:ci +flow | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestAmbientTokenGuardCoversForgeread\|TestForgeGitlabCoverage\|TestForgeSurfaceUnchangedByDeskread\|TestMirrorNativeResponseBounds\|TestMirrorResponseBoundIsolation\|TestReadOnlyForgeRefusesEveryWriteMethod)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestMirrorNativeResponseBounds (" "$o" && grep -q -F -e "--- PASS: TestMirrorResponseBoundIsolation (" "$o" && grep -q -F -e "--- PASS: TestReadOnlyForgeRefusesEveryWriteMethod (" "$o" && grep -q -F -e "--- PASS: TestForgeSurfaceUnchangedByDeskread (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabCoverage (" "$o" && grep -q -F -e "--- PASS: TestAmbientTokenGuardCoversForgeread (" "$o"` | exit 0; each named test reports PASS. Claim, as first written: Existing native, neighboring operation, write refusal, frozen surface, inventory and ambient-token guard controls still run/pass; no new Forge method or credential surface. |
 | 6 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/50 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Pre-merge implementing-branch routing corroborates actual edits; unchecked exclusions remain reviewer obligations. Before post-merge verification bind independently established mainline delivery and first parent with --delivery/--base; routing alone is not producer identity or acceptance. |
 | 7 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPlanBaseline$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorPlanBaseline ' "$o")` | Canonical plan carries the exact prior observed bound with scope/version. Future, forged, cleared or regressed baseline and stale expected version refuse independently before an update; existing raw scan-watermark regression controls stay unchanged. Actual plan-baseline check removal fails its mutation. Row 1 joins a legitimate full source inventory whose former newest record disappeared: complete coverage advances, the retained observed maximum never regresses and unqualified absence never becomes closed. Incomplete scans still have zero source ObservedUpTo and preserve prior LastComplete. |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 5 (Command+Expect).** These safeguards existed before the change; the row now requires each test to report PASS, and removing an inventory row turns it red.
 
 ## Pre-mortem and detection
 

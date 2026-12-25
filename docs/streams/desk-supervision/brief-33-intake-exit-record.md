@@ -19,7 +19,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-06 by an ad-hoc authoring session for the driver (pipeline analysis records)
 exec-tier: strong
 exec-tier-why: >-
@@ -237,6 +237,14 @@ Pre-mortem → detection map:
 | Mapping guesses an exit for an unknown disposition, polluting labels | row 3 (`unmapped` count) |
 | Export reports "zero exits" on a tree it could not read | row 7 (summary line, exit 6 only on a missing register) |
 | A record names an artifact that does not exist or is the wrong kind | row 9 dereferences one; full artifact existence checking on write is not done (a forge read per record) — review-only |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 7 (Command+Expect).** The old check ran whichever statusgen was installed, not the code under test, so older code passed too. The new one builds the tool from this tree and requires the last output line to be the summary with all three counts at 0.
+- **Row 8 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

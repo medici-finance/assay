@@ -14,7 +14,7 @@ risk: {"regulatory": "no", "customer": "no", "irreversible": "no", "sensitive-da
 issues: [2111]
 schema: "brief-v2"
 outcome: none
-version: 2
+version: 3
 id: "b94c18ca-7a35-4495-8745-c07ff547e02f"
 authored: "2026-10-04 by desktools-v2/15"
 sources:
@@ -96,6 +96,13 @@ they already exist.
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 10 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCLIHelpDoesNotDiscoverManifests$' ./cmd/deskboard/ > "$out" && grep -F -- '--- PASS: TestCLIHelpDoesNotDiscoverManifests ' "$out")` | exit 0; named PASS; compiled help/version with malformed config and a large manifest fixture performs zero operational config/discovery/custody reads; moving discovery before help fails |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 9 (Command+Expect).** Pinned to the delivery commit and its parent, because otherwise the tool compares with a moving base; handing it the parent commit instead makes it fail.
 
 ## Pre-mortem
 

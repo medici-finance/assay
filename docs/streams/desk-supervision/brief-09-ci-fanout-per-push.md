@@ -37,7 +37,7 @@ consumers:
   - "tools/desk/cmd/deskboard/zeroci.go (reads every pull_request workflow's filters to decide `no-checks` vs `CI-NEVER-RAN`): out-of-scope (no change needed — `wouldFire` already models `paths-ignore` as \"skipped only when EVERY changed file is ignored\", which is exactly the semantics this brief relies on; Verify row 6 proves it on the new filter set rather than assuming it)"
   - "tools/desk/cmd/deskflip/flip.go condition `checks-green`: out-of-scope (no change needed — an EMPTY rollup is `Unverifiable` on a CI-required repo, and the smallest post-change fan-out is four check runs, never zero; Verify row 7 proves it)"
   - "the `leak-sweep` required status check: out-of-scope (posted by a gate that is not one of these workflows; unfiltered and unreachable from this diff, before and after)"
-version: 1
+version: 2
 id: 4b4dc7f7-13f1-42cc-8b97-6ff097f1e7c8
 ---
 
@@ -269,6 +269,15 @@ docs-only by construction (its own lane refuses anything outside `docs/streams/`
 | 9 | check:ci | `for f in tools/ci-load/activation/*.yml; do python3 -c "import yaml,sys; d=yaml.safe_load(open(sys.argv[1])); print(sys.argv[1], d.get(True) or d.get('on'), d.get('concurrency')); sys.exit(0 if (d.get(True) or d.get('on')) and d.get('jobs') else 1)" "$f" \|\| exit 1; done` | exit 0; five lines. `ci.yml` shows `push` with `branches: ['main']` and a four-entry `paths-ignore`, and `cancel-in-progress` conditioned on `github.event_name == 'pull_request'`; `plugin-drift.yml` shows `paths-ignore` on `pull_request` and a bare `branches: ['main']` on `push` |
 | 10 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | `0`, and no `PROBLEM:` line naming `desk-supervision/09` or any file under `tools/ci-load/` |
 | 11 | check:ci +dereference | `o=$(mktemp) && statusgen --root . --consumers --brief desk-supervision/09 --delivery dfbd883d58f18a00c36e665f860e69507044219f --base afd0346d21de37fe9a5647e3e1826ea2928ff68a > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved. Claim, as first written: the block lists all four `consumers:` entries and marks `tools/ci-load/activation/*.yml` **CORROBORATED**. The three `out-of-scope` entries render UNCHECKED by design — that routing is a judgement no diff settles, and each one's stated reason is discharged by a row above (row 6 for `zeroci.go`, row 7 for `flip.go`, rows 2 and 4 for `leak-sweep`) |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3b (Command+Expect).** The row was an instruction to edit the file by hand; it now makes the same edit on a copy, requires the unedited copy to pass and the edited one to fail the mixed case for both workflows.
+- **Row 6 (Command+Expect).** The board model existed before; each named test must now print PASS, proven by reading the ignore rule backwards, which turns it red.
+- **Row 11 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

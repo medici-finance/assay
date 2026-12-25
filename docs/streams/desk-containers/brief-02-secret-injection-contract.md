@@ -32,7 +32,7 @@ consumers:
   - "containers/desk-run.sh (mount + env-file flags): follow-up desk-containers/04"
   - "containers/compose.yaml (secrets: + env_file): follow-up desk-containers/05"
   - "containers/k8s/ (Secret volume + envFrom): follow-up desk-containers/06"
-version: 2
+version: 3
 id: 73c2a9fd-dcdf-44a3-b79f-8bfb88f2bcae
 ---
 
@@ -102,6 +102,13 @@ facts:
 | 5 | `docker build --platform linux/amd64 -f containers/base/Dockerfile -t assay-desk-base:dev . && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | exit 0; output is `clean: no key-shaped material found in image 'assay-desk-base:dev'` (the real base image builds and scans clean). Run from the repository root: the base Dockerfile COPYs `plugins/assay/` from the build context, so the context must be the repo root (`.`); with `containers/base` as the context the build stops at `"/plugins/assay": not found` and the scan never runs. `--platform linux/amd64` builds the image the Dockerfile's `TARGETARCH=amd64` default targets, so an arm64 host (under emulation) builds the same image as an amd64 host. A build that cannot pull its pinned parent image is COULD-NOT-CHECK, never a pass. The scan does not yet catch a key written in one layer and overwritten at the same path by a later layer (#2256), so a clean result does not cover that case. Re-authored per #2257 |
 | 6 | `o=$(mktemp) && statusgen --root . --consumers --brief desk-containers/02 --delivery f78ea2440d6fa277f132223b268f757e50410c8f --base f38b92055ec2e2b7a9fc46566da6cbc006127917 > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved. Claim, as first written: it prints `summary: 4 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`, with a `CORROBORATED` line for each follow-up entry (03/04/05/06). `--consumers` judges only briefs that sit inside the diff it reads, and `709c223eff6d` is the commit that authored this brief and its `consumers:` list, so pinning the base to its parent keeps the brief in scope on merged main. The diff only decides scope here: all four entries are `follow-up` routings, which are judged against the CURRENT tree (each target must be a brief listed in its stream README, and must reference this brief back). So the row reads main as it stands: a `consumers:` entry retargeted to a brief that does not exist, or a target dropped from its stream README, is DISPROVED (exit 1), and a target that stops referencing this brief is UNCHECKED, which the summary line no longer matches. The diff runs from that parent to the working tree, uncommitted edits included, so run the row on a clean checkout of merged main. Run without `--base` on merged main, the check reports COULD-NOT-CHECK because the brief is not in the diff. Needs full history: a clone that cannot resolve `709c223eff6d` is COULD-NOT-CHECK. Re-authored per #2257 |
 | 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | exit 0 |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 6 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer.

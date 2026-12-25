@@ -18,7 +18,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 1 of the catch-up proposal: the downloaded checksums.txt has its attestation checked against the release workflow"
@@ -218,6 +218,13 @@ facts:
 | 4 | check:ci +neighbour | `cd tools/desk && go vet ./internal/releaseattest/ ./cmd/upgrade-assay/ ./cmd/deskinstall/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskversion/ ./internal/deskkit/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -E -e '^[\|] 11 [\|]' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0; vet is clean, the neighbouring packages pass in full, and the skill's refusal table has an exit-11 row. Red at base: the table has no 11 row |
 | 5 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && G=$(mktemp) && R=$(mktemp) && trap 'rm -f "$L" "$G" "$R"' 0 && go list -f '{{.ImportPath}}:{{range .Imports}} {{.}}{{end}} ' ./... > "$L" && go doc -all ./internal/releaseattest > "$G" && go doc -all ./internal/releaseattest/internal/root > "$R" && M=github.com/medici-finance/assay/tools/desk/internal/releaseattest && ! grep -F -e " $M/attesttest " "$L" && test "$(grep -c -F -e " $M/internal/root " "$L")" -eq 2 && grep -q -E -e "^$M:.* $M/internal/root " "$L" && grep -q -E -e "^$M/attesttest:.* $M/internal/root " "$L" && ! grep -e '^var ' "$G" && test "$(grep -c -E -e '^func .*[)] (.*[^A-Za-z])?Root' "$G")" -eq 1 && grep -q -x -e 'func Embedded() Root' "$G" && grep -q -e '^type Root struct' "$R" && ! grep -E -e '^func [(][^)]*Root[)]' "$R" && awk '/^type Root struct [{]$/{f=1; next} /^}/{f=0} f && /^[[:space:]]+[^[:space:]\/]/{bad=1} END{exit bad}' "$R"` | exit 0. No non-test file in the module imports `attesttest`. `go list`'s `Imports` excludes `_test.go` files, so test imports do not count. Only `releaseattest` and `attesttest` import `internal/root`. `releaseattest` exports no variables, and its only exported function with a `Root` or `*Root` anywhere in its results is `Embedded()`. The `Root` type has no exported method, exported field or embedded type. So no non-test code can build a root from bytes. Red at base: neither package exists, so the `internal/root` importer count is 0. Mutations: add a non-test reference to `attesttest` in `cmd/upgrade-assay`, and the row must fail. Export `func ParseRoot(b []byte) (Root, error)` from `releaseattest`, and the row must fail; so must `func ParseRoot(b []byte) (int, *Root)`. Give `Root` an exported `UnmarshalJSON`, and the row must fail |
 | 6 | check +flow +dereference | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-69-shared-release-attestation-verifier-for-upgrade-assay-s-fetched-checksums.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/69 --delivery 79a454f9e7c0e1cb60152257f9fbe0062593c42e --base d449e512f35925b1dd134e35e4eee6b1d08a53fd > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e '0 disproved, 1 unchecked' "$o"` | exit 0 — claim, as first written: with `0 disproved, 1 unchecked`. The one unchecked entry is `tools/desk/cmd/deskversion/main.go`, routed out-of-scope: no diff can settle that routing, so the reviewer weighs its stated reason. Red at base: the consumers still read follow-up. Green after delivery: every other consumer is flipped to fixed-here and is in the delivering diff |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 6 (Command+Expect).** It depended on two environment variables; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Threat model and detection
 

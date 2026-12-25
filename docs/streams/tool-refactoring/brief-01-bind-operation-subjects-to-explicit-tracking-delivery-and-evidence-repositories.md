@@ -10,7 +10,7 @@ gate: human
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 id: 7a0c0968-a001-4aab-acea-681909b3034f
 outcome: none
 authored: 2026-11-12 by author-brief session
@@ -121,6 +121,16 @@ The named tests below are implementation deliverables, not tests claimed to exis
 | 2 | `o=$(mktemp) && cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectClassGuard$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOperationSubjectClassGuard ' "$o"` | exit 0; output contains "--- PASS: TestOperationSubjectClassGuard"; class guard and planted wrong-repository caller | check:ci +mutation +neighbour |
 | 3 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestOperationContextAdapterFlow$' -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOperationContextAdapterFlow ' "$o"` | exit 0; output contains "--- PASS: TestOperationContextAdapterFlow"; real observation adapter flow | check:ci +flow |
 | 4 | `o=$(mktemp) && statusgen --root . --consumers --brief tool-refactoring/01 --delivery 7ee2c936c0ca36727de3aaa8c7aef0cc884ccb11 --base 24613d8d998c6cee5482da529ad74f2e25c3c320 > "$o" 2>&1; s=$?; tail -n 12 "$o"; test $s -eq 0 && grep -q -F -e ", 0 disproved," "$o"` | exit 0; no routing claim disproved over the delivered change. Claim, as first written: zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 2 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 3 (Command).** The command exits 0 even when no such test exists; it now requires the named test to report PASS.
+- **Row 4 (Command+Expect).** The check compared against a moving base; it now names the delivered commit and its parent, so it proves this change carried the sites it claims.
 
 ## Definition of Done
 

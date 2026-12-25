@@ -27,7 +27,7 @@ issues: [4200, 4721, 7910, 7578, 6767, 7591, 5429, 5530, 4451, 7994, 7048, 6734]
 regression-of: "#6638 (held-scan rule 7, merged 2026-11-16), the latest of the per-pattern fixes this brief replaces"
 schema: brief-v2
 outcome: none
-version: 1
+version: 2
 authored: 2026-12-14 by the intake desk (class brief answering #8244)
 sources:
   - "#8244 (class decision; the driver ruled proceed on 2026-12-14, with today's reader in force until this brief's replacement is reviewed and merged)"
@@ -176,6 +176,13 @@ Default if no answer: none — blocks until answered
 | 8 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec flipreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-4] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 5, the count taken from muhar's `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the five Task 5 mutants; the positive control is reported on its own line, not in `Totals`); the command itself exits non-zero on a `Totals` count below 5 |
 | 9 | check +dereference | `cd statusgen && go test . -run '^TestFlipCorpusSources$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r9.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusSources \(' "${TMPDIR:-/tmp}/sg49-r9.out"` | exit 0; output contains "--- PASS: TestFlipCorpusSources" — each fixture's `evidence.md` equals the Evidence section of `case.json`'s brief at `case.json`'s commit, read with git (needs full history, so not check:ci) |
 | 10 | check +flow | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/49 --delivery 0ff7235b71923c06f13ec45ca98eebd14cd7675d --base 7c931a651060349f33baab342723744c531a4018` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 10 (Command).** It took the commit from the environment; it now names the delivered commit and its parent.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

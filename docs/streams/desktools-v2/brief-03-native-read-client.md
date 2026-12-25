@@ -47,7 +47,7 @@ consumers:
   - "tools/desk/internal/deskkit: follow-up desktools-v2/03 (this brief; the native read client + its refuse-if-unminted contract — flips to fixed-here when the implementation lands)"
   - "the read verbs named by the inventory as gh-shelling reads: follow-up desktools-v2/03 (this brief; each routed onto the client and its gh reach-around removed in the same change)"
   - "token minting / installation resolution: out-of-scope (forge-neutral/01 owns minting and custody; this brief consumes a minted token per forge.go's existing contract)"
-version: 3
+version: 4
 ---
 
 # Brief 03 — native read-path installation-token client (#1223 pilot)
@@ -157,6 +157,17 @@ proceed on silence).
 | 6 | check | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run '^TestNativeReadBackendCustodyNegative$' -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestNativeReadBackendCustodyNegative ' "$o"` | exit 0 |
 | 7 | check | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run '^TestAmbientDecoyMatrix$' -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestAmbientDecoyMatrix ' "$o"` | exit 0 |
 | 8 | check +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -spec cmd/deskmerge/readcustody-mutations.json > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = 'Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate.')` | exit 0 — baseline GREEN, positive control CAUGHT, `Totals: 2 caught, 0 NOT CAUGHT`: planting an ambient fallback in the read minter (an unminted or empty mint resolves to GH_TOKEN) reddens `TestReadRefusesUnmintedToken`, and minting for GH_REPO instead of the repo being read reddens `TestReadInstallationFromRepo` — the two layers of the read path each proven to catch their own fault (added by the delivering PR for #2025); the command compares muhar's last line itself, because muhar exits 0 when a mutation survives |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 5 (Command+Expect).** It needed a variable set by hand and carried prose after the command; the delivery commit is now named, and it compares that commit with its parent; handing it the parent commit instead makes it fail.
+- **Row 6 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line, and the Expect cell states the exit code because the grader could not read its prose; the test does not exist on the old code.
+- **Row 7 (Command+Expect).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line, and the Expect cell states the exit code because the grader could not read its prose; the test does not exist on the old code.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->

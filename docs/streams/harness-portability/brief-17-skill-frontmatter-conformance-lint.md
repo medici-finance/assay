@@ -27,7 +27,7 @@ exec-tier-why: >-
   (a): rewriting `pr-review-desk`'s and `install`'s descriptions is trigger-text judgement —
   which phrases a harness must still match on after the cut is a design call the facts do
   not pre-specify. The lint half alone would be `any`.
-version: 2
+version: 3
 ---
 
 # Brief 17 — Skill frontmatter conformance lint
@@ -132,6 +132,14 @@ Pre-mortem → detection map:
 | Budget wired as a failure, reddening CI on every adopter bundle over 8000 | row 5 |
 | `--skills-dir` silently passes on an empty directory | review-only — Task 3 states exit 2; the reviewer checks the zero-match branch has a test |
 | Cited Codex limits were misread or moved upstream | row 10 |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 13 (Command).** The old row said to use statusgen built from this repository, but its command ran whichever copy was installed. The new one runs the lint straight from the source in this tree and passes only if it finds no problem.
 
 ## Evidence
 

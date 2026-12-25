@@ -69,7 +69,7 @@ consumers:
   - "`tools/desk/cmd/deskpost/`, `cmd/deskpr/`, `cmd/deskreply/`, `cmd/deskwt/`, `cmd/deskfile/`, `cmd/desktoken/`: fixed-here (the six verbs retrofitted with the help helper; `deskpost`, `deskpr` and `deskreply` additionally with the offline-check hint and, for `deskpr`, one new `--check` flag)."
   - "Every OTHER desk verb: out-of-scope (a verb not retrofitted keeps today's behaviour exactly, so the help retrofit is additive and per-verb; widening it past the six named here is untracked follow-up, not a gap this brief leaves open)."
   - "`statusgen`: out-of-scope (invoked, never changed — the per-root concurrency runs only its READ-only query modes, `--next-up` and `--gate-scores`, against DISTINCT roots; no write mode is ever run concurrently and no flag of its is added)."
-version: 1
+version: 2
 id: 0505fb4e-15b5-4898-8bdc-7e3c2488cc37
 ---
 
@@ -564,6 +564,14 @@ Pre-mortem → detection map:
 | A mutation spec entry is silently disarmed because this diff moved its anchor text | row 11 (baseline GREEN and positive control CAUGHT are both asserted before any mutation runs) |
 | A second worker pool or a second root resolver is written instead of the existing one being reused | review-only — the reuse ladder; the absence of a new pool and the single `resolveRootsOnce` are a diff-shape check |
 | The two gate-score reads are merged across root sets, silently changing `actions`' scope | review-only — the reviewer confirms `execGateScores` still reads `findRepoRoot()` and `gateScoresForRoot` still reads configured roots, and that no call site crosses them |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 19 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
 
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —

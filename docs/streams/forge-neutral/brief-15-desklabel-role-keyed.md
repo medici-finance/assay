@@ -107,7 +107,7 @@ consumers:
     forge call; desklabel is an ADDITIONAL, narrower verb for a role acting on a label outside
     those fixed flows — e.g. clearing a stale `superseded?` after a dispute — not a replacement
     for any of their internal label writes)"
-version: 3
+version: 4
 id: 6f2c9a7e-3b1d-4e5a-9c2f-8a7d5e1b4c93
 ---
 
@@ -326,6 +326,15 @@ Planned test deliverables: `TestDesklabelRefusesUnownedLabel` (planned),
 | 11 | check:ci +dereference | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief forge-neutral/15 --delivery 2d29666225b7146227700367fb659ec899ebbfdc --base bfe06363fd732f31faf19af5fc03eeffdbd929d9 > "$o" && cat "$o" && grep -Fx -- 'summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 3 corroborated, 0 disproved, 3 unchecked. The historical routes for the three external forge files do not match the implementation snapshot; their actual backend routing and the two exclusions still require independent review. |
 | 12 | check | `grep -c 'desklabel' tools/desk/README.md` | prints a value ≥ 1 — the docs-index row (this repo's desk-verbs index) exists |
 | 13 | check +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk run ./cmd/muhar -spec cmd/desklabel/mutations.json -j 2 > "$o" && cat "$o" && grep -F -- 'the ownership check always reports' "$o" && grep -F -- '0 NOT CAUGHT, 0 could-not-mutate.' "$o")` | Exit 0; the checked-in ownership mutant is killed on the production path. The healthy suite passes, the forgery is caught, and every mutation has a decisive result. |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** These safeguards existed before the change; planting a direct launch of the forge command turns the row red.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 8 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
 
 ## Pre-mortem → detection map
 

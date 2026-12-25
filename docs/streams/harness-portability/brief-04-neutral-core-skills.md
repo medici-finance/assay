@@ -25,7 +25,7 @@ exec-tier-why: >-
   guarantee softened while rephrasing, a degradation left implicit — survives every
   structural test; correctness is cross-artifact (vocabulary closure across bodies and
   both binding files).
-version: 1
+version: 2
 id: 657026c6-eb54-49ef-bd9e-0380ed3ac161
 ---
 
@@ -122,6 +122,21 @@ facts:
 | 6 | **Neighbour row** — `(cd tools/plugindrift && GOWORK=off go run . --root ../..); echo $?` | `0` — the pre-existing `skills/*/SKILL.md` coverage stays closed once the new `references/` files sit alongside it in the tree. This does NOT verify references/ coverage itself: plugindrift's coverage glob is `skills/*/SKILL.md` only, so it never scans `plugins/assay/references/`, and its plain (non-`--fail-on-drift`) exit code is already `0` today regardless of drift — confirmed by running it pre-implementation: exit `0` with 5 BEHIND + 1 UNREACHABLE still present. Row 5 (the capability-loop grep) is what actually proves the references/ files exist and are complete |
 | 7 | `o=$(mktemp) && grep -rlE harnesslint .github/workflows > "$o" && test -s "$o"` | exit 0; a workflow runs the lint. Claim, as first written: `0` — the lint has a CI caller; a lint no workflow runs is documentation |
 | 8 | **BLOCKED (needs live Claude session, non-CI)** — regression: one full loop cycle (fanout a trivial brief → review → verify) driven from the rewritten skills in a real Claude Code session | Behaviour matches pre-rewrite: dispatch occurs, isolation held, evidence recorded. This is the flow row for the shared value "the method text"; a non-implementer runs it and pastes the session summary |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 2 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 2a (Command+Expect).** It printed an exit code nobody compared; it now requires the lint to refuse the planted text and name the file and both tokens.
+- **Row 3 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 3a (Command+Expect).** It printed an exit code nobody compared; it now requires the lint to refuse and name the missing capability.
+- **Row 4 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 4a (Command+Expect).** It printed a count nobody compared; it now requires the same search to find the word where it belongs.
+- **Row 5 (Command+Expect).** The old check ended by printing the exit code, so it always passed. The new one fails when any of the five capabilities is missing from either file, and confirms that a made-up name is found in neither, so the search can really miss.
+- **Row 7 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
 
 ## Evidence
 

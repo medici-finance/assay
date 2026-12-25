@@ -24,7 +24,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 decision-trigger: creation
 issues: []
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-10-14 by a worker-desk fan-out session (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "docs/proposals/non-ci-architecture/11-target-architecture.md §Public Assay includes the control plane and cockpit — 'Use one versioned HTTP/JSON contract for UI and remote clients … CLI and MCP are adapters over those capabilities … Keep the existing human-action absences on agent-facing surfaces'"
@@ -134,6 +134,24 @@ Recorded outcome for #2985: option 1 — defer approvals, with the existing term
 | 11 | check | `d=$(mktemp -d) && (cd tools/desk && go build -o "$d/a" ./cmd/cellctl && go build -tags cellopfixture -o "$d/b" ./cmd/cellctl) && { "$d/a" cellop-fixture > "$d/1" 2>&1; test $? -eq 3; } && grep -F 'unknown command "cellop-fixture"' "$d/1" && { "$d/b" cellop-fixture > "$d/2" 2>&1; test -s "$d/2"; } && ! grep -q 'unknown command' "$d/2"` | exit 0 — claim, as first written: 1 — a default build compiles and reports the fixture verb as unknown (a compile failure prints no such line and fails this row) |
 | 12 | check | `statusgen --root . --lint` | exit 0 |
 | 12a | check | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-containers/15 --delivery 6cb553e1a1778c9de1ca22370388fd3a05112718 --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | exit 0 — the `consumers:` routing holds against the branch diff |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The whole package ran but nothing checked that the named tests were in it; each must now print its PASS line.
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 4 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 5 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 6 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 7 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 8 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 8b (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 9 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 10 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 11 (Command+Expect).** Any build ever made would call that verb unknown; the row now also requires the test-only build to know it, so it shows the fixture exists and is kept out of the normal build.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

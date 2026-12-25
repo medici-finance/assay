@@ -46,7 +46,7 @@ gate-why: >-
 decision-trigger: creation
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 outcome: none
 id: 5b7aa5be-b580-4522-a9f1-056b65e8913b
 domain: complicated
@@ -419,6 +419,17 @@ Each was chosen so the row it names is the ONLY thing standing between it and a 
 - **M15** — drop the group/other write-bit test from the parent-directory check. Row 12 case (viii) reddens.
 - **M16** — in `tools/desk/cmd/verifyloop/main.go`, disable the `deskkit.CheckVerbActivation` call (`if false && !deskkit.CheckVerbActivation(os.Stderr)`). Row 13 `no-roster-refuses` reddens (exit 0, want 6): the composer no longer refuses without a roster, and H6's statement that it does is untrue.
 - **M17** — add `if _, err := resolveVerifierPEMPath(""); err != nil { return err }` as the first statement of `runVerdictUnsigned`. Row 13 `roster-only-composes` reddens (exit 6, want 0). This is M1 seen through the built binary and a roster-only `HOME`.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 3 (Expect).** The command was right, but the Expect cell named an output the grader could not read; it now states the exit code, which the named PASS line decides.
+- **Row 9 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
+- **Row 10 (Command+Expect).** It looked the delivery commit up at run time; the commit is now named, so a wrong commit is refused.
+- **Row 13 (Expect).** The command was right, but the Expect cell named an output the grader could not read; it now states the exit code, which the named PASS line decides.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

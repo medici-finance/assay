@@ -50,7 +50,7 @@ consumers:
   - "tools/desk/internal/deskkit/callout.go: follow-up desktools-v2/11 (this brief; an explicit-environment option on Callout — the three existing callers keep today's behaviour)"
   - "tools/desk/README.md and the adopter-facing callout documentation: follow-up desktools-v2/11 (this brief; the stdin contract and an example executable using invented values)"
   - "every deployment's own callout executable and token map: out-of-scope (supplied by the deployment; nothing of the kind is added to this repository)"
-version: 2
+version: 3
 id: be893ed6-782f-4000-9675-c03ddff205b2
 ---
 
@@ -208,6 +208,22 @@ The new callout keys remain validated by the existing roster parser and fail-clo
 | 9 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterRecognisesOutboundCalloutKeys[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestRosterRecognisesOutboundCalloutKeys` — a roster carrying the three keys loads; without the parser change it refuses the whole roster |
 | 10 | `test "$(grep -c -F -e ASSAY_OUTBOUND_CALLOUT tools/desk/README.md)" -ge 3` | exit 0 — claim, as first written: count 3 or more (the three keys are documented) |
 | 11 | `statusgen --consumers --brief desktools-v2/11 --delivery 8284cf0296c8860401b9e6574c7a7aaa328b0ed9 --base b7217d55004a68182290209f1c0f2dc8f35d711f --root .` | exit 0 — claim, as first written: no routing claim in this brief is disproved by the diff |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 3 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 5 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 6 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 7 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 8 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 9 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 10 (Command+Expect).** It printed a count nobody compared; the count must now be at least 3, and it is 0 on the old code.
+- **Row 11 (Command+Expect).** Pinned to the delivery commit and its parent, because otherwise the tool compares with a moving base; handing it the parent commit instead makes it fail.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->

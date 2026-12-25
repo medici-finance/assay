@@ -50,7 +50,7 @@ consumers:
   - "docs/streams/forge-gitlab/inventory.md: fixed-here (rows 33–36)"
   - "tools/desk/cmd/deskpushguard: out-of-scope (its `fetchPR` branch→change lookup can adopt the op this brief adds, but its identity/no-op permit row is a separate follow-up not owned by this brief and is NOT retired here)"
   - "docs/streams/forge-gitlab/brief-05-live-pilot-parity-walk.md: out-of-scope (downstream beneficiary — the live pilot's verbs-only round trip, which pilot-report §2 records running on hand-built curl for want of a verb, needs these three verbs' GitLab backends; the typed in-stream edge that proves the property first is the unblocks on forge-neutral/10)"
-version: 2
+version: 3
 id: 20be4cba-88b9-4210-8715-588b25f983f8
 ---
 
@@ -239,6 +239,23 @@ implementer:
 | 13 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run 'TestOpenChangeForBranchAmbiguousRefuses' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOpenChangeForBranchAmbiguousRefuses[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: two open changes on one source branch → a could-not-check REFUSAL naming the ambiguity, not a silent first-match |
 | 14 | check:ci +dereference | `o=$(mktemp) && git merge-base --is-ancestor b7a82c025cbdefdd3626b605b17ced67ee1119f7 HEAD && statusgen --root . --consumers --brief forge-neutral/13 --delivery b7a82c025cbdefdd3626b605b17ced67ee1119f7 --base dd72e048697cea7cbf7f5e4bb50bf3aed55dbd77 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
 | 15 | check +mutation | `d=$(mktemp -d) && cd tools/desk && f=cmd/deskclose/superseded.go && test "$(grep -c 'if who.role == roleWorker {' $f)" -eq 1 && sed 's/if who.role == roleWorker {/if false \&\& who.role == roleWorker {/' $f > "$d/m.go" && printf '{"Replace":{"%s":"%s"}}' "$PWD/$f" "$d/m.go" > "$d/o.json" && go test ./cmd/deskclose/... -count=1 && { go test -overlay "$d/o.json" ./cmd/deskclose/... -count=1 > "$d/b" 2>&1; test $? -eq 1; } && grep -e '^--- FAIL: ' "$d/b"` | exit 0 — claim, as first written: on the unmutated tree (the run the execution witness makes); exit **1** on the mutant: the deskclose suite fails (a worker token falls through to the reviewer half, collapsing the propose≠confirm two-role separation the re-seat must preserve), exit **0** again after restoring. Proves the close-authority control reddens when broken rather than passing because nothing exercises it. The same `./cmd/deskclose/...` suite exercises the `authority.go` `IsBlessAuthorityIDStrict` id-pin this brief extends (`ListComments` now carries the author's numeric id for it) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** It passes on the old code too; it now also requires the four new operations on the shared interface.
+- **Row 4 (Command+Expect).** It never checked that the new cases ran; it now requires each new golden case on both forges.
+- **Row 5 (Command+Expect).** The limit has fallen further since; the row now checks the delivery commit, which lowered it from 12 to 9.
+- **Row 6 (Command+Expect).** It printed a count, and a count of 0 made the command fail; it now fails when any of the three permits is present.
+- **Row 9 (Command+Expect).** The old check counted comments and messages that only say the flag was retired. The new one looks for the flag's name used as a value in the code, or its old variable, and fails if it finds either. Text that merely mentions the retired flag is allowed.
+- **Row 10 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 11 (Command+Expect).** The test runner exits 0 when no such test exists; the row now requires every named test to report PASS.
+- **Row 12 (Command+Expect).** The test runner exits 0 when no such test exists; the row now requires every named test to report PASS.
+- **Row 13 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 14 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
+- **Row 15 (Command+Expect).** The old check described a fault to plant by hand: letting a worker act as the reviewer. The new one runs the tests on the real code, then plants that fault in a temporary copy and requires a test to fail.
 
 ## Pre-mortem → detection map
 

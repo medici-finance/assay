@@ -36,7 +36,7 @@ consumers:
   - "tools/desk/cmd/repohardenguard/repohardenguard_test.go: follow-up forge-gitlab/12 (this brief — a GitLab fixture block with a `not available — Premium` row and a tier-403 row)"
   - "docs/streams/forge-gitlab/inventory.md (op 38 GitLab column) + edition-matrix.md (a row per kind): follow-up forge-gitlab/12"
   - "docs/adopting-assay-gitlab.md (the GitLab checklist template + the auditor role's minimum project role per kind): follow-up forge-gitlab/12"
-version: 2
+version: 3
 id: 7882834e-dcfc-4116-96aa-b211accb9610
 ---
 
@@ -149,6 +149,15 @@ row on CE; secret push protection is Ultimate and is `not available — Ultimate
 [x] 7. consumers: enumerated; row 3 is the flow row.
 [x] 8. Pre-mortem run; review-only items named.
 ```
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** It never checked that the new cases ran; it now requires every GitLab hardening-read case and the two surface tests to pass.
+- **Row 3 (Command+Expect).** The test runner exits 0 when no such test exists; the row now requires both named tests to pass.
+- **Row 5 (Command+Expect).** It printed a count nobody compared; it now requires the phrase to be present.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

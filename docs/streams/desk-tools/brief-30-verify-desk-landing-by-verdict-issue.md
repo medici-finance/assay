@@ -68,7 +68,7 @@ consumers:
   - "tools/desk/internal/deskkit/ratelimit.go: fixed-here (this brief; Task 6, comment only, cap value unchanged)"
   - "tools/desk/internal/deskkit/width.go: out-of-scope (the verify-desk width arm keeps metering the deskevidence bucket; re-deriving it onto the verdict-issue bucket is deferred to an unauthored brief, and the declared max of 6 binds under either meter)"
   - "tools/desk/cmd/verifyloop/verdictrun.go: out-of-scope (wiring the signed-issue FILING into a public tool is a separate unauthored brief; this brief changes doctrine only and names the filing step as a project-bound capability)"
-version: 2
+version: 3
 id: 4fd2d0b1-082c-4516-a093-92e587ce2e72
 ---
 
@@ -396,6 +396,15 @@ only once the Task lands. Rows 8, 9 and 14 pass today and must still pass. Run e
 | 12 | check | `! grep -q -e '[:] follow-up desk-tools/30' docs/streams/desk-tools/brief-30-verify-desk-landing-by-verdict-issue.md && cd statusgen && go build -o "${TMPDIR:-/tmp}/dt30-sg" . && "${TMPDIR:-/tmp}/dt30-sg" --root .. --consumers --delivery d62a986ac82702e86efd7ed30038f4b4e4f7be85 --base 1d5ed867e4b6256a8531e36f5c3a9ffc9ff31f15 --brief desk-tools/30 > "${TMPDIR:-/tmp}/dt30-cons.txt" 2>&1 && grep -q -F 'summary: 7 corroborated, 0 disproved, 2 unchecked' "${TMPDIR:-/tmp}/dt30-cons.txt" && echo ok` | exit 0 — claim, as first written: prints `ok`: no consumer entry still routes to this brief as a follow-up (Task 8; the bracket keeps the pattern from matching this row's own text), and all seven `fixed-here` entries are corroborated by paths in the implementation diff. Run it on the implementation branch (default base `origin/main`). After merge, run it from the delivering change's head with `--base` set to that change's parent, as the instrument's COULD-NOT-CHECK message says. The two `out-of-scope` entries (`width.go`, `verdictrun.go`) report UNCHECKED by design: the reviewer confirms neither file changed and both stated reasons still hold. FAILS today: seven entries still route as follow-ups. |
 | 13 | check | `awk '/^## /{f=/^## Cluster rows/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-cluster.txt" && awk '/^## /{f=/^## Irreversible briefs/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-irrev.txt" && awk '/^## /{f=/^## Landing/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-landing.txt" && grep -q 'residual route' "${TMPDIR:-/tmp}/dt30-cluster.txt" && grep -q 'residual route' "${TMPDIR:-/tmp}/dt30-irrev.txt" && grep -q 'not PASS' "${TMPDIR:-/tmp}/dt30-landing.txt" && ! grep -q 'Because this desk lands status straight to main' plugins/assay/skills/verify-desk/SKILL.md && echo ok` | prints `ok`: non-PASS Evidence has a named route. §Landing says Evidence that is not PASS stays out of the verdict (the phrase 'not PASS' on one line), and §Irreversible briefs and §Cluster rows both send their non-lane Evidence by the residual route. FAILS today: 'residual route' appears 0 times in the file and :644 still says the desk lands status straight to main. |
 | 14 | check +neighbour | `cd tools/skillslint && go run . --root ../.. > "${TMPDIR:-/tmp}/dt30-sl.txt" 2>&1 && grep -q 'GUARDRAILS: PASS' "${TMPDIR:-/tmp}/dt30-sl.txt" && echo ok` | exit 0 — claim, as first written: prints `ok`: skillslint exits 0 and every shared-guardrail copy byte-matches `.claude/guardrails/GUARDRAILS.md`, so the five copies came from the edited source by `make guardrail-sync` and none was hand-edited. Passes today and must still pass; editing the copies without the source (or the source without the sync) makes it exit 1. |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 11 (Command+Expect).** The old check looked for a changelog fragment file, which is removed at each release when its text moves into CHANGELOG.md. The new one looks for the entry in CHANGELOG.md and still requires the whole-board lint to pass.
+- **Row 12 (Command+Expect).** Pinned to the delivery commit and its parent, because otherwise the tool compares with a moving base; handing it the parent commit instead makes it fail.
+- **Row 14 (Expect).** The command was right, but the Expect cell named the exit code only in prose; it now states it, and changing the guardrail source without the copies turns it red.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

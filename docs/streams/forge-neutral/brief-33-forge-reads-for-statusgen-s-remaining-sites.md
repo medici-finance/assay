@@ -17,7 +17,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 outcome: none
 id: 51454ffd-9b06-442d-ae92-42909529649d
 authored: 2026-10-06 by forge-neutral authoring session (the #2025 routing)
@@ -534,6 +534,24 @@ Test names are this brief's planned deliverables:
 | 30 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskread/ -run '^TestDeskreadCommentsChangeTarget$' -count=1 -v > "${TMPDIR:-/tmp}/b33-r30.out" 2>&1 && grep -F -e '--- PASS: TestDeskreadCommentsChangeTarget' "${TMPDIR:-/tmp}/b33-r30.out"` | exit 0 unmutated. Exit **1** on each mutant (no `--- PASS:` line), with the test naming the change-target case. Mutation: in `deskread`'s `comments` case, pass `TargetIssue` whatever the flag; separately, retry a seam refusal under `--change` as a `TargetIssue` read; run the command after each, then restore the file and re-run |
 
 **Row 20 (withdrawn).** The slot is left empty so that rows 21–30 keep the numbers the mutations and the pre-mortem map cite. It was a GitLab live row, could-not-check by design: this repository has no CI-reachable GitLab project, and a row with no command can never be witnessed, so it kept `--check-verified` from passing. It is a note, not a check. Rows 2, 5–10 and 21–29 pin the GitLab mapping against recorded fixtures; a live read is the GitLab conformance work's job, not this brief's.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The tests pass on the old code too; it now requires each new golden case on both forges.
+- **Row 3 (Command+Expect).** The old check passed on the code from before the change too. The new one runs the same three tests, requires each to report a pass, and also requires the four new read operations to be on the shared interface.
+- **Row 4 (Command+Expect).** It passes on the old code too; it now also requires the four new reads in the pinned list.
+- **Row 13 (Command+Expect).** The old command cell mixed the test command with written instructions to damage the code and run it again, so it could not be run as it stood. The new one runs the test, which checks that a cut-off commit list is marked incomplete. The faults to plant are described in the expected result. I planted each of them, and every one was caught.
+- **Row 14 (Command+Expect).** The old command cell mixed the test command with written instructions to damage the code and run it again, so it could not be run as it stood. The new one runs the test, which checks that the merge commit stays empty until a change is merged. The faults to plant are described in the expected result. I planted each of them, and every one was caught.
+- **Row 15 (Command+Expect).** It printed a count nobody compared; it now requires all four rows.
+- **Row 16 (Command+Expect).** It printed a number nobody compared; the ratchet test now fails if the limit is raised.
+- **Row 19 (Command+Expect).** Its clone could not be made across disks; it now shares the store, and requires the exact totals the brief records: 12 confirmed, none disproved, 2 left to a reviewer.
+- **Row 24 (Command+Expect).** The old command cell mixed the test command with written instructions to damage the code and run it again, so it could not be run as it stood. The new one runs the test, which checks that who closed an issue stays empty unless the issue is closed. The faults to plant are described in the expected result. I planted each of them, and every one was caught.
+- **Row 25 (Command+Expect).** The old command cell mixed the test command with written instructions to damage the code and run it again, so it could not be run as it stood. The new one runs the test, which checks that fork details stay empty when they cannot be read. The faults to plant are described in the expected result. I planted each of them, and every one was caught.
+- **Row 28 (Command+Expect).** The old command cell mixed the test command with written instructions to damage the code and run it again, so it could not be run as it stood. The new one runs the two tests, which check that a missing comment time stays empty and a missing merge state is marked incomplete. The faults to plant are described in the expected result. I planted each of them, and every one was caught.
+- **Row 30 (Command+Expect).** The old command cell mixed the test command with written instructions to damage the code and run it again, so it could not be run as it stood. The new one runs the test, which checks that comments are read from the change when one is asked for. The faults to plant are described in the expected result. I planted each of them, and every one was caught.
 
 ## Named mutations
 

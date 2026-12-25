@@ -16,7 +16,7 @@ design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
   - docs/streams/verifyrun-services/README.md (stream spec)
@@ -131,6 +131,13 @@ Pre-mortem (threat model):
 
 The first release built after merge shows the real probe output in its build log; the
 verifier records that run's URL and image digest beside row 5.
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 7 (Command).** The old check re-ran the board lint on the PostgreSQL runner image work, but the lint refuses to start without a list of trusted people, which the check did not supply. The new one supplies a placeholder list, so no real list is used, and the lint must still report no new problems and no new notices.
 
 ## Evidence
 

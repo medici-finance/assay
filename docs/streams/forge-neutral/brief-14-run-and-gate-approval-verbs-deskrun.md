@@ -53,7 +53,7 @@ consumers:
   - "tools/desk/internal/forgeban/allowlist.go: out-of-scope (this brief retires no permit row — deskrun is a NEW verb with no prior `gh workflow run` call site to retire; it exists today only as a human-run command, never a tracked forgeban row)"
   - "docs/streams/forge-gitlab/inventory.md: follow-up forge-neutral/14 (rows 38-40)"
   - "tools/desk/README.md: follow-up forge-neutral/14 (deskrun's row in the Tool reference table)"
-version: 1
+version: 2
 id: a91ce800-824a-4f84-9604-094f5d3674fa
 ---
 
@@ -283,6 +283,23 @@ deliverables, created by the implementer:
 | 12 | check:ci +mutation | `d=$(mktemp -d) && cd tools/desk && f=internal/deskkit/runcredential.go && test "$(grep -c 'if cred.Human != "" {' $f)" -eq 1 && sed 's/if cred.Human != "" {/if false \&\& cred.Human != "" {/' $f > "$d/m.go" && printf '{"Replace":{"%s":"%s"}}' "$PWD/$f" "$d/m.go" > "$d/o.json" && go test ./cmd/deskrun/... -count=1 && { go test -overlay "$d/o.json" ./cmd/deskrun/... -count=1 > "$d/b" 2>&1; test $? -eq 1; } && grep -e '^--- FAIL: TestDeskrunRefusesOnHumanBoundCredential ' "$d/b"` | exit 0 — claim, as first written: on the unmutated tree (the run the execution witness makes); exit **1** on the mutant: `TestDeskrunRefusesOnHumanBoundCredential` reddens (a human-bound repo would now dispatch through whatever `release-runner` binding exists, or attempt an ambient mint) — exit **0** again after restoring. Proves the refusal is a live control, not a check nothing exercises |
 | 13 | check:ci +dereference | `o=$(mktemp) && git merge-base --is-ancestor e6b8dee7f85e3bf1bdf3035b0f20a6a411698d3a HEAD && statusgen --root . --consumers --brief forge-neutral/14 --delivery e6b8dee7f85e3bf1bdf3035b0f20a6a411698d3a --base e7dd4177e7f5148df5b1f347dcd03a091c3b3efa > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
 | 14 | check | GitLab dry-run row | **could-not-check-by-design**: this repo carries no `.gitlab-ci.yml` and no CI-reachable GitLab project (freshness fact above; `gitlab-ci-half.md` templates a pipeline for ADOPTERS, it is not a fixture this repo's own CI can run against) — there is no CI-reachable GitLab fixture to dry-run `RunWorkflow`/`ApproveGate` against from inside this repo's test suite. Rows 4-9 cover the GitLab mapping against recorded fixtures; a live dry run is deferred to whichever brief next extends the GitLab live pilot (`docs/streams/forge-gitlab/pilot-report.md`) to cover run/gate operations, and is named here rather than silently skipped |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** It passes on the old code too; it now also requires the three new operations on the shared interface.
+- **Row 4 (Command+Expect).** It never checked that the new cases ran; it now requires each new golden case on both forges.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** The test runner exits 0 when no such test exists; the row now requires every named test to report PASS.
+- **Row 8 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 9 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 10 (Command+Expect).** The key was registered after the change, so an older tree says nothing; removing the key from the known list turns the row red.
+- **Row 11 (Command+Expect).** It printed a count nobody compared; it now requires the tool in the index.
+- **Row 12 (Command+Expect).** The old check described a fault to plant by hand: ignoring that a credential belongs to a person. The new one runs the tests on the real code, then plants that fault in a temporary copy and requires the named test to fail.
+- **Row 13 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Pre-mortem → detection map
 

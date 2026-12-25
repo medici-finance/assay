@@ -16,7 +16,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 outcome: none
 schema: brief-v2
-version: 1
+version: 2
 id: 9c6ecc61-2d17-4953-9617-81aa1d448343
 authored: "2026-11-12 by a strong-tier authoring session (read-only review)"
 exec-tier: strong
@@ -98,6 +98,13 @@ Rows 1 and 2 name tests this brief delivers. Row 5 is the live half of the strea
 | 7 | check:ci +neighbour | tree | `(k=$(tr '\n' ' ' < plugins/assay/skills/intake-desk/SKILL.md) && r=$(tr '\n' ' ' < plugins/assay/references/intake-handoff.md) && for p in 'scrub its free-text' 'not an assignment authority' 'Do not promote raw placeholders'; do case "$k" in *"$p"*) ;; *) echo "skill lost: $p"; exit 1;; esac; done && for p in 'scrub its free-text' 'spec/intake-handoff-v1.md'; do case "$r" in *"$p"*) ;; *) echo "reference lacks: $p"; exit 1;; esac; done)` | exit 0 and no output; the shortened skill still carries the scrub instruction and both guard sentences, and the reference states the scrub requirement and cites the spec. Fails when any is absent |
 
 Failure modes mapped: a wrong-but-plausible example in the procedure → row 1; the example reader silently matching nothing → row 2 and row 1's no-example failure; the skill growing or losing its pointer → row 3; a stale generated copy → row 4; the writer and the board disagreeing on a real installation → row 5; the scrub instruction or a guard sentence lost when the passage is shortened, or the reference's publication step written without it → row 7. Whether the procedure reads clearly to a session is review-only.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 6 (Command).** The check compared against a moving base; it now names the delivered commit and its parent, so it proves this change carried the sites it claims.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

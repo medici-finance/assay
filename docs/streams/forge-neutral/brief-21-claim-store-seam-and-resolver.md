@@ -45,7 +45,7 @@ consumers:
   - "claim readers outside the claim tool: follow-up forge-neutral/22"
   - "removal of the forge store and of the unset-key resolution: follow-up forge-neutral/32"
   - "tools/dispatch-claim.sh in consumer repositories: out-of-scope (the legacy script speaks the forge store only, is reached solely when the Go claim tool is absent, and leaves with that store)"
-version: 2
+version: 3
 id: f354fb2d-860e-474d-8a44-fbebeb942739
 ---
 
@@ -199,6 +199,21 @@ Default if no answer: none — blocks until answered.
 | 11 | check:ci | `cd tools/desk && out=$(go test ./internal/deskkit/ -run '^(TestResolveClaimStoreNeverFallsBack\|TestClaimSingleHostNoEffect\|TestLegacyNoticeSaysSetNow)$' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf '%s\n' "$out" \| grep -c -e '^--- PASS: TestResolveClaimStoreNeverFallsBack (' -e '^--- PASS: TestClaimSingleHostNoEffect (' -e '^--- PASS: TestLegacyNoticeSaysSetNow ('); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 3 ]` | exit 0; prints `rc=0 pass=3` — unshipped → legacy + NOTICE with provenance; `ASSAY_CLAIM_SINGLE_HOST=yes` changes nothing while unset/unshipped; the unset-key NOTICE says set now, takes effect on upgrade (version 2) |
 | 12 | check:ci +flow | `cd tools/desk && out=$(go test ./cmd/deskdispatch/ -run '^TestDispatchUnshippedFallback$' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf '%s\n' "$out" \| grep -c '^--- PASS: TestDispatchUnshippedFallback ('); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]` | exit 0; prints `rc=0 pass=1` — `deskdispatch` with `ASSAY_CLAIM_STORE=file` (and `service`) no longer exits 6: the claim is taken through the legacy claim tool, one credential is minted, the step line names `forge-ref (legacy)`, and the unshipped NOTICE is printed (version 2) |
 | 13 | check:ci +neighbour | `cd tools/desk && out=$(go test ./cmd/deskclaim-ref/ -run '^TestClaimToolUnshippedFallback$' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf '%s\n' "$out" \| grep -c '^--- PASS: TestClaimToolUnshippedFallback ('); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]` | exit 0; prints `rc=0 pass=1` — the claim tool with an unshipped store acquires on the forge store and prints the NOTICE naming the configured store last (version 2) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** It printed a count nobody compared; it now requires the approved status.
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 4 (Command+Expect).** The old check named a stored fault to plant but gave no command. The new one runs the test on the real code, then builds a version with that stored fault without touching the source, and requires both cases about an unmet precondition to fail.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** The old check would also have passed if the package had held almost no tests. The new one runs the whole suite, with nothing skipped, and requires it to succeed with at least 20 passing tests. One newer case needs a recent version of git, so the row fails on a machine with an older one.
+- **Row 9 (Command+Expect).** The old check printed help text and left the comparison to a reader. The new one takes the setting names and the full notice line from the README, and requires each of them, and both valid values, to appear in the tool's own help output.
+- **Row 10 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

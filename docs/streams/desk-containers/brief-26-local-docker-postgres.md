@@ -33,7 +33,7 @@ gate-why: >-
   does not close it.
 issues: []
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-10-14 by the-desk (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Driver request 2026-10-13: a local Docker PostgreSQL for one host running several cells — pinned version, compose service, persistent volume, one database and restricted role per cell, runtime credentials, health check, backup and restore, and cellctl wiring so a cell finds its DSN"
@@ -139,6 +139,13 @@ facts:
 | 11 | check | `statusgen --root . --lint` | exit 0 |
 | 11a | check | `o=$(mktemp) && statusgen --root . --consumers --brief desk-containers/26 --delivery bfcfe9a6f0f56673b7590ee2577775a480be0b2d --base 045546c4d0cf02f67e0bb63ea88c2b4f47ea12e8 > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved |
 | 12 | gate:model +flow | `bash tools/cellctl/tests/postgres-verify.sh 12` — run on a scratch cell named example-cell, after provisioning it on a throwaway compose project named assay-postgres-scratch (never the operator's) and setting both keys with cellctl set; then, from a shell carrying the composed variables, run psql against the DSN with `select current_user` | the dry-run prints `[dry-run] env` lines for `ASSAY_CELL_DB_DSN` and `PGPASSFILE`, neither containing a password. psql prints `cell_example_cell` without prompting for a password. Record the transcript. No docker or no scratch cell → could-not-check. |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 11a (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

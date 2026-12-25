@@ -36,7 +36,7 @@ why: >-
   follow. This brief publishes the grammar, adds a validator, generalises the reader off its one
   hardcoded consumer, and stamps desk-tools binaries with their release tag so a running binary
   can report which `desk-tools/vX.Y.Z` it is.
-version: 1
+version: 2
 id: cc19398b-3c5a-40c2-b66c-8a2cfdc3f85d
 ---
 
@@ -177,6 +177,13 @@ extended. The row asserts `pass` ≥ 14, so a filter that matched no test cannot
 **On `deskpins`**: the chosen name for the Task 4 validator (`tools/desk/cmd/deskpins`). Rows 3,
 3a and 4 build it outside the tree for each run. An implementer may pick a different name or a
 `deskboard --check-pins` mode but must then update rows 3, 3a and 4 in the same commit.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 9 (Command+Expect).** It passed even with the folder missing, and the hardcoded name never stood in this repository; it is now a guard that the reader takes its folder from the configured list, and a planted hardcoded name turns it red.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —

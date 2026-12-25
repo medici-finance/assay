@@ -16,7 +16,7 @@ design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
   - docs/streams/verifyrun-services/README.md (stream spec)
@@ -154,6 +154,13 @@ Pre-mortem (threat model):
   risk (design page, "Same-run readers"): same reach as today's same-uid concession.
 
 The implementation must create the exact named tests. An empty go-test match is not a PASS.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 12 (Command).** The old check re-ran the board lint on the disposable PostgreSQL work, but the lint refuses to start without a list of trusted people, which the check did not supply. The new one supplies a placeholder list, so no real list is used, and the lint must still report no new problems and no new notices.
 
 ## Evidence
 

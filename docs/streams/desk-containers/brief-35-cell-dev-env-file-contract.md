@@ -31,7 +31,7 @@ design: DR-desk-containers-35
 delivery:
   - {in: "assay#7093", covers: partial, note: "the settled part only: the declared-names Env form and its deny-by-default lint, the section 4.5 file contract with the surface rule left open, and the CELL_DEV_ENV_FILE key documented as reserved; the surface option, DR-desk-containers-35 and Verify row 7 remain owed on the decision issue"}
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-11-16 by assay-worker-app (issue #6615)
 sources:
   - "Issue #6615: cell dev environment, one dev-env file per cell, admitted to Verify rows by declared name."
@@ -348,6 +348,13 @@ Named tests must execute; zero matches or a skip fails independent verification.
 | 11 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^toolconfig$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/toolconfig ' "$o")` | Named PASS; declaring `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is a PROBLEM naming the tool-configuration class. |
 | 12 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^socket$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/socket ' "$o")` | Named PASS; declaring `SSH_AUTH_SOCK` is a PROBLEM naming the agent-socket class. |
 | 13 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^assay$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/assay ' "$o")` | Named PASS; declaring an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is a PROBLEM naming the Assay class; a name outside every class and outside `DEVENV_` is still a PROBLEM (deny by default). |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 6 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Threat model / pre-mortem
 

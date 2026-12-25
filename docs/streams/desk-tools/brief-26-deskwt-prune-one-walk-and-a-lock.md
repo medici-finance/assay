@@ -75,7 +75,7 @@ consumers:
   - "`gitcore.RefsContaining` / `contains.go`'s `reachIndex`: out-of-scope (read as the PRECEDENT, reused as a pattern, not called. It answers the dual question — which tips contain one commit — and its index is built for a fan-out this sweep does not have; wiring prune through it would build a parent→children adjacency over the whole ref set to answer N single-membership questions)."
   - "The `deskboot` worktree-prune step and the `--interval` supervisor: out-of-scope as POLICY (whether a boot step should sweep at all, versus leaving it to the supervisor, is a house guardrail decision recorded on the adopter side and not settled here). Both are affected MECHANICALLY by the singleton and neither is edited: the supervisor takes the lock per TICK rather than for its lifetime, precisely so it cannot lock out a manual sweep — Verify row 12."
   - "`deskkit.TryLockExclusive` / `UnlockFile` / `ErrLockBusy`: out-of-scope (consumed exactly as they are; no new locking primitive is written and neither platform arm is touched)."
-version: 4
+version: 5
 id: 77c06d5e-1772-433f-ad39-327f9603c466
 ---
 
@@ -478,6 +478,30 @@ Pre-mortem → detection map:
 | The fabricated synthetic worktrees are not faithful, so the measurement measures nothing | row 13 (the fixture asserts `git worktree list --porcelain` reports exactly N before it measures) |
 | A measurement row is run against a real checkout and removes somebody's work | Ground rules (synthetic, `t.TempDir()`-owned fixtures only) — a diff-shape check at review |
 | The per-candidate cost regresses later with no number to compare against | row 16 |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 2 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 3 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 4 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 5 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires a pass from both groups.
+- **Row 6 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 7 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 8 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 9 (Command+Expect).** The package moved from tools/desk/internal/gitcore to the gitcore module (fa97b9dea, #4751); the row runs the same tests there and requires a pass from each, and ignoring the shared cache turns it red.
+- **Row 10 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 12 (Command+Expect).** Since 50ddd78c2 the desk tools refuse to trust file ownership inside a user namespace, on purpose, so these tests pass only when the row runs outside one. The row now requires the named PASS lines.
+- **Row 13 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 14 (Command+Expect).** Go test exits 0 when no test matches, so the row now requires the named PASS line at both sizes.
+- **Row 15 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 16b (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 17 (Command).** Whole-package run for the separate heavy lane; the second package moved to the gitcore module (fa97b9dea, #4751), so its path is updated.
+- **Row 18 (Command).** The second path had moved to the gitcore module and the missing directory was silently ignored; a missing path now fails, and one badly formatted line turns it red.
+- **Row 19 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
 
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —

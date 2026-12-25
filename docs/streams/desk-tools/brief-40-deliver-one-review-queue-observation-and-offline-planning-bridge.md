@@ -13,7 +13,7 @@ ruling: "https://github.com/medici-finance/assay/issues/4522#issuecomment-692369
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 issues: []
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-10-17 by statusgen newbrief
 sources:
   - "Planning amendment 2026-10-23; source checked on App-fetched main 9c4307a19a190964db084104ecc1f7bd62cba433; candidate-plus-priority parity and GH-call audit"
@@ -133,6 +133,13 @@ is asserted. Each test covers production flow plus the stated wrong-but-plausibl
 | 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestQueuePartialAndDepth$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestQueuePartialAndDepth ' "$o")` | exit 0; named PASS. Partial/denied/overflow/stale/schema faults refuse complete or idle claims; report depth equals same uncapped population. Legacy actions/prs/plan stdout and exit contracts remain qualified. |
 | 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/40 --delivery c243d2d116fcbb2d3add310c18dd863013eee31f --base 3e24567bbc4e1c53c508e4f74d8ad04d3364d494` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
 | 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPlanNoFetch$' ./internal/reviewtest/ > "$o" && grep -F -- '--- PASS: TestReviewPlanNoFetch ' "$o")` | exit 0; named PASS. after one real fake-provider collection, repeat pure selection for slot completion and a policy-only reorder with zero additional GH attempts. Source/access/expiry invalidation requests bounded refresh or holds; a hidden actions/prs reread and stale-as-idle mutation each fail. |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 4 (Command).** The test was searched for across the whole module; it now runs in the package that holds it, but still needs longer than the three-minute limit, so it is left for the separate heavy run.
 
 ## Pre-mortem and detection
 

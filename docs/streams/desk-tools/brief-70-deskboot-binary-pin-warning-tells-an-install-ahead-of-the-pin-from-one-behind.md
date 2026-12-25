@@ -22,7 +22,7 @@ decision-issue: 9611
 ruling: "https://github.com/medici-finance/assay/issues/9611#issuecomment-7973159606"
 design: DR-desk-tools-70
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 2 of the catch-up proposal: a direction-aware boot warning"
@@ -94,6 +94,13 @@ facts:
 | 2 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/deskboot/ -run '^TestBinaryPinWarnDirection$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestBinaryPinWarnDirection ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; with `deskkit.ReleaseTag` set above the pin, stderr has `ahead of this repo's pin`, names the re-pin command and does not contain `install the pinned release`. Below the pin it has `lag the pin`. At the pin it prints no WARN. With a malformed own tag it prints the neutral line. Red at base: the test does not exist. Mutation: swap the ahead and behind branches, and the test must fail |
 | 3 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/deskboot/ ./internal/deskkit/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/deskboot/ -count=1 -v -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && grep -F -e '--- PASS: TestDeskbootHotfixReaders ' "$L" && grep -F -e '--- PASS: TestBinaryPinWarnDirection ' "$L" && git diff --quiet "${DELIVERY_BASE:-origin/main}" "${DELIVERY_HEAD:-HEAD}" -- internal/deskkit/testdata/hotfix-readers.json` | exit 0; deskboot passes in full, `TestDeskbootHotfixReaders` and the new direction test included, and this brief's delivery leaves the shared matrix untouched. The diff spans this brief's delivery only (`DELIVERY_BASE` to `DELIVERY_HEAD`), so a later brief that adds its own reader, such as desk-tools/71, does not turn the row red. Red at base: the direction test does not exist |
 | 4 | check +flow +dereference | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/70 --delivery 73e10c79a92673954d7ad686e9b32180bc1ca6cf --base de77bdcbc35eca3c7b9f40bfd04cf55ca85cdf7b > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e '0 disproved, 1 unchecked' "$o"` | exit 0 — claim, as first written: the summary reads `0 disproved, 1 unchecked`. The one unchecked entry is the `out-of-scope` consumer, which the tool leaves to the reviewer. Red at base: the consumers still read follow-up |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 4 (Command+Expect).** It depended on two environment variables; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

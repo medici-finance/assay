@@ -15,7 +15,7 @@ gate-why: "Review the demonstrated separation between operator profile initializ
 decision-trigger: spec
 issues: []
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-11-04 by statusgen newbrief
 outcome: none
 design: DR-forge-library
@@ -164,6 +164,18 @@ All named tests below are prospective deliverables and require the explicit owne
 | 8 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowRefreshProvisionCI$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestWorkflowRefreshProvisionCI ' "$o")` | Named PASS; actual dedicated workflow triggers cover every dependency read, use the admitted Docker-capable runner, require nonempty DSN and exact provisioned-join PASS. Ordinary missing-DSN skips cannot qualify this row. |
 | 9 | check | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)` | Exit 0 on the actual disposable container; all foundation/Store/Gate/provisioning and owned-role cleanup checks pass without skipped integration credit. |
 | 10 | check +dereference | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/55 --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f` | Before merge, actual delivery edits corroborate consumers and identify unchecked uses. Before post-merge verification, use independently established immutable delivery/base bounds. Source/role configuration, authorization, deployment and parent acceptance remain distinct. Any forge lookup uses the verifier's explicitly checked managed identity. |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 2 (Command+Expect).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 3 (Command+Expect).** The old check needed a PostgreSQL database supplied from outside and could not start without one. The new one starts its own throwaway server, runs the same named test and requires it to pass. It needs PostgreSQL 17 or later, because the test uses a permission that older versions do not have.
+- **Row 4 (Command+Expect).** The old check needed a PostgreSQL database supplied from outside and could not start without one. The new one starts its own throwaway server, runs the same named test and requires it to pass. It needs PostgreSQL 17 or later, because the test uses a permission that older versions do not have.
+- **Row 5 (Command+Expect).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 6 (Command+Expect).** The old check needed a PostgreSQL database supplied from outside and could not start without one. The new one starts its own throwaway server, runs the same named test and requires it to pass. It needs PostgreSQL 17 or later, because the test uses a permission that older versions do not have.
 
 ## Evidence
 <!-- A NON-implementer supplies independent evidence; no prospective row is passed by authoring. -->

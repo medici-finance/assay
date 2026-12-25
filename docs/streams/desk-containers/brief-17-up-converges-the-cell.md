@@ -17,7 +17,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-10-14 by a worker-desk fan-out session (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "docs/proposals/non-ci-architecture/21-cell-operator-surface.md (added by this PR) — classifies this verb as an interim bridge and names its target owner"
@@ -89,6 +89,14 @@ facts:
 | 6a | check | `statusgen --root . --consumers --brief desk-containers/17 --delivery ea4d3339cc4b187bdce86cb7cf73d49e6b94d883 --base 40523f81d6a0eed23eede1aa1175064e7fa2459c > "${TMPDIR:-/tmp}/b17-r6a.out" 2>&1 && grep -F -x -e 'summary: 2 corroborated, 0 disproved, 4 unchecked, 0 brief(s) claiming nothing' "${TMPDIR:-/tmp}/b17-r6a.out"` | exit 0 — no `consumers:` route is disproved against the delivery diff. The four unchecked routes remain review obligations: the two out-of-scope routes, and the shell-oracle and non-help-golden self-routes, whose files the delivery does not touch (rows 4 and 5 check the golden and parity) |
 | 6b | check | `go -C tools/desk test ./cmd/cellctl/ -run '^TestUpPlanApply$' -count=1 -v -timeout 300s > "${TMPDIR:-/tmp}/b17-r6b.out" 2>&1 && grep -F -e '--- PASS: TestUpPlanApply' "${TMPDIR:-/tmp}/b17-r6b.out"` | `--- PASS` — `up --apply <id>` on a plan whose stale role came alive between plan and apply refuses with `plan-stale`, naming the role; `--json` output validates against the brief-15 schema |
 | 7 | gate:model +flow +dereference | Hand-run on a TTY (the witness does not execute this row), in an `env -i` shell whose `HOME`, `CELLS_ROOT` and `TMUX_TMPDIR` are fresh scratch directories under a short temporary path (the tmux socket path has a length limit), so tmux runs a private server and no operator config, roster or cockpit is reached: create a disposable five-role house cell named `dc17` there, with an empty roster, stub harnesses and a local bare clone of this tree as its origin; run `cellctl up dc17 --cockpit tmux --no-attach`; kill the verify-desk lease holder (the pid recorded in the cell's `run/cadence/verify-desk/owner.lock`) and its harness child with SIGKILL; run `cellctl up dc17 --plan`; run `cellctl up dc17 --cockpit tmux --apply` with the plan id that run printed and type the plan's confirm code; then stop the cell with `cellctl down dc17` and delete the three scratch directories | the first `up` run's table has five rows, none `failed`, exit 0; the `--apply` run's table shows four `already-up` rows and one `reconciled+up` row (verify-desk), exit 0. Record both tables. |
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 6 (Command).** As written it also passed when the board scan refused to run. It now requires a real scan with no problem about this brief; damaging the brief turns it red.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

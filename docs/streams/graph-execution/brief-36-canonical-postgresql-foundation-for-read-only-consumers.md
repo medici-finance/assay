@@ -16,7 +16,7 @@ design: DR-graph-exec-36
 ruling: "https://github.com/medici-finance/assay/issues/5405#issuecomment-6621165749"
 issues: []
 schema: brief-v2
-version: 5
+version: 6
 outcome: none
 id: d632866d-1170-4aff-bb14-2344b2f786c1
 authored: 2026-11-03 by statusgen newbrief
@@ -136,6 +136,18 @@ Callers supply explicit PostgreSQL configuration and context; they receive a com
 | 11 | check +flow | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `w=$(mktemp -d) && printf fixture_only > "$w/pw" && initdb -D "$w/d" -U fixture_admin --pwfile="$w/pw" -A scram-sha-256 -E UTF8 --locale=C > "$w/i" 2>&1 && p=$((20000+RANDOM%20000)) && pg_ctl -w -D "$w/d" -l "$w/l" -o "-h 127.0.0.1 -p $p -k $w" start > /dev/null && trap 'pg_ctl -w -m immediate -D "$w/d" stop > /dev/null' EXIT && export ASSAY_TEST_POSTGRES_DSN="postgresql://fixture_admin:fixture_only@127.0.0.1:$p/postgres?sslmode=disable" && (cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationDirectivePolicy$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationDirectivePolicy " "$o")` | exit 0; the named test reports PASS against a fresh local database. Claim, as first written: named PASS. No-space, repeated-dash and case-insensitive transaction-disabling, environment-substitution, Down, duplicate-Up and unknown annotations refuse before connection. A normalized allowed forward migration executes through Goose on the disposable PostgreSQL fixture. |
 
 The real PostgreSQL rows are explicitly environment-bound (`check`), so the independent verifier uses the selected disposable-container profile rather than an isolated namespace that cannot reach its fixture. The dedicated CI job still runs them with its own disposable service. No original /19 Class/Command is changed.
+
+## Acceptance amendment — 2026-12-25 (version 6)
+
+Version 6 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 2 (Command).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 3 (Command).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 4 (Command).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 6 (Command).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
+- **Row 11 (Command+Expect).** It needs a throwaway PostgreSQL database and none was provided; the row now starts one, runs the same command and stops it.
 
 ## Pre-mortem and detection
 

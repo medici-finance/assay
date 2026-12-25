@@ -46,7 +46,7 @@ consumers:
   - "plugins/assay/paired-versions.yaml: fixed-here (a header comment only — the resolution it describes is now a plain-HTTPS fetch, not `gh release download`)"
   - "statusgen/init.go: out-of-scope (forge-neutral/08 makes `init` scaffold the matching CI half; this brief invokes it and must not reimplement the scaffold)"
   - "tools/cellctl/cellctl: out-of-scope (a cell is not an install; its per-forge prerequisites are forge-neutral/09's)"
-version: 1
+version: 2
 id: 12da22af-27f5-4953-9fc4-ccbb008def48
 ---
 
@@ -146,6 +146,24 @@ facts:
 | 11 | `grep -q -e adopting-assay-gitlab docs/adopting-assay.md && grep -q -e adopting-assay.md docs/adopting-assay-gitlab.md && test -f plugins/assay/scripts/assay-install.sh` | exit 0; both guides link to each other and the installer exists |
 | 12 | `o=$(mktemp) && git merge-base --is-ancestor 3439807d08ddf47969a5eb623298b75cf530a7ba HEAD && statusgen --root . --consumers --brief forge-neutral/11 --delivery 3439807d08ddf47969a5eb623298b75cf530a7ba --base 76971f520aabb6bcd7608cca5b39a741adc2aa45 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
 | 13 | `t=plugins/assay/scripts/assay-install.test.sh; test -f $t && o=$(mktemp) && { bash $t > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0; } && grep -q -E -e '^ +ok +H1 ' "$o" && grep -q -E -e '^ +ok +H2 ' "$o" && grep -q -E -e '^ +ok +H3 ' "$o" && grep -q -E -e '^ +ok +H4 ' "$o"` | exit 0; every case passes, including H1, H2, H3, H4. Claim, as first written: **negative path**: against a local HTTPS fixture server whose redirect lands on a plain-`http://` server holding the SAME good asset, the acquisition REFUSES (exit 5) and writes nothing to the destination (H1); a `file://` URL is refused (H2); a cross-host HTTPS redirect is followed and the asset still digest-verified (H3); an HTTPS-served asset whose digest does not match the pin is still refused (H4) — HTTPS never substitutes for the pinned sha256. The row fails if H1's binary lands |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** It printed counts nobody compared; it now fails when either skill still names the old download command.
+- **Row 2 (Command+Expect).** It printed a count nobody compared, and the old text already had five mentions; it now requires more than that.
+- **Row 3 (Command+Expect).** The old check printed a count that nothing compared, and always passed. The new one requires the old two-accounts wording to be gone, and requires both the two-principals wording and the table giving a GitHub and a GitLab mechanism for each.
+- **Row 4 (Command+Expect).** It printed a count nobody compared; it now requires the tables.
+- **Row 6 (Command+Expect).** It described the case but gave no command; the installer's own test alters the expected digest and requires a refusal with nothing installed.
+- **Row 7 (Command+Expect).** It described the case but gave no command; the installer's own test removes the digest line and requires a refusal with nothing installed.
+- **Row 8 (Command+Expect).** It described the case but gave no command; the installer's own test runs it on an adopted repository and requires a refusal.
+- **Row 9 (Command+Expect).** Its search finds nothing now, which made it fail; the row now fails when a forge command is still given as the way to do a step.
+- **Row 10 (Command+Expect).** It needed a real download; the installer's own test requires the installed program to report the pinned version and refuses one that does not.
+- **Row 11 (Command+Expect).** It joined two commands with prose; it now requires both guides to link to each other.
+- **Row 12 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
+- **Row 13 (Command+Expect).** The expected exit code was only in prose; the row now requires the four transport cases by name.
 
 ## Pre-mortem → detection map
 

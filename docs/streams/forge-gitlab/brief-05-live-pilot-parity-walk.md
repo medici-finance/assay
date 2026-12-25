@@ -30,7 +30,7 @@ exec-tier: strong
 exec-tier-why: "end-to-end cross-component verification on a live system (question b); parity judgments require reasoning beyond the runbook."
 domain: complex
 tier: free
-version: 1
+version: 2
 id: 2a213e5a-0741-4ef0-b89b-eab26b33ede6
 ---
 
@@ -108,6 +108,13 @@ Default if no answer: none — blocks until answered.
 | 2 | `glab api "projects/:id/merge_requests/:iid/approvals"` (ids from the report) | approval by the reviewer service account, author ≠ approver (dereference: live system confirms the report's claim) |
 | 3 | mint token twice via `desktoken --forge gitlab worker`; `curl -s -o /dev/null -w '%{http_code}' -H "PRIVATE-TOKEN: <first>" <api>/user` | `401` — rotated-out token rejected live |
 | 4 | `git log --format='%an' -1 -- STATUS.md` in the pilot tracking repo | the board-writer service account, no other identity |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** It printed a count nobody compared; it now requires at least 12 table rows in the pilot report.
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
