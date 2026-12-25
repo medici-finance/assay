@@ -4,12 +4,15 @@ title: "Drain actionable notice debt in this repository without rewriting closed
 why: "Repair tools do not remove the existing backlog until someone applies and reviews their output. One bounded corpus cleanup proves that the tools reduce real debt without changing old evidence."
 wave: 8
 depends: ["statusgen/27", "statusgen/28", "statusgen/29", "statusgen/30", "statusgen/31", "statusgen/32", "statusgen/38", "desk-tools/47", "verification-handoff/05"]
-unblocks: ["statusgen/33"]
+unblocks: []
 effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It clears the backlog of notices of the old linter, and the rebuilt statusgen (medici-finance/assay#9769) has other notices, so that backlog no longer exists."
 authored: "2026-10-17 by the maintainer-directed lint-debt refresh"
 sources:
   - "docs/proposals/fixed-delivery-verification/README.md — fixed-delivery completion amendment, 2026-10-27; planning only"
@@ -29,6 +32,14 @@ consumers:
 ---
 
 # Brief 35 — Drain actionable notice debt in this repository without rewriting closed records
+
+> **Withdrawn 2026-12-25.** It clears the backlog of notices of the old linter, and the rebuilt
+> statusgen (medici-finance/assay#9769) has other notices, so that backlog no longer exists. Not
+> executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

@@ -10,7 +10,10 @@ gate: human
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 issues: [2026, 3105, 3658]
 regression-of: "medici-finance/assay#2304"
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery of its brief changes, and a nightly job is to repeat the checks, so a pass bound to the content of the files its check read is no longer needed; DR-statusgen-36 ends with this."
 outcome: none
 version: 4
 authored: "2026-10-20 by the-desk (design brief for the witness-staleness class)"
@@ -46,6 +49,15 @@ consumers:
 ---
 
 # Brief 36 — Content-bound witness schema v2: the reader and the one digest owner
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) a pass stays
+> valid until its check or the delivery of its brief changes, and a nightly job is to repeat the
+> checks, so a pass bound to the content of the files its check read is no longer needed;
+> DR-statusgen-36 ends with this. Not executable.
+>
+> The question to the driver was: may a pass stay valid when a file it names changes later, with a
+> nightly job that repeats the checks instead? The driver's merge of the change that adds this
+> note is the decision. Evidence and stamps below stay as they are.
 
 ## Context
 

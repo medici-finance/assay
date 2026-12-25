@@ -14,7 +14,10 @@ decision-issue: 6064
 ruling: "https://github.com/medici-finance/assay/issues/6064#issuecomment-6810709991"
 design: DR-transition-chain
 issues: [6064, 5211]
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) each change of a check is one record with its own approval, so there is no transition file left to chain; the ruling behind DR-transition-chain, any number of changes and each one approved, stands and is met that way."
 version: 2
 authored: 2026-11-10 by worker-desk (authoring for #6064)
 sources:
@@ -45,6 +48,15 @@ consumers:
 ---
 
 # Brief 40 — Chain approved acceptance transitions, and let one approval correct a row's Command and Expect
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) each change of a
+> check is one record with its own approval, so there is no transition file left to chain; the
+> ruling behind DR-transition-chain, any number of changes and each one approved, stands and is
+> met that way. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 

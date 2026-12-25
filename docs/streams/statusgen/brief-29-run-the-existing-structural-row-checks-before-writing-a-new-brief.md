@@ -3,7 +3,7 @@ brief: assay:assay:statusgen:29
 title: "Run the existing structural row checks before writing a new brief"
 why: "The authoring generator can still write rows that the linter later calls broken. Refusing these rows before any file is written prevents repair work at its cheapest point."
 wave: 3
-depends: ["statusgen/27", "statusgen/37"]
+depends: ["statusgen/27"]
 unblocks: ["statusgen/35", "desk-tools/51"]
 effort: L
 gate: human
@@ -63,6 +63,11 @@ consumers:
 ---
 
 # Brief 29 — Run the existing structural row checks before writing a new brief
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/37, which is withdrawn. In the
+> rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery
+> of its brief changes; read the text below with that rule in place of content-bound passes, and
+> correct it before work starts.
 
 ## Context
 

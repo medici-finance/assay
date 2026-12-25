@@ -13,7 +13,8 @@ depends: ["statusgen/49"]
 unblocks: []
 effort: L
 gate: human
-decision-issue: 8244
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068492219"
 design: DR-statusgen-52
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 gate-why: >-
@@ -26,7 +27,10 @@ gate-why: >-
 decision-trigger: spec
 issues: [7910, 4200, 4721, 4993, 6767, 9117, 8244]
 regression-of: "#7910 (a negative-path row refused by the whole-entry scan), the second point fix in the held-scan class after statusgen/49"
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It moves six readers of holds in Evidence prose onto one structured reader, and the rebuilt statusgen (medici-finance/assay#9769) keeps results as records, so none of those readers is left."
 outcome: none
 version: 1
 authored: 2026-12-18 by the worker desk (design brief answering #8244, ruling proceed)
@@ -53,6 +57,14 @@ id: c2a71f8b-35a3-4542-8276-f50f785d7e39
 ---
 
 # Brief 52 — Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route
+
+> **Withdrawn 2026-12-25.** It moves six readers of holds in Evidence prose onto one structured
+> reader, and the rebuilt statusgen (medici-finance/assay#9769) keeps results as records, so none
+> of those readers is left. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 files: statusgen/flipreader.go, statusgen/verifyissues.go, statusgen/heldscope.go, statusgen/heldjoin.go, statusgen/acceptancerouteclose.go, statusgen/acceptanceroutesource.go, statusgen/humangatewitness.go, statusgen/awaiting_bucket.go, statusgen/autoflip.go, statusgen/holdreader_test.go (new), statusgen/holdcorpus_test.go (new), statusgen/holdreader-mutations.json (new), statusgen/testdata/holdcorpus/** (new), statusgen/flipreader-mutations.json, statusgen/autoflip-mutations.json, statusgen/heldscope-mutations.json (trimmed), statusgen/heldrisk-mutations.json (removed), statusgen/heldjoin-mutations.json (removed), statusgen/acceptancerouteintegration_test.go, statusgen/heldannot_test.go, statusgen/heldbrief02_test.go, statusgen/heldcarry_7578_test.go, statusgen/heldinlinecode_test.go, statusgen/heldjoin_test.go, statusgen/heldlatest_consumers_test.go, statusgen/heldlatest_readers_test.go, statusgen/heldlatest_scope_test.go, statusgen/heldnonzero_test.go, statusgen/heldprotected_test.go, statusgen/heldquotedmsg_test.go, statusgen/heldrefusals_test.go, statusgen/heldscansite_guard_test.go, statusgen/heldscope_test.go, statusgen/heldsupersede_test.go, statusgen/heldwitness_test.go, statusgen/supersededheld_test.go, statusgen/verifyissues_test.go, statusgen/verifyissuesadjudication_test.go, statusgen/heldlatest_test.go, statusgen/verifieradmission_test.go, statusgen/failfirst_absent_test.go, statusgen/failfirst_delivering_test.go, docs/witness-readers.md, changelog/statusgen-52-hold-reader.md

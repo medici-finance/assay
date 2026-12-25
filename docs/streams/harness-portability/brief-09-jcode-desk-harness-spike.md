@@ -17,7 +17,10 @@ effort: L
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "The driver closed the jcode study without a live trial. jcode was never installed, so no memory or start-up figure was measured, and whether it can set a model for each task was read from its public documents only; that reading stays in docs/research/jcode-desk-harness-capabilities.md, with its open measurements marked as blocked."
 authored: 2026-08-16 by intake-desk authoring session
 sources:
   - "authoring dispatch (Ian, 2026-08-16): evaluate jcode as a desk-driver harness — two spikes, one per question; this is spike (a)"
@@ -33,6 +36,16 @@ id: 308bd174-e7e2-40af-9079-eee2d2fd6f54
 ---
 
 # Brief 09 — jcode desk-harness spike
+
+> **Withdrawn 2026-12-25.** The driver closed the jcode study without a live trial. jcode was
+> never installed, so no memory or start-up figure was measured, and whether it can set a model
+> for each task was read from its public documents only; that reading stays in
+> docs/research/jcode-desk-harness-capabilities.md, with its open measurements marked as blocked.
+> Not executable.
+>
+> The question to the driver was: should the jcode study be closed without a trial? The driver's
+> merge of the change that adds this note is the decision. Evidence and stamps below stay as they
+> are.
 
 ## Context
 files:

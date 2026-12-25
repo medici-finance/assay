@@ -3,7 +3,7 @@ brief: assay:assay:desk-tools:51
 title: "Drive the verifier skill from the current queue and landing contract"
 why: "The skill still asks agents to assemble their own answer from scattered mechanics. Once the tool contract exists, a short lane-to-action table should direct each run through the implemented path."
 wave: 5
-depends: ["desk-tools/45", "desk-tools/46", "desk-tools/47", "desk-tools/48", "desk-tools/49", "desk-tools/50", "desk-tools/52", "statusgen/29", "statusgen/38"]
+depends: ["desk-tools/45", "desk-tools/46", "desk-tools/47", "desk-tools/48", "desk-tools/49", "desk-tools/50", "desk-tools/52", "statusgen/29"]
 unblocks: ["verification-handoff/06"]
 effort: M
 gate: human
@@ -37,6 +37,10 @@ consumers:
 ---
 
 # Brief 51 — Drive the verifier skill from the current queue and landing contract
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/38, which is withdrawn. There
+> are no old passes to convert; read the text below without that step, and correct it before work
+> starts.
 
 ## Context
 

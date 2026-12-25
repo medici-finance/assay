@@ -14,7 +14,10 @@ decision-issue: 6701
 ruling: "https://github.com/medici-finance/assay/issues/6701#issuecomment-6932269450"
 design: DR-crossrepo-transition
 issues: [6697]
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) the approval of a changed check is read from the repository that keeps the brief, so the acceptance-transition file that this brief extended to other repositories no longer exists; the ruling behind DR-crossrepo-transition stands and is met that way."
 version: 1
 authored: 2026-11-16 by worker-desk (authoring for #6697)
 sources:
@@ -43,6 +46,15 @@ consumers:
 ---
 
 # Brief 83 — Admit acceptance transitions for cross-repository briefs
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) the approval of a
+> changed check is read from the repository that keeps the brief, so the acceptance-transition
+> file that this brief extended to other repositories no longer exists; the ruling behind
+> DR-crossrepo-transition stands and is met that way. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 
