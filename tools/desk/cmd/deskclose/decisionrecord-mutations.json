@@ -35,7 +35,7 @@
       "name": "C-3 — a trusted human (not App-shaped) restating options becomes the anchor",
       "file": "internal/deskkit/decisionrecord.go",
       "old": "\tif !strings.HasSuffix(l, \"[bot]\") && !strings.HasPrefix(l, \"app/\") {",
-      "new": "\tif false {"
+      "new": "\tif false && !strings.HasSuffix(l, \"[bot]\") && !strings.HasPrefix(l, \"app/\") {"
     },
     {
       "name": "C-3 — a ruling carrying a question mark still records a definite pick",

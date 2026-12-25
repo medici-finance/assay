@@ -58,8 +58,8 @@
     {
       "name": "a change read that fails is skipped instead of refused",
       "file": "reconcilegitlab.go",
-      "old": "if derr != nil {\n\t\t\t\t\t\treturn nil, false, derr.Error()\n\t\t\t\t\t}",
-      "new": "if derr != nil {\n\t\t\t\t\t\tpulls = append(pulls, p)\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}"
+      "old": "d, derr := src.change(repo, c.Number)\n\t\t\t\t\tif derr != nil {\n\t\t\t\t\t\treturn nil, false, derr.Error()\n\t\t\t\t\t}",
+      "new": "d, derr := src.change(repo, c.Number)\n\t\t\t\t\tif derr != nil {\n\t\t\t\t\t\tpulls = append(pulls, p)\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}"
     },
     {
       "name": "a file list not marked complete is admitted",

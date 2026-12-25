@@ -41,7 +41,7 @@
       "name": "drop the human-ambient WARNING (a human login passes silently)",
       "file": "internal/deskkit/preflight.go",
       "old": "\tc.Notice = notice\n",
-      "new": "\tc.Notice = \"\"\n"
+      "new": "\tc.Notice = notice[:0]\n"
     },
     {
       "name": "make a human ambient login blocking again (the pre-#1798 red on a non-blessing human)",

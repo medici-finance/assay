@@ -59,7 +59,7 @@
       "name": "the push path stops reading commit messages",
       "file": "internal/deskkit/outboundpush.go",
       "old": "\t\t\tFields: []OutboundField{{Name: \"commit \" + shortHash(h), Text: msg}}}); err != nil {",
-      "new": "\t\t\tFields: []OutboundField{{Name: \"commit \" + shortHash(h), Text: \"\"}}}); err != nil {"
+      "new": "\t\t\tFields: []OutboundField{{Name: \"commit \" + shortHash(h), Text: msg[:0]}}}); err != nil {"
     },
     {
       "name": "the push path stops reading added lines",

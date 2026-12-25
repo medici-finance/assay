@@ -1,0 +1,13 @@
+# The controller makes one Secret with source tokens for each staging Job. It cannot read
+# Secrets, and the policy verify-source-secrets keeps it to Secrets of that kind.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: verifyctl-source-tokens, namespace: verify-checks}
+rules:
+  - {apiGroups: [""], resources: [secrets], verbs: [create, delete]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: verifyctl-source-tokens, namespace: verify-checks}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: verifyctl-source-tokens}
+subjects: [{kind: ServiceAccount, name: verifyctl, namespace: verify-control}]

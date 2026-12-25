@@ -634,7 +634,7 @@ func loadCell(name string) *Cell {
 				die("CELL_CONTAINER_CONFIG must be an absolute configuration file")
 			}
 		} else if err := cellPathCheck(runtime.GOOS, l); err != nil {
-			die("container launcher: %v", err)
+			die("container launcher: %v — container cell needs an absolute executable CELL_CONTAINER_LAUNCHER", err)
 		} else if !isExecFile(l) {
 			die("container cell needs an absolute executable CELL_CONTAINER_LAUNCHER")
 		}

@@ -167,7 +167,7 @@
       "name": "a registry item that is not a mapping is accepted",
       "file": "runtimeresource.go",
       "old": "if !ok {\n\t\t\treturn nil, fmt.Errorf(\"adapters[%d]: not a mapping\", i)",
-      "new": "if false {\n\t\t\treturn nil, fmt.Errorf(\"adapters[%d]: not a mapping\", i)"
+      "new": "if false && !ok {\n\t\t\treturn nil, fmt.Errorf(\"adapters[%d]: not a mapping\", i)"
     },
     {
       "name": "a malformed adapter id is accepted",
@@ -185,7 +185,7 @@
       "name": "an unknown adapter class is accepted",
       "file": "runtimeresource.go",
       "old": "if !knownClass[c] {",
-      "new": "if false {"
+      "new": "if false && !knownClass[c] {"
     },
     {
       "name": "an adapter with no classes is accepted",
@@ -197,7 +197,7 @@
       "name": "an unknown adapter verb is accepted",
       "file": "runtimeresource.go",
       "old": "if !knownVerb[v] {",
-      "new": "if false {"
+      "new": "if false && !knownVerb[v] {"
     },
     {
       "name": "an unreadable max-ttl is read as no ceiling",
@@ -215,7 +215,7 @@
       "name": "a record that is not a mapping is read as an empty one",
       "file": "runtimeresource.go",
       "old": "if !ok {\n\t\treturn patternStateCouldNot, []string{fmt.Sprintf(\"%s: the document is not a mapping\", path)}",
-      "new": "if false {\n\t\treturn patternStateCouldNot, []string{fmt.Sprintf(\"%s: the document is not a mapping\", path)}"
+      "new": "if false && !ok {\n\t\treturn patternStateCouldNot, []string{fmt.Sprintf(\"%s: the document is not a mapping\", path)}"
     },
     {
       "name": "a repeated effect id is accepted",
@@ -401,13 +401,13 @@
       "name": "an inspect gap (absent, then present) begins a new lifetime",
       "file": "runtimeresource.go",
       "old": "if !dv.present && (!dv.everPresent || (recreates && endsClaim) || dv.released) {",
-      "new": "if !dv.present {"
+      "new": "if !dv.present && (true || (recreates && endsClaim)) {"
     },
     {
       "name": "a create or restore after an absence does not begin a new lifetime",
       "file": "runtimeresource.go",
       "old": "(!dv.everPresent || (recreates && endsClaim) || dv.released)",
-      "new": "(!dv.everPresent || dv.released)"
+      "new": "(!dv.everPresent || (false && recreates && endsClaim) || dv.released)"
     },
     {
       "name": "a restore after an absence does not begin a new lifetime",
@@ -425,7 +425,7 @@
       "name": "a create reconciled present after an absence does not begin a new lifetime",
       "file": "runtimeresource.go",
       "old": "observe(e.ObservedState, e.ObservedAt.At, recreates, d.Effects[j].Principal)",
-      "new": "observe(e.ObservedState, e.ObservedAt.At, false, d.Effects[j].Principal)"
+      "new": "observe(e.ObservedState, e.ObservedAt.At, recreates && false, d.Effects[j].Principal)"
     },
     {
       "name": "a reconcile of an acknowledged create begins a new lifetime",

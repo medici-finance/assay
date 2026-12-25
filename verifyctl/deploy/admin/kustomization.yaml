@@ -1,0 +1,11 @@
+# Applied first, by a cluster admin. Every object here is cluster-scoped except the
+# policy parameters, which live where only a cluster admin can write.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - verify.assay.dev_verifyruns.yaml
+  - priority-classes.yaml
+  - policy-params.yaml
+  - admission-policies.yaml
+  - key-policy.yaml
+  # Add further policies here, one file each.

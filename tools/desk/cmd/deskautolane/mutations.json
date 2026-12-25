@@ -299,7 +299,7 @@
       "name": "enact line: the line is taken anywhere in the body (the 7cbc29f matcher)",
       "file": "internal/deskkit/autolane.go",
       "old": "\tif strings.TrimRight(first, \" \\t\\r\") != AutoLaneEnactLine {",
-      "new": "\tif !regexp.MustCompile(`(?mi)^[ \\t]*Enact:[ \\t]*R-8[ \\t\\r]*$`).MatchString(body) {"
+      "new": "\tif _ = first; !regexp.MustCompile(`(?mi)^[ \\t]*Enact:[ \\t]*R-8[ \\t\\r]*$`).MatchString(body) {"
     },
     {
       "name": "enact line: the LAST non-empty line is read instead of the first",
