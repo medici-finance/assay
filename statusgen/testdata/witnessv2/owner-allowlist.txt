@@ -32,5 +32,4 @@ statusgen/runner/export.go | git-tree-read | lists the files of a commit to lay 
 statusgen/tree/source.go | git-tree-read | lists the files of a commit so that a board is read at that commit; a witness is one file among them and is not judged here
 statusgen/tree/versions.go | git-tree-read | lists one directory at each commit that changed it, for the older versions of briefs; unrelated to witnesses
 statusgen/tree/load.go | runner-at-split | splits user@host off an scp-style remote address; not a Runner cell
-tools/desk/internal/briefstore/briefstore.go | git-tree-read | asks whether a stream has a records directory at a commit; unrelated to witnesses
 statusgen/legacy/actor.go | runner-at-split | the second reader of a Runner cell, on purpose: it turns old tables into typed runs, computes no digest, and takes no commit from a cell in the [w2] form; it goes with the last board that keeps tables
