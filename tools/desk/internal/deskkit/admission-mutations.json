@@ -191,7 +191,7 @@
       "name": "drop the category-absent check (an unlisted category is evaluated against a zero category)",
       "file": "internal/deskkit/admission.go",
       "old": "\tif !ok {\n\t\tst.restrict(AdmitBlocked, \"category-absent\")",
-      "new": "\tif false {\n\t\tst.restrict(AdmitBlocked, \"category-absent\")"
+      "new": "\tif false && !ok {\n\t\tst.restrict(AdmitBlocked, \"category-absent\")"
     },
     {
       "name": "echo the assessed subject into the result whatever it is (a refused subject reaches the decision record)",

@@ -293,7 +293,7 @@
       "name": "frontmatter offset dropped (body line numbers read as file line numbers)",
       "file": "evidenceshape.go",
       "old": "return offset + start + 1, offset + stop + 1, \"\"",
-      "new": "return start + 1, stop + 1, \"\""
+      "new": "return 0*offset + start + 1, stop + 1, \"\""
     },
     {
       "name": "PRE-FIX whole-file scan (a `## Evidence` line inside the frontmatter is read as the section: SEC-2456-1)",
