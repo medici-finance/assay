@@ -28,8 +28,16 @@
 // asked for, nothing more.
 
 (function () {
-  var mc = typeof navigator !== "undefined" ? navigator.modelContext : undefined;
-  if (!mc || typeof mc.registerTool !== "function") {
+  // Chrome moved this API from navigator.modelContext to document.modelContext
+  // (Chrome 159 has only the latter). Use the first one that can register a
+  // tool; never both, so no tool is registered twice.
+  function usable(mc) {
+    return mc && typeof mc.registerTool === "function" ? mc : undefined;
+  }
+  var mc =
+    usable(typeof document !== "undefined" ? document.modelContext : undefined) ||
+    usable(typeof navigator !== "undefined" ? navigator.modelContext : undefined);
+  if (!mc) {
     // Progressive enhancement: no WebMCP support in this browser. Register
     // nothing; change nothing else about the page (talk 40's fallback model).
     return;

@@ -64,7 +64,8 @@ type Deps struct {
 	Now func() time.Time
 	// WebMCPDev gates the read-only WebMCP diagnostics experiment
 	// (the service contract): three page-callable tools on the inbox view only,
-	// registered via navigator.modelContext.registerTool. It is state-aware
+	// registered via the browser's modelContext.registerTool (on document in
+	// current Chrome, on navigator in older ones). It is state-aware
 	// registration at the server boundary — false in any deployed config, set
 	// only by the DESKD_WEBMCP_DEV=1 dev flag (cmd/deskd/main.go) — so a
 	// deployed console enumerates zero page tools (Verify row 2, negative
