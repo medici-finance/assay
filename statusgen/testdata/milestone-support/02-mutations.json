@@ -192,7 +192,7 @@
     },
     {
       "name": "evidence-preflight",
-      "target": "tools/desk/cmd/deskevidence/writeflow.go",
+      "target": "tools/desk/cmd/deskevidence/deskevidence.go",
       "old": "\"deskevidence\", &diagnostic); code != 0 {",
       "new": "\"deskevidence\", &diagnostic); false && code != 0 {",
       "module": "tools/desk",
@@ -274,8 +274,8 @@
     {
       "name": "evidence-refusal-audit",
       "target": "tools/desk/cmd/deskevidence/writeflow.go",
-      "old": "defer func() { ac.finalize(err) }()",
-      "new": "defer func() { if err == nil || !strings.Contains(err.Error(), \"reader capabilities:\") { ac.finalize(err) } }()",
+      "old": "defer func() { ac.lockForAppend(); ac.finalize(err) }()",
+      "new": "defer func() { if err == nil || !bytes.Contains([]byte(err.Error()), []byte(\"reader capabilities:\")) { ac.lockForAppend(); ac.finalize(err) } }()",
       "module": "tools/desk",
       "package": "./cmd/deskevidence",
       "test": "TestDeskCapsPreflight"
@@ -419,7 +419,7 @@
       "name": "audit-append-failure-visible",
       "target": "tools/desk/cmd/deskevidence/deskevidence.go",
       "old": "fmt.Fprintln(stderr, \"deskevidence: could-not-check audit append: \"+readercaps.Diagnostic(err.Error()))",
-      "new": "_ = err",
+      "new": "_ = readercaps.Diagnostic(err.Error())",
       "module": "tools/desk",
       "package": "./cmd/deskevidence",
       "test": "TestDeskCapsPreflight"
