@@ -94,6 +94,9 @@ func TestTheHistoryIsReadInPartsAsInOne(t *testing.T) {
 		t.Error("a history that is not there was read")
 	}
 	torn := newRepo(t)
+	torn.stream("a")
+	torn.commit("on main")
+	torn.git("branch", "theirs")
 	torn.write("docs/a.md", "1")
 	torn.commit("one")
 	torn.write("docs/a.md", "2")
@@ -102,8 +105,11 @@ func TestTheHistoryIsReadInPartsAsInOne(t *testing.T) {
 	if err := os.Remove(filepath.Join(torn.dir, ".git/objects", tree[:2], tree[2:])); err != nil {
 		t.Fatal(err)
 	}
-	if g := readHistory(t.Context(), torn.dir, "HEAD"); g.Err == nil || len(g.Commits) != 2 {
+	if g := readHistory(t.Context(), torn.dir, "HEAD"); g.Err == nil || len(g.Commits) != 0 {
 		t.Errorf("files that git cannot compare: %d commits and %v", len(g.Commits), g.Err)
+	}
+	if x := torn.load(Options{Base: "theirs"}); x.Base != nil || !slices.ContainsFunc(x.Gaps, func(g Gap) bool { return g.Blocks }) {
+		t.Errorf("a change whose files git cannot tell is judged: %+v", x.Gaps)
 	}
 	if err := readFiles(t.Context(), r.dir, []*Commit{{Hash: strings.Repeat("1", 40)}}); err == nil {
 		t.Error("nobody said that a commit could not be read")
@@ -144,9 +150,13 @@ func TestManyAskGitAtOnce(t *testing.T) {
 	if n := len(cat.all); n > cap(cat.free) {
 		t.Errorf("%d gits run", n)
 	}
-	for _, one := range cat.all {
-		_ = one.cmd.Process.Kill()
-	}
+	_ = cat.all[len(cat.all)-1].cmd.Process.Kill() // the others go on, and may answer until one notices
+	each(40, func(i int) {
+		got, err := cat.get(names[i:])
+		if err == nil && (len(got) != len(names)-i || string(got[0].data) != fmt.Sprintf("text %d\n", i)) || err != nil && got != nil {
+			t.Errorf("one git is gone: %d objects and %v", len(got), err)
+		}
+	})
 	for range 2 * cap(cat.free) {
 		if got, err := cat.get(names); err == nil || got != nil || errors.Is(err, errNoObject) {
 			t.Fatalf("a git that broke off gave %d objects and %v", len(got), err)

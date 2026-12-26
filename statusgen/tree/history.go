@@ -37,7 +37,8 @@ var rawFiles = []string{"--no-renames", "--relative", "--raw", "--no-abbrev"}
 const diffBatch = 1024
 
 // readHistory is the one pass over the log. Git compares commits with their parents on one core, so
-// the log is read without that, and other gits do it at the same time, each for a part.
+// the log is read without that, and other gits do it at the same time, each for a part. When one of them
+// fails, nothing was read.
 func readHistory(ctx context.Context, root, rev string) *Git {
 	var parts sync.WaitGroup
 	var failed atomic.Pointer[error]
@@ -68,6 +69,11 @@ func readHistory(ctx context.Context, root, rev string) *Git {
 	if err := failed.Load(); err != nil && g.Err == nil {
 		g.Err = *err
 	}
+	if g.Err != nil { // a commit whose files are not known would look as if it changed nothing
+		none := newGit()
+		none.Err, none.Shallow = g.Err, g.Shallow
+		return none
+	}
 	g.touched()
 	return g
 }
@@ -84,6 +90,10 @@ func (g *Git) touched() {
 			}
 		}
 	}
+}
+
+func newGit() *Git {
+	return &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}
 }
 
 // readFiles adds to each of these commits, which have one parent or none, the files it changed.
@@ -143,7 +153,7 @@ func (c *Commit) changed(line []byte, names map[string]string) {
 // scanLog reads what git log says with these arguments. With each, which it calls for every commit
 // once its message is read, the files come from there.
 func scanLog(ctx context.Context, root string, each func(*Commit), args ...string) *Git {
-	g := &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}
+	g := newGit()
 	cmd := GitCmd(ctx, root, slices.Concat([]string{"log", logFormat}, args, []string{"--"})...)
 	p, err := cmd.StdoutPipe()
 	if err == nil {

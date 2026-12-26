@@ -614,7 +614,11 @@ func (l *loader) facts() {
 			all = append(all, s.Briefs...)
 		}
 	}
-	each(len(native), func(i int) { l.nativeFacts(native[i]) })
+	shelved := make([]map[fact.ID][]fact.Event, len(native))
+	each(len(native), func(i int) { shelved[i] = l.nativeFacts(native[i]) })
+	for _, of := range shelved { // the last one that has it, as always
+		maps.Copy(l.shelved, of)
+	}
 	unread := make([][]string, len(all))
 	l.inputs = map[*Brief]legacy.Input{}
 	var mu sync.Mutex
