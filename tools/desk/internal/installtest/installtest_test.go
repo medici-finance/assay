@@ -66,7 +66,10 @@ func TestOnlyTestsUseIt(t *testing.T) {
 	const self = "github.com/medici-finance/assay/tools/desk/internal/installtest"
 	users := 0
 	err := filepath.WalkDir("../..", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.Contains(p, "testdata") {
+		if err == nil && d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
 			return err
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
@@ -193,14 +196,33 @@ func TestOnlyThisPackageLinksByName(t *testing.T) {
 			return err
 		}
 		body, err := os.ReadFile(p)
-		for line := range strings.Lines(string(body)) {
-			if strings.HasPrefix(line, "//go:linkname") {
-				t.Errorf("%s: %s", p, line)
-			}
+		if links(string(body)) {
+			t.Errorf("%s links by name", p)
 		}
 		return err
 	})
 	if err != nil {
 		t.Error(err)
 	}
+	const link = "//go:linkname other example.org/p.systemGit\n"
+	for src, want := range map[string]bool{
+		link + "var other func()":                        true,
+		"var (\n\t" + link + "\tother func()\n)":         true,
+		"var (\n  " + link + "  other func()\n)":         true,
+		"// see //go:linkname\nvar text = `go:linkname`": false,
+	} {
+		if links(src) != want {
+			t.Errorf("%q: want %v", src, want)
+		}
+	}
+}
+
+// links says whether a file has a go:linkname directive. The compiler takes one after white space too.
+func links(src string) bool {
+	for line := range strings.Lines(src) {
+		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "//go:linkname") {
+			return true
+		}
+	}
+	return false
 }
