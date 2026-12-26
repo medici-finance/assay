@@ -147,6 +147,8 @@ func TestFigures(t *testing.T) {
 		{"cynefin", "domains.clear.briefs", 0.0}, // finished briefs are not active
 		{"cynefin", "domains.disorder.briefs", 2.0},
 		{"autonomy", "merged_by.app.changes", 2.0},
+		{"autonomy", "merged_by.human.changes", 1.0},
+		{"autonomy", "merged_by.unknown.changes", 1.0},
 		{"intake-debt", "untriaged", 2.0},
 		{"intake-debt", "over_threshold", 1.0},
 		{"intake-debt", "oldest_days", 10.0},
