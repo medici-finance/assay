@@ -48,7 +48,7 @@ func commands() []Command {
 		{Name: "check-change", Write: true, Doc: "record why the checks of a delivered brief changed, and print the comment with which a person approves it", Run: checkChange, Args: 1,
 			Takes: "reason base for json dry-run"},
 		{Name: "verifyrun", Write: true, Doc: "run a brief's checks and record the outcome; --check reads the record instead", Run: run, Args: 1,
-			Takes: "brief rows sandbox container-image-digest image fail-first delivering-commit ci grant beside timeout module-cache input-root runner actor for check dry-run order ordered out answers take-over service-hook swept"},
+			Takes: "brief rows sandbox container-image-digest image fail-first delivering-commit ci grant beside timeout module-cache build-cache input-root runner actor for check dry-run order ordered out answers take-over service-hook swept"},
 		{Name: "rowread", Doc: "who commented on an issue and when, for a check: rowread comments --issue owner/name#N", Run: rowRead, Args: 1, Takes: "issue body-contains"},
 		{Name: "verifyflip", Write: true, Doc: "move one brief to verified on its latest run", Run: verifyFlip, Takes: "brief sha runner dry-run plan-outcome offline"},
 		{Name: "close-verify", Write: true, Flag: "close-verify", Doc: "finish a verified brief a person has approved", Run: closeVerify, Takes: "brief ref dry-run actor offline"},

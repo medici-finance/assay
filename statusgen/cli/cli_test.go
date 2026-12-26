@@ -880,7 +880,7 @@ func TestCallersFlags(t *testing.T) {
 		transcribe-scan transcribe-verdict pubkey close-verify auto-flip-model corroborate ruling-record ruling-brief decision-gate
 		decision-gate-base diff-base write-and-record record signoff-digest bottleneck intake-debt net-flow throughput leadtime by-size
 		flow-efficiency first-pass-yield review-rework decision-latency assayscore dora dora-json dora-limit dora-timing verif-backlog
-		trend weekly daily autonomy gate-telemetry roadmap cadence alarms standing-age-days flood-threshold version`) {
+		trend weekly daily autonomy gate-telemetry roadmap cadence alarms standing-age-days flood-threshold version module-cache build-cache`) {
 		if fs.Lookup(name) == nil {
 			t.Errorf("--%s is not known", name)
 		}

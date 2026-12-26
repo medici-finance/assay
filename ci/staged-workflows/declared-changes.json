@@ -20,24 +20,23 @@
   "winparity.yml": {
     "mode": "identical"
   },
+  "main-rerun.yml": {
+    "mode": "identical"
+  },
   "assay-qualgen.yml": {
     "mode": "pending",
     "reason": "Classified board push (#2910): credential preflight and per-class push failures in the QUALITY.md regen; pending maintainer promotion (README Contents)."
   },
   "forge-surface-control.yml": {
-    "mode": "pending",
-    "reason": "The switch to the rebuilt statusgen: the tests of the shared reader moved to statusgen/wiring. The live file would run no test and pass. Promoted in the switch."
+    "mode": "identical"
   },
   "assay-statusgen.yml": {
-    "mode": "pending",
-    "reason": "The switch to the rebuilt statusgen: its commands, forge reads through deskread with the job's own read-only token, the reconcile that lands on main itself and records what a person signed off, the lint on every pull request, and the classified board push. The auto-flip only lists what would close until ASSAY_AUTOFLIP_CLOSES is true. A maintainer promotes it in the switch (docs/runsheets/reconcile-lane-hunk.md)."
+    "mode": "identical"
   },
   "verify-gate-open.yml": {
-    "mode": "pending",
-    "reason": "The switch to the rebuilt statusgen: the board-writer App opens the sign-off cards, because the gate counts a close on no other card. Promoted in the switch, together with verify-gate-close.yml."
+    "mode": "identical"
   },
   "verify-gate-close.yml": {
-    "mode": "pending",
-    "reason": "The switch to the rebuilt statusgen: a person's close is judged and answered on the card, and no job that an issue starts can write main; the reconcile in assay-statusgen.yml records the sign-off. Promoted in the switch, together with verify-gate-open.yml."
+    "mode": "identical"
   }
 }

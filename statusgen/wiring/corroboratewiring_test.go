@@ -23,10 +23,9 @@ import (
 // invoked by nothing. Only reading the workflow proves the gate actually runs.
 //
 // It is workflow-name-agnostic: it scans every file under .github/workflows/ for
-// the invocation rather than hardcoding one filename, so it holds regardless of
-// what a given adopter names its CI. If NO workflow wires `--corroborate --pr`
-// (the gate is not adopted in this repo's CI), it SKIPS — there is nothing to
-// pin — rather than dictating that a repo must adopt the gate.
+// the invocation rather than hardcoding one filename. If NO workflow wires
+// `--corroborate --pr`, it fails: a gate that this test no longer finds would
+// otherwise read as one that is in order.
 //
 // It parses the workflow rather than substring-matching it, because a substring
 // match on the invocation is one level below the property that matters: it is not
@@ -54,6 +53,7 @@ func TestCorroborateIsWiredIntoStatusgenWorkflow(t *testing.T) {
 	// Minimal shape of the parts of a GitHub Actions workflow this test reasons
 	// about. Everything else in the file is ignored.
 	type workflow struct {
+		Env  map[string]string `yaml:"env"`
 		Jobs map[string]struct {
 			If    string `yaml:"if"`
 			Steps []struct {
@@ -65,9 +65,8 @@ func TestCorroborateIsWiredIntoStatusgenWorkflow(t *testing.T) {
 		} `yaml:"jobs"`
 	}
 
-	// Matches `... --corroborate --pr ...` with any run-line spacing/prefix (e.g. a
-	// leading `cd statusgen && `).
-	invoke := regexp.MustCompile(`--corroborate\s+--pr\b`)
+	// Other options may stand between the two, and anything before them on the line.
+	invoke := regexp.MustCompile(`--corroborate\b[^\n]*\s--pr\b`)
 
 	var found bool
 	for _, wfPath := range files {
@@ -122,10 +121,20 @@ func TestCorroborateIsWiredIntoStatusgenWorkflow(t *testing.T) {
 				// GitHub account whose action corroborates it (HumanLogin reads
 				// ASSAY_HUMAN_LOGIN_MAP under CI); without it every risk-flagged name is
 				// MISSING-CORROBORATION for the wrong reason.
-				if step.Env["ASSAY_HUMAN_LOGIN_MAP"] == "" {
+				if step.Env["ASSAY_HUMAN_LOGIN_MAP"] == "" && wf.Env["ASSAY_HUMAN_LOGIN_MAP"] == "" {
 					t.Errorf("%s: the --corroborate step does not forward ASSAY_HUMAN_LOGIN_MAP — an unmapped "+
 						"name would report MISSING-CORROBORATION for lack of config, not for lack of a real "+
 						"human action", filepath.Base(wfPath))
+				}
+				// A step that looks at the changed paths first has to know every place with an entry
+				// that names a person.
+				if _, paths, some := strings.Cut(step.Run, "HEAD^1 HEAD -- "); some {
+					paths, _, _ = strings.Cut(paths, ")")
+					for _, dir := range []string{"docs/streams/", "docs/archive/", "docs/roadmap/drives/"} {
+						if !strings.Contains(paths, dir) {
+							t.Errorf("%s: a pull request that changes only %s is not corroborated", filepath.Base(wfPath), dir)
+						}
+					}
 				}
 				if step.Env["GH_TOKEN"] == "" {
 					t.Errorf("%s: the --corroborate step does not set GH_TOKEN — `gh pr diff`/`gh pr view` "+
@@ -136,8 +145,7 @@ func TestCorroborateIsWiredIntoStatusgenWorkflow(t *testing.T) {
 	}
 
 	if !found {
-		t.Skip("no workflow invokes `--corroborate --pr <pr>` — the human-stamp corroboration " +
-			"gate is not adopted in this repo's CI; nothing to pin")
+		t.Error("no workflow invokes `--corroborate --pr <pr>`, so nobody asks the forge whether the people named in the registers said so")
 	}
 }
 

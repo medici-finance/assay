@@ -361,7 +361,7 @@ func rowRead(c *Call) int {
 // runner runs only ci checks until the caller adds lanes.
 func (c *Call) runner(root string, box runner.Sandbox, watch func(runner.Observation)) runner.Runner {
 	return runner.Runner{Repo: root, Lanes: map[string]runner.Lane{"ci": {Sandbox: box}}, Tool: "statusgen " + c.Version, Host: c.Env, Grant: c.Grant,
-		Timeout: c.Timeout, ModCache: c.ModCache, Inputs: c.InputRoot, Swept: c.Swept, Now: c.clock, Watch: watch}
+		Timeout: c.Timeout, ModCache: c.ModCache, CacheSeed: c.GoCache, Inputs: c.InputRoot, Swept: c.Swept, Now: c.clock, Watch: watch}
 }
 
 // named lists the repositories this one knows by the name of their folder: those of the roster,

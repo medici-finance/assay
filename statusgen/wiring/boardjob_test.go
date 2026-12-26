@@ -594,7 +594,7 @@ func (r *boardRig) job(wf workflow, name, down string, event happened) (code int
 	outputs := map[string]string{}
 	known := map[string]string{
 		"github.token": readTokenSentinel, "runner.temp": temp, "vars.ASSAY_TRUSTED_BOT_SLUGS": jobRoster, "vars.ASSAY_HUMAN_LOGIN_MAP": "ada:ada",
-		"vars.ASSAY_BLESS_LOGIN": "ada:1", "vars.ASSAY_TRUSTED_LOGINS": "ada:1", "vars.ASSAY_STRONG_MODELS": "judge-1", "vars.ASSAY_ALLOWED_REPOS": jobRepo, "github.repository": jobRepo,
+		"vars.ASSAY_BLESS_LOGIN": "ada:1", "vars.ASSAY_TRUSTED_LOGINS": "ada:1", "vars.ASSAY_STRONG_MODELS": "judge-1", "vars.ASSAY_VERIFIER_PUBKEY": "", "vars.ASSAY_ALLOWED_REPOS": jobRepo, "github.repository": jobRepo,
 		"vars.ASSAY_HOME_REPO || github.repository": jobRepo, "vars.ASSAY_AUTOFLIP_STUCK_FAILS": "", "vars.ASSAY_AUTOFLIP_CLOSES": "true",
 		"github.event.pull_request.base.sha": r.main, "github.event.pull_request.base.ref": "main", "github.event.pull_request.number": "10", "github.event.schedule": "17 * * * *",
 	}

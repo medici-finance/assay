@@ -94,12 +94,11 @@ reviewable artifact, not a run.
   **Staged, not live** - a maintainer promotes it (`git mv ci/staged-workflows/cellcache-mutate.yml
   .github/workflows/cellcache-mutate.yml`); until then the gate is run by hand, as
   `docs/cellctl-go-cache.md` ("Mutation gate") says.
-- `forge-surface-control.yml` — twin of the live forge-surface job, which carries `forgeread/**` in
+- `forge-surface-control.yml` — identical twin of the live forge-surface job, which carries `forgeread/**` in
   both path filters (`pull_request` and `push`) and a step running the shared fact reader's
   controls (the module's tests, the ambient-token rule over `forgeread/`, the lower-layer scope
   check, statusgen's import-path guard), and notes that `forge-ban.sh` exits non-zero on a
-  `forgeread` site. The live file is an older copy: **pending promotion**, in the switch, because the
-  tests it runs in statusgen moved to `statusgen/wiring` and the live step would find none and pass.
+  `forgeread` site. Its statusgen tests are in `statusgen/wiring`.
   The same maintainer commit applied the forgeread part of the `assay-statusgen.yml`
   staged change to the live file: the `forgeread/**` path filters, and the base-tree archive that
   carries the sibling module, without which the corroboration guard cannot build a base that
@@ -177,8 +176,8 @@ reviewable artifact, not a run.
   to the twin and live workflow must land together through the maintainer lane.
   The separate `release-on-merge.yml` above remains inactive.
 - `assay-statusgen.yml`, `verify-gate-open.yml` and `verify-gate-close.yml` — the board workflows for
-  the rebuilt statusgen. **Pending promotion**, all three in the switch itself:
-  [the runsheet](../../docs/runsheets/reconcile-lane-hunk.md) says what a maintainer has to set first.
+  the rebuilt statusgen. Identical twins of the live files:
+  [the runsheet](../../docs/runsheets/reconcile-lane-hunk.md) says what a maintainer has to set for them.
   - **Reads.** statusgen reads the forge through deskread alone, with the job's own token, whose
     rights each job spells out: `contents`, `issues` and `pull-requests`, read only. No job hands
     deskread a token that can write. A kind of read that fails as a whole ends the job red with exit
@@ -203,8 +202,6 @@ reviewable artifact, not a run.
     person's yes would finish. The gate counts a close on no other card. `verify-gate-close` answers
     on the card: the close counts and the board job will record it, or why it does not. It holds no
     credential of the App, because anybody who may close an issue can start it.
-    `.github/scripts/verify-gate-close-floor.test.sh` tests a step of the old job; remove it with the
-    promotion.
   - **Who may write main.** Only a job that starts on a push to main or a version tag, on the clock,
     or by hand (`TestOnlyMainAndTheClockReachMain`).
   - **Pushes.** Every push goes through `statusgen/pushcred.sh`: a trial push before the commit, a
@@ -215,6 +212,31 @@ reviewable artifact, not a run.
     `pushcred_test.go` the pushes. A job that mints the App token must be isolated from what an
     earlier job left on the runner; `regen` and `model-autoflip` are exempt, and that list may only
     shrink.
+
+- `main-rerun.yml` — the checks of delivered briefs, run again on main every night. Identical
+  twin of the live file. With the rebuilt statusgen a pass on record no longer goes stale when a file that its
+  check reads changes; this job finds out instead whether the check still passes.
+  - **What it runs.** For each brief that is implemented, verified or done and not archived, every
+    check whose last answer at its present text is a pass, in statusgen's closed sandbox: no network,
+    no file of the machine but its system folders, no variable of the job. statusgen decides which
+    checks need more than that, such as a login, a cluster, another machine or a person.
+  - **What it says.** A check that does not pass is run once more, and then on the same machine at the
+    commit where it passed last. If it passes there, main broke it: the job is red and names it with its
+    brief in the job summary and as an error (GitHub shows at most 10 errors a step; the summary has
+    all). One that was not reached in time is red too. Every night names it again until it is
+    repaired. If it does not pass there either, the cause is outside this repository, mostly a
+    program that the machine lacks: the summary lists it with both reasons, beside what else was left out.
+  - **What it may do.** Read this repository. It writes no record, no state, no issue and no comment.
+  - **Time.** Twelve parts, six at once, each up to four hours of checks. By the times on record all
+    checks together take about 35 hours of one runner, so six runners need about six hours. A check
+    without a time on record counts as 30 seconds. Set the number of parts by what the first nights show.
+  - **What it needs.** The converted records: without passes on record the job is red.
+    `medici-builder-public` must let a process make user and network namespaces
+    (`unshare --user --map-root-user --net --pid --mount --fork true`); where it does not, the job is red
+    at once and says so. The first run will name checks that the switch itself broke: two dozen read the text of a brief, a
+    stream's README or STATUS.md, whose tables look different now. Repair those first.
+  - **Tests.** `python3 -I .github/scripts/main-rerun.test.py`, with planted faults; `statusgen/wiring` runs it
+    with `--cases`, without them.
 
 ## Declared changes and drift guard
 

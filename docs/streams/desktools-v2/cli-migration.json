@@ -353,6 +353,11 @@
     },
     {
       "class": "test",
+      "pattern": ".github/scripts/main-rerun.py",
+      "reason": "CI helper run only by main-rerun.yml: picks the delivered briefs, runs their checks again through statusgen verifyrun and reports; never installed or released as an operator entrypoint"
+    },
+    {
+      "class": "test",
       "pattern": "tools/desk/internal/gremlintriage",
       "reason": "plan and triage helper built and run only by tools/gremlins/run.sh (issue #2647); not released and not an operator entrypoint"
     },

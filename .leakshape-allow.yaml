@@ -38,11 +38,6 @@ allow:
       - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
       - e7cd911927c7d1acf6281b69d385990d8fadcd26871048bbcdbff2e88da7f607
     reason: *ci-mail
-  - path: .github/workflows/verify-gate-close.yml
-    shape: noreply-id-email
-    sha256:
-      - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
-    reason: *ci-mail
   - path: CHANGELOG.md
     shape: ssh-host-alias
     sha256:

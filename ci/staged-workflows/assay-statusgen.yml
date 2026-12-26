@@ -119,6 +119,7 @@ env:
   ASSAY_ALLOWED_REPOS: ${{ vars.ASSAY_ALLOWED_REPOS }}
   ASSAY_HUMAN_LOGIN_MAP: ${{ vars.ASSAY_HUMAN_LOGIN_MAP }}
   ASSAY_STRONG_MODELS: ${{ vars.ASSAY_STRONG_MODELS }}
+  ASSAY_VERIFIER_PUBKEY: ${{ vars.ASSAY_VERIFIER_PUBKEY }}
   ASSAY_HOME_REPO: ${{ vars.ASSAY_HOME_REPO || github.repository }}
 
 jobs:
@@ -312,8 +313,8 @@ jobs:
           fi
           tar -C "${RUNNER_TEMP}" -xzf "${RUNNER_TEMP}/gh.tar.gz"
           echo "${RUNNER_TEMP}/gh_2.63.2_linux_amd64/bin" >> "${GITHUB_PATH}"
-      # Every change on the active or archived board reaches the base-built
-      # validator. It decides which findings and ruling links to corroborate.
+      # Every change on the active or archived board, or to a drive, reaches the
+      # base-built validator. It decides which findings and ruling links to corroborate.
       - name: statusgen --corroborate (findings, decision records, ruling links)
         env:
           DESKREAD_CI_WORKFLOW_TOKEN: ${{ github.token }}
@@ -323,7 +324,7 @@ jobs:
         run: |
           set -euo pipefail
           # Keep the diff separate so a Git error fails the step.
-          changed="$(git diff --no-ext-diff --no-textconv --no-renames --name-only HEAD^1 HEAD -- docs/streams/ docs/archive/)"
+          changed="$(git diff --no-ext-diff --no-textconv --no-renames --name-only HEAD^1 HEAD -- docs/streams/ docs/archive/ docs/roadmap/drives/)"
           if [ -z "$changed" ]; then
             echo "PR touches no board files — corroboration not applicable"
             exit 0

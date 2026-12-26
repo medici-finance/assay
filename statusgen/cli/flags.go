@@ -28,6 +28,7 @@ type Options struct {
 	Grant, Beside                                                      []string
 	Timeout                                                            time.Duration
 	ModCache, InputRoot, Order, Ordered, PodOut, TakeOver, ServiceHook string
+	GoCache                                                            string
 	Swept                                                              []string
 	Interactive, Fetch                                                 bool
 	Text                                                               map[string]string   // flags of one command, by name
@@ -159,6 +160,7 @@ func (c *Call) flags(table []Command) *flag.FlagSet {
 	str(&o.TakeOver, "take-over", "record what the pod wrote to this file, for the order in --order")
 	str(&o.InputRoot, "input-root", "the one folder that ASSAY_INPUT_* of this call may lie in; a check that declares one is only then given it")
 	str(&o.ModCache, "module-cache", "Go module cache to take modules from; each is held against go.sum")
+	str(&o.GoCache, "build-cache", "Go build cache that every check starts from and none can write; without it each run builds what the modules need first")
 	str(&o.ServiceHook, "service-hook", "program that starts a service for one check: up prints where it is, down ends it")
 
 	for _, x := range table {
