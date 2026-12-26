@@ -840,6 +840,9 @@ func TestHeldDeliveries(t *testing.T) {
 		return "chore(board): reconcile 2026-01-02\n\nreconcile --apply: held 1 row(s) — not written\n" +
 			"  c:self:a:" + num + "   todo -> implemented   [PR #7 (merged " + merge[:9] + ")]\n      would add: a rule\n"
 	}
+	names := func(id string) string {
+		return "chore(board): reconcile 2026-01-03\n\nreconcile --apply: wrote 0 row(s)\nreconcile --apply: held 1 brief(s): " + id
+	}
 	as := func(r repo, uid, msg string) {
 		r.git("-c", "user.name=writer[bot]", "-c", "user.email="+uid+"+writer[bot]@users.noreply."+"github.com", "commit", "-q", "--allow-empty", "-m", msg)
 	}
@@ -854,15 +857,20 @@ func TestHeldDeliveries(t *testing.T) {
 		env  string
 		want string
 	}{
-		"on main":             {func(r repo, w string) { as(r, "71", job("01", w)) }, env, "a/01"},
-		"through its branch":  {func(r repo, w string) { merged(r, "j", "o/board/reconcile", func() { as(r, "71", job("01", w)) }) }, env, "a/01"},
-		"the newest only":     {func(r repo, w string) { as(r, "71", job("01", w)); as(r, "71", job("02", w)) }, env, "a/02"},
-		"another author":      {func(r repo, w string) { r.commit(job("01", w)) }, env, ""},
-		"the name without id": {func(r repo, w string) { as(r, "99", job("01", w)) }, env, ""},
-		"another trusted app": {func(r repo, w string) { as(r, "72", job("01", w)) }, env, ""},
-		"no roster":           {func(r repo, w string) { as(r, "71", job("01", w)) }, "", ""},
-		"forged on a branch":  {func(r repo, w string) { merged(r, "j", "o/feature", func() { as(r, "71", job("01", w)) }) }, env, ""},
-		"forged from a fork":  {func(r repo, w string) { merged(r, "j", "x/board/reconcile", func() { as(r, "71", job("01", w)) }) }, env, ""},
+		"on main":            {func(r repo, w string) { as(r, "71", job("01", w)) }, env, "a/01"},
+		"through its branch": {func(r repo, w string) { merged(r, "j", "o/board/reconcile", func() { as(r, "71", job("01", w)) }) }, env, "a/01"},
+		"the newest only":    {func(r repo, w string) { as(r, "71", job("01", w)); as(r, "71", job("02", w)) }, env, "a/02"},
+		"named, listed before": {func(r repo, w string) {
+			merged(r, "j", "o/board/reconcile", func() { as(r, "71", job("01", w)) })
+			as(r, "71", names("a/01"))
+		}, env, "a/01"},
+		"named, listed by another": {func(r repo, w string) { r.commit(job("01", w)); as(r, "71", names("a/01")) }, env, "unread"},
+		"another author":           {func(r repo, w string) { r.commit(job("01", w)) }, env, ""},
+		"the name without id":      {func(r repo, w string) { as(r, "99", job("01", w)) }, env, ""},
+		"another trusted app":      {func(r repo, w string) { as(r, "72", job("01", w)) }, env, ""},
+		"no roster":                {func(r repo, w string) { as(r, "71", job("01", w)) }, "", ""},
+		"forged on a branch":       {func(r repo, w string) { merged(r, "j", "o/feature", func() { as(r, "71", job("01", w)) }) }, env, ""},
+		"forged from a fork":       {func(r repo, w string) { merged(r, "j", "x/board/reconcile", func() { as(r, "71", job("01", w)) }) }, env, ""},
 		"below the branch tip": {func(r repo, w string) {
 			merged(r, "j", "o/board/reconcile", func() { as(r, "71", job("01", w)); r.commit("x") })
 		}, env, ""},
@@ -879,9 +887,12 @@ func TestHeldDeliveries(t *testing.T) {
 		if c.env != "" {
 			o.Env = []string{c.env}
 		}
-		got := ""
+		got, tr := "", r.load(o)
+		if slices.ContainsFunc(tr.Gaps, func(g Gap) bool { return strings.HasPrefix(g.Why, "held-unreadable: ") }) {
+			got = "unread"
+		}
 		for _, id := range []fact.ID{"a/01", "a/02"} {
-			b := r.load(o).ByID[id]
+			b := tr.ByID[id]
 			for _, e := range b.Events {
 				if e.Kind == fact.KDelivery {
 					got += string(id)
