@@ -95,8 +95,8 @@ func (c *Call) regenerate(root string) int {
 			return c.fail("%s: %v", root, err)
 		}
 		c.say("recorded %d state change(s)", n)
-		if err := c.leadTimes(t, w); err != nil {
-			return c.fail("%s: %v", root, err)
+		if err := c.leadTimes(t, w); err != nil { // the board does not wait for a statistic
+			c.note(leadTimeUnread, err)
 		}
 	}
 	return Yes

@@ -15,9 +15,10 @@ import (
 type Landed struct {
 	Number int
 	Merge  string    // the commit it landed as
-	Began  time.Time // when its first commit was made; zero where that could not be read
+	Began  time.Time // when its first commit was made; zero where the forge does not tell
 	Opened time.Time
 	Merged time.Time
+	Why    string // why its commits could not be read
 }
 
 // ReadLanded reads the pull requests that were merged into a branch since a time, oldest merge first,
@@ -63,17 +64,19 @@ func ReadLanded(ctx context.Context, n Need, into string, since time.Time, skip 
 		landed[it.Number] = &Landed{Number: it.Number, Merge: it.Change.MergeCommitSHA, Opened: opened.UTC(), Merged: merged.UTC()}
 		return nil
 	})
-	r.items(ctx, "change-commits", "--change", slices.Collect(maps.Keys(landed)), func(it item) error {
-		landed[it.Number].Began = it.began()
-		return nil
+	r.items(ctx, "change-commits", "--change", slices.Collect(maps.Keys(landed)), func(it item) (err error) {
+		landed[it.Number].Began, err = it.began()
+		return err
 	})
 	if len(r.f.Down) > 0 { // another time it may work, and what is written stays
 		return nil, append(unread, r.f.Down...)
 	}
 	for _, n := range nums {
-		if why, bad := r.f.Missing["change change "+strconv.Itoa(n)]; bad {
-			unread = append(unread, fmt.Sprintf("#%d: %s", n, plain(why)))
+		num := strconv.Itoa(n)
+		if why, bad := r.f.Missing["change change "+num]; bad {
+			unread = append(unread, "#"+num+": "+plain(why))
 		} else {
+			landed[n].Why = plain(r.f.Missing["change-commits change "+num])
 			list = append(list, *landed[n])
 		}
 	}
@@ -82,19 +85,21 @@ func ReadLanded(ctx context.Context, n Need, into string, since time.Time, skip 
 }
 
 // began is when the first commit was made. One that is not listed or has no date may be the first.
-func (it item) began() (first time.Time) {
+func (it item) began() (first time.Time, err error) {
 	c := it.ChangeCommits
-	if c == nil || !c.Complete || c.Commits == nil {
-		return time.Time{}
+	if c == nil || c.Commits == nil {
+		return first, errNoAnswer
+	} else if !c.Complete {
+		return first, nil
 	}
 	for _, s := range *c.Commits {
 		at, err := time.Parse(time.RFC3339, s.AuthoredAt)
 		if err != nil {
-			return time.Time{}
+			return time.Time{}, nil
 		}
 		if first.IsZero() || at.Before(first) {
 			first = at.UTC()
 		}
 	}
-	return first
+	return first, nil
 }

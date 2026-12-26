@@ -30,7 +30,7 @@ func TestReadLanded(t *testing.T) {
 	const early, late = "2026-11-02T00:00:00Z", "2026-11-04T01:00:00+01:00"
 	two := list(false, pr(9, 7), pr(7, 6))
 	both := items(change(7, 5, 6), change(9, 5, 7))
-	seven, nine := Landed{7, "m7", day(4), day(5), day(6)}, Landed{9, "m9", day(2), day(5), day(7)}
+	seven, nine := Landed{7, "m7", day(4), day(5), day(6), ""}, Landed{9, "m9", day(2), day(5), day(7), ""}
 	bare := nine
 	bare.Began = time.Time{}
 	for name, c := range map[string]struct {
@@ -38,16 +38,17 @@ func TestReadLanded(t *testing.T) {
 		want    []Landed
 		unread  string
 	}{
-		"both":              {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, true, late, early))}, []Landed{seven, nine}, ""},
-		"no list":           {map[string]string{"change": both}, nil, "refused"},
-		"no pull request":   {map[string]string{"changes": two}, nil, "change: refused"},
-		"no commits":        {map[string]string{"changes": two, "change": both}, nil, "change-commits: refused"},
-		"too many commits":  {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, false, early))}, []Landed{seven, bare}, ""},
-		"one has no date":   {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, true, early, ""))}, []Landed{seven, bare}, ""},
-		"one is not read":   {map[string]string{"changes": list(false, pr(8, 7), pr(7, 6)), "change": items(change(7, 5, 6)), "change-commits": items(commits(7, true, late))}, []Landed{seven}, "#8: gone"},
-		"no branch is told": {map[string]string{"changes": list(false, strings.Replace(pr(8, 7), "main", "", 1), pr(7, 6)), "change": items(change(7, 5, 6)), "change-commits": items(commits(7, true, late))}, []Landed{seven}, "#8: the list does not say when and into which branch it was merged"},
-		"the list ends":     {map[string]string{"changes": list(true, pr(5, 5))}, nil, "only the 1 merged pull requests that changed last were read"},
-		"it ends far back":  {map[string]string{"changes": list(true, pr(5, 5), pr(3, 2))}, nil, ""},
+		"both":                   {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, true, late, early))}, []Landed{seven, nine}, ""},
+		"no list":                {map[string]string{"change": both}, nil, "refused"},
+		"no pull request":        {map[string]string{"changes": two}, nil, "change: refused"},
+		"no commits":             {map[string]string{"changes": two, "change": both}, nil, "change-commits: refused"},
+		"too many commits":       {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, false, early))}, []Landed{seven, bare}, ""},
+		"one has no date":        {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, true, early, ""))}, []Landed{seven, bare}, ""},
+		"not the commits of one": {map[string]string{"changes": list(false, pr(8, 7), pr(7, 6)), "change": items(change(7, 5, 6), change(8, 5, 7)), "change-commits": items(commits(7, true, late))}, []Landed{seven, {8, "m8", time.Time{}, day(5), day(7), "gone"}}, ""},
+		"one is not read":        {map[string]string{"changes": list(false, pr(8, 7), pr(7, 6)), "change": items(change(7, 5, 6)), "change-commits": items(commits(7, true, late))}, []Landed{seven}, "#8: gone"},
+		"no branch is told":      {map[string]string{"changes": list(false, strings.Replace(pr(8, 7), "main", "", 1), pr(7, 6)), "change": items(change(7, 5, 6)), "change-commits": items(commits(7, true, late))}, []Landed{seven}, "#8: the list does not say when and into which branch it was merged"},
+		"the list ends":          {map[string]string{"changes": list(true, pr(5, 5))}, nil, "only the 1 merged pull requests that changed last were read"},
+		"it ends far back":       {map[string]string{"changes": list(true, pr(5, 5), pr(3, 2))}, nil, ""},
 	} {
 		var asked []string
 		got, unread := ReadLanded(context.Background(), Need{Repo: "acme/app", Run: fake(&asked, c.answers)}, "main", day(3), func(n int) bool { return n == 5 })

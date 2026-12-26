@@ -18,8 +18,14 @@ import (
 
 const timingLog = "docs/streams/.dora-timing.jsonl"
 
-// leadTimeSpan is how far back leadTimes looks, so that a run makes good what earlier ones missed.
-const leadTimeSpan = 45 * 24 * time.Hour
+const (
+	leadTimeSpan  = 14 * 24 * time.Hour // how far back leadTimes looks, so that a run makes good what earlier ones missed
+	leadTimeGap   = 45 * 24 * time.Hour // the most it looks back when nothing was recorded for longer
+	leadTimeRetry = 11 * 24 * time.Hour // the age of a merge from which commits that are not read are not waited for
+
+	leadTimeType   = "pr_lead_time"
+	leadTimeUnread = "lead times: could-not-check: %v"
+)
 
 // leadTime is a line of the log. The seconds run from the anchor, "first_commit" or "opened", to the merge.
 type leadTime struct {
@@ -35,10 +41,9 @@ type leadTime struct {
 	Seconds  int64      `json:"lead_seconds"`
 }
 
-const leadTimeType = "pr_lead_time"
-
 // leadTimes adds a line for each pull request that was merged into main and has none, in a repository
-// that keeps the log. What could not be read is named and has no line, and stops nothing else.
+// that keeps the log. What could not be read is named and has no line. Commits that are not read are
+// tried again by later runs, and when these might no longer look back so far the line does without them.
 func (c *Call) leadTimes(t *tree.Tree, w *record.Writer) error {
 	raw, err := os.ReadFile(filepath.Join(t.Root, timingLog))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -46,12 +51,11 @@ func (c *Call) leadTimes(t *tree.Tree, w *record.Writer) error {
 	} else if err != nil {
 		return err
 	}
-	unread := func(why string) { c.note("lead times: could-not-check: %s", why) }
 	if !c.Forge || c.Offline || c.Snapshot != "" {
-		unread("the forge was not asked")
-		return nil
+		return errors.New("the forge was not asked")
 	}
-	have, n := map[int]bool{}, 0
+	now := c.clock().UTC().Truncate(time.Second)
+	have, last, n := map[int]bool{}, now.Add(-leadTimeGap), 0
 	for line := range bytes.Lines(raw) {
 		if n++; len(bytes.TrimSpace(line)) == 0 {
 			continue
@@ -59,24 +63,32 @@ func (c *Call) leadTimes(t *tree.Tree, w *record.Writer) error {
 		var l struct {
 			Type, Repo string
 			PR         int
+			Merged     time.Time `json:"merged_at"`
 		}
 		if err := json.Unmarshal(line, &l); err != nil {
-			unread(fmt.Sprintf("line %d of %s: %v", n, timingLog, err))
-			return nil
+			return fmt.Errorf("line %d of %s: %w", n, timingLog, err)
 		}
 		if l.Type == leadTimeType && strings.EqualFold(l.Repo, t.Repo) {
 			have[l.PR] = true
+			if l.Merged.After(last) {
+				last = l.Merged
+			}
 		}
 	}
-	now := c.clock().UTC().Truncate(time.Second)
-	landed, missing := forge.ReadLanded(c.Ctx, forge.Need{Repo: t.Repo, Workflow: c.Workflow}, "main", now.Add(-leadTimeSpan), func(pr int) bool { return have[pr] })
-	for _, why := range missing {
-		unread(why)
+	if back := now.Add(-leadTimeSpan); back.Before(last) {
+		last = back
 	}
+	landed, unread := forge.ReadLanded(c.Ctx, forge.Need{Repo: t.Repo, Workflow: c.Workflow}, "main", last, func(pr int) bool { return have[pr] })
+	n = 0
 	var lines bytes.Buffer
 	enc := json.NewEncoder(&lines)
 	enc.SetEscapeHTML(false)
 	for _, p := range landed {
+		if p.Why != "" && now.Sub(p.Merged) < leadTimeRetry {
+			unread = append(unread, fmt.Sprintf("the commits of #%d: %s", p.Number, p.Why))
+			continue
+		}
+		n++
 		l := leadTime{Type: leadTimeType, At: now, Repo: t.Repo, PR: p.Number, MergeSHA: p.Merge, Opened: p.Opened, Merged: p.Merged, Anchor: "opened"}
 		from := p.Opened
 		if !p.Began.IsZero() && !p.Began.After(p.Merged) { // the date of a commit is typed
@@ -87,11 +99,14 @@ func (c *Call) leadTimes(t *tree.Tree, w *record.Writer) error {
 			return err
 		}
 	}
-	if len(landed) > 0 {
+	for _, why := range unread {
+		c.note(leadTimeUnread, why)
+	}
+	if n > 0 {
 		if err := w.Lines(timingLog, string(raw), lines.String()); err != nil {
 			return err
 		}
 	}
-	c.say("recorded the lead time of %d pull request(s)", len(landed))
+	c.say("recorded the lead time of %d pull request(s)", n)
 	return nil
 }
