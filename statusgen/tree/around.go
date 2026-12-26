@@ -14,7 +14,6 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/legacy"
-	"github.com/medici-finance/assay/statusgen/needs"
 )
 
 // Around are the checks of a brief before and after a landing.
@@ -209,6 +208,18 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 	t.names = t.pageNames()
 	var mu sync.Mutex
 	open := sync.OnceValues(func() (*catFile, error) { return openCat(context.WithoutCancel(ctx), t.Root) })
+	type asked struct {
+		id         fact.ID
+		path, uuid string
+		texts      string
+	}
+	type answer struct {
+		f    *front
+		body string
+		n    int
+		err  error
+	}
+	pages, decoded := map[asked]answer{}, map[*front][]fact.Check{} // a page reads the same at most commits
 	page := func(b *Brief, commit string) (cat *catFile, f *front, body, name string, err error) {
 		if cat, err = open(); err != nil {
 			return
@@ -218,11 +229,20 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		if err != nil {
 			return
 		}
-		f, body, n, err := ownPage(b, texts)
-		if f != nil {
-			name = names[n]
+		var all []byte
+		for _, x := range texts { // with its length, so that no text runs into the next
+			all = append(fmt.Appendf(all, "%d:", len(x)), x...)
 		}
-		return cat, f, body, name, err
+		k := asked{b.ID, b.Path, b.UUID, string(all)}
+		a, ok := pages[k]
+		if !ok {
+			a.f, a.body, a.n, a.err = ownPage(b, texts)
+			pages[k] = a
+		}
+		if a.f != nil {
+			name = names[a.n]
+		}
+		return cat, a.f, a.body, name, a.err
 	}
 	t.pageAt = func(b *Brief, commit string) (string, error) {
 		mu.Lock()
@@ -259,13 +279,18 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		return found[k], nil
 	}
 	checksOf := func(b *Brief, f *front, body string, files func([]string) ([][]byte, error)) (checks []fact.Check, err error) {
-		if v := f.m["checks"]; v != nil {
+		checks, ok := decoded[f]
+		if v := f.m["checks"]; !ok && v != nil {
 			checks, err = fact.DecodeChecks(v)
-		} else {
+		} else if !ok {
 			checks, _, _ = legacy.Facts(legacy.Input{ID: b.ID, Path: b.Path, Meta: f.m, Body: body, Now: t.Now})
 		}
-		if err != nil || !runsScript(checks) {
+		if err != nil {
 			return checks, err
+		}
+		decoded[f] = checks
+		if !runsScript(checks) {
+			return slices.Clone(checks), nil
 		}
 		return scripted(checks, files)
 	}
@@ -325,22 +350,14 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 // some difference is in none of them. Where the page came to this repository after the landing, came
 // is asked about the checks it came with, and those who brought it are among them.
 func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) error) (out []*Commit, last string, err error) {
-	g, page := t.Landed(), []string{b.Path}
+	g := t.Landed()
 	if g == nil {
 		return nil, "", errors.New("the history was not read")
 	}
-	if t.names != nil {
-		page = t.names(b)
-	}
 	touched := map[*Commit][]*Commit{}
-	for _, c := range g.Commits {
-		in := g.Landing[c]
-		if in == nil {
-			in = c
-		}
-		if slices.ContainsFunc(c.Files, func(f string) bool { return slices.Contains(page, f) || needs.RunsScript(f) }) {
-			touched[in] = append(touched[in], c)
-		}
+	for _, c := range t.pageCommits(b, true) {
+		in := cmp.Or(g.Landing[c], c)
+		touched[in] = append(touched[in], c)
 	}
 	then := ""
 	for _, in := range g.Chain() {

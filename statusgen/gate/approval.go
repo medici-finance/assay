@@ -618,7 +618,7 @@ func (s *subject) vouched(hash string) bool {
 			return held("no-delivery", "human", "there may be more of them")
 		})
 	}
-	return hash != "" && s.vouches[strings.ToLower(hash)]
+	return hash != "" && len(s.vouches) > 0 && s.vouches[strings.ToLower(hash)]
 }
 
 // typedApproval is a line somebody typed; closing a card is no answer to anything but the delivery.

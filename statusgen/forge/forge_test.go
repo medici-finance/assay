@@ -408,6 +408,23 @@ func TestNeedOf(t *testing.T) {
 	}
 }
 
+// A job reads only the briefs whose verdict hinges on the forge, but its board says of every brief whose turn it is.
+func TestNeedOfAPersonsAct(t *testing.T) {
+	run := func(kind, ref string) fact.Event {
+		return fact.Event{Kind: fact.KRun, Run: &fact.Run{Blocker: &fact.Blocker{Kind: kind, Ref: ref}}}
+	}
+	at := func(st fact.Status, e fact.Event) *tree.Brief {
+		return &tree.Brief{ID: "x/1", DecisionIssue: 70, State: fact.State{Status: st}, Events: []fact.Event{e}}
+	}
+	tr := &tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Briefs: []*tree.Brief{
+		at(fact.Implemented, run("human-action", "acme/app#5 - only he can")), at(fact.Verified, run("human-action", "#6")),
+		at(fact.Implemented, run("human-action", "acme/sib#7")), at(fact.Implemented, run("environment", "#8")), at(fact.Todo, run("human-action", "#9")),
+	}}}}
+	if n := NeedOf(tr, func(*tree.Brief) bool { return false }); !reflect.DeepEqual(n.Issues, []int{5, 6}) {
+		t.Errorf("issues %v", n.Issues)
+	}
+}
+
 // Who else brought work into a delivery is asked once a pass depends on it.
 func TestNeedOfWhatADeliveryHolds(t *testing.T) {
 	one, two := fact.Check{ID: "1", Class: "ci", Run: "a"}, fact.Check{ID: "2", Class: "ci", Run: "b"}

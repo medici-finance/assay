@@ -232,10 +232,13 @@ func subjectPR(s string) int {
 
 // Chain is the first-parent line, newest first: the states main has actually been in.
 func (g *Git) Chain() []*Commit {
-	var out []*Commit
 	if len(g.Commits) == 0 {
 		return nil
 	}
+	if len(g.chain) > 0 && g.chain[0] == g.Commits[0] {
+		return slices.Clip(g.chain)
+	}
+	var out []*Commit
 	for c := g.Commits[0]; c != nil; {
 		out = append(out, c)
 		if len(c.Parents) == 0 {
@@ -427,6 +430,7 @@ func (t *Tree) Landed() *Git {
 
 // deliver credits each named brief to the first-parent commit that brought its work in.
 func (g *Git) deliver() {
+	g.chain = g.Chain()
 	landed := g.landings()
 	g.record(landed)
 	g.first, g.Converted = g.conversion(landed)

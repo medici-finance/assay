@@ -167,3 +167,115 @@ func TestCheckEditors(t *testing.T) {
 		t.Error("no history")
 	}
 }
+
+// The history is read once for every brief that asks. So a second answer is the same as the first, whatever
+// was made of that, it knows a page by its old names, and it goes with the history that the tree has now.
+func TestTheHistoryIsAskedAgain(t *testing.T) {
+	const page, moved, script = "docs/streams/a/brief-01.md", "docs/streams/a/brief-01-x.md", "docs/streams/b/verify.d/1.sh"
+	checks := func(run string) string {
+		return briefText("a/01", "checks:\n- {id: \"1\", class: ci, run: "+run+", tags: [flow]}\n")
+	}
+	r := newRepo(t)
+	r.stream("a", "| 01 | [T](brief-01-x.md) | 1 | M | todo | | |")
+	r.commit("start")
+	r.write(page, checks("make a"))
+	first := r.commit("born")
+	r.write(page, checks("make b"))
+	old := r.commit("under the old name")
+	r.write(page, checks("[no, command]"))
+	bad := r.commit("not to be read")
+	r.write(page, checks("make b"))
+	r.commit("and back")
+	r.write(script, "exit 0\n")
+	r.commit("the script of another")
+	r.git("mv", page, moved)
+	r.commit("another name")
+
+	tr := r.load(Options{})
+	b := tr.ByID["a/01"]
+	editors := func(since string) string {
+		t.Helper()
+		cs, _, err := tr.CheckEditors(b, tr.Git.ByHash[since], nil)
+		if err != nil {
+			return err.Error()
+		}
+		out := ""
+		for _, c := range cs {
+			out += c.Subject + "; "
+		}
+		return out
+	}
+	for range 2 {
+		if got := editors(first); !strings.Contains(got, "cannot unmarshal") {
+			t.Errorf("past a page that nobody can read: %s", got)
+		}
+		if _, _, err := tr.ChecksAround(b, tr.Git.ByHash[bad]); err == nil {
+			t.Error("a page that nobody can read has checks")
+		}
+		before, after, err := tr.ChecksAround(b, tr.Git.ByHash[old])
+		if err != nil || len(before) != 1 || len(after) != 1 || before[0].Run != "make a" || after[0].Run != "make b" {
+			t.Fatalf("got %v and %v (%v)", before, after, err)
+		}
+		after[0].Run = "true"
+	}
+
+	// Without the page that cannot be read, on a history that goes on after the first answer.
+	r.git("reset", "-q", "--hard", old)
+	r.git("mv", page, moved)
+	r.commit("another name")
+	tr = r.load(Options{})
+	b = tr.ByID["a/01"]
+	for range 2 {
+		if got := editors(first); got != "under the old name; " {
+			t.Errorf("got %s", got)
+		}
+	}
+	r.git("checkout", "-q", "-b", "side")
+	r.write("docs/streams/a/verify.d/1.sh", "exit 0\n")
+	r.commit("a script comes")
+	r.write(moved, checks("make c"))
+	r.commit("one more")
+	r.git("checkout", "-q", "main")
+	r.git("merge", "-q", "--no-ff", "-m", "both", "side")
+	tr.Git = r.load(Options{}).Git
+	if got := editors(first); got != "one more; a script comes; under the old name; " {
+		t.Errorf("after a merge: got %s", got)
+	}
+	next := &Commit{Hash: "next", Parents: []string{tr.Git.Head}}
+	tr.Git.Commits = append([]*Commit{next}, tr.Git.Commits...)
+	if got := tr.Git.Chain(); len(got) != 6 || got[0] != next || got[1].Subject != "both" {
+		t.Errorf("%d landings", len(got))
+	}
+}
+
+// Two files of a page's names are two texts, wherever a zero byte stands in them.
+func TestATextEndsWhereItsFileEnds(t *testing.T) {
+	const page, other = "docs/streams/a/brief-01.md", "docs/streams/a/brief-01-x.md"
+	checks := func(run string) string {
+		return briefText("a/01", "checks:\n- {id: \"1\", class: ci, run: "+run+"}\n")
+	}
+	r := newRepo(t)
+	r.stream("a", "| 01 | [T](brief-01.md) | 1 | M | todo | | |")
+	r.commit("start")
+	r.write(page, "\x00"+checks("make a"))
+	r.write(other, checks("make b"))
+	first := r.commit("born")
+	r.git("rm", "-q", page)
+	r.write(other, checks("make a")+"\x00"+checks("make b"))
+	r.commit("the checks change")
+	r.git("mv", other, page)
+	r.commit("back")
+	tr := r.load(Options{})
+	b := tr.ByID["a/01"]
+	if b == nil {
+		t.Fatal("no brief")
+	}
+	cs, _, err := tr.CheckEditors(b, tr.Git.ByHash[first], nil)
+	got := ""
+	for _, c := range cs {
+		got += c.Subject + "; "
+	}
+	if err != nil || got != "the checks change; " {
+		t.Errorf("got %q, %v", got, err)
+	}
+}

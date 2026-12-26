@@ -976,6 +976,14 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 					n.Issues, n.Ended = append(n.Issues, i), append(n.Ended, i)
 				}
 			}
+			for _, e := range b.Events { // the board says whose turn it is, also where no verdict hinges on it
+				if e.Run != nil && e.Run.Blocker != nil && strings.EqualFold(e.Run.Blocker.Kind, "human-action") && (st == fact.Implemented || st == fact.Verified) {
+					at, _, _ := strings.Cut(e.Run.Blocker.Ref, " ") // people explain themselves after the issue
+					if i := t.Issue(at); i > 0 {
+						n.Issues = append(n.Issues, i)
+					}
+				}
+			}
 			if about != nil && !about(b) {
 				continue
 			}

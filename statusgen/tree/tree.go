@@ -48,7 +48,7 @@ type Tree struct {
 	wasHere  func(b *Brief, landing string) (string, error)
 	since    func(b *Brief, landing *Commit) (Since, error)
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
-	touching func() map[string][]*Commit // the commits that touched each page
+	touching touching
 	earlier  Earlier
 	erased   func(*Brief) ([]Erased, error)
 	names    func(*Brief) []string // where its page has been
@@ -257,7 +257,8 @@ type Git struct {
 	Converted *Commit               // the landing that turned the whole board into records; nil: none, or in parts
 	Err       error
 
-	first *Commit // the landing that brought the first converted records
+	first *Commit   // the landing that brought the first converted records
+	chain []*Commit // the first-parent line, for which every brief asks
 }
 
 type Commit struct {
