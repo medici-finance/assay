@@ -79,14 +79,31 @@ func TestTheHistoryIsReadInPartsAsInOne(t *testing.T) {
 	if first := g.Commits[len(g.Commits)-1]; len(g.Commits) < diffBatch+200 || len(first.Files) != 4 || len(first.Wrote) != 1 || !first.Code || g.Touched["docs/merged.md"] != nil {
 		t.Errorf("%d commits, the first is %+v", len(g.Commits), first)
 	}
+	if at := slices.IndexFunc(g.Commits, func(c *Commit) bool { return slices.Contains(c.Files, "docs/0.md") }); g.Touched["docs/0.md"] != g.Commits[at] {
+		t.Error("the newest commit of a page is another one")
+	}
 	r.git("reset", "-q", "--hard", "main")
-	same(filepath.Join(r.dir, "docs/streams"), "main")
+	if below := same(filepath.Join(r.dir, "docs/streams"), "main"); below.Touched["a/records/01/x.json"] == nil {
+		t.Error("the paths do not start where the repository is read")
+	}
 	r.git("clone", "-q", "--depth", "3", "file://"+r.dir, r.dir+"/cut")
 	if g := same(r.dir+"/cut", "HEAD"); !g.Shallow {
 		t.Error("the copy has the whole history")
 	}
 	if g := readHistory(t.Context(), r.dir, "nowhere"); g.Err == nil {
 		t.Error("a history that is not there was read")
+	}
+	torn := newRepo(t)
+	torn.write("docs/a.md", "1")
+	torn.commit("one")
+	torn.write("docs/a.md", "2")
+	torn.commit("two")
+	tree := torn.git("rev-parse", "HEAD~1^{tree}")
+	if err := os.Remove(filepath.Join(torn.dir, ".git/objects", tree[:2], tree[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if g := readHistory(t.Context(), torn.dir, "HEAD"); g.Err == nil || len(g.Commits) != 2 {
+		t.Errorf("files that git cannot compare: %d commits and %v", len(g.Commits), g.Err)
 	}
 	if err := readFiles(t.Context(), r.dir, []*Commit{{Hash: strings.Repeat("1", 40)}}); err == nil {
 		t.Error("nobody said that a commit could not be read")
@@ -140,10 +157,11 @@ func TestManyAskGitAtOnce(t *testing.T) {
 // A program that runs for days loads a tree on each round. The git process of one that nobody has any
 // more ends, and that of one in use does not.
 func TestTheProcessOfATreeEndsWithIt(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(max(2, runtime.NumCPU())))
 	r := newRepo(t)
 	r.write("docs/streams/a/README.md", "# a\n")
 	head := r.commit("x")
-	load := func() (*Tree, *exec.Cmd) {
+	load := func() (*Tree, []*exec.Cmd) {
 		got, err := Load(context.Background(), Options{Root: r.dir, Rev: "HEAD"})
 		if err != nil {
 			t.Fatal(err)
@@ -152,13 +170,20 @@ func TestTheProcessOfATreeEndsWithIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return got, cat.all[0].cmd
+		one, err1 := cat.take() // which makes the next one start another
+		two, err2 := cat.take()
+		if err := errors.Join(err1, err2); err != nil {
+			t.Fatal(err)
+		}
+		cat.free <- one
+		cat.free <- two
+		return got, []*exec.Cmd{one.cmd, two.cmd}
 	}
 	kept, still := load()
 	var cmds []*exec.Cmd
 	for range 8 {
-		_, cmd := load()
-		cmds = append(cmds, cmd)
+		_, both := load()
+		cmds = append(cmds, both...)
 	}
 	for end := time.Now().Add(20 * time.Second); len(cmds) > 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		runtime.GC()
@@ -167,7 +192,7 @@ func TestTheProcessOfATreeEndsWithIt(t *testing.T) {
 	if len(cmds) > 0 {
 		t.Errorf("%d processes of trees that are gone still run", len(cmds))
 	}
-	if cat, err := kept.cat(); err != nil || cat.all[0].cmd != still {
+	if cat, err := kept.cat(); err != nil || cat.all[0].cmd != still[0] || len(cat.all) != 2 {
 		t.Fatalf("the tree in use has another process: %v", err)
 	} else if _, err := cat.madeAt(head); err != nil {
 		t.Error(err)
