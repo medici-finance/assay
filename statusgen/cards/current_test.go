@@ -347,9 +347,9 @@ func TestCurrent(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: %v (%s)", name, got, why)
 		}
-		i := &tree.Issue{Number: 4, State: "open", Labels: []string{"verify-gate"}, Body: strings.ReplaceAll(card.Body, "\n", "\r\n") + "\r\n"}
-		if stale := Stale(tr, []*tree.Issue{i}, trust); (len(stale) == 1) != (c.want == fact.Fail) {
-			t.Errorf("%s: stale %v", name, stale)
+		stored := strings.ReplaceAll(card.Body, "\n", "\r\n") + "\r\n" // as a forge keeps it
+		if got, why := Current(tr, tr.ByID["a/01"], stored, trust); (got == fact.Fail) != (c.want == fact.Fail) {
+			t.Errorf("%s, with the line ends of a forge: %v (%s)", name, got, why)
 		}
 		next := Plan(tr, Acceptance, "some issue\n"+card.Body+"\nanother\n", trust)
 		if owed := c.want == fact.Fail && name != "a check changed"; (len(next) == 1) != owed { // that check has to run first
