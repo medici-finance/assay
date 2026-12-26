@@ -385,7 +385,9 @@ var (
 	// or a file in a place where only somebody's own machine has files
 	missingRe = regexp.MustCompile(`(?i)could not resolve host|temporary failure in name resolution|network is unreachable|cannot connect to the docker daemon|gh auth login` +
 		`|(?m:^|[\s'"=:(])/(?:opt|home|root|users|mnt|srv)/[^\n]*: no such file or directory|no such file or directory: '/(?:opt|home|root|users|mnt|srv)/[^'\n]*`)
-	goLostRe    = regexp.MustCompile(`(?m)^go: cannot find GOROOT directory`)
+	goLostRe = regexp.MustCompile(`(?m)^go: cannot find GOROOT directory`)
+	// a tool's own words for a file, a folder or a package that is not there
+	goneRe      = regexp.MustCompile(`(?m)^.*(?:[Nn]o such file or directory|directory not found|cannot find (?:package|module)|is not in std).*$`)
 	lookupRe    = regexp.MustCompile(`module lookup disabled by GOPROXY=off`)
 	goResolveRe = regexp.MustCompile(`module lookup disabled by GOPROXY=off|\(running go [^)]*GOTOOLCHAIN=local\)|missing go\.sum entry|modcache/cache(?:/download/\S*)?: read-only file system`)
 )
@@ -498,6 +500,22 @@ func shellMissed(o Outcome) string {
 		return "the shell could not run part of the command: " + string(m)
 	}
 	return ""
+}
+
+// gone says what a check that did not pass named in vain, if a tool said so. It changes no result:
+// a check can fail for another reason beside it.
+func gone(run string, o Outcome) string {
+	if ranNoTests(run, o) {
+		return "; a go test found no tests to run"
+	}
+	line := goneRe.Find(o.both())
+	switch {
+	case line == nil:
+		return ""
+	case len(line) > 200: // not cut, since half of a secret would not be masked
+		return "; it names what is not there, as its output says"
+	}
+	return "; it names what is not there: " + strings.Join(strings.Fields(tail(line, nil)), " ")
 }
 
 // ranNoTests reports that go test found nothing to run: in no package, or for one of several

@@ -990,6 +990,10 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	if result == fact.Fail && offline && !partRe.MatchString(c.Run) {
 		refused = refusedAll(e.both())
 	}
+	lost := "" // a line of the output, so it is printed and never goes into the record
+	if result != fact.Pass {
+		lost = gone(c.Run, e.Outcome)
+	}
 	switch {
 	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
@@ -1002,9 +1006,11 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	case refused != "":
 		return unknown(BlockEnvironment, "every test that failed needs something that a sandbox does not give: "+refused)
 	case result == fact.Unknown:
-		return unknown(BlockDefinition, why)
+		a := unknown(BlockDefinition, why)
+		a.why += lost
+		return a
 	}
-	return answer{result: result, why: why}
+	return answer{result: result, why: why + lost}
 }
 
 const tailBytes = 2048

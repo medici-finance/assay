@@ -3,6 +3,7 @@ package runner
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -193,6 +194,38 @@ func TestVacuousGoTestBesideARealOne(t *testing.T) {
 	} {
 		if got := ranNoTests(c.run, Outcome{Stdout: []byte(c.out)}); got != c.want {
 			t.Errorf("%s: got %v", c.run, got)
+		}
+	}
+}
+
+// What is gone stands in the reason and changes no result.
+func TestGoneIsSaid(t *testing.T) {
+	const none = "testing: warning: no tests to run\nPASS\nok  \tm/a\t0.003s [no tests to run]\n"
+	named := one("1", "ci", "go test -v -run '^TestA$' ./a")
+	named.Expect = []fact.Expect{{Kind: "stdout", Op: "contains", Value: "--- PASS: TestA"}}
+	couldNotLook := one("1", "ci", "grep -q x docs/gone.md")
+	couldNotLook.Expect = []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}, {Kind: "exit", Op: "unknown", Value: "2"}}
+	for name, c := range map[string]struct {
+		check  fact.Check
+		exit   int
+		said   string
+		result fact.Result
+		want   string // the end of the reason
+	}{
+		"a test":               {named, 0, none, fact.Fail, "; a go test found no tests to run"},
+		"a test that fails":    {named, 1, "--- FAIL: TestA (0.00s)\nFAIL\n", fact.Fail, `exit: want == "0", got "1"`},
+		"a file":               {one("1", "ci", "grep -q x docs/gone.md"), 2, "grep: docs/gone.md:   No such file or directory\n", fact.Fail, "; it names what is not there: grep: docs/gone.md: No such file or directory"},
+		"a file, not looked":   {couldNotLook, 2, "grep: docs/gone.md: No such file or directory\n", fact.Unknown, "; it names what is not there: grep: docs/gone.md: No such file or directory"},
+		"a package":            {one("1", "ci", "go test ./gone"), 1, "stat /src/gone: directory not found\n", fact.Fail, "; it names what is not there: stat /src/gone: directory not found"},
+		"a line that is long":  {one("1", "ci", "cat x"), 1, "cat: " + strings.Repeat("x", 300) + ": No such file or directory\n", fact.Fail, "; it names what is not there, as its output says"},
+		"only that it is said": {one("1", "ci", "sh x"), 0, "cat: y: No such file or directory\n", fact.Pass, ""},
+	} {
+		got := decide(c.check, evidence{Outcome: Outcome{Exit: c.exit, Stdout: []byte(c.said)}}, false, nil, false)
+		if got.result != c.result || !strings.HasSuffix(got.why, c.want) || c.want == "" && got.why != "" {
+			t.Errorf("%s: %v %q", name, got.result, got.why)
+		}
+		if b := got.blocker; b != nil && strings.Contains(b.Ref, "gone.md") {
+			t.Errorf("%s: the record gets a line of the output: %q", name, b.Ref)
 		}
 	}
 }
