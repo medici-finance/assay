@@ -50,10 +50,14 @@ func TestTheWatchdogDoesNotTakeAFailureForAFreshBoard(t *testing.T) {
 	if code, out, errs := r.run("--watchdog"); code != Unchecked || !strings.Contains(errs, "bad object HEAD") {
 		t.Errorf("git fails: exit %d %s%s", code, out, errs)
 	}
+	answer("nothing", "exit 1")
+	r.write(".git/HEAD", "broken\n")
+	if code, out, errs := r.run("--watchdog"); code != Unchecked || !strings.Contains(errs, "not a git repository") {
+		t.Errorf("a broken repository: exit %d %s%s", code, out, errs)
+	}
 	if err := os.RemoveAll(filepath.Join(r.dir, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	answer("nothing", "exit 1")
 	if code, out, errs := r.run("--watchdog"); code != Yes {
 		t.Errorf("a fresh file outside git: exit %d %s%s", code, out, errs)
 	}

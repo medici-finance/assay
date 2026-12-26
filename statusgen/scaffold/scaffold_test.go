@@ -151,11 +151,13 @@ func TestWhatGitIgnoresMayBeUnknown(t *testing.T) {
 	if out, err := Ignored(dir); err != nil || len(out) > 0 {
 		t.Errorf("nothing is ignored: %q %v", out, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".git/index"), []byte("broken"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := Ignored(dir); err == nil || errors.Is(err, ErrNoRepo) {
-		t.Errorf("git cannot read its index: %q %v", out, err)
+	for _, name := range []string{"index", "HEAD"} {
+		if err := os.WriteFile(filepath.Join(dir, ".git", name), []byte("broken"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := Ignored(dir); err == nil || errors.Is(err, ErrNoRepo) {
+			t.Errorf("git cannot read its %s: %q %v", name, out, err)
+		}
 	}
 }
 

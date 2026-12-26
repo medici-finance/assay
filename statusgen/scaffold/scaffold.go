@@ -226,7 +226,7 @@ func Ignored(root string) (out []string, err error) {
 			continue
 		case !errors.As(err, &exit):
 			return nil, err
-		case bytes.Contains(exit.Stderr, []byte(tree.NoRepo)), bytes.Contains(exit.Stderr, []byte("must be run in a work tree")):
+		case tree.NoRepo(root, string(exit.Stderr)), bytes.Contains(exit.Stderr, []byte("must be run in a work tree")):
 			return nil, ErrNoRepo
 		case exit.ExitCode() != 1:
 			said, _, _ := strings.Cut(string(exit.Stderr), "\n")

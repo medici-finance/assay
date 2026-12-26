@@ -390,7 +390,7 @@ func watchdog(c *Call) int {
 	out, failed := c.git(root, "log", "-1", "--format=%cI", "--", "STATUS.md")
 	if failed == nil {
 		at, _ = time.Parse(time.RFC3339, strings.TrimSpace(out))
-	} else if strings.Contains(failed.Error(), tree.NoRepo) {
+	} else if tree.NoRepo(root, failed.Error()) {
 		failed = nil
 	} else {
 		c.note("when STATUS.md was last committed is not known: %v", failed)
