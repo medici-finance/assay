@@ -18,6 +18,7 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/internal/procgroup"
 	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -262,6 +263,8 @@ func (c *Call) output(dir, name, verb string, program func(context.Context) *exe
 	}
 	cmd.Dir = dir
 	cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
+	kill := procgroup.Own(cmd) // git leaves the transport to a program of its own
+	cmd.Cancel = func() error { kill(); return nil }
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	var exit *exec.ExitError
