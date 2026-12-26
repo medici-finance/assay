@@ -275,6 +275,20 @@ type Actor struct {
 // App: software acts under this identity.
 func (a Actor) App() bool { return a.Kind == "app" || strings.HasSuffix(a.Login, "[bot]") }
 
+// Called is how a sentence or a table speaks of the account: an app by its login, and a person without,
+// because the board is public. The record, or the page that the sentence links to, says who it was.
+func (a Actor) Called() string {
+	switch {
+	case a.Login != "" && a.App():
+		return a.Login
+	case a.Kind == "human":
+		return "a person"
+	case a.Login != "" || a.UID != 0:
+		return "some account"
+	}
+	return "nobody the forge names"
+}
+
 // Same reports whether two identities are provably the same one, provably different, or unknown.
 func (a Actor) Same(b Actor) Result {
 	switch {

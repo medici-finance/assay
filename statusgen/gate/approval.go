@@ -395,7 +395,7 @@ func (g *Gate) speaker(a fact.Actor, apps bool) (name string, why []Reason) {
 		if loginOnly {
 			return "", unknown("human-unpinned", "operator", "the human map names this login without its forge id; add the id")
 		}
-		return "", fail("not-mapped", "human", a.Login+" is not mapped to a human who may decide")
+		return "", fail("not-mapped", "human", "the account that said it is not mapped to a human who may decide")
 	case a.Kind == "human" || a.Kind == "app":
 		if apps {
 			for _, b := range g.people.Bots {
@@ -404,7 +404,7 @@ func (g *Gate) speaker(a fact.Actor, apps bool) (name string, why []Reason) {
 				}
 			}
 		}
-		return "", fail("not-human", "human", a.Login+" is software and cannot decide this")
+		return "", fail("not-human", "human", a.Called()+" is software and cannot decide this")
 	}
 	return "", unknown("author-unknown", "operator", "the forge did not say what kind of account wrote the comment")
 }

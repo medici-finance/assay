@@ -203,7 +203,7 @@ func (s *subject) anotherVerifier(fact.Status) []Reason {
 	} else if s.t.Forge == nil {
 		return unknown("forge-unread", "operator", "the forge was not read, so whether a person accepted that only the author of the brief verified it is not known")
 	}
-	nobody := author.Login + " wrote this brief, and nobody else ran a check of it that counts"
+	nobody := author.Called() + " wrote this brief, and nobody else ran a check of it that counts"
 	if len(unread) > 0 {
 		nobody += " (an earlier run may be somebody else's, and does not count because the forge did not say it: " + unread[0].Detail + ")"
 	}
@@ -224,11 +224,11 @@ func (s *subject) acceptedOwn(author fact.Actor, runs []*fact.Event) (p *proven,
 		if p.bound != this {
 			return fail("approval-elsewhere", "human", "the comment is about other runs, or about another revision of the brief")
 		} else if is := same(p.by, author); is == fact.Pass {
-			return fail("own-brief", "human", p.by.Login+" wrote the brief and cannot accept it for somebody else")
+			return fail("own-brief", "human", "whoever wrote the brief cannot accept it for somebody else")
 		} else if is != fact.Fail {
-			return unknown("own-brief", "human", "it cannot be shown that "+p.by.Login+" did not write the brief")
+			return unknown("own-brief", "human", "it cannot be shown that whoever says so did not write the brief")
 		} else if p.reason == "" {
-			return held("own-brief", "human", "the comment of "+p.by.Login+" does not say why the runs of the author are enough; write the line again, and end it with \"because\" and the reason")
+			return held("own-brief", "human", "the comment does not say why the runs of the author are enough; write the line again, and end it with \"because\" and the reason")
 		}
 		return nil
 	})
@@ -257,13 +257,13 @@ func (g *Gate) Alone(b *tree.Brief) *Alone {
 	}
 	p, _, why := s.acceptedOwn(author, runs)
 	if p != nil {
-		return &Alone{author.Login, p.accepted()}
+		return &Alone{author.Called(), p.accepted()}
 	}
 	known := s.t.Forge != nil && verdict(why).Result != fact.Unknown
 	for _, e := range slices.Backward(b.Events) {
 		if !known && e.Kind == fact.KState && e.State != nil && e.State.To == fact.Verified && e.Basis == fact.Recorded {
 			if _, word, kept := strings.Cut(e.State.Why, byTheRecord); kept {
-				return &Alone{author.Login, word + " (as recorded then; the comment was not read now)"}
+				return &Alone{author.Called(), word + " (as recorded then; the comment was not read now)"}
 			}
 			break
 		}
@@ -272,9 +272,9 @@ func (g *Gate) Alone(b *tree.Brief) *Alone {
 	case len(unread) > 0:
 		return nil // an earlier run by somebody else may count once the forge says who made its record
 	case known:
-		return &Alone{author.Login, "no comment of a person accepts the runs as they are now"}
+		return &Alone{author.Called(), "no comment of a person accepts the runs as they are now"}
 	}
-	return &Alone{author.Login, "whether a person accepted that was not read"}
+	return &Alone{author.Called(), "whether a person accepted that was not read"}
 }
 
 func (p *proven) accepted() string { return p.name + " accepted that because " + p.reason }

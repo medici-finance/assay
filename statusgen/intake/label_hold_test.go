@@ -101,7 +101,7 @@ func TestAHoldOnEveryWay(t *testing.T) {
 }
 
 // The forge gives the name of one app in three ways. None of them makes a person of it, nor does the
-// number of a person under such a name, and the line shows the name as it was given.
+// number of a person under such a name, and the line shows the name only where the forge says that it is an app.
 func TestAHoldKnowsAnAppByAnyName(t *testing.T) {
 	for _, login := range []string{"worker", "worker[bot]", "app/worker"} {
 		for _, by := range []fact.Actor{{Login: login, UID: worker.UID, Kind: "app"}, {Login: login, UID: worker.UID, Kind: "human"}, {Login: login, UID: writer.UID, Kind: "human"}} {
@@ -109,7 +109,7 @@ func TestAHoldKnowsAnAppByAnyName(t *testing.T) {
 			i.LabelLog = tree.Read(tree.LabelEvent{Label: "needs-decision", By: by, At: ago(9)}, tree.LabelEvent{Label: "needs-decision", By: by, At: ago(5), Removed: true})
 			for way, w := range ways {
 				for how, p := range both(t, w.fs, i) {
-					if l := told(p); len(p.Files) != 0 || len(l) != 1 || !strings.Contains(l[0], ": "+login+", who is not a declared person,") {
+					if l := told(p); len(p.Files) != 0 || len(l) != 1 || !strings.Contains(l[0], ": "+by.Called()+", who is not a declared person,") {
 						t.Errorf("%+v, %s, %s: %d files, %q", by, way, how, len(p.Files), l)
 					}
 				}

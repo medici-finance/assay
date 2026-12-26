@@ -135,7 +135,7 @@ func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 		"the author":     {func(w *world, b *tree.Brief, line string) { w.say(b, ada, line) }, false},
 		"an app":         {func(w *world, b *tree.Brief, line string) { w.say(b, reviewer, line) }, false},
 		"a stranger": {func(w *world, b *tree.Brief, line string) {
-			w.say(b, fact.Actor{Login: "eve", UID: 99, Kind: "human"}, line)
+			w.say(b, fact.Actor{Login: "eve-login", UID: 99, Kind: "human"}, line)
 		}, false},
 		"no reason":              {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)) }, false},
 		"no words in the reason": {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)+" because 1.") }, false},
@@ -316,7 +316,7 @@ func TestTheAcceptedRunsAreShown(t *testing.T) {
 	shows := func(when, want string) {
 		t.Helper()
 		fs := ByAuthorAlone(w.Tree)
-		if len(fs) != 1 || fs[0].Brief != b.ID || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "ada") || !strings.Contains(fs[0].Msg, want) {
+		if len(fs) != 1 || fs[0].Brief != b.ID || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "nobody but a person, who wrote it,") || strings.Contains(fs[0].Msg, ada.Login) || !strings.Contains(fs[0].Msg, want) {
 			t.Errorf("%s: %v", when, fs)
 		}
 	}

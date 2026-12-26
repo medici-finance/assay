@@ -484,7 +484,7 @@ func (g *Gate) Later(b *tree.Brief) (out []string) {
 		return nil
 	}
 	if v, ok, _ := s.standing(on, scopeDesign, "", func(v voice) bool { return v.first && !v.at.After(after) }); ok {
-		out = append(out, v.login+" said no before the ruling: "+v.link)
+		out = append(out, "a person said no before the ruling: "+v.link)
 	}
 	where, _ := s.places(scopeDelivery, on)
 	for _, p := range where {
@@ -562,7 +562,7 @@ func (g *Gate) declined(rec *tree.Record, is func(string) bool, ruling *tree.Com
 			continue
 		}
 		if turnedDown(c.Body, is, true) {
-			why = fail("approval-refused", "human", "the comment "+g.link(place{number: on}, &c)+" by "+c.Author.Login+" declines the design record "+rec.ID+", and nobody has said yes to it since")
+			why = fail("approval-refused", "human", "the comment "+g.link(place{number: on}, &c)+" declines the design record "+rec.ID+", and nobody has said yes to it since")
 		} else if !edited && slices.ContainsFunc(g.decisions(&c, is, nil), func(d decision) bool { return d.verdict == fact.Pass }) {
 			why = nil
 		}

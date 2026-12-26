@@ -270,7 +270,7 @@ func (s *scan) admit(r ref, i *tree.Issue) {
 			return
 		}
 		if !blessed(s.c, full, s.t.Now) {
-			s.skip(r, "clause-1 (trust)", fmt.Sprintf("its author %q (id %d) may not put work on the board, and nobody who may has blessed it as it stands now", i.Author.Login, i.Author.UID))
+			s.skip(r, "clause-1 (trust)", "its author may not put work on the board, and nobody who may has blessed it as it stands now")
 			return
 		}
 	}

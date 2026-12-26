@@ -78,7 +78,7 @@ func acts() []act {
 		{"second/human", func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1 check-change "+ChecksDigest(b.Checks)) }},
 		{"approve/human", func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1") }},
 		{"approve/forged", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", UID: 10, Kind: "human"}, "approve x/1"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", UID: 10, Kind: "human"}, "approve x/1"), scopeDelivery)
 		}},
 		{"review", func(w *world, b *tree.Brief) { w.review(b, reviewer) }},
 	}

@@ -67,7 +67,7 @@ func PublicKey(raw []byte) (*rsa.PublicKey, error) {
 // if all of it passed.
 func ReadStatement(i *tree.Issue, by fact.Actor, key *rsa.PublicKey, repo string, now time.Time) (*Statement, error) {
 	if by.UID == 0 || by.UID != i.Author.UID || !strings.EqualFold(by.Login, i.Author.Login) || by.Kind != i.Author.Kind {
-		return nil, fmt.Errorf("clause-1 (author): %q (id %d) is not the verifier app: a login alone can be imitated", i.Author.Login, i.Author.UID)
+		return nil, fmt.Errorf("clause-1 (author): %s is not the verifier app: a login alone can be imitated", i.Author.Called())
 	}
 	if key == nil {
 		return nil, fmt.Errorf("clause-2 (signature): %w: there is no verifier key", ErrUnread)

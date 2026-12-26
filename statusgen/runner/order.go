@@ -206,7 +206,7 @@ func Accept(order, answer []byte, said map[string]fact.CheckResult) (Order, fact
 	run.Verdict = overall(run.Checks)
 	// The pod's clock proves nothing. Dated at the order, an old answer cannot outrank a newer run.
 	return o, fact.Event{V: 1, Kind: fact.KRun, Brief: o.Brief, At: o.At, By: o.By, Commit: o.Commit, Basis: fact.Recorded, Run: run,
-		Note: "ran in a pod, taken over by " + o.By.Login}, nil
+		Note: "ran in a pod, taken over by " + o.By.Called()}, nil
 }
 
 // impossible says why no run of this check in a pod ends with res.
