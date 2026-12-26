@@ -82,11 +82,14 @@ func (t *Tree) Foreign(r Ref) bool { return r.Cell != "" && r.Cell != t.Reg.Cell
 // something that is not a brief.
 func (t *Tree) Local(ref string) (fact.ID, bool) {
 	r, ok := ParseRef(ref)
-	if !ok || r.ID == "" || t.Foreign(r) || r.Repo != "" && !t.ownAlias(r.Repo) {
+	if !ok || r.ID == "" || !t.Mine(r) {
 		return "", false
 	}
 	return r.ID, true
 }
+
+// Mine reports whether what r names is in this repository.
+func (t *Tree) Mine(r Ref) bool { return !t.Foreign(r) && (r.Repo == "" || t.ownAlias(r.Repo)) }
 
 // Issue is the number of the issue or pull request here that ref names, or 0.
 func (t *Tree) Issue(ref string) int {

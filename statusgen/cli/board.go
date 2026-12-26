@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,7 +65,8 @@ func (c *Call) regenerate(root string) int {
 		c.note("claims are unknown, so the queue also lists work somebody may have started: %s", b.Claims.Why)
 	}
 	w, out := c.writer(t), pages(t, b)
-	for rel, text := range out {
+	for _, rel := range slices.Sorted(maps.Keys(out)) {
+		text := out[rel]
 		old, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return c.fail("%s: %v", rel, err)

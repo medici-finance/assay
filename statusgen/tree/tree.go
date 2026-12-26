@@ -50,6 +50,7 @@ type Tree struct {
 	since    func(b *Brief, landing *Commit) (Since, error)
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
 	touching *memo[*Commit, touching] // by the newest one
+	nextTo   *memo[string, nextTo]    // by alias
 	expect   func(*Brief, []string)
 	objects  func() (*catFile, error)
 	listed   func(hash string) (*commit, error) // an older commit, read once
@@ -229,6 +230,7 @@ type Alias struct {
 	Streams     []*Stream // a sibling checkout next to this one, when present
 	ByID        map[fact.ID]*Brief
 	Why         string // why Streams is empty
+	tree        *Tree
 }
 
 // Doc is a markdown file seen only as links and anchors.

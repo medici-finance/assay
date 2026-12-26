@@ -260,7 +260,7 @@ func TestEveryTurnHasItsWord(t *testing.T) {
 
 func TestTheBoardIsOnlyCompared(t *testing.T) {
 	r := newRepo(t)
-	for _, flag := range []string{"--check", "--dry-run"} {
+	for _, flag := range strings.Fields(strings.Repeat("--check --dry-run ", 8)) { // the README is out of date too, and comes after it
 		if code, out, errs := r.run(flag); code != No || out != "" || !strings.Contains(errs, "STATUS.md is out of date") || r.read("STATUS.md") != "old\n" {
 			t.Errorf("%s: exit %d %s%s", flag, code, out, errs)
 		}

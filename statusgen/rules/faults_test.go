@@ -98,16 +98,11 @@ var everySaying = []saying{
 
 	{"a dependency", false, dependsOn("alpha/01", "alpha/02"), ""},
 	{"a dependency on the version it has", false, both(dependsOn("alpha/01", "alpha/02@2"), on1("alpha/02", func(b *tree.Brief) { b.Revision = 2 })), ""},
-	{"a milestone of a neighbour", false, on1("alpha/01", func(b *tree.Brief) { b.Milestones = []string{"far:x:m-01@1"} }), ""},
+	{"a milestone of a neighbour", false, on1("alpha/01", func(b *tree.Brief) { b.Milestones = []string{"far:x:m-01@1"} }), "milestone-resolves alpha/01 far:x:m-01@1 | far could not be followed"},
 	{"a dependency on an issue", false, dependsOn("alpha/01", "org/here#4"), "ref-resolves alpha/01 depends org/here#4 | is an issue"},
 	{"a gate that is an issue", false, on1("alpha/01", func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "org/here#4"}} }), ""},
 	{"an outcome that is none", false, setMeta("alpha/01", "outcome", "none"), ""},
 	{"an outcome that is no reference", false, setMeta("alpha/01", "outcome", "sometimes"), "brief-schema alpha/01 outcome"},
-	{"milestones of two streams", false, func(t *tree.Tree) {
-		t.Streams[0].Extra = m{"milestones": []any{m{"id": "m-01"}, "m-03"}}
-		t.Streams[1].Extra = m{"milestones": []any{m{"id": "m-02"}}}
-		t.ByID["alpha/01"].Milestones = []string{"alpha:m-01@1", "alpha:m-03@1", "example-track-private:m-02@1", "example-track-private:m-01@1", "omega:m-01@1"}
-	}, "milestone-resolves alpha/01 example-track-private:m-01@1\nmilestone-resolves alpha/01 omega:m-01@1"},
 	{"handoffs that agree", false, both(dependsOn("alpha/01", "alpha/02"), on1("alpha/02", func(b *tree.Brief) {
 		b.Checks = append(b.Checks, fact.Check{ID: "c0", Class: "model", Text: "x"})
 		b.Handoffs = []fact.Handoff{{Consumer: "alpha/01", Contract: "c1"}, {Consumer: "far:x/02", Contract: "c0"}}

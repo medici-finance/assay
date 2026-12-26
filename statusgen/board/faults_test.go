@@ -10,6 +10,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -420,7 +421,7 @@ func TestRefsOutsideTheRepository(t *testing.T) {
 		"near:c/01": "unknown no such brief in o/near", "gone:b/01": "unknown no checkout of gone next to this one", "why:b/01": "unknown it was not read",
 		"hidden:b/01": "unknown alias hidden names a repository this tree does not publish", "other:b/01": "unknown alias other is not in docs/streams/graph-repos.yaml",
 	} {
-		r, detail := edgeState(gate.New(w), w, ref)
+		r, detail := edgeState(gate.New(w), milestone.NewWaits(w), w, ref)
 		if got := r.String() + " " + detail; got != want {
 			t.Errorf("%s: %s, want %s", ref, got, want)
 		}
@@ -468,25 +469,6 @@ func TestWhatHoldsADependent(t *testing.T) {
 	}
 }
 
-func TestMilestoneStates(t *testing.T) {
-	m := func(id string, version int, accepted bool, contributes []any, needs ...any) map[string]any {
-		return map[string]any{"id": id, "version": version, "accepted": accepted, "contributes": contributes, "requires-milestones": needs}
-	}
-	s := stream("a", "P1", brief("a/01", fact.Todo, 1), brief("a/02", fact.Done, 1), brief("a/03", fact.Verified, 1))
-	s.Extra = map[string]any{"milestones": []any{m("m-01", 1, true, []any{"a:01@1"}), m("m-01", 2, true, []any{"a:02@1"}), m("m-02", 1, true, []any{"a:02@1"}),
-		m("m-03", 1, false, []any{"a:01@1", "a:09@1"}), m("m-04", 1, true, []any{"a:09@1", "a:03@1", "a:01@1"}), m("m-05", 1, true, nil, "a:m-02@1", "a:m-01@2"), m("m-06", 1, true, nil, "a:m-09@1"), "no table"}}
-	for ref, want := range map[string]string{
-		"a:m-01@1": "fail a/01 is todo", "a:m-01@2": "unknown whether a:m-01@2 was accepted could not be checked", "a:m-02@1": "unknown whether a:m-02@1 was accepted could not be checked", "a:m-03@1": "fail a/01 is todo", "a:m-04@1": "fail a/03 is verified", "a:m-05@1": "unknown whether a:m-02@1 was accepted could not be checked",
-		"a:m-06@1": "unknown no record of a:m-09@1", "b:m-01@1": "unknown no record of b:m-01@1", "a:m-01": "unknown not a versioned milestone reference", "a/01": "unknown not a versioned milestone reference",
-		"r:a:m-01@1": "unknown the milestone is in another repository",
-	} {
-		r, why := milestoneState(world(s, stream("b", "P1")), ref)
-		if got := r.String() + " " + why; got != want {
-			t.Errorf("%s: %q, want %q", ref, got, want)
-		}
-	}
-}
-
 func TestWhatElseHoldsABrief(t *testing.T) {
 	queue := func(q string) func(*tree.Brief) { return func(b *tree.Brief) { b.Measures = &q } }
 	for name, c := range map[string]struct {
@@ -503,7 +485,7 @@ func TestWhatElseHoldsABrief(t *testing.T) {
 		"a queue, but it has begun":     {fact.InProgress, queue("lint-debt"), ""},
 		"an edge that is no reference":  {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "what?", Type: "x"}} }, "gate not a reference to a brief, issue or milestone"},
 		"an issue nobody read":          {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "#4"}} }, "gate the issue was not read"},
-		"a milestone behind a gate":     {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a:m-01@1"}} }, "gate no record of a:m-01@1"},
+		"a milestone behind a gate":     {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a:m-01@1"}} }, "gate the records of a:m-01@1 could not be read: no docs/streams/graph-repos.yaml alias registry"},
 		"another version than it has":   {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a/03@2"}} }, "gate version 2 is asked for, and the brief has version 1"},
 		"the version it has":            {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a/03@1"}} }, ""},
 		"the reason given for the edge": {fact.Todo, func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "a/02", Reason: "first"}} }, "gate it is todo"},

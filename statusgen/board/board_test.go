@@ -3,6 +3,8 @@ package board
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -281,27 +284,51 @@ func TestHandoff(t *testing.T) {
 	}
 }
 
+// What the records of the milestones say holds a brief, whichever field names them.
 func TestMilestone(t *testing.T) {
-	m := func(id string, accepted bool, brief string, needs ...any) map[string]any {
-		return map[string]any{"id": id, "version": 1, "accepted": accepted, "contributes": []any{brief}, "requires-milestones": needs}
+	raw, err := os.ReadFile("../testdata/milestone-support/13/tree/docs/streams/stream-y/milestones/m-01-y-capability.md")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for want, ms := range map[string][]any{
-		"milestone:unknown": {m("m-01", true, "a:01@1")}, // a typed "accepted" is no proof
-		"milestone:fail":    {m("m-01", true, "a:02@1")},
+	for name, c := range map[string]struct {
+		contributes, second string // what the first record takes in, and what the second waits for
+		want                string
+	}{
+		"nothing is left, and nobody can say that it was accepted": {"a:b-01", "", "unknown whether a:m-01@1 was accepted could not be checked"},
+		"a brief is left":   {"a:b-02", "", "fail a/02 is todo"},
+		"it needs a circle": {"a:b-01", "a:m-02@1", "fail a:m-02@1 waits for itself"},
 	} {
-		b3 := brief("a/03", fact.Todo, 1)
-		b3.Milestones = []string{"a:m-01@1"}
-		s := stream("a", "P1", brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), b3)
-		s.Extra = map[string]any{"milestones": ms}
-		if got := codes(Build(world(s), Options{}).Decision("a/03")); got != want {
-			t.Errorf("got %q, want %q", got, want)
+		first := ""
+		if c.second != "" {
+			first = `"a:m-02@1"`
+			c.second = `"` + c.second + `"`
 		}
-	}
-	cyclic := stream("a", "P1", brief("a/01", fact.Done, 1), brief("a/03", fact.Todo, 1))
-	cyclic.Briefs[1].Milestones = []string{"a:m-01@1"}
-	cyclic.Extra = map[string]any{"milestones": []any{m("m-01", true, "a:01@1", "a:m-02@1"), m("m-02", true, "a:01@1", "a:m-01@1")}}
-	if got := codes(Build(world(cyclic), Options{}).Decision("a/03")); got != "milestone:fail" {
-		t.Errorf("a cycle: got %q", got)
+		b3 := brief("a/03", fact.Todo, 1, func(b *tree.Brief) { b.Milestones, b.Gates = []string{"a:m-01@1"}, []fact.Edge{{Ref: "a:m-01@1"}} })
+		s := stream("a", "P1", brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), b3)
+		s.Meta = map[string]any{"reader-requirements": map[string]any{"schema": "reader-requirements-v1",
+			"required": []any{map[string]any{"operation": "syntax", "schemas": []any{"milestone-v1"}, "semantics": []any{}}}}}
+		w := world(s)
+		w.Root, w.Reg = t.TempDir(), tree.Registers{Cell: "assay", Self: "assay", Aliases: map[string]tree.Alias{"assay": {Repo: w.Repo, Cell: "assay"}}}
+		dir := filepath.Join(w.Root, s.Path, "milestones")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for n, needs := range map[string]string{"m-01": first, "m-02": c.second} {
+			page := strings.NewReplacer("assay:assay:stream-y:b-01", c.contributes, "stream-y:m-01", "a:"+n, "requires-milestones: []", "requires-milestones: ["+needs+"]").Replace(string(raw))
+			if err := os.WriteFile(filepath.Join(dir, n+"-x.md"), []byte(page), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		d := Build(w, Options{}).Decision("a/03")
+		if len(d.Reasons) != 2 || d.Reasons[0].Code != Gate || d.Reasons[1].Code != Milestone {
+			t.Errorf("%s: %+v", name, d.Reasons)
+			continue
+		}
+		for _, r := range d.Reasons {
+			if got := r.State.String() + " " + r.Detail; got != c.want {
+				t.Errorf("%s: %s: %q, want %q", name, r.Code, got, c.want)
+			}
+		}
 	}
 }
 
@@ -991,7 +1018,7 @@ func TestAnActAskedForInAnotherRepository(t *testing.T) {
 		if got := fmt.Sprintf("%s %s %s", bucket, owner, act.Kind); got != c.want || act.Ref != "acme/lib#7" || act.Then != "run checks 1 again" {
 			t.Errorf("%s: %s (%s), want %s", name, got, act, c.want)
 		}
-		if got, why := edgeState(says{}, x, "acme/lib#7"); got != c.edge {
+		if got, why := edgeState(says{}, milestone.NewWaits(x), x, "acme/lib#7"); got != c.edge {
 			t.Errorf("%s: a brief that waits for it: %s %s", name, got, why)
 		}
 	}
@@ -1117,7 +1144,7 @@ func TestNothingBuildsOnWhatNobodyShowed(t *testing.T) {
 	} {
 		b := brief("a/02", fact.Todo, 1, c.edit)
 		w := world(stream("a", "P1", brief("a/01", c.at, 1, signed, pass, ran(0, fact.Pass, nil)), b))
-		got := &Decision{Reasons: edgeReasons(unmoved{}, w, b)}
+		got := &Decision{Reasons: edgeReasons(unmoved{}, milestone.NewWaits(w), w, b)}
 		if codes(got) != c.want {
 			t.Errorf("%s: held by %q, want %q", c.at, codes(got), c.want)
 		}
@@ -1170,7 +1197,7 @@ func TestOnlyAPassThatCounts(t *testing.T) {
 		p := brief("a/01", fact.Implemented, 5, append([]func(*tree.Brief){checks(one)}, c.with...)...)
 		b := brief("a/02", fact.Todo, 1, depends("a/01"))
 		w := world(stream("a", "P1", p, b))
-		if got := codes(&Decision{Reasons: edgeReasons(picky{}, w, b)}); got != c.edge {
+		if got := codes(&Decision{Reasons: edgeReasons(picky{}, milestone.NewWaits(w), w, b)}); got != c.edge {
 			t.Errorf("%s: held by %q, want %q", name, got, c.edge)
 		}
 		if _, _, act := bucketOf(picky{}, w, p, nil); act.Kind != c.act {
