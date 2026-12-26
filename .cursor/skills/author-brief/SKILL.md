@@ -755,6 +755,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-weak-tier`, `gate-tier-unknown` | Risky work is verified by a model that the owner listed as strong. | fatal |
 | `gate-wrong-code`, `gate-not-fail-first`, `gate-proves-nothing`, `gate-no-difference`, `gate-order-spent`, `gate-order-unplaced` | A run tested the delivered code, a check that must first fail did, and an order for a run is used once. | fatal |
 | `generated-edited` | Only the board job writes generated files. | fatal |
+| `gitlab-anchors` | The scripts inside a GitLab job file are the ones of the running statusgen. | advisory |
 | `guard-unproven` | A change to a guard has a check that sees the guard fail. | fatal |
 | `handoff` | Both briefs of a handoff agree, and a check proves it. | fatal |
 | `history-edited` | Recorded events are only ever added to. | fatal |

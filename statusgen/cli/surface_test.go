@@ -151,6 +151,35 @@ func TestEveryReleasedFlag(t *testing.T) {
 	}
 }
 
+// TestLintNamesOldAnchors: the job file of a GitLab repository keeps its own copy of two scripts. Lint
+// and init say that one is not this release's, and neither stops for it.
+func TestLintNamesOldAnchors(t *testing.T) {
+	r := newRepo(t)
+	const file = ".gitlab-ci.yml"
+	if code, out, errs := r.run("init", "--forge", "gitlab"); code != Yes || strings.Contains(out+errs, "STALE") {
+		t.Fatalf("init: exit %d: %s%s", code, out, errs)
+	}
+	was, _, errs := r.run("lint")
+	if strings.Contains(errs, "gitlab-anchors") {
+		t.Errorf("a fresh file: %s", errs)
+	}
+	good, err := os.ReadFile(filepath.Join(r.dir, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(good), "pushcred_push() {", "pushcred_push() { :;", 1)
+	r.write(file, old)
+	if code, _, errs := r.run("lint"); code != was || !strings.Contains(errs, "NOTICE: "+file+": the embedded .statusgen-pushcred anchor differs") || !strings.Contains(errs, "statusgen migrate gitlab-anchors --root .") {
+		t.Errorf("an old script: exit %d, before %d: %s", code, was, errs)
+	}
+	if _, out, errs := r.run("init", "--forge", "gitlab"); !strings.Contains(out+errs, "its embedded .statusgen-pushcred anchor differs") {
+		t.Errorf("init does not name it: %s%s", out, errs)
+	}
+	if kept, _ := os.ReadFile(filepath.Join(r.dir, file)); string(kept) != old {
+		t.Error("the file was changed")
+	}
+}
+
 // TestLintSeesTheIgnoredBoard: git would refuse the board job, and lint says so before the merge.
 func TestLintSeesTheIgnoredBoard(t *testing.T) {
 	r := newRepo(t)
