@@ -161,8 +161,8 @@ func (w *Waits) needs(p point) (out []point, lost []string) {
 		r, ok := tree.ParseRef(ref)
 		r.Rev = cmp.Or(r.Rev, int(rev))
 		q, why := w.follow(p.in, r)
-		if !ok {
-			why = ref + " is not a reference"
+		if !ok || r.Issue != 0 {
+			why = ref + " is not a brief or a milestone"
 		}
 		if why != "" {
 			lost = append(lost, why)

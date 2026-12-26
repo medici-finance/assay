@@ -359,8 +359,8 @@ against that same advertisement before reading anything, so until the capability
 advertised it leaves the records unread and the stream's milestone coverage unknown.
 The board and the lint read the records only to hold work back, never to let it start,
 so they don't wait for the advertisement. Separately, the lint and write paths' tree
-gate still refuses an opted-in tree, so today they read records only in a neighbouring
-repository. The loader grants no dispatch, approval or acceptance.
+gate still refuses an opted-in tree, so today those read records only in a neighbouring
+repository, while a query such as `--eligibility` also reads the ones here. The loader grants no dispatch, approval or acceptance.
 
 **Opt-in.** A stream opts in only through its README's top-level `reader-requirements`
 envelope: any required operation that lists `milestone-v1` as a schema or semantic.
