@@ -633,6 +633,10 @@ func (f *File) Validate() error {
 	// The invariant that actually matters is preserved and is what the map
 	// records: one pool belongs to one CELL.
 	seenPools := map[string]string{} // pool -> the cell that claimed it
+	// A repo is listed once in the file: its index rows are stored per repo, so
+	// a second entry replaces or misses the first one's rows. GitHub compares
+	// owner and name without case.
+	seenRepos := map[string]string{} // lower-cased repo -> the cell that listed it
 	for i, c := range f.Cells {
 		if err := c.validate(); err != nil {
 			return fmt.Errorf("cells[%d] (%s): %w", i, c.Name, err)
@@ -641,6 +645,13 @@ func (f *File) Validate() error {
 			return fmt.Errorf("cells[%d]: duplicate cell name %q", i, c.Name)
 		}
 		seen[c.Name] = true
+		for _, r := range c.Repos {
+			key := strings.ToLower(r)
+			if owner, dup := seenRepos[key]; dup {
+				return fmt.Errorf("cells[%d] (%s): repos: %q is already listed by cell %q — list each repo once in the file", i, c.Name, r, owner)
+			}
+			seenRepos[key] = c.Name
+		}
 		for j, e := range c.Environments {
 			if owner, dup := seenPools[e.RunnerPool]; dup && owner != c.Name {
 				return fmt.Errorf(

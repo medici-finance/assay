@@ -28,7 +28,11 @@ type listAPI struct {
 	failGraph bool   // the by-number lookup answers 502
 	gone      int    // the by-number lookup answers null for this number
 	always304 bool
-	graphs    int
+	pulls     map[int]bool // these numbers are pull requests
+	// link, when set, gives the next-page address sent with a page that has one.
+	link   func(r *http.Request, page int) string
+	seen   []string // one entry per list request: "full" or "conditional"
+	graphs int
 }
 
 func (f *listAPI) set(mutate func()) {
@@ -44,6 +48,11 @@ func (f *listAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.graph(w, r)
 		return
 	}
+	kind := "full"
+	if r.Header.Get("If-None-Match") != "" {
+		kind = "conditional"
+	}
+	f.seen = append(f.seen, kind)
 	label := r.URL.Query().Get("labels")
 	if label == f.failLabel {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -57,10 +66,14 @@ func (f *listAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p := r.URL.Query().Get("page"); p != "" {
 		_, _ = fmt.Sscan(p, &page)
 	}
-	items := []map[string]int{}
+	items := []map[string]any{}
 	if pages := f.pages[label]; page <= len(pages) {
 		for _, n := range pages[page-1] {
-			items = append(items, map[string]int{"number": n, "rev": f.rev[n]})
+			item := map[string]any{"number": n, "rev": f.rev[n]}
+			if f.pulls[n] {
+				item["pull_request"] = map[string]any{}
+			}
+			items = append(items, item)
 		}
 	}
 	body, _ := json.Marshal(items)
@@ -73,7 +86,11 @@ func (f *listAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if page < len(f.pages[label]) {
 		q := r.URL.Query()
 		q.Set("page", fmt.Sprint(page+1))
-		w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?%s>; rel="next"`, r.Host, r.URL.Path, q.Encode()))
+		next := fmt.Sprintf("http://%s%s?%s", r.Host, r.URL.Path, q.Encode())
+		if f.link != nil {
+			next = f.link(r, page+1)
+		}
+		w.Header().Set("Link", fmt.Sprintf(`<%s>; rel="next"`, next))
 	}
 	_, _ = w.Write(body)
 }
@@ -104,7 +121,8 @@ func (f *listAPI) graph(w http.ResponseWriter, r *http.Request) {
 }
 
 // startList serves f and returns a poll of one repo through ONE long-lived
-// client, so ETags carry from each poll to the next.
+// client whose caller stores every clean result, so ETags carry from each poll
+// to the next.
 func startList(t *testing.T, f *listAPI) func() adapter.FetchResult {
 	t.Helper()
 	if f.rev == nil {
@@ -114,8 +132,31 @@ func startList(t *testing.T, f *listAPI) func() adapter.FetchResult {
 	t.Cleanup(srv.Close)
 	c := adapter.NewGitHub(srv.URL, "read-token", nil)
 	return func() adapter.FetchResult {
-		return c.FetchEscalations(context.Background(), adapter.Repo{Owner: "o", Name: "r"})
+		return stored(c.FetchEscalations(context.Background(), adapter.Repo{Owner: "o", Name: "r"}))
 	}
+}
+
+// asked counts the list requests since the last call.
+func (f *listAPI) asked() (full, conditional int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, s := range f.seen {
+		if s == "full" {
+			full++
+		} else {
+			conditional++
+		}
+	}
+	f.seen = nil
+	return full, conditional
+}
+
+// stored is what the poller does once a result's rows are in the index.
+func stored(res adapter.FetchResult) adapter.FetchResult {
+	if res.Stored != nil {
+		res.Stored()
+	}
+	return res
 }
 
 func numbersOf(res adapter.FetchResult) []int {

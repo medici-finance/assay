@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -73,10 +75,10 @@ type Client struct {
 	token   string
 
 	mu sync.Mutex
-	// lists holds, per repo and keyed by page URL, the pages of the last list
-	// walk whose issues were handed back in full (checked-clean). A walk that
-	// ended any other way is not kept, so its changes are read again.
-	// A stored map is replaced whole, never written to.
+	// lists holds, per repo and keyed by page URL, the pages of the list walk
+	// whose issues the caller says it stored ([FetchResult.Stored]). A walk
+	// that ended any other way is not kept, so its changes are read again.
+	// A kept map is replaced whole, never written to.
 	lists map[Repo]map[string]listPage
 }
 
@@ -184,6 +186,12 @@ type FetchResult struct {
 	// A gap between Candidates and Derived is an UNJOINABLE set and is
 	// reported, not smoothed over.
 	Derived domain.Count
+	// Stored tells the client that Issues are now the caller's stored rows. It
+	// is set only on a checked-clean result that carries a changed set. Until it
+	// is called the client keeps nothing of this read, so the repo's next read
+	// is in full: a caller that failed to store, or never calls it, is never
+	// told "not modified" about rows it does not have.
+	Stored func()
 }
 
 // FetchEscalations runs one repo's poll cycle.
@@ -266,13 +274,24 @@ func (c *Client) FetchEscalations(ctx context.Context, repo Repo) FetchResult {
 		return res
 	}
 
-	// Only here: every listed issue is in the result.
-	c.mu.Lock()
-	c.lists[repo] = pages
-	c.mu.Unlock()
+	// Every listed issue is in the result. What was kept no longer describes
+	// the caller's rows for certain, and pages will only once they are stored.
+	c.keep(repo, nil)
+	res.Stored = func() { c.keep(repo, pages) }
 
 	res.Health = RepoHealth{Repo: repo.String(), CheckedAt: now, Assessment: domain.Clean(derProbe)}
 	return res
+}
+
+// keep replaces what is remembered of a repo's list; nil forgets it.
+func (c *Client) keep(repo Repo, pages map[string]listPage) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if pages == nil {
+		delete(c.lists, repo)
+		return
+	}
+	c.lists[repo] = pages
 }
 
 // FetchOne re-derives ONE issue by number, bypassing the conditional list
@@ -286,7 +305,11 @@ func (c *Client) FetchEscalations(ctx context.Context, repo Repo) FetchResult {
 // ok=false with a nil error means GitHub returned no such issue (deleted,
 // transferred, or the number never existed) — a 404 at the caller, not a
 // could-not-check: the aliased lookup has no paging cap to fall short of.
+//
+// The caller writes the answer over the row the poll stored, so the stored rows
+// are no longer exactly the last list walk: the repo's next poll is in full.
 func (c *Client) FetchOne(ctx context.Context, repo Repo, number int) (RawIssue, bool, error) {
+	defer c.keep(repo, nil)
 	issues, err := c.deriveByNumber(ctx, repo, []int{number})
 	if err != nil {
 		return RawIssue{}, false, err
@@ -309,9 +332,9 @@ func (c *Client) FetchOne(ctx context.Context, repo Repo, number int) (RawIssue,
 // transport and wrong about the question, so the fix is in the query, and
 // this comment is the tripwire against re-collapsing the calls.
 //
-// known is the pages of the last walk that was handed back in full; pages is
+// known is the pages of the last walk that the caller stored; pages is
 // what this walk saw, for the caller to keep on the same terms. notModified is
-// reported only when EVERY page of EVERY label answered 304. Otherwise numbers
+// reported only when EVERY page of EVERY label answered 304. Either way numbers
 // is the WHOLE set, unchanged pages included: the caller replaces what it
 // stored with it.
 func (c *Client) listCandidates(ctx context.Context, repo Repo, known map[string]listPage) (numbers []int, notModified, capped bool, pages map[string]listPage, err error) {
@@ -332,14 +355,11 @@ func (c *Client) listCandidates(ctx context.Context, repo Repo, known map[string
 			seen[n] = true
 		}
 	}
-	if allNotModified {
-		return nil, true, false, pages, nil
-	}
 	for n := range seen {
 		numbers = append(numbers, n)
 	}
 	sort.Ints(numbers)
-	return numbers, false, capped, pages, nil
+	return numbers, allNotModified, capped, pages, nil
 }
 
 // listByLabel walks one label's conditional list, following Link rel="next"
@@ -382,7 +402,11 @@ func (c *Client) listByLabel(ctx context.Context, repo Repo, label string, known
 			if err := json.Unmarshal(body, &payload); err != nil {
 				return nil, false, false, fmt.Errorf("list page %d is not the expected JSON: %w", page, err)
 			}
-			got = listPage{etag: etag, next: nextLink(link), full: len(payload) >= perPage}
+			after, err := nextPage(c.apiBase, repo, next, nextLink(link))
+			if err != nil {
+				return nil, false, false, fmt.Errorf("list page %d: %w", page, err)
+			}
+			got = listPage{etag: etag, next: after, full: len(payload) >= perPage}
 			for _, it := range payload {
 				if it.PullRequest == nil {
 					got.numbers = append(got.numbers, it.Number)
@@ -469,6 +493,40 @@ func nextLink(header string) string {
 		}
 	}
 	return ""
+}
+
+// repoIDPath is the by-id form in which GitHub itself writes a repo's next links.
+var repoIDPath = regexp.MustCompile(`^/repositories/[0-9]+/issues$`)
+
+// errNextPage does not repeat the address: it is the server's text.
+var errNextPage = errors.New("the next-page address is not a further page of this repo's issue list on the configured API")
+
+// nextPage returns link, the rel="next" address sent with page current, if it
+// is a further page of repo's issue list under apiBase: same scheme and host,
+// and either the path of current or, from the by-name path, GitHub's by-id
+// form. A walk that has moved to one id stays on it. Any other address is an
+// error, so the repo reads could-not-check rather than as the pages read so far.
+// An empty link is the last page.
+func nextPage(apiBase string, repo Repo, current, link string) (string, error) {
+	if link == "" {
+		return "", nil
+	}
+	base, errBase := url.Parse(apiBase)
+	cur, errCur := url.Parse(current)
+	u, errLink := url.Parse(link)
+	if errBase != nil || errCur != nil || errLink != nil {
+		return "", errNextPage
+	}
+	if u.Scheme != base.Scheme || !strings.EqualFold(u.Host, base.Host) || u.User != nil {
+		return "", errNextPage
+	}
+	path, from := u.EscapedPath(), cur.EscapedPath()
+	id, underBase := strings.CutPrefix(path, base.EscapedPath())
+	byName := base.Path + "/repos/" + repo.String() + "/issues"
+	if path == from || (cur.Path == byName && underBase && repoIDPath.MatchString(id)) {
+		return link, nil
+	}
+	return "", errNextPage
 }
 
 // aliasChunk is how many by-number lookups ride in one GraphQL document.
