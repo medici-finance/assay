@@ -323,11 +323,17 @@ func (c *Call) brief(t *tree.Tree, ref string) (*tree.Brief, error) {
 		return b, nil
 	}
 	for _, g := range t.Gaps {
-		if stem, ok := strings.CutPrefix(g.Path, "docs/streams/"+id.Stream()+"/brief-"+id.Num()); ok && strings.HasSuffix(stem, ".md") && strings.IndexAny(stem, "-.") == 0 {
+		if hasNumber(g.Path, "docs/streams/"+id.Stream(), id.Num()) {
 			return nil, fmt.Errorf("%s could not be read: %s", g.Path, g.Why)
 		}
 	}
 	return nil, fmt.Errorf("there is no brief %s in %s", ref, t.Root)
+}
+
+// hasNumber: p is a file in dir that is named after the brief with this number.
+func hasNumber(p, dir, num string) bool {
+	rest, ok := strings.CutPrefix(p, dir+"/brief-"+num)
+	return ok && strings.HasSuffix(rest, ".md") && strings.IndexAny(rest, "-.") == 0 && !strings.Contains(rest, "/")
 }
 
 // about is one tree and the brief of it that a command is about.
