@@ -239,7 +239,7 @@ func (c *Call) roleHeads(root string) ([]string, error) {
 }
 
 func (c *Call) git(root string, args ...string) (string, error) {
-	return c.output(root, "git", args[0], func(ctx context.Context) *exec.Cmd { return tree.GitCmd(ctx, root, args...) })
+	return c.output("", "git", args[0], func(ctx context.Context) *exec.Cmd { return tree.GitCmd(ctx, root, args...) })
 }
 
 func (c *Call) deskgit(root string, args ...string) (string, error) {
@@ -248,6 +248,9 @@ func (c *Call) deskgit(root string, args ...string) (string, error) {
 
 // output runs a program that only reads. The caller names it in code, so that it can be seen which
 // programs this one starts.
+//
+// The program starts in dir, or where this one stands if dir is empty. One that is told the root as an
+// argument gets no dir, or an absolute root: a relative one would count twice.
 func (c *Call) output(dir, name, verb string, program func(context.Context) *exec.Cmd) (string, error) {
 	ctx, cancel := context.WithTimeout(c.Ctx, readTimeout)
 	defer cancel()

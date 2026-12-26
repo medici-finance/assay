@@ -3,6 +3,9 @@ package cli
 import (
 	"encoding/json"
 	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,5 +120,19 @@ func TestAVerifierIsAskedForItsAdmission(t *testing.T) {
 	r.write(".git/assay-verifier-attestation.json", "{}")
 	if !asks("", runs...) {
 		t.Error("a home made for a verifier ran without an admission")
+	}
+	// Not being able to look is not a no: here git fails at this one question, and works otherwise.
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	broken := "#!/bin/sh\ncase \"$*\" in *assay-verifier-attestation*) echo broken >&2; exit 128 ;; esac\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(broken), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if code, out, errs := r.runIn(nil, runs...); code != Unchecked || strings.Contains(out, "record: ") || !strings.Contains(errs, "no check ran") {
+		t.Errorf("a run began though nobody could see whether the home is a verifier's: exit %d\n%s\n%s", code, out, errs)
 	}
 }

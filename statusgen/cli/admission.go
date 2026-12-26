@@ -25,14 +25,15 @@ type admission struct {
 // admitted asks deskdispatch which run a verifier was let in for, before anything of it is read or
 // run. Only a verify loop and a home that deskdispatch made for a verifier have to ask.
 func (c *Call) admitted(root, ref string) (admission, error) {
-	marked := strings.Contains(strings.ToLower(c.env("DESK_LOOP")), "verify")
-	if !marked {
+	if !strings.Contains(strings.ToLower(c.env("DESK_LOOP")), "verify") {
 		file, err := c.git(root, "rev-parse", "--path-format=absolute", "--git-path", "assay-verifier-attestation.json")
 		if err == nil {
-			_, err = os.Stat(strings.TrimSpace(file))
+			if _, err = os.Stat(strings.TrimSpace(file)); errors.Is(err, os.ErrNotExist) {
+				return admission{}, nil
+			}
 		}
-		if marked = err == nil; !marked {
-			return admission{}, nil
+		if err != nil { // not known is not a no
+			return admission{}, fmt.Errorf("could not see whether this home was made for a verifier, so no check ran: %w", err)
 		}
 	}
 	root, err := filepath.Abs(root)
