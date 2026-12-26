@@ -35,8 +35,15 @@ func Install() (remove func()) {
 		panic("installtest: " + err.Error())
 	}
 	readHookConfig = func() ([]byte, error) { return os.ReadFile(filepath.Join(dir, "etc", "hooks.yaml")) }
-	resolveGit = func() (string, error) { return exec.LookPath("git") }
+	resolveGit = Git
 	return func() { _ = os.RemoveAll(dir) }
+}
+
+// Git is the git that the test itself finds. It stands in for deskkit.SystemGit in the variable that a
+// program keeps for its tests.
+func Git() (string, error) {
+	mustTest()
+	return exec.LookPath("git")
 }
 
 func mustTest() {
