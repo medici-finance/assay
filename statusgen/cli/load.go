@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/medici-finance/assay/forgeread"
+	"github.com/medici-finance/assay/statusgen/board"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/gate"
@@ -141,6 +141,11 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	}
 	need := forge.NeedOf(&on, about, only...)
 	need.File, need.Merged, need.OpenAll, need.Branches = c.Snapshot, need.Merged || w.merged, w.open, w.claims && !c.Workflow
+	need.Heads = claims
+	if w.claims {
+		holds := board.Holds(t)
+		need.Holds = func(branch string) bool { return len(holds(branch)) > 0 }
+	}
 	need.OpenPRs, need.Labelled, need.Workflow = w.pulls, w.labelled, c.Workflow
 	need.PRs = append(need.PRs, named...)
 	if gate.Claimed(t) { // which only the pull request itself answers
@@ -158,13 +163,6 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	if (c.Workflow || strings.EqualFold(c.env("GITHUB_ACTIONS"), "true")) && len(t.Forge.Down) > 0 {
 		// Nobody reads the answers of a job one by one: a job that could not read must not end like one that found nothing.
 		return nil, fmt.Errorf("the forge could not be read, so nothing was decided: %s", strings.Join(t.Forge.Down, "; "))
-	}
-	if claims != nil {
-		t.Forge.Branches = claims.Branches
-		delete(t.Forge.Missing, "branches") // the read above was not asked for them; this one was
-		if why := claims.Missing["branches"]; why != "" {
-			t.Forge.Missing["branches"] = why
-		}
 	}
 	if t.Base != nil {
 		t.Base.Forge = t.Forge
@@ -196,47 +194,42 @@ func (c *Call) one(w want) (*tree.Tree, error) {
 // heads reads the open branches, which are the claims. A failed read says why; it is never an
 // empty list.
 func (c *Call) heads(root string) *tree.Forge {
-	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked}}
+	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked, tree.BranchPRs: tree.NotAsked}}
 	var err error
 	if c.Claims || c.env("DESK_LOOP") != "" {
-		var heads []string
-		heads, err = c.roleHeads(root)
-		f.Branches = tree.Read(heads...)
+		err = c.roleHeads(root, f)
 	} else {
 		var out string
 		out, err = c.git(root, "ls-remote", "--heads", "origin")
-		f.Branches = tree.Read[string]()
+		f.Branches, f.Tips = tree.Read[string](), map[string]string{}
 		for l := range strings.Lines(out) {
-			if _, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
+			if at, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
 				f.Branches.Add(name)
+				f.Tips[name] = strings.TrimSpace(at)
 			}
 		}
 	}
 	if err != nil {
-		f.Branches = tree.List[string]{}
+		f.Branches, f.Tips = tree.List[string]{}, nil
 		f.Missing["branches"] = err.Error()
 	}
 	return f
 }
 
 // roleHeads asks the desk's own transport, which reads with the role's credential.
-func (c *Call) roleHeads(root string) ([]string, error) {
+func (c *Call) roleHeads(root string, f *tree.Forge) error {
 	repo := c.Repo
 	if repo == "" {
 		var err error
 		if repo, err = tree.Origin(c.Ctx, root); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	out, err := c.deskgit(root, "heads", "--repo", repo)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	names, err := forgeread.ParseHeadsEnvelope([]byte(out), repo)
-	for i := range names {
-		names[i] = strings.TrimPrefix(names[i], "refs/heads/")
-	}
-	return names, err
+	return forge.Heads(f, []byte(out), repo)
 }
 
 func (c *Call) git(root string, args ...string) (string, error) {

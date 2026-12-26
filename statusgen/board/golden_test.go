@@ -47,6 +47,62 @@ func TestAFullQueueSaysWhatItHoldsBack(t *testing.T) {
 	holdsLine(t, "with room", b.Status(), "_Next-up: 5 of 5 that could start. At most 7 at a time")
 }
 
+// The branch of a finished pull request holds nothing back. Any doubt about that keeps the claim, and
+// the page says so.
+func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
+	const branch = "fix/a-01-work"
+	pr := func(n int, state, commit, from string) tree.BranchPR {
+		return tree.BranchPR{Number: n, Branch: branch, State: state, Commit: commit, From: from}
+	}
+	merged := pr(3, "MERGED", "aa", "same")
+	for name, c := range map[string]struct {
+		made    []tree.BranchPR
+		unread  bool
+		missing map[string]string
+		tip     string
+		over    bool
+		said    string
+	}{
+		"merged":                         {made: []tree.BranchPR{merged}, tip: "aa", over: true},
+		"closed":                         {made: []tree.BranchPR{pr(3, "CLOSED", "AA", "same")}, tip: "aa", over: true},
+		"merged, older ones not read":    {made: []tree.BranchPR{merged}, missing: map[string]string{tree.OlderBranchPRs: "x"}, tip: "aa", over: true},
+		"an older one is open":           {made: []tree.BranchPR{pr(2, "OPEN", "aa", "same"), merged}, tip: "aa"},
+		"one of unknown origin is open":  {made: []tree.BranchPR{merged, pr(4, "OPEN", "aa", "")}, tip: "aa"},
+		"pushed after the merge":         {made: []tree.BranchPR{merged}, tip: "bb"},
+		"only an older one ended here":   {made: []tree.BranchPR{pr(4, "CLOSED", "bb", "same"), merged}, tip: "aa"},
+		"the name in a fork":             {made: []tree.BranchPR{pr(3, "CLOSED", "aa", "fork")}, tip: "aa"},
+		"a fork's beside it":             {made: []tree.BranchPR{merged, pr(4, "OPEN", "cc", "fork"), pr(5, "CLOSED", "cc", "fork")}, tip: "aa", over: true},
+		"another branch":                 {made: []tree.BranchPR{{Number: 3, Branch: "fix/a-01", State: "MERGED", Commit: "aa", From: "same"}}, tip: "aa"},
+		"none yet":                       {tip: "aa"},
+		"none among those read":          {missing: map[string]string{tree.OlderBranchPRs: "only the last 500"}, tip: "aa", said: "only the last 500 (a/01)"},
+		"of unknown origin":              {made: []tree.BranchPR{pr(3, "MERGED", "aa", "")}, tip: "aa", said: "whose branch pull request #3 was made from (a/01)"},
+		"its commit is not read":         {made: []tree.BranchPR{merged}, said: "was not read (a/01)"},
+		"the request's commit is not":    {made: []tree.BranchPR{pr(3, "MERGED", "", "same")}, tip: "aa", said: "was not read (a/01)"},
+		"nobody read the pull requests":  {unread: true, tip: "aa", said: "were not read (a/01)"},
+		"they could not be read":         {made: []tree.BranchPR{merged}, missing: map[string]string{tree.BranchPRs: "no answer"}, tip: "aa", said: "no answer (a/01)"},
+		"they were not asked for at all": {unread: true, missing: map[string]string{tree.BranchPRs: tree.NotAsked}, tip: "aa", said: tree.NotAsked + " (a/01)"},
+	} {
+		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1), brief("a/02", fact.Todo, 1)))
+		w.Forge.Branches, w.Forge.Missing = tree.Read("main", branch), c.missing
+		if !c.unread {
+			w.Forge.Made = tree.Read(c.made...)
+		}
+		if c.tip != "" {
+			w.Forge.Tips = map[string]string{branch: c.tip}
+		}
+		b, want := Build(w, Options{}), "a/02"
+		if c.over {
+			want = "a/01 a/02"
+		}
+		if got := queued(b); got != want || !b.Claims.Known {
+			t.Errorf("%s: offered %q, want %q", name, got, want)
+		}
+		if !strings.HasSuffix(b.Claims.Stale, c.said) || (b.Claims.Stale == "") != (c.said == "") || strings.Contains(b.Status(), "COULD NOT CHECK — dead claims:") != (c.said != "") {
+			t.Errorf("%s: said %q, want %q", name, b.Claims.Stale, c.said)
+		}
+	}
+}
+
 // A branch for a brief takes it off the queue, and without the branch it is back.
 func TestAClaimedBriefComesBack(t *testing.T) {
 	w := world(stream("a", "P1", brief("a/01", fact.Todo, 1), brief("a/02", fact.Todo, 1)))

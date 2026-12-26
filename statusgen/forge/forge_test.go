@@ -247,6 +247,71 @@ func TestARecordStandsForItsKinds(t *testing.T) {
 	}
 }
 
+// The pull requests of the branches are read only as far as a claim hangs on them.
+func TestWhatIsReadAboutABranch(t *testing.T) {
+	const heads = `{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/a","refs/heads/b","refs/heads/main"],"commits":{"refs/heads/a":"a1"}}`
+	list := func(incomplete bool, prs string) string {
+		return fmt.Sprintf(`{"schema":1,"repos":[{"repo":"acme/app","incomplete":%t,"changes":[%s]}]}`, incomplete, prs)
+	}
+	open := `{"number":5,"state":"open","headRef":"a","headSha":"a1","crossRepo":"same","headRepo":"Acme/App"}`
+	merged := `{"number":4,"state":"merged","headRef":"a","headSha":"a1","crossRepo":"same"},{"number":3,"state":"merged","headRef":"main","headSha":"m","crossRepo":"same"}`
+	closed := `{"number":2,"state":"closed","headRef":"b","headSha":"b1","crossRepo":"fork"},{"number":1,"state":"closed","headRef":"b","headSha":"b1","crossRepo":"same","headRepo":"other/app"}`
+	pr := func(n int, branch, commit, state, from string) tree.BranchPR {
+		return tree.BranchPR{Number: n, Branch: branch, Commit: commit, State: state, From: from}
+	}
+	for name, c := range map[string]struct {
+		holds   string
+		answers map[string]string
+		reads   string
+		want    tree.List[tree.BranchPR]
+		missing string // of BranchPRs
+		older   bool
+	}{
+		"no branch holds a brief": {"", nil, "", tree.Read[tree.BranchPR](), "", false},
+		"one is open":             {"a", map[string]string{"open": list(false, open)}, "open", tree.Read(pr(5, "a", "a1", "OPEN", "same")), "", false},
+		"none is open": {"ab", map[string]string{"open": list(false, strings.Replace(open, "same", "fork", 1)), "merged": list(true, merged), "closed": list(false, closed)}, "open merged closed",
+			tree.Read(pr(5, "a", "a1", "OPEN", "fork"), pr(4, "a", "a1", "MERGED", "same"), pr(2, "b", "b1", "CLOSED", "fork"), pr(1, "b", "b1", "CLOSED", "")), "", true},
+		"more are open than listed": {"a", map[string]string{"open": list(true, "")}, "open", tree.List[tree.BranchPR]{}, "there are more open pull requests than one read returns", false},
+		"no answer":                 {"a", map[string]string{"open": list(false, ""), "merged": list(false, merged)}, "open merged closed", tree.List[tree.BranchPR]{}, "refused", false},
+	} {
+		for _, given := range []bool{false, true} { // the branches, by the caller
+			var states []string
+			n := Need{Repo: "acme/app", Branches: !given, Holds: func(b string) bool { return b != "main" && strings.Contains(c.holds, b) }}
+			n.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+				if name == "deskgit" {
+					return []byte(heads), nil
+				}
+				state := args[len(args)-1]
+				states = append(states, state)
+				if a := c.answers[state]; a != "" {
+					return []byte(a), nil
+				}
+				return nil, errors.New("refused")
+			}
+			if given {
+				n.Heads = &tree.Forge{Branches: tree.Read("a", "b", "main"), Tips: map[string]string{"a": "a1"}}
+			}
+			f := Load(context.Background(), n)
+			if got := strings.Join(states, " "); got != c.reads {
+				t.Errorf("%s: read %q, want %q", name, got, c.reads)
+			}
+			if !reflect.DeepEqual(f.Made, c.want) || f.Missing[tree.BranchPRs] != c.missing || (f.Missing[tree.OlderBranchPRs] != "") != c.older {
+				t.Errorf("%s: %+v, missing %v", name, f.Made, f.Missing)
+			}
+			if !reflect.DeepEqual(f.Tips, map[string]string{"a": "a1"}) || f.Missing["branches"] != "" || len(f.Down) > 0 || len(f.PRs) > 0 {
+				t.Errorf("%s: tips %v, missing %v, down %v, %d pull requests", name, f.Tips, f.Missing, f.Down, len(f.PRs))
+			}
+		}
+	}
+	// A list that something else asked for is not read again.
+	var asked []string
+	Load(context.Background(), Need{Repo: "acme/app", Branches: true, Merged: true, Holds: func(b string) bool { return b == "a" },
+		Run: fake(&asked, map[string]string{"heads": heads, "changes": list(false, "")})})
+	if n := len(slices.DeleteFunc(asked, func(a string) bool { return !strings.HasSuffix(a, "--state merged") })); n != 1 {
+		t.Errorf("the merged ones were read %d times", n)
+	}
+}
+
 func TestLoadReadsEachKindOnce(t *testing.T) {
 	var asked []string
 	f := Load(context.Background(), need(&asked, answers))

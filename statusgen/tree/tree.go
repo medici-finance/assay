@@ -284,6 +284,13 @@ type Commit struct {
 // has can be used; that it lacks one proves nothing.
 const OlderPRs = "older-prs"
 
+// These in Missing speak of Made: why it is not known at all, and why finished pull requests that did
+// not change lately are not in it.
+const (
+	BranchPRs      = "branch-prs"
+	OlderBranchPRs = "older-branch-prs"
+)
+
 // NotAsked in Missing says that this call had no use for the area.
 const NotAsked = "it was not asked for"
 
@@ -297,7 +304,9 @@ const (
 type Forge struct {
 	PRs      map[int]*PR
 	Issues   map[int]*Issue
-	Branches List[string] // open heads, for claims
+	Branches List[string]      // open heads, for claims
+	Tips     map[string]string `json:",omitempty"` // by branch, the commit that it points to, where that was read
+	Made     List[BranchPR]    // the pull requests made from the branches that hold a brief
 
 	Commits map[string]*Signed // by full hash
 
@@ -310,6 +319,14 @@ type Forge struct {
 	// Elsewhere is what was read of other repositories, by owner/name in lower case: only the state and
 	// the labels of the issues that hold work back here. The token of a job reads none of it.
 	Elsewhere map[string]*Forge `json:",omitempty"`
+}
+
+// BranchPR is what a pull request says about the branch it was made from.
+type BranchPR struct {
+	Number         int
+	Branch, Commit string // the commit it ended at, or its open head
+	State          string // OPEN, MERGED or CLOSED
+	From           string // whose branch it is: "same" for one of this repository, "fork", or "" when that is not known
 }
 
 type PR struct {

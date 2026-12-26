@@ -52,6 +52,8 @@ type Need struct {
 	Ended    []int            // read whether these are closed, by whom and as what, and their labels
 	Others   map[string][]int // the same for issues of other repositories; a job has no token for them
 	Branches bool
+	Heads    *tree.Forge                 // the branches, where the caller read them already
+	Holds    func(branch string) bool    // with the branches, read the pull requests made from those that hold a brief
 	Names    func(ref string) bool       // with Merged, read those that name one of these briefs like Merges
 	Hears    func(ref string) bool       // the same, like Told
 	Inside   func(merge string) []string // what a merge brought in, to ask who wrote it when a pull request names one that Hears
@@ -80,9 +82,11 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 			f = empty(n.Now)
 			f.Missing["all"] = err.Error()
 		}
+		n.heads(f)
 		return f
 	}
 	r := &reader{Need: n, f: empty(n.Now)}
+	n.heads(r.f)
 	if r.Run == nil {
 		r.Run = run
 	}
@@ -101,6 +105,18 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 	r.all(ctx)
 	r.f.Used = used.String()
 	return r.f
+}
+
+// heads takes over the branches that the caller read.
+func (n Need) heads(f *tree.Forge) {
+	if n.Heads == nil {
+		return
+	}
+	f.Branches, f.Tips = n.Heads.Branches, n.Heads.Tips
+	delete(f.Missing, "branches")
+	if why := n.Heads.Missing["branches"]; why != "" {
+		f.Missing["branches"] = why
+	}
 }
 
 // usage adds up what the reads cost, so that somebody sees the forge's limit coming.
@@ -278,6 +294,7 @@ func plain(why string) string {
 type reader struct {
 	Need
 	f    *tree.Forge
+	seen map[string]listing      // the pull requests, by the state that was asked for
 	held map[string]map[int]item // what a record gave already, by kind, flag and number
 }
 
@@ -299,7 +316,7 @@ func (r *reader) all(ctx context.Context) {
 		return
 	}
 	// What nobody asked for is not known either; each read below takes its own word back.
-	for area, asked := range map[string]bool{"issues": r.OpenAll, "prs": r.Merged, "open-prs": r.OpenPRs, "cards": len(r.Cards) > 0, "branches": r.Branches, tree.BugIssues: r.Labelled, tree.DecisionIssues: r.Labelled} {
+	for area, asked := range map[string]bool{"issues": r.OpenAll, "prs": r.Merged, "open-prs": r.OpenPRs, "cards": len(r.Cards) > 0, "branches": r.Branches || r.Heads != nil, tree.BugIssues: r.Labelled, tree.DecisionIssues: r.Labelled} {
 		if !asked {
 			r.f.Missing[area] = tree.NotAsked
 		}
@@ -348,19 +365,80 @@ func (r *reader) all(ctx context.Context) {
 	r.elsewhere(ctx)
 	if r.Branches {
 		raw, err := r.Run(ctx, "deskgit", "heads", "--repo", r.Repo)
-		var heads []string
 		if err == nil {
-			heads, err = forgeread.ParseHeadsEnvelope(raw, r.Repo)
+			err = Heads(r.f, raw, r.Repo)
 		}
 		if err != nil {
 			r.lost("heads", "branches", err.Error())
-		} else {
-			r.f.Branches = tree.Read[string]()
-		}
-		for _, h := range heads {
-			r.f.Branches.Add(strings.TrimPrefix(h, "refs/heads/"))
 		}
 	}
+	r.made(ctx)
+}
+
+// Heads puts what deskgit answered about the branches into f.
+func Heads(f *tree.Forge, raw []byte, repo string) error {
+	env, err := forgeread.ParseHeadsEnvelope(raw, repo)
+	if err != nil {
+		return err
+	}
+	f.Branches, f.Tips = tree.Read[string](), map[string]string{}
+	for _, h := range env.Heads {
+		name := strings.TrimPrefix(h, "refs/heads/")
+		f.Branches.Add(name)
+		if at := env.Commits[h]; at != "" {
+			f.Tips[name] = at
+		}
+	}
+	return nil
+}
+
+// made reads the pull requests that were made from the branches that hold a brief, so that the board
+// can tell a branch whose work is over. The open ones are listed after the branches, so that one opened
+// for a push in between is among them. A failure is only noted here, because the claims
+// then stay and nothing is decided on them.
+func (r *reader) made(ctx context.Context) {
+	heads, read := r.f.Branches.All()
+	if !read || r.Holds == nil {
+		return
+	}
+	left := map[string]bool{}
+	for _, h := range heads {
+		if r.Holds(h) {
+			left[h] = true
+		}
+	}
+	found := tree.Read[tree.BranchPR]()
+	for _, state := range []string{"open", "merged", "closed"} { // one with an open pull request needs no other
+		if len(left) == 0 {
+			break
+		}
+		l, err := r.list(ctx, state)
+		if err == nil && l.Incomplete && state == "open" {
+			err = errors.New("there are more open pull requests than one read returns")
+		}
+		if err != nil {
+			r.f.Missing[tree.BranchPRs] = plain(err.Error())
+			return
+		}
+		if l.Incomplete {
+			r.f.Missing[tree.OlderBranchPRs] = "only the finished pull requests that changed last were read"
+		}
+		over := map[string]bool{}
+		for _, c := range l.Changes {
+			if !left[c.HeadRef] {
+				continue
+			}
+			from := c.CrossRepo
+			if from == "same" && c.HeadRepo != "" && !strings.EqualFold(c.HeadRepo, r.Repo) {
+				from = "" // the forge says two things
+			}
+			p := tree.BranchPR{Number: c.Number, Branch: c.HeadRef, Commit: c.HeadSHA, State: strings.ToUpper(c.State), From: from}
+			found.Add(p)
+			over[c.HeadRef] = over[c.HeadRef] || p.State == "OPEN" && from != "fork"
+		}
+		maps.DeleteFunc(left, func(h string, _ bool) bool { return over[h] })
+	}
+	r.f.Made = found
 }
 
 // pulls reads those of the numbers that turned out to be pull requests: "#5" does not say which it is.
@@ -486,6 +564,7 @@ type change struct {
 	Title          string   `json:"title"`
 	Body           string   `json:"body"`
 	CrossRepo      string   `json:"crossRepo"`
+	HeadRepo       string   `json:"headRepo"`
 	MergedAt       string   `json:"mergedAt"`
 	MergeCommitSHA string   `json:"mergeCommitSha"`
 	Author         *account `json:"author"`
@@ -527,16 +606,21 @@ func (r *reader) merged(ctx context.Context) {
 	}
 }
 
-// changes lists the pull requests in one state and returns their numbers.
-func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
-	type list struct {
-		Repo       string   `json:"repo"`
-		Changes    []change `json:"changes"`
-		Incomplete bool     `json:"incomplete"`
+// listing is the answer about the pull requests in one state, those that changed last first.
+type listing struct {
+	Repo       string   `json:"repo"`
+	Changes    []change `json:"changes"`
+	Incomplete bool     `json:"incomplete"`
+}
+
+// list asks once for the pull requests in one state.
+func (r *reader) list(ctx context.Context, state string) (l listing, err error) {
+	if l, there := r.seen[state]; there {
+		return l, nil
 	}
 	var env struct {
 		Schema  int                     `json:"schema"`
-		Repos   []list                  `json:"repos"`
+		Repos   []listing               `json:"repos"`
 		Partial []forgeread.Unavailable `json:"partial"`
 	}
 	raw, err := r.Run(ctx, "deskread", "changes", "--repo", r.Repo, "--state", state)
@@ -544,33 +628,44 @@ func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
 		err = decode(raw, &env, &env.Schema)
 	}
 	if err != nil {
+		return l, err
+	}
+	err = errors.New("the read answered nothing for this repository")
+	for _, u := range env.Partial {
+		err = errors.New(u.Reason)
+	}
+	for _, rp := range env.Repos {
+		if strings.EqualFold(rp.Repo, r.Repo) {
+			l.Changes, l.Incomplete, err = append(l.Changes, rp.Changes...), l.Incomplete || rp.Incomplete, nil
+		}
+	}
+	if err == nil {
+		if r.seen == nil {
+			r.seen = map[string]listing{}
+		}
+		r.seen[state] = l
+	}
+	return l, err
+}
+
+// changes lists the pull requests in one state and returns their numbers.
+func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
+	l, err := r.list(ctx, state)
+	if err != nil {
 		r.lost("changes", area, err.Error())
 		return nil
 	}
-	why := "the read answered nothing for this repository"
-	for _, u := range env.Partial {
-		why = u.Reason
+	if l.Incomplete && state == "merged" {
+		// A long-lived repository always has more. What is here can be used; what is not here is not known.
+		r.f.Missing[tree.OlderPRs] = "only the " + strconv.Itoa(len(l.Changes)) + " merged pull requests that changed last were read"
+	} else if l.Incomplete {
+		r.f.Missing[area] = "there are more " + state + " pull requests than one read returns"
 	}
-	own := func(x list) bool { return strings.EqualFold(x.Repo, r.Repo) }
-	if !slices.ContainsFunc(env.Repos, own) {
-		r.lost("changes", area, why)
-	}
-	for _, rp := range env.Repos {
-		if !own(rp) {
-			continue
+	for _, c := range l.Changes {
+		if err := r.put(c); err != nil {
+			r.f.Missing[area] = err.Error()
 		}
-		if rp.Incomplete && state == "merged" {
-			// A long-lived repository always has more. What is here can be used; what is not here is not known.
-			r.f.Missing[tree.OlderPRs] = "only the " + strconv.Itoa(len(rp.Changes)) + " merged pull requests that changed last were read"
-		} else if rp.Incomplete {
-			r.f.Missing[area] = "there are more " + state + " pull requests than one read returns"
-		}
-		for _, c := range rp.Changes {
-			if err := r.put(c); err != nil {
-				r.f.Missing[area] = err.Error()
-			}
-			nums = append(nums, c.Number)
-		}
+		nums = append(nums, c.Number)
 	}
 	return nums
 }
