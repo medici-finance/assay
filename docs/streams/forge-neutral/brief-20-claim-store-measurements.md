@@ -874,6 +874,56 @@ Verification-Attestation: medici-finance/assay#8476 run=264e5a7d59dcd56937d8b55c
 
 Ran by: non-implementer verifier on merged main
 
+### Non-implementer verifier re-run — BLOCKED — 2026-12-19
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -e '^. S2 . ' -e '^. S4 . ' docs/streams/forge-neutral/reviewer-write-boundary.md \| grep -c -e 'established' \| grep -x 2` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-12-19 | assay-verifier-app[bot] @ 5ba14d5c4bbe (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `S=docs/streams/forge-neutral/reviewer-write-boundary.md && test "$(grep -c -e '^. S2 . ' -e '^. S4 . ' "$S")" = 2 && ! grep -e '^. S2 . ' -e '^. S4 . ' "$S" \| grep -v -e 'of [0-9][0-9]* succeeded' -e 'determined' -e 'COULD-NOT-CHECK'` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 5ba14d5c4bbe (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `grep -e '^. S2 . ' docs/streams/forge-neutral/reviewer-write-boundary.md \| grep -F -e 'TestAcquireConcurrentExactlyOneWinner' \| grep -F -e '1 of 16 succeeded' > /dev/null && cd tools/desk && go test ./internal/deskkit/ -run '^TestAcquireConcurrentExactlyOneWinner$' -count=1 -v -timeout 120s \| grep -F -e '--- PASS: TestAcquireConcurrentExactlyOneWinner'` | pass exit=0 sandbox=container-netns | sha256:3f242e5774aa | 2026-12-19 | assay-verifier-app[bot] @ 5ba14d5c4bbe (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `S=docs/streams/forge-neutral/reviewer-write-boundary.md && sec=$(sed -n '/^### 3\.1a /,/^### 3\.1b /p' "$S") && L=$(git grep -l -e 'ForgeFor(.*"reviewer")' -e 'ReviewDispatcherRole' -e 'forgeForReviewer' -e 'stampRoleForKit' -e 'SessionTokenRole' -e 'TokenRoleForLoop' -e 'mintedRole' -e 'RequireRole(' 8d36864899ce -- 'tools/desk/cmd/*.go' 'tools/desk/internal/*.go' \| sed 's/^[^:]*://' \| grep -v -e '_test\.go$' \| sort -u) && test -n "$L" && m=0 && for f in $L; do [[ $sec == *"$f"* ]] \|\| { echo "MISSING $f"; m=1; }; done && echo "$(echo "$L" \| wc -l \| tr -d ' ') files checked" && test "$m" = 0` | pass exit=0 sandbox=container-netns | sha256:b6c1e8012bdd | 2026-12-19 | assay-verifier-app[bot] @ 5ba14d5c4bbe (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `S=docs/streams/forge-neutral/reviewer-write-boundary.md && sec=$(sed -n '/^### 3\.1b /,/^### 3\.2 /p' "$S") && L=$(git grep -l -e 'ClaimRefsPrefix' -e 'ClaimRefPath' -e 'refs/dispatch' -e 'DispatchClaimActiveRefsPrefix' -e 'ReadReviewClaims' -e 'ReviewClaimFamil' a724e99dcd89 -- 'tools/desk/cmd/*.go' 'tools/desk/internal/*.go' \| sed 's/^[^:]*://' \| grep -v -e '_test\.go$' -e '^tools/desk/cmd/deskclaim-ref/' \| sort -u) && test -n "$L" && m=0 && for f in $L; do [[ $sec == *"$f"* ]] \|\| { echo "MISSING $f"; m=1; }; done && echo "$(echo "$L" \| wc -l \| tr -d ' ') files checked" && test "$m" = 0` | pass exit=0 sandbox=container-netns | sha256:f00431d5721d | 2026-12-19 | assay-verifier-app[bot] @ 5ba14d5c4bbe (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:f7e811632c57e63acf680081c7cb26586dd7a82bae3427c44a63105e9e09e2d1
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9313 run=834fe7021a8872f53b59867ceac66f6fa47fb25c4057ce4fe1953429415c1e0c source=5ba14d5c4bbea97c4fce7d20dc6994bebdb59d2b brief=docs/streams/forge-neutral/brief-20-claim-store-measurements.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=834fe7021a8872f53b59867ceac66f6fa47fb25c4057ce4fe1953429415c1e0c source=5ba14d5c4bbea97c4fce7d20dc6994bebdb59d2b tree=sha256:f7e811632c57e63acf680081c7cb26586dd7a82bae3427c44a63105e9e09e2d1 witness=sha256:cc1b04342a6bbe7d4c262c0f6128d5988963b0c9d5491cd8a21e0ac222462c14 opened=2026-12-19T01:34:29Z closed=2026-12-19T01:43:57Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Non-implementer verifier re-run, 2026-12-19, assay-verifier-app[bot] (claude-opus-5-5, tier strong), at merged main 5ba14d5c4bbea97c4fce7d20dc6994bebdb59d2b in a clean detached home. The dispatcher's pre-work check admitted the run before any row ran (attestation medici-finance/assay#9313, run 834fe7021a88), and the same check re-admitted it after this Evidence edit. deskpathguard rederive reported 5 rows, 0 author-added, base 5ba14d5c4bbe; the rows ran as it re-derived them. Tools: statusgen and deskdispatch v1.0.104 on a darwin-arm64 host, git 2.56.1.
+
+Lane. All five rows ran in one closed container-netns admission bracket (the witness above). The container started from the pinned verify-runner image by digest (sha256:41fdda8a038c), with no network, a read-only root, the module cache (sha256:fa061f93bab3) and the git-history copy (sha256:e1e65540663a) mounted read-only, and GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. Rows 4 and 5 read the git-history copy for their sweeps at 8d36864899ce and a724e99dcd89; both commits are ancestors of the verified commit. The bracket opened 2026-12-19T01:34:29Z and closed 01:43:57Z. `statusgen verifyrun --bracket-digest` on the closed witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. No command contacted a cluster or production endpoint. The forge was contacted only by the admission checks and by read-only issue reads.
+
+Witness grades, as the witness records them. Observed lines were recovered by matching each output hash against the sha256 of candidate lines, each with a trailing newline.
+
+- Row 1: pass, exit 0. It printed `2` (sha256:53c234e5e847), which matches the Expect.
+- Row 2: pass, exit 0. It printed no line (sha256:e3b0c44298fc, the empty-output hash), which matches the Expect.
+- Row 3: pass, exit 0. It printed `--- PASS: TestAcquireConcurrentExactlyOneWinner (0.00s)` (sha256:3f242e5774aa; timings 0.00s to 9.99s were tried and only this one matched). The S2 row names the test and "1 of 16 succeeded". The test's 16 racers (claim_test.go line 22) and its wins != 1 assertion (claim_test.go line 53) held, so exactly 1 of 16 succeeded.
+- Row 4: pass, exit 0. It printed `58 files checked` (sha256:b6c1e8012bdd) and no MISSING line, so every listed file appears in section 3.1a.
+- Row 5: pass, exit 0. It printed `17 files checked` (sha256:f00431d5721d) and no MISSING line, so every listed file appears in section 3.1b or is the claim tool.
+
+Counts: 5 pass and 0 fail, with a verdict on all 5 Verify rows, matching `statusgen verifyrun --check` row for row.
+
+Why every row is held. The witness grade stays pass on every row; this hold changes no grade. The Verify table was edited on main after delivery (0c9cbc77fe, medici-finance/assay#1448) without a version bump: first 37fea52f47 (medici-finance/assay#3418), then f05ca0eb56 (the merge of medici-finance/assay#5212, which brought in 8781fae6a7 and rewrote every row's Command). The version is still 1. The current Verify section is byte-identical to the one at f05ca0eb56. The driver's split ruling puts this brief on option b, with the editing PR treated as the re-baselining delivery: https://github.com/medici-finance/assay/issues/7869#issuecomment-7450466206
+The driver's tool ruling says no verifier may credit an unmarked current-table run until the re-baseline descriptor is in place: https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104
+Both are unedited comments by the driver's mapped personal account; I read them on 2026-12-19. The descriptor route is described in the protected-paths document, section "Re-baselined deliveries". It needs a `Verification-Table:` line and a `Re-Baseline:` line for this brief, plus the driver's `Approve acceptance-rebaseline v1` comment on an issue that carries this brief's acceptance-rebaseline marker. A search of medici-finance/assay on 2026-12-19 found no such issue or approval for this brief, and the brief has neither line. This run is therefore an unmarked current-table run. All five rows are held: deferred, human-action, medici-finance/assay#7869. The verified-brief carve-out does not apply, because the stream index row reads implemented.
+
+Since the previous run at 9354d68a5d0c, the brief has changed only by that run's Evidence landing (ad1f0f1d3c). The spec, tools/desk/internal/deskkit/claim.go and claim_test.go last changed at bca23d5912, before that run.
+
+Fail-first: the brief's risk fields are all no, and no Verify row has a risk-bearing, live, mutating or end-to-end tag. No fail-first witness is owed, so no base run was made.
+
+Attempts: one attempt, 2026-12-19T01:34:29Z to 01:43:57Z, rows 1 to 5, all five executed in the container. It is uncredited (credit-unchecked): the rows are held, and credit for the landed bracket is the landing desk's check.
+
+Risk-bearing values. The fail-safe trigger does not fire, because the risk metadata is present with all four answers no. The enumeration covered the delivery commit 0c9cbc77fe and the later table and inventory edits 37fea52f47 and 8781fae6a7. All three change only files under docs and changelog, so they introduce no executable constant. It also read the measured control and the primitive it exercises, which are unchanged since bca23d5912. Literals found, ranked by irreversibility:
+
+RISK-VALUE: DERIVED — required winners = 1 @ tools/desk/internal/deskkit/claim_test.go:53 — the test fails on wins != 1. Acquire takes one directory-wide lock (acquireClaimLock, called at tools/desk/internal/deskkit/claim.go:259 and defined at :157), then creates the claim with O_CREATE and O_EXCL (tools/desk/internal/deskkit/claim.go:273). So exactly one creator can succeed, and a second winner would dispatch one item twice. That matches the brief's statement that exactly one is the only passing count. The derivation covers local disk only; the network-filesystem case stays COULD-NOT-CHECK in the S2 row.
+
+Ranked last, with no verdict line, because all three are reversible knobs: racers = 16 @ tools/desk/internal/deskkit/claim_test.go:22, claimLockWait = 60 * time.Second @ tools/desk/internal/deskkit/claim.go:56, and row 3's 120s test timeout.
+
+Lifecycle: status stays implemented. This run sets no lifecycle state.
+
+**VERIFY: BLOCKED** — 5/5 rows pass in the witness at 5ba14d5c4bbe, 0 credited. All 5 are held (deferred, human-action, medici-finance/assay#7869): the Verify table was re-baselined by an unbumped edit, and the brief has no acceptance-rebaseline approval or Re-Baseline line yet. Status stays implemented.
 
 ## Review
 Gate: **model** (from frontmatter — all four risk answers no; documents only). Reviewer records
