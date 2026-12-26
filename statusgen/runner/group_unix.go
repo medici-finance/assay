@@ -1,7 +1,6 @@
 //go:build unix
 
-// Package procgroup ends a program together with what it started.
-package procgroup
+package runner
 
 import (
 	"context"
@@ -14,8 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Own puts cmd in a process group of its own and returns what kills that group.
-func Own(cmd *exec.Cmd) func() {
+// ownGroup puts cmd in a process group of its own and returns what kills that group.
+func ownGroup(cmd *exec.Cmd) func() {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return func() {
 		if cmd.Process != nil {
@@ -24,9 +23,9 @@ func Own(cmd *exec.Cmd) func() {
 	}
 }
 
-// AtTerminal: f is the terminal that this program was started from. Only the group in front may ask
+// atTerminal: f is the terminal that this program was started from. Only the group in front may ask
 // there, so whatever may have a question has to stay in this one.
-func AtTerminal(f *os.File) bool {
+func atTerminal(f *os.File) bool {
 	_, err := unix.IoctlGetInt(int(f.Fd()), unix.TIOCGPGRP)
 	return err == nil
 }

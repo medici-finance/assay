@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/medici-finance/assay/statusgen/internal/procgroup"
+	"github.com/medici-finance/assay/statusgen/runner"
 )
 
 // Exit codes. A caller that sees Unchecked must not read it as either answer.
@@ -69,7 +69,7 @@ func Main(version string) int {
 		return code
 	}
 	stop()
-	procgroup.End(syscall.SIGINT)
+	runner.End(syscall.SIGINT)
 	return Unchecked
 }
 

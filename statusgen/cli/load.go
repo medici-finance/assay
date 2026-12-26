@@ -18,8 +18,8 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/gate"
-	"github.com/medici-finance/assay/statusgen/internal/procgroup"
 	"github.com/medici-finance/assay/statusgen/readercaps"
+	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -267,7 +267,7 @@ func (c *Call) deskgit(root string, args ...string) (string, error) {
 // The program starts in dir, or where this one stands if dir is empty. One that is told the root as an
 // argument gets no dir, or an absolute root: a relative one would count twice.
 func (c *Call) output(dir, name, verb string, program func(context.Context) *exec.Cmd) (string, error) {
-	told, done := procgroup.Told(c.Ctx)
+	told, done := runner.Told(c.Ctx)
 	defer done()
 	ctx, cancel := context.WithTimeout(told, readTimeout)
 	defer cancel()
@@ -279,13 +279,7 @@ func (c *Call) output(dir, name, verb string, program func(context.Context) *exe
 	}
 	cmd.Dir = dir
 	cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
-	// Git leaves the transport to a program of its own, which has to end with it. Where a person can be
-	// asked, for a passphrase for one, they stay in this group: a Ctrl-C reaches them all there, but a
-	// transport that never answers may outlive the time limit.
-	if in, ok := c.In.(*os.File); !ok || !procgroup.AtTerminal(in) {
-		kill := procgroup.Own(cmd)
-		cmd.Cancel = func() error { kill(); return nil }
-	}
+	runner.EndWhole(cmd, c.In)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	var exit *exec.ExitError

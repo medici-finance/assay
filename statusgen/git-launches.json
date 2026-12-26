@@ -1,13 +1,8 @@
 {
  "direct_ceiling": 3,
  "dynamic_ceiling": 3,
- "seam_ceiling": 83,
+ "seam_ceiling": 82,
  "reasons": {
-  "cli-admission-method": {
-   "operation": "find the mark of a home that was made for a verifier",
-   "why": "only git knows where the private folder of a worktree is",
-   "owner": "statusgen/cli"
-  },
   "cli-consumers-method": {
    "operation": "see whether a commit is in the history of this checkout, or has landed",
    "why": "a delivery or an ordered commit from elsewhere says nothing about this repository",
@@ -24,7 +19,7 @@
    "owner": "statusgen/cli"
   },
   "cli-intake-method": {
-   "operation": "see whether this is the shared checkout, and where it pushes",
+   "operation": "see where this checkout pushes",
    "why": "the scan may only write in a worktree of its own",
    "owner": "statusgen/cli"
   },
@@ -36,6 +31,11 @@
   "cli-load-method-git": {
    "operation": "the wrapper of the commands",
    "why": "it adds the time limit and the measuring",
+   "owner": "statusgen/cli"
+  },
+  "cli-load-method-gitpaths": {
+   "operation": "find git's own folders and the mark of a home that was made for a verifier",
+   "why": "only git knows where the private folder of a worktree is, and which one the worktrees share",
    "owner": "statusgen/cli"
   },
   "cli-plans-method": {
@@ -316,12 +316,6 @@
  },
  "sites": [
   {
-   "key": "cli/admission.go::method.admitted::seam#1",
-   "expression": "c.git(root, \"rev-parse\", \"--path-format=absolute\", \"--git-path\", \"assay-verifier-attestation.json\")",
-   "disposition": "retained",
-   "reason": "cli-admission-method"
-  },
-  {
    "key": "cli/consumers.go::method.within::seam#1",
    "expression": "c.git(root, \"merge-base\", \"--is-ancestor\", commit, ref)",
    "disposition": "retained",
@@ -342,12 +336,6 @@
   {
    "key": "cli/intake.go::method.publish::seam#1",
    "expression": "c.git(t.Root, \"remote\", \"get-url\", \"--push\", \"--all\", \"origin\")",
-   "disposition": "retained",
-   "reason": "cli-intake-method"
-  },
-  {
-   "key": "cli/intake.go::method.shared::seam#1",
-   "expression": "c.git(root, \"rev-parse\", \"--path-format=absolute\", \"--git-dir\", \"--git-common-dir\")",
    "disposition": "retained",
    "reason": "cli-intake-method"
   },
@@ -374,6 +362,12 @@
    "expression": "tree.GitCmd(ctx, root, args...)",
    "disposition": "retained",
    "reason": "cli-load-method-git"
+  },
+  {
+   "key": "cli/load.go::method.gitPaths::seam#1",
+   "expression": "c.git(root, append([]string{\"rev-parse\", \"--path-format=absolute\"}, args...)...)",
+   "disposition": "retained",
+   "reason": "cli-load-method-gitpaths"
   },
   {
    "key": "cli/load.go::method.heads::seam#1",
