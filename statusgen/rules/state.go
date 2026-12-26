@@ -226,7 +226,7 @@ func decisionUnfiled(t *tree.Tree, b *tree.Brief, out say) {
 		return
 	}
 	if run := b.State.LastRun; run != nil && run.Run.Verdict == fact.Pass {
-		out("decision-issue", "a person decides this brief and its last run passed, but the sign-off card is missing: verify-gate-open files it.")
+		out("decision-issue", "a person decides this brief and its last run passed, but the sign-off card is missing: verify-gate-open files it once nothing else is open.")
 		return
 	} else if run != nil && run.Run.Verdict == fact.Fail {
 		c, known := changedAfter(t, b, run)

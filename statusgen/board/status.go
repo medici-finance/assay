@@ -186,7 +186,7 @@ var heldLines = []struct {
 	{OnHold, "On hold until a human rules"},
 	{Environment, "Blocked by the environment; an operator clears it"},
 	{HomedElsewhere, "Homed in another repository; start them there"},
-	{Delivered, "Already landed but still open on the board; see below"},
+	{Delivered, "Already landed but still open on the board; the next run records it, or see below"},
 	{Unproven, "A merge names it but does not prove it landed; an operator checks the merge"},
 	{NextDoor, "A change in another repository says it is work on it; read what it covers, then record the delivery, or cite it as partial"},
 	{Finding, "Held by an open finding"},
