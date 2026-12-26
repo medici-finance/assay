@@ -163,11 +163,6 @@
    "why": "what only a merge breaks is found before it lands",
    "owner": "statusgen/tree"
   },
-  "tree-proposed-method-reader": {
-   "operation": "read a file of a commit after loading",
-   "why": "the batch is closed by then",
-   "owner": "statusgen/tree"
-  },
   "tree-source-git": {
    "operation": "the text form of GitCmd",
    "why": "a wrapper that turns a failure into a message",
@@ -191,6 +186,11 @@
   "tree-there-mainof": {
    "operation": "find the default branch of a neighbour",
    "why": "work that landed there is judged on its main",
+   "owner": "statusgen/tree"
+  },
+  "tree-there-method-changes": {
+   "operation": "read which files the landings of a neighbour changed",
+   "why": "one process answers for all of them",
    "owner": "statusgen/tree"
   },
   "tree-there-method-clone": {
@@ -778,12 +778,6 @@
    "reason": "tree-proposed-merge"
   },
   {
-   "key": "tree/proposed.go::method.reader::seam#1",
-   "expression": "git(context.WithoutCancel(ctx), t.Root, \"cat-file\", \"blob\", h)",
-   "disposition": "retained",
-   "reason": "tree-proposed-method-reader"
-  },
-  {
    "key": "tree/source.go::GitCmd::direct#1",
    "expression": "exec.CommandContext(ctx, \"git\", append([]string{\"-C\", root, \"-c\", \"core.quotePath=false\", \"-c\", \"diff.algorithm=myers\", \"-c\", \"log.showRoot=true\"}, args...)...)",
    "disposition": "retained",
@@ -797,7 +791,7 @@
   },
   {
    "key": "tree/source.go::openCat::seam#1",
-   "expression": "GitCmd(ctx, root, \"cat-file\", \"--batch\")",
+   "expression": "GitCmd(ctx, root, \"cat-file\", \"--batch-command\")",
    "disposition": "retained",
    "reason": "tree-source-opencat"
   },
@@ -830,6 +824,12 @@
    "expression": "GitCmd(ctx, n.dir, \"log\", \"--first-parent\", logFormat, n.main, \"--\")",
    "disposition": "retained",
    "reason": "tree-there-method-neighbours"
+  },
+  {
+   "key": "tree/there.go::method.changes::seam#1",
+   "expression": "GitCmd(ctx, n.dir, append(args, \"--\")...)",
+   "disposition": "retained",
+   "reason": "tree-there-method-changes"
   },
   {
    "key": "tree/versions.go::method.Versions::seam#1",
