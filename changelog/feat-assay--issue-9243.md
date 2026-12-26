@@ -1,0 +1,2 @@
+### Changed
+- The desk base image's pinned Node release moves from 22.11.0 to 26.15.1, the newest release on the current Node LTS line (26), with both per-architecture sha256 values taken from that release's signed `SHASUMS256.txt`. A new pin test refuses any base Node pin, or reviewed Node checksum row, that is not an exact release on the 26 LTS line at or above 22.19.0, the floor the verify-runner Node stage's first consumer declares.

@@ -124,7 +124,8 @@ ARG TARGETARCH=amd64
 #                 Checksums: https://go.dev/dl/?mode=json&include=all
 #   GH_VERSION  — pinned gh CLI release.
 #                 Checksums: the release's gh_<version>_checksums.txt
-#   NODE_VERSION — Node LTS; the runtime the interactive agent CLI installs onto.
+#   NODE_VERSION — the current Node LTS line (26, held by TestBaseNodeOnLTSLine);
+#                 the runtime the interactive agent CLI installs onto.
 #                 Checksums: https://nodejs.org/dist/v<version>/SHASUMS256.txt
 #                 (signed by the Node release keys: SHASUMS256.txt.asc)
 ARG GO_VERSION=1.27.5
@@ -133,9 +134,9 @@ ARG GO_SHA256_ARM64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0e
 ARG GH_VERSION=2.63.2
 ARG GH_SHA256_AMD64=912fdb1ca29cb005fb746fc5d2b787a289078923a29d0f9ec19a0b00272ded00
 ARG GH_SHA256_ARM64=0f31e2a8549c64b5c1679f0b99ce5e0dac7c91da9e86f6246adb8805b0f0b4bb
-ARG NODE_VERSION=22.11.0
-ARG NODE_SHA256_AMD64=83bf07dd343002a26211cf1fcd46a9d9534219aad42ee02847816940bf610a72
-ARG NODE_SHA256_ARM64=6031d04b98f59ff0f7cb98566f65b115ecd893d3b7870821171708cdbaf7ae6e
+ARG NODE_VERSION=26.15.1
+ARG NODE_SHA256_AMD64=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+ARG NODE_SHA256_ARM64=47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420
 
 # OCI label stamps, threaded through from CI (same pattern as the root
 # Dockerfile). Defaults keep a plain local `docker build` working.
