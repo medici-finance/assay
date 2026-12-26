@@ -129,12 +129,12 @@ func (t *Tree) pageNames() func(*Brief) []string {
 
 // ownPage reads the one of these texts that was the page of the brief. A note that shares the name is
 // none, as on the board of that day. Where two are left, or one with another id, the page is not found.
-func ownPage(b *Brief, texts [][]byte) (own *front, body string, n int, err error) {
+func ownPage(b *Brief, texts [][]byte, parse func([]byte) (front, string, error)) (own *front, body string, n int, err error) {
 	for i, raw := range texts {
 		if raw == nil {
 			continue
 		}
-		f, text, err := parseFront([]byte(strings.ReplaceAll(string(raw), "\r\n", "\n")))
+		f, text, err := parse(raw)
 		if err == errNoFront || err == nil && !strings.HasPrefix(f.str("schema"), "brief-v") {
 			continue
 		}
@@ -234,6 +234,24 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		*text
 		name string
 	}
+	// Most changes of a page leave its fields and its checks as they were.
+	type fields struct {
+		front
+		err error
+	}
+	var fronts memo[string, fields]
+	parse := func(raw []byte) (front, string, error) {
+		fm, body, err := split(string(raw))
+		if err != nil {
+			return parseFront(raw)
+		}
+		f := fronts.get(fm, func() (f fields) {
+			f.front, _, f.err = parseFront(raw)
+			return f
+		})
+		return f.front, body, f.err
+	}
+	var checks memo[string, []fact.Check]
 	var ahead stock[asked, []object]
 	var loose stock[string, []byte]
 	var texts memo[asked, *text] // a page reads the same at most commits
@@ -273,12 +291,13 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 					}
 					raw[i] = texts[0].data
 				}
-				x.f, x.body, x.n, x.err = ownPage(b, raw)
+				x.f, x.body, x.n, x.err = ownPage(b, raw, parse)
 				x.checks = sync.OnceValue(func() (d decoded) {
 					if v := x.f.m["checks"]; v != nil {
 						d.checks, d.err = fact.DecodeChecks(v)
 					} else {
-						d.checks = legacy.Checks(x.body)
+						asked := legacy.AskedIn(x.body)
+						d.checks = checks.get(asked, func() []fact.Check { return legacy.Checks(asked) })
 					}
 					d.scripts = runsScript(d.checks)
 					return d
@@ -396,7 +415,7 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		if err != nil {
 			return nil, made, err
 		}
-		f, body, _, err := ownPage(b, texts)
+		f, body, _, err := ownPage(b, texts, parseFront)
 		switch {
 		case err != nil:
 			return nil, made, err
