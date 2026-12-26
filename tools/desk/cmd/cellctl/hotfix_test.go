@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 const (
@@ -128,7 +129,7 @@ func newHotfixWorld(t *testing.T, pin string) *hotfixWorld {
 	}
 	hotfixCloneURL = func() string { return "file://" + w.srcDir }
 	hotfixGoVersion = func(hotfixInvoker, string, []string) (string, error) { return "go" + hfGoVer, nil }
-	hotfixOwner = func() deskkit.HotfixOwnerCheck { return deskkit.HotfixOwnedBy(uid) }
+	hotfixOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(uid) }
 	hotfixClock = func() time.Time { return w.now }
 	hotfixRunBuild = func(s hotfixBuildSpec) error {
 		w.builds = append(w.builds, s)
@@ -450,7 +451,7 @@ func TestHotfixShimOverlayOwner(t *testing.T) {
 	if !strings.Contains(readFile(t, shim, "deskboard"), "hotfix_bin") {
 		t.Fatal("control: a valid hotfix is not in the shim")
 	}
-	hotfixOwner = func() deskkit.HotfixOwnerCheck { return deskkit.HotfixOwnedBy(uint32(os.Getuid()) + 1) }
+	hotfixOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(uint32(os.Getuid()) + 1) }
 	stderr := captureStderrOf(t, func() { c.genShims() })
 	body := readFile(t, shim, "deskboard")
 	if strings.Contains(body, "hotfix_bin") || !strings.Contains(body, filepath.Join(w.pinned, "deskboard")) {

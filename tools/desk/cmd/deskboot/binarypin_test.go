@@ -18,6 +18,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/hotfixreaders"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 const (
@@ -65,7 +66,7 @@ func newPinFixture(t *testing.T, pin string) *pinFixture {
 
 	oo, of, oc, os_ := binaryPinOwner, binaryPinForge, binaryPinClock, binaryPinOS
 	t.Cleanup(func() { binaryPinOwner, binaryPinForge, binaryPinClock, binaryPinOS = oo, of, oc, os_ })
-	binaryPinOwner = func() deskkit.HotfixOwnerCheck { return deskkit.HotfixOwnedBy(uint32(os.Getuid())) }
+	binaryPinOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(uint32(os.Getuid())) }
 	binaryPinForge = func() deskkit.HotfixForge {
 		return deskkit.HotfixForge{BaseURL: srv.URL, Repo: deskkit.HotfixRepoSlug, HTTP: srv.Client()}
 	}
@@ -189,14 +190,14 @@ func TestBinaryPinOutlived(t *testing.T) {
 	wantPinRefusal(t, err, deskkit.HotfixReasonOutlived, "deskboard")
 }
 
-// Row 21: the owner seam is NOT set — the real uid-0 check runs. A user-owned overlay with a
+// Row 21: the owner check asks for uid 0, as in production. A user-owned overlay with a
 // consistently rewritten manifest and binary is refused.
 func TestBinaryPinOverlayOwner(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("the test user is root, so a user-owned overlay cannot be built")
 	}
 	f := newPinFixture(t, pinBase)
-	binaryPinOwner = deskkit.HotfixRootOwned
+	binaryPinOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(0) }
 	f.hotfixShim(t, "deskboard", nil)
 	_, _, err := f.check()
 	wantPinRefusal(t, err, deskkit.HotfixReasonNotRootOwned)
