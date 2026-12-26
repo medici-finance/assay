@@ -30,7 +30,6 @@ type source interface {
 	fetch(paths []string) // hint: these will be read next
 	exists(p string) bool
 	paths() (map[string]PathKind, error)
-	close()
 }
 
 type entry struct {
@@ -68,7 +67,6 @@ func (d *disk) list(dir string) ([]entry, error) {
 
 func (d *disk) read(p string) ([]byte, error) { return os.ReadFile(filepath.Join(d.root, p)) }
 func (d *disk) fetch([]string)                {}
-func (d *disk) close()                        {}
 
 // exists asks the disk only about what the listing does not have: links out of the repository,
 // through a symlink, or into a nested checkout.
@@ -130,7 +128,7 @@ type commit struct {
 	cat   *catFile
 }
 
-// openCommit lists rev. cat may be shared with another reader; nil starts one.
+// openCommit lists rev. cat reads its files.
 func openCommit(ctx context.Context, root, rev string, cat *catFile) (*commit, error) {
 	out, err := git(ctx, root, "ls-tree", "-r", "-z", rev)
 	if err != nil {
@@ -150,10 +148,7 @@ func openCommit(ctx context.Context, root, rev string, cat *catFile) (*commit, e
 	for _, es := range c.dirs {
 		slices.SortFunc(es, func(a, b entry) int { return strings.Compare(a.name, b.name) })
 	}
-	if cat == nil {
-		c.cat, err = openCat(ctx, root)
-	}
-	return c, err
+	return c, nil
 }
 
 func (c *commit) add(p string, dir bool) {
@@ -211,14 +206,25 @@ func (c *commit) fetch(paths []string) {
 	}
 }
 
-func (c *commit) close() { c.cat.close() }
-
 // catFile is one long-lived `git cat-file --batch`.
 type catFile struct {
 	cmd *exec.Cmd
 	in  io.WriteCloser
 	out *bufio.Reader
+	mu  sync.Mutex
 	err error
+}
+
+// cat is one process for all that is read from git, as long as the tree is in use.
+func (t *Tree) cat() (*catFile, error) {
+	if t.objects == nil {
+		t.objects = objectsOf(t.Root)
+	}
+	return t.objects()
+}
+
+func objectsOf(root string) func() (*catFile, error) {
+	return sync.OnceValues(func() (*catFile, error) { return openCat(context.Background(), root) })
 }
 
 func openCat(ctx context.Context, root string) (*catFile, error) {
@@ -245,7 +251,12 @@ type object struct {
 
 // get returns the objects in order. Anything but a full answer is an error for all of them.
 func (c *catFile) get(names []string) ([]object, error) {
-	if c.err != nil || len(names) == 0 {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
 		return nil, c.err
 	}
 	if slices.ContainsFunc(names, func(n string) bool { return strings.ContainsFunc(n, unicode.IsControl) }) {

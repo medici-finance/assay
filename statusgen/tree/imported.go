@@ -29,12 +29,15 @@ func (l *loader) asConverted(ctx context.Context, g *Git) {
 	if g == nil || g.first == nil || g.Shallow {
 		return
 	}
-	old, err := openCommit(ctx, l.t.Root, g.first.Hash, nil)
+	cat, err := l.t.cat()
+	var old *commit
+	if err == nil {
+		old, err = openCommit(ctx, l.t.Root, g.first.Hash, cat)
+	}
 	if err != nil {
 		l.gap(streamsDir, fmt.Errorf("the conversion of the board in %s: %w", g.first.Hash[:9], err), true)
 		return
 	}
-	defer old.close()
 	was, now := map[fact.ID]string{}, map[fact.ID]string{}
 	for p := range old.blobs {
 		if id := importOf(p); id != "" {

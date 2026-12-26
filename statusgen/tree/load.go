@@ -67,7 +67,7 @@ type loader struct {
 }
 
 func newTree(root string, now time.Time) *Tree {
-	return &Tree{Root: root, Now: now, ByID: map[fact.ID]*Brief{}}
+	return &Tree{Root: root, Now: now, ByID: map[fact.ID]*Brief{}, objects: objectsOf(root)}
 }
 
 func newLoader(src source, t *Tree) *loader {
@@ -155,13 +155,16 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 		src = &proposed{disk: &disk{root: root}, files: o.Files}
 	}
 	if o.Rev != "" {
-		if src, err = openCommit(ctx, root, o.Rev, nil); err != nil {
+		cat, err := t.cat()
+		if err == nil {
+			src, err = openCommit(ctx, root, o.Rev, cat)
+		}
+		if err != nil {
 			<-hist
 			return nil, err
 		}
 	}
-	defer src.close()
-	t.read = t.reader(ctx, src)
+	t.read = t.reader(src)
 	var bad []string
 	t.Config, bad = readConfig(o.Env) // before the board: a placeholder without a gate takes it from the risk words
 	l := newLoader(src, t)
@@ -195,7 +198,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	t.touch()
 	l.asAsked(ctx, root)
 	l.fullIDs()
-	l.scripts(ctx, root)
+	l.scripts()
 	t.owners = sync.OnceValues(func() (*lineHistory, error) {
 		return t.Git.lineOwners(context.WithoutCancel(ctx), root, o.Rev)
 	})
@@ -565,11 +568,10 @@ func (t *Tree) Unlogged(ctx context.Context) (map[fact.ID][]Unlogged, error) {
 	if err != nil {
 		return nil, err
 	}
-	cat, err := openCat(ctx, t.Root)
+	cat, err := t.cat()
 	if err != nil {
 		return nil, err
 	}
-	defer cat.close()
 	return out, log(func(l string) error {
 		p := strings.TrimSpace(l)
 		if p == "" {
@@ -693,17 +695,14 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 	if len(all) == 0 {
 		return
 	}
-	cat, err := openCat(ctx, root)
+	cat, err := l.t.cat()
 	if err != nil {
 		l.gap("", fmt.Errorf("older versions of the briefs: %w", err), false)
 		return
 	}
-	defer cat.close()
-	var mu sync.Mutex
 	each(len(all), func(i int) {
 		b := all[i]
 		in := l.inputs[b]
-		mu.Lock()
 		names := make([]string, len(want[b]))
 		for i, v := range want[b] {
 			names[i] = v.name
@@ -712,7 +711,6 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 		if err != nil && !errors.Is(err, errNoObject) { // a commit that removed the file has no version of it
 			l.gap(b.Path, fmt.Errorf("older versions: %w", err), false)
 		}
-		mu.Unlock()
 		for i, o := range old {
 			if o.hash != "" {
 				in.Earlier = append(in.Earlier, legacy.Version{At: want[b][i].at, Commit: want[b][i].commit, Body: strings.ReplaceAll(string(o.data), "\r\n", "\n")})

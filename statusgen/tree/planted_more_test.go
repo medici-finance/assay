@@ -364,11 +364,10 @@ func TestKindsOfFiles(t *testing.T) {
 	}
 	head := r.commit("x")
 	want := map[string]PathKind{".": Dir, "a": Dir, "a/run.sh": Exec, "a/page.md": File, "a/link": File}
-	c, err := openCommit(context.Background(), r.dir, head, nil)
+	c, err := openCommit(context.Background(), r.dir, head, nil) // no file of it is read
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.close()
 	r.write("next/.git/HEAD", "x")
 	r.write("next/inside.md", "x")
 	for name, src := range map[string]source{"disk": &disk{root: r.dir}, "commit": c} {

@@ -29,8 +29,10 @@ var historyRoots = []string{"docs/", "changelog/"}
 
 // readHistory is the one pass over the log.
 func readHistory(ctx context.Context, root, rev string) *Git {
-	return scanLog(root, GitCmd(ctx, root, "log", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat, rev, "--"))
+	return scanLog(root, GitCmd(ctx, root, slices.Concat([]string{"log"}, rawLog, []string{rev, "--"})...))
 }
+
+var rawLog = []string{"--no-renames", "--relative", "--raw", "--no-abbrev", logFormat}
 
 func scanLog(root string, cmd *exec.Cmd) *Git {
 	g := &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}
@@ -47,15 +49,19 @@ func scanLog(root string, cmd *exec.Cmd) *Git {
 	names := map[string]string{} // one copy of each path, however many commits touch it
 	var c *Commit
 	var body []byte
-	inBody, named := false, false
+	inBody, named, reverts := false, false, false
 	for sc.Scan() {
 		b := sc.Bytes()
 		if inBody {
 			b, inBody = bytes.CutSuffix(b, []byte{0})
 			inBody = !inBody
 			named = named || bytes.Contains(b, []byte("Brief:"))
+			reverts = reverts || bytes.HasPrefix(b, []byte("This reverts commit ")) || bytes.HasPrefix(b, []byte("Reverts "))
 			if body = append(append(body, b...), '\n'); !inBody && named {
 				c.claim(body)
+			}
+			if !inBody && reverts {
+				c.takes(body)
 			}
 			if !inBody {
 				c.titled(body)
@@ -69,7 +75,7 @@ func scanLog(root string, cmd *exec.Cmd) *Git {
 			c = parseCommit(string(b[1:]))
 			g.Commits = append(g.Commits, c)
 			g.ByHash[c.Hash] = c
-			body, inBody, named = body[:0], true, false
+			body, inBody, named, reverts = body[:0], true, false, false
 			continue
 		}
 		if c == nil || len(b) == 0 {

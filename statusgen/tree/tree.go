@@ -50,6 +50,7 @@ type Tree struct {
 	since    func(b *Brief, landing *Commit) (Since, error)
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
 	touching touching
+	objects  func() (*catFile, error)
 	earlier  Earlier
 	erased   func(*Brief) ([]Erased, error)
 	names    func(*Brief) []string // where its page has been
@@ -277,7 +278,8 @@ type Commit struct {
 	PR            int
 	body          string // of the board job's own commits only
 	pull          string // the title of the pull request, where the subject is the merge button's
-	Code          bool   // itself changes a path outside docs/, changelog/ and STATUS.md; a merge does not
+	reverts       []reverted
+	Code          bool // itself changes a path outside docs/, changelog/ and STATUS.md; a merge does not
 }
 
 // OlderPRs in Missing says that the list of merged pull requests stops before the oldest. What it

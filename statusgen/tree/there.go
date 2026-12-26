@@ -78,10 +78,12 @@ func (l *loader) landedThere(ctx context.Context) {
 			t.Mains = map[string][]string{}
 		}
 		key := strings.ToLower(repo)
+		named := func(c *Commit) bool { return slices.Contains(prs, c.PR) }
+		change := n.changes(ctx, slices.DeleteFunc(slices.Clone(n.log.Commits), func(c *Commit) bool { return !named(c) }))
 		for _, c := range n.log.Commits {
 			t.Mains[key] = append(t.Mains[key], c.Hash)
-			if slices.Contains(prs, c.PR) {
-				g := n.change(ctx, c)
+			if named(c) {
+				g := change(c)
 				t.Config.names(g.Commits)
 				if g.Err != nil || len(g.Commits) == 0 {
 					continue
@@ -118,13 +120,28 @@ func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
 	}
 }
 
-// change is what c brought to main, with the files.
-func (n *neighbour) change(ctx context.Context, c *Commit) *Git {
-	rev := c.Hash
-	if len(c.Parents) > 0 {
-		rev = c.Parents[0] + ".." + rev
+// changes tells what each of these commits brought to main, with the files. Of those with one parent
+// that is the commit itself, and git reads them all in one go.
+func (n *neighbour) changes(ctx context.Context, of []*Commit) func(*Commit) *Git {
+	args := slices.Concat([]string{"log", "--no-walk=unsorted"}, rawLog)
+	single := slices.DeleteFunc(slices.Clone(of), func(c *Commit) bool { return len(c.Parents) != 1 })
+	for _, c := range single {
+		args = append(args, c.Hash)
 	}
-	return readHistory(ctx, n.dir, rev)
+	read := &Git{}
+	if len(single) > 0 {
+		read = scanLog(n.dir, GitCmd(ctx, n.dir, append(args, "--")...))
+	}
+	return func(c *Commit) *Git {
+		if got := read.ByHash[c.Hash]; got != nil && read.Err == nil {
+			return &Git{Commits: []*Commit{got}}
+		}
+		rev := c.Hash
+		if len(c.Parents) > 0 {
+			rev = c.Parents[0] + ".." + rev
+		}
+		return readHistory(ctx, n.dir, rev)
+	}
 }
 
 // Clone is the folder with the clone of another repository: where DESK_ROOTS puts it, or next to
@@ -293,8 +310,13 @@ func (t *Tree) readNextDoor(ctx context.Context) (found map[fact.ID][]Landing, u
 				claims = append(claims, x)
 			}
 		}
+		var of []*Commit
+		for _, x := range claims {
+			of = append(of, n.log.ByHash[x.Hash])
+		}
+		change := n.changes(ctx, of)
 		each(len(claims), func(i int) {
-			g := n.change(ctx, n.log.ByHash[claims[i].Hash])
+			g := change(of[i])
 			claims[i].err, claims[i].Work = g.Err, slices.ContainsFunc(g.Commits, func(c *Commit) bool { return slices.ContainsFunc(c.Files, IsWork) })
 		})
 		for _, x := range claims {

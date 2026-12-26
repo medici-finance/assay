@@ -46,10 +46,9 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 		cat = here.cat
 	} else {
 		var err error
-		if cat, err = openCat(ctx, t.Root); err != nil {
+		if cat, err = t.cat(); err != nil {
 			return err
 		}
-		defer cat.close()
 	}
 	mb, err := t.Git.mergeBase(cat, ref)
 	if err != nil {
@@ -98,10 +97,11 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	slices.Sort(t.Changed)
 
 	b := newTree(t.Root, t.Now)
+	b.objects = t.objects
 	b.Rev, b.Repo, b.Config, b.Paths = mb.Hash, t.Repo, t.Config, old.kinds
 	bl := newLoader(&overlay{commit: old, head: l.src, changed: changed}, b)
 	bl.prev = l
-	b.read = b.reader(ctx, old)
+	b.read = b.reader(old)
 	if err := bl.board(); err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	bl.asAsked(ctx, t.Root)
 	bl.fullIDs()
 	bl.asConverted(ctx, b.Git)
-	bl.scripts(ctx, t.Root)
+	bl.scripts()
 	b.around, b.names, b.pageAt, b.wasHere, b.earlier, b.since, b.fieldsAt = t.around, t.names, t.pageAt, t.wasHere, t.earlier, t.since, t.fieldsAt
 	b.owners = sync.OnceValues(func() (*lineHistory, error) {
 		return b.Git.lineOwners(context.WithoutCancel(ctx), b.Root, b.Rev)
