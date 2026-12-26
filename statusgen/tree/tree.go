@@ -49,7 +49,8 @@ type Tree struct {
 	wasHere  func(b *Brief, landing string) (string, error)
 	since    func(b *Brief, landing *Commit) (Since, error)
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
-	touching touching
+	touching *memo[*Commit, touching] // by the newest one
+	expect   func(*Brief, []string)
 	objects  func() (*catFile, error)
 	earlier  Earlier
 	erased   func(*Brief) ([]Erased, error)

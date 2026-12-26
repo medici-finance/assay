@@ -29,10 +29,8 @@ var historyRoots = []string{"docs/", "changelog/"}
 
 // readHistory is the one pass over the log.
 func readHistory(ctx context.Context, root, rev string) *Git {
-	return scanLog(root, GitCmd(ctx, root, slices.Concat([]string{"log"}, rawLog, []string{rev, "--"})...))
+	return scanLog(root, GitCmd(ctx, root, "log", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat, rev, "--"))
 }
-
-var rawLog = []string{"--no-renames", "--relative", "--raw", "--no-abbrev", logFormat}
 
 func scanLog(root string, cmd *exec.Cmd) *Git {
 	g := &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}

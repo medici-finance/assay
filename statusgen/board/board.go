@@ -228,6 +228,13 @@ func Build(t *tree.Tree, o Options) *Board {
 	}
 	g := gate.New(t)
 	b := &Board{Now: t.Now, Limits: lim, t: t, gate: g, byID: map[fact.ID]*Decision{}}
+	var judged []*tree.Brief
+	each(t, func(br *tree.Brief) {
+		if at := br.State.Status; at == fact.Implemented || at == fact.Verified || against(br.State) != nil {
+			judged = append(judged, br)
+		}
+	})
+	g.Foresee(judged)
 	each(t, func(br *tree.Brief) {
 		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State).taking(notRun(g, br)), Alone: g.Alone(br)}
 		b.Decisions = append(b.Decisions, d)

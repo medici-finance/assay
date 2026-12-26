@@ -88,7 +88,7 @@ func (t *Tree) ScriptedAt(_ context.Context, commit string, checks []fact.Check)
 
 func (c *catFile) at(commit string) func([]string) ([][]byte, error) {
 	return func(paths []string) ([][]byte, error) {
-		got, err := c.files(commit, paths)
+		got, err := files(c.get, commit, paths)
 		out := make([][]byte, len(got))
 		for i, o := range got {
 			out[i] = o.data
@@ -98,21 +98,29 @@ func (c *catFile) at(commit string) func([]string) ([][]byte, error) {
 }
 
 // files are those of the paths that are files at the commit; the others stay empty.
-func (c *catFile) files(commit string, paths []string) ([]object, error) {
+func files(get func([]string) ([]object, error), commit string, paths []string) ([]object, error) {
+	got, err := get(at(commit, paths))
+	if err != nil && !errors.Is(err, errNoObject) {
+		return nil, err
+	}
+	return onlyFiles(got), nil
+}
+
+func at(commit string, paths []string) []string {
 	names := make([]string, len(paths))
 	for i, p := range paths {
 		names[i] = commit + ":./" + p
 	}
-	got, err := c.get(names)
-	if err != nil && !errors.Is(err, errNoObject) {
-		return nil, err
-	}
+	return names
+}
+
+func onlyFiles(got []object) []object {
 	for i, o := range got {
 		if o.kind != "blob" {
 			got[i] = object{}
 		}
 	}
-	return got, nil
+	return got
 }
 
 // scripts binds every check to its script. The runs of a brief from before the conversion are bound

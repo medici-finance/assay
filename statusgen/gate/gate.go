@@ -9,9 +9,13 @@ package gate
 
 import (
 	"cmp"
+	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -103,6 +107,39 @@ func New(t *tree.Tree) *Gate {
 		g.people = &tree.Config{}
 	}
 	return g
+}
+
+// Foresee works out what the gate has to know about these briefs, on every core. All that it does is to
+// make the questions about them that follow quick.
+func (g *Gate) Foresee(bs []*tree.Brief) {
+	if g.Proposed != nil || len(bs) < 2 {
+		return
+	}
+	g.t.Share()
+	if g.t.Base != nil {
+		g.t.Base.Share()
+	}
+	g.lane()
+	g.readPages()
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	each := make([]Gate, min(runtime.GOMAXPROCS(0), len(bs)))
+	for i := range each {
+		each[i] = *g
+		own := &each[i]
+		own.subjects, own.counted = map[*tree.Brief]*subject{}, map[*tree.Brief]Counted{}
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(bs); i = int(next.Add(1)) - 1 {
+				own.Counted(bs[i])
+				own.BeforeYes(bs[i])
+			}
+		})
+	}
+	wg.Wait()
+	for i := range each {
+		maps.Copy(g.subjects, each[i].subjects)
+		maps.Copy(g.counted, each[i].counted)
+	}
 }
 
 // Decide says whether the brief may be at the given state now.

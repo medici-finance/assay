@@ -67,7 +67,9 @@ type loader struct {
 }
 
 func newTree(root string, now time.Time) *Tree {
-	return &Tree{Root: root, Now: now, ByID: map[fact.ID]*Brief{}, objects: objectsOf(root)}
+	t := &Tree{Root: root, Now: now, ByID: map[fact.ID]*Brief{}}
+	t.Share()
+	return t
 }
 
 func newLoader(src source, t *Tree) *loader {

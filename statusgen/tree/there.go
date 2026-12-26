@@ -123,7 +123,7 @@ func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
 // changes tells what each of these commits brought to main, with the files. Of those with one parent
 // that is the commit itself, and git reads them all in one go.
 func (n *neighbour) changes(ctx context.Context, of []*Commit) func(*Commit) *Git {
-	args := slices.Concat([]string{"log", "--no-walk=unsorted"}, rawLog)
+	args := []string{"log", "--no-walk=unsorted", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat}
 	single := slices.DeleteFunc(slices.Clone(of), func(c *Commit) bool { return len(c.Parents) != 1 })
 	for _, c := range single {
 		args = append(args, c.Hash)

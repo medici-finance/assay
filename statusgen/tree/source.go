@@ -206,7 +206,7 @@ func (c *commit) fetch(paths []string) {
 	}
 }
 
-// catFile is one long-lived `git cat-file --batch`.
+// catFile is one long-lived `git cat-file --batch-command`.
 type catFile struct {
 	cmd *exec.Cmd
 	in  io.WriteCloser
@@ -217,9 +217,7 @@ type catFile struct {
 
 // cat is one process for all that is read from git, as long as the tree is in use.
 func (t *Tree) cat() (*catFile, error) {
-	if t.objects == nil {
-		t.objects = objectsOf(t.Root)
-	}
+	t.Share()
 	return t.objects()
 }
 
@@ -228,7 +226,7 @@ func objectsOf(root string) func() (*catFile, error) {
 }
 
 func openCat(ctx context.Context, root string) (*catFile, error) {
-	c := &catFile{cmd: GitCmd(ctx, root, "cat-file", "--batch")}
+	c := &catFile{cmd: GitCmd(ctx, root, "cat-file", "--batch-command")}
 	var err error
 	if c.in, err = c.cmd.StdinPipe(); err != nil {
 		return nil, err
@@ -250,7 +248,12 @@ type object struct {
 }
 
 // get returns the objects in order. Anything but a full answer is an error for all of them.
-func (c *catFile) get(names []string) ([]object, error) {
+func (c *catFile) get(names []string) ([]object, error) { return c.ask("contents", names) }
+
+// info is get without the texts, of which git may have to send the same one many times.
+func (c *catFile) info(names []string) ([]object, error) { return c.ask("info", names) }
+
+func (c *catFile) ask(what string, names []string) ([]object, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
@@ -262,7 +265,7 @@ func (c *catFile) get(names []string) ([]object, error) {
 	if slices.ContainsFunc(names, func(n string) bool { return strings.ContainsFunc(n, unicode.IsControl) }) {
 		return nil, errors.New("git cat-file: a name with a control character cannot be asked for") // after a line break it answers twice
 	}
-	go func() { _, _ = io.WriteString(c.in, strings.Join(names, "\n")+"\n") }()
+	go func() { _, _ = io.WriteString(c.in, what+" "+strings.Join(names, "\n"+what+" ")+"\n") }()
 	out := make([]object, len(names))
 	for i, n := range names {
 		h, err := c.out.ReadString('\n')
@@ -274,6 +277,10 @@ func (c *catFile) get(names []string) ([]object, error) {
 		size, err := strconv.Atoi(f[len(f)-1])
 		if err != nil {
 			continue // "<name> missing"
+		}
+		if what == "info" {
+			out[i] = object{hash: f[0], kind: f[1]}
+			continue
 		}
 		data := make([]byte, size+1)
 		if _, err = io.ReadFull(c.out, data); err != nil {

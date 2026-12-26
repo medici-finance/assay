@@ -28,6 +28,14 @@ func (t *Tree) ChecksAround(b *Brief, landed *Commit) (before, after []fact.Chec
 	return t.around(b, landed)
 }
 
+// Expect reads the pages that a brief had at these commits in one go. Whoever asks for one afterwards
+// need not wait for git, and what cannot be read is said to them.
+func (t *Tree) Expect(b *Brief, commits []string) {
+	if t.expect != nil && len(commits) > 0 {
+		t.expect(b, commits)
+	}
+}
+
 // PageAt is the path that the page of a brief had at a commit, empty when it had none.
 func (t *Tree) PageAt(b *Brief, c *Commit) (string, error) {
 	if t.pageAt == nil {
@@ -226,6 +234,8 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		*text
 		name string
 	}
+	var ahead stock[asked, []object]
+	var loose stock[string, []byte]
 	var texts memo[asked, *text] // a page reads the same at most commits
 	var pages memo[asked, page]
 	pageOf := func(b *Brief, commit string) page {
@@ -234,20 +244,35 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 			names := t.names(b)
 			var got []object
 			cat, err := t.cat()
-			if err == nil {
-				got, err = cat.files(commit, names)
+			if known, ok := ahead.take(k); ok {
+				got = known
+			} else if err == nil {
+				got, err = files(cat.info, commit, names)
 			}
 			if err != nil {
 				return page{text: &text{err: err}}
 			}
 			k.at = ""
-			raw := make([][]byte, len(got))
-			for i, o := range got {
-				raw[i] = o.data
+			for _, o := range got {
 				k.at += o.hash + ","
 			}
 			x := texts.get(k, func() *text {
 				x := &text{}
+				raw := make([][]byte, len(got))
+				for i, o := range got {
+					if o.hash == "" {
+						continue
+					}
+					if known, ok := loose.take(o.hash); ok {
+						raw[i] = known
+						continue
+					}
+					texts, err := cat.get([]string{o.hash})
+					if err != nil {
+						return &text{err: err}
+					}
+					raw[i] = texts[0].data
+				}
 				x.f, x.body, x.n, x.err = ownPage(b, raw)
 				x.checks = sync.OnceValue(func() (d decoded) {
 					if v := x.f.m["checks"]; v != nil {
@@ -265,6 +290,40 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 			}
 			return page{x, names[x.n]}
 		})
+	}
+	t.expect = func(b *Brief, commits []string) {
+		names := t.names(b)
+		commits = slices.DeleteFunc(commits, func(c string) bool { return ahead.had(asked{b.ID, b.Path, b.UUID, c}) })
+		var ask []string
+		for _, c := range commits {
+			ask = append(ask, at(c, names)...)
+		}
+		cat, err := t.cat()
+		if err != nil {
+			return
+		}
+		got, err := cat.info(ask)
+		if err != nil && !errors.Is(err, errNoObject) {
+			return
+		}
+		var fresh []string
+		for i, c := range commits {
+			objects := onlyFiles(got[i*len(names) : (i+1)*len(names)])
+			ahead.put(asked{b.ID, b.Path, b.UUID, c}, objects)
+			for _, o := range objects {
+				if o.hash != "" && !slices.Contains(fresh, o.hash) {
+					fresh = append(fresh, o.hash)
+				}
+			}
+		}
+		fresh = slices.DeleteFunc(fresh, loose.had)
+		texts, err := cat.get(fresh)
+		if err != nil {
+			return
+		}
+		for i, h := range fresh {
+			loose.put(h, texts[i].data)
+		}
 	}
 	t.pageAt = func(b *Brief, commit string) (string, error) {
 		p := pageOf(b, commit)
@@ -301,7 +360,7 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		return legacy.Checks(body), nil
 	}
 	var bound memo[asked, decoded] // to their scripts
-	at := func(b *Brief, commit string) ([]fact.Check, error) {
+	checksAt := func(b *Brief, commit string) ([]fact.Check, error) {
 		p := pageOf(b, commit)
 		if p.f == nil {
 			return nil, p.err
@@ -356,8 +415,8 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		if len(landed.Parents) == 0 {
 			return nil, nil, fmt.Errorf("the history stops at %s", landed.Hash[:min(9, len(landed.Hash))])
 		}
-		before, err1 := at(b, landed.Parents[0])
-		after, err2 := at(b, landed.Hash)
+		before, err1 := checksAt(b, landed.Parents[0])
+		after, err2 := checksAt(b, landed.Hash)
 		return before, after, errors.Join(err1, err2)
 	}
 }
@@ -375,6 +434,16 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) err
 	for _, c := range t.pageCommits(b, true) {
 		in := cmp.Or(g.Landing[c], c)
 		touched[in] = append(touched[in], c)
+	}
+	var ahead []string
+	for _, in := range g.Chain() {
+		if in == first || touched[in] != nil {
+			ahead = append(append(ahead, in.Hash), in.Parents...)
+		}
+		if in == first {
+			t.Expect(b, ahead)
+			break
+		}
 	}
 	then := ""
 	for _, in := range g.Chain() {
