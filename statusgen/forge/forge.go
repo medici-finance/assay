@@ -85,12 +85,20 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 		n.heads(f)
 		return f
 	}
-	r := &reader{Need: n, f: empty(n.Now)}
+	used := usage{}
+	r := n.reader(&used)
 	n.heads(r.f)
+	r.all(ctx)
+	r.f.Used = used.String()
+	return r.f
+}
+
+func (n Need) reader(used *usage) *reader {
+	r := &reader{Need: n, f: empty(n.Now)}
 	if r.Run == nil {
 		r.Run = run
 	}
-	do, used := r.Run, usage{}
+	do := r.Run
 	r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if name != "deskread" {
 			return do(ctx, name, args...)
@@ -102,9 +110,7 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 		used.add(raw)
 		return raw, err
 	}
-	r.all(ctx)
-	r.f.Used = used.String()
-	return r.f
+	return r
 }
 
 // heads takes over the branches that the caller read.
@@ -371,6 +377,7 @@ func (r *reader) all(ctx context.Context) {
 		if err != nil {
 			r.lost("heads", "branches", err.Error())
 		}
+		delete(r.seen, "open") // made needs a list that is younger than the branches
 	}
 	r.made(ctx)
 }
@@ -563,8 +570,11 @@ type change struct {
 	HeadRef        string   `json:"headRef"`
 	Title          string   `json:"title"`
 	Body           string   `json:"body"`
+	BaseRef        string   `json:"baseRef"`
 	CrossRepo      string   `json:"crossRepo"`
 	HeadRepo       string   `json:"headRepo"`
+	CreatedAt      string   `json:"createdAt"`
+	UpdatedAt      string   `json:"updatedAt"`
 	MergedAt       string   `json:"mergedAt"`
 	MergeCommitSHA string   `json:"mergeCommitSha"`
 	Author         *account `json:"author"`

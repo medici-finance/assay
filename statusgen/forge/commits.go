@@ -13,12 +13,13 @@ import (
 )
 
 type signed struct {
-	Repo      string   `json:"repo"`
-	SHA       string   `json:"sha"`
-	Verified  word     `json:"verified"`
-	Author    *account `json:"author"`
-	Committer *account `json:"committer"`
-	Changes   *[]struct {
+	Repo       string   `json:"repo"`
+	SHA        string   `json:"sha"`
+	AuthoredAt string   `json:"authoredAt"`
+	Verified   word     `json:"verified"`
+	Author     *account `json:"author"`
+	Committer  *account `json:"committer"`
+	Changes    *[]struct {
 		Number int      `json:"number"`
 		Merge  string   `json:"mergeCommitSha"`
 		Author *account `json:"author"`

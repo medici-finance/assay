@@ -19,7 +19,7 @@ func commands() []Command {
 	table := []Command{
 		{Name: "board", Write: true, Doc: "write STATUS.md; --check compares instead", Run: regenerate,
 			Takes: "check dry-run span role-claims consumer-receipts allow-empty-root budget"},
-		{Name: "record", Write: true, Flag: "write-and-record", Doc: "the same as board: the history is the records", Run: regenerate,
+		{Name: "record", Write: true, Flag: "write-and-record", Doc: "the same as board, and add to the logs that the repository keeps", Run: regenerate,
 			Takes: "record span role-claims consumer-receipts allow-empty-root budget"},
 		{Name: "record-only", Write: true, Flag: "record", Run: regenerate, Takes: "span role-claims consumer-receipts allow-empty-root budget"},
 		{Name: "lint", Flag: "lint", Doc: "apply every rule, and judge the change against its base; name rules to run only those", Run: lint, Args: -1,

@@ -13,8 +13,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/report"
 )
 
-const timingLog = "docs/streams/.dora-timing.jsonl"
-
 // export is the whole repository as one JSON document.
 func export(c *Call) int {
 	x, err := c.export()
