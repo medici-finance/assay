@@ -45,9 +45,11 @@ package deskkit
 //
 // FAIL-CLOSED (P1). Unset is CLOSED, not open. An absent or empty roster trusts
 // nobody and blesses nobody; it never degrades to "no roster ⇒ no filtering".
-// Any validation problem collapses the WHOLE configuration to unconfigured and
-// records a loud reason — a partially-parsed roster is exactly the
-// configured-but-empty shape this design exists to prevent.
+// A validation problem on a trust key collapses the WHOLE configuration to
+// unconfigured and records a loud reason — a partially-parsed roster is exactly
+// the configured-but-empty shape this design exists to prevent. An extension key
+// (extKeyNames) is the exception: its problem is recorded on Config.Ext against
+// that one key.
 //
 // KEEP IN SYNC with statusgen/tree/config.go. statusgen and desk-tools are
 // separate Go modules that deliberately share no code (the documented-duplicate
@@ -171,23 +173,27 @@ const (
 	// switches live HERE instead. `repo` matches either a full `owner/name` slug
 	// or a bare basename (last path segment). An empty short or product keeps the
 	// generic default for THAT facet (e.g. `repo=:ledger` overrides only the
-	// product). It is display-only — no security decision reads it — but a
-	// malformed entry REFUSES the whole configuration like any other roster error,
-	// so broken config never silently mis-groups.
+	// product). Product grouping is display-only; short labels also form dispatch
+	// claim keys (repoalias.go). It is an EXTENSION key: a malformed or duplicate
+	// entry does not refuse the roster. It is recorded on Config.Ext, the WHOLE
+	// alias map reads as empty (the generic default, as if unset), and only a
+	// component that requires assay.roster.ext.repo-aliases goes INACTIVE.
 	EnvRepoAliases = "ASSAY_REPO_ALIASES"
 	// EnvRepoForges is the SOURCE of "which forge serves this repo?":
 	// comma-separated `owner/name=github` or `owner/name=gitlab` entries, consulted by
 	// ForgeFor (forgeresolve.go) BEFORE it falls back to mapping the origin remote's host.
-	// Unlike ASSAY_REPO_ALIASES (display-only), this key chooses which minted credential a
+	// Unlike ASSAY_REPO_ALIASES (board grouping), this key chooses which minted credential a
 	// write is performed as, so it is held to a STRICTER grammar than the aliases key:
 	//
 	//	FULL SLUG ONLY   a bare basename is refused. A display grouping override may
 	//	                 reasonably collapse two orgs' same-named repos onto one label;
 	//	                 collapsing them onto one CUSTODY IDENTITY is exactly the silent
 	//	                 widening a forge binding must never do.
-	//	FAIL-CLOSED      a malformed entry, an unrecognised forge value, or a repo bound
-	//	                 twice refuses the WHOLE roster — the same treatment every other
-	//	                 security-relevant roster key gets, never a silent skip.
+	//	NEVER PARTIAL    it is an EXTENSION key: a malformed entry, an unrecognised forge
+	//	                 value, or a repo bound twice does not refuse the roster. It is
+	//	                 recorded on Config.Ext, EVERY binding is dropped (ForgeFor then
+	//	                 behaves as if the key were unset), and only a component that
+	//	                 requires assay.roster.ext.repo-forges goes INACTIVE.
 	//
 	// Unset is neither an error nor a refusal: ForgeFor's remote-host fallback (and,
 	// failing that, its Unverifiable refusal) is a complete answer on its own.
