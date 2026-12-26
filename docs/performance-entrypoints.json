@@ -952,6 +952,16 @@
       "gap": "No qualified typed context handoff; adopt public perfrec through the existing CLI or runtime owner without importing desk internals."
     },
     {
+      "executable": "claim-sweep.sh",
+      "path": "plugins/assay/scripts/claim-sweep.sh",
+      "module": "bash",
+      "parser_owner": "desk-tools/54",
+      "parser_state": "exempt",
+      "context": "standalone-gap",
+      "owner": "desk-tools/54",
+      "gap": "No qualified typed context handoff; adopt public perfrec through the existing CLI or runtime owner without importing desk internals."
+    },
+    {
       "executable": "inbound-monitor.sh",
       "path": "plugins/assay/scripts/inbound-monitor.sh",
       "module": "bash",

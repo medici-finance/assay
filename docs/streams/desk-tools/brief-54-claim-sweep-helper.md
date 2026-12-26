@@ -33,9 +33,9 @@ exec-tier-why: >-
 domain: complicated
 outcome: none
 consumers:
-  - "tools/desk/cmd/deskdispatch/references/review-prompt.md: follow-up desk-tools/54 (this brief; clauses 8 and 9 name the helper and require the pasted rerun line — flips to fixed-here when the implementation edits the path)"
-  - "tools/desk/cmd/deskdispatch/references/worker-prompt.md: follow-up desk-tools/54 (this brief; the §8 false-claim bullet runs the same helper and pastes its rerun line in the fix reply — flips to fixed-here when the implementation edits the path)"
-  - "tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md: follow-up desk-tools/54 (this brief; Scope and reporting gains the same false-claim sweep sentence, byte-identical to the worker kit's — flips to fixed-here when the implementation edits the path)"
+  - "tools/desk/cmd/deskdispatch/references/review-prompt.md: fixed-here (this brief; clauses 8 and 9 name the helper and require the pasted rerun line)"
+  - "tools/desk/cmd/deskdispatch/references/worker-prompt.md: fixed-here (this brief; the §8 false-claim bullet runs the same helper and pastes its rerun line in the fix reply)"
+  - "tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md: fixed-here (this brief; Scope and reporting gains the same false-claim sweep sentence, byte-identical to the worker kit's)"
 ---
 
 # Brief 54 — Ship one normalised claim-sweep helper and make a claim-gone verdict paste its command
