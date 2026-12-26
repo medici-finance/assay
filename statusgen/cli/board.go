@@ -128,11 +128,7 @@ func queueClass(w board.Wait, s *tree.Stream) string {
 	return verifyqueue.Unreadable
 }
 
-func gateScores(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func gateScores(c *Call, t *tree.Tree) int {
 	rows := []verifyqueue.Row{}
 	for _, w := range c.board(t).Waiting {
 		b := t.ByID[w.ID]
@@ -239,11 +235,7 @@ func nextUp(c *Call) int {
 	return c.json(view)
 }
 
-func eligibility(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func eligibility(c *Call, t *tree.Tree) int {
 	b, rows := c.board(t), []board.Eligibility{}
 	for _, d := range b.Decisions {
 		rows = append(rows, b.Eligibility(d))
@@ -266,11 +258,7 @@ func eligibility(c *Call) int {
 const driveBegin, driveEnd = "<!-- drive-snapshot:begin", "<!-- drive-snapshot:end -->"
 
 // driveSnapshot prints one drive's section; with --check <file> it compares the copy in a page.
-func driveSnapshot(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func driveSnapshot(c *Call, t *tree.Tree) int {
 	text := strings.TrimSpace(c.board(t).Drive(c.Slug))
 	if text == "" {
 		return c.fail("no drive %q is in force", c.Slug)
@@ -300,11 +288,7 @@ func driveSnapshot(c *Call) int {
 }
 
 // launch lists everything a brief waits for, at any distance, and whether it is ready.
-func launch(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func launch(c *Call, t *tree.Tree) int {
 	target := c.Target
 	if target == "" {
 		target = "assay-launch/05"

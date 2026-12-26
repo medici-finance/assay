@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -369,12 +368,7 @@ func showBrief(c *Call) int {
 	if len(infos) == 1 {
 		v = infos[0]
 	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	c.say("%s", b)
-	return Yes
+	return c.pretty(v)
 }
 
 // humanName says what a person is called in records, by forge account.

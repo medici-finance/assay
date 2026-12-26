@@ -191,6 +191,17 @@ func (c *Call) one(w want) (*tree.Tree, error) {
 	return c.tree(c.Roots[0], w)
 }
 
+// over is a command that answers about the tree of its root and asks for nothing more.
+func over(answer func(*Call, *tree.Tree) int) func(*Call) int {
+	return func(c *Call) int {
+		t, err := c.one(want{})
+		if err != nil {
+			return c.fail("%v", err)
+		}
+		return answer(c, t)
+	}
+}
+
 // heads reads the open branches, which are the claims. A failed read says why; it is never an
 // empty list.
 func (c *Call) heads(root string) *tree.Forge {
