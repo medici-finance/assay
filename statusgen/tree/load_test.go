@@ -778,7 +778,7 @@ func TestConfig(t *testing.T) {
 	}
 	// Who has no number counts for nothing, and that is said.
 	c, bad = parseConfig(map[string]string{"ASSAY_TRUSTED_BOT_SLUGS": "verifier=x-app,desk=y-app:9", "ASSAY_TRUSTED_LOGINS": "ann:5,bob", "ASSAY_HUMAN_LOGIN_MAP": "ann:ann,bob:bob"})
-	if bad != nil || len(c.Notes) != 2 || !strings.Contains(c.Notes[0], `"verifier" has no account id`) || !strings.Contains(c.Notes[1], `"bob:bob" has no account id`) {
+	if bad != nil || len(c.Notes) != 2 || !strings.Contains(c.Notes[0], `"verifier" has no account id`) || !strings.Contains(c.Notes[1], `"bob" has no account id`) {
 		t.Errorf("%v %q", bad, c.Notes)
 	}
 	home := t.TempDir()

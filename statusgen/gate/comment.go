@@ -242,7 +242,6 @@ func (s *subject) deliveredIn() (out []int, why []Reason) {
 // voice is what a person who may decide said about one scope of the brief.
 type voice struct {
 	at     time.Time
-	login  string
 	link   string
 	no     bool
 	whole  bool // it does not name one of several things, or the one it names is what the brief says now
@@ -282,7 +281,7 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 			}
 			_, signed := unsigned(c.Body)
 			for _, d := range s.decides(&c) {
-				v := voice{at: s.spokeAt(&c), login: c.Author.Login, link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held, first: first, scope: d.scope, bound: d.bound, signed: signed}
+				v := voice{at: s.spokeAt(&c), link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held, first: first, scope: d.scope, bound: d.bound, signed: signed}
 				v.on, v.no = d.covers(scope), d.verdict == fact.Fail
 				v.whole = d.bound == "" || !kinds[d.scope].several || d.bound == ChecksDigest(s.b.Checks)
 				v.all = v.no && d.scope == "" || !v.no && !v.on && (d.covers(scopeDesign) || d.covers(scopeDelivery))
@@ -294,7 +293,7 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 				}
 				said = append(said, v)
 			}
-			no := voice{at: s.spokeAt(&c), login: c.Author.Login, link: s.link(p, &c), on: true, no: true, first: first, whole: true, scope: scope}
+			no := voice{at: s.spokeAt(&c), link: s.link(p, &c), on: true, no: true, first: first, whole: true, scope: scope}
 			if scope == scopeDelivery && !p.change && ours[p.number] && refuses(c.Body, hs) { // on its card a no need not name the brief
 				said = append(said, no)
 			}
@@ -355,7 +354,7 @@ func (s *subject) refusal(v voice, scope, bound string) []Reason {
 	if scope == scopeDesign {
 		back = "has to " + s.askRuling()
 	}
-	return fail("approval-refused", "human", "the comment "+v.link+" by "+v.login+" "+what+"; to take it back, a person "+back)
+	return fail("approval-refused", "human", "the comment "+v.link+" "+what+"; to take it back, a person "+back)
 }
 
 // refused looks for a no after a time, by anyone who may decide.
