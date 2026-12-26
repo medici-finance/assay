@@ -129,7 +129,7 @@ func requireTool(t *testing.T, tool string) {
 	}
 }
 
-// scrubbedEnv is the caller's environment minus any credential, runner or git
+// scrubbedEnv is the caller's environment minus any credential, runner, git or ASSAY_
 // variable a step could act on: the rig supplies each step's env itself.
 func scrubbedEnv() []string {
 	drop := map[string]bool{
@@ -141,7 +141,7 @@ func scrubbedEnv() []string {
 	}
 	var env []string
 	for _, kv := range os.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); !drop[k] && !strings.HasPrefix(k, "GIT_CONFIG") {
+		if k, _, _ := strings.Cut(kv, "="); !drop[k] && !strings.HasPrefix(k, "GIT_CONFIG") && !strings.HasPrefix(k, "ASSAY_") {
 			env = append(env, kv)
 		}
 	}
