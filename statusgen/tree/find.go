@@ -28,6 +28,7 @@ type Finding struct {
 	Unknown bool    `json:"unknown,omitempty"`
 	Size    int     `json:"size,omitempty"`   // of what is too large, when the rule measures
 	AtBase  bool    `json:"atBase,omitempty"` // a problem that the change did not bring
+	Order   int     `json:"-"`                // place among the findings of its rule, for a rule that has one
 	About   Subject `json:"-"`                // Brief, Path and Key are for the reader; this decides what a problem stops
 }
 
@@ -64,7 +65,7 @@ func Run(t *Tree, rules []Rule) []Finding {
 		})
 	}
 	slices.SortStableFunc(out, func(a, b Finding) int {
-		return cmp.Or(cmp.Compare(b.Sev, a.Sev), cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Brief, b.Brief), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Key, b.Key))
+		return cmp.Or(cmp.Compare(b.Sev, a.Sev), cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Order, b.Order), cmp.Compare(a.Brief, b.Brief), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Key, b.Key))
 	})
 	return out
 }

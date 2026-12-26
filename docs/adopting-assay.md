@@ -537,7 +537,7 @@ tombstone (keep the number, flip disposition), never by deleting a heading.
 A fourth register, **REQUIREMENTS** (`docs/streams/requirements/<slug>.md`, per-entry files),
 records what the product was asked to do and links each ask to the briefs written against it via a
 brief's `satisfies:` key. When it is populated, `--lint` checks both ends: `requirement-waits`
-(NOTICE — a requirement accepted more than seven days ago that no brief cites) and `ref-resolves`
+(NOTICE — an accepted requirement that no brief cites, the gravest first) and `ref-resolves`
 (PROBLEM — a `satisfies:` naming a `REQ-<slug>` no entry defines). A NOTICE never changes the exit
 code. There is no summary per release any more (`--requirements-rollup`). See `docs/registers.md` and
 spec §6.
