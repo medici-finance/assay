@@ -11,7 +11,23 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
+
+// onlyScrubbed: nothing but cells that need a sandbox went wrong, so one that cannot work explains it.
+func onlyScrubbed(only, out string) bool {
+	if only != "" {
+		return strings.HasPrefix(only, "scrubbed/")
+	}
+	cells := strings.Split(out, "DIVERGENT  ")[1:]
+	for _, cell := range cells {
+		if !strings.HasPrefix(cell, "scrubbed/") {
+			return false
+		}
+	}
+	return len(cells) > 0
+}
 
 // regression: #6455
 // regression: #9132
@@ -44,7 +60,11 @@ func TestShellOracleParity(t *testing.T) {
 			}
 		}
 		if got != code || !strings.Contains(string(out), want) {
-			t.Fatalf("parity exit=%d want=%d: %v\n%s", got, code, err, out)
+			t.Errorf("parity exit=%d want=%d: %v\n%s", got, code, err, out)
+			if onlyScrubbed(only, string(out)) {
+				testfixture.MissingBubblewrap(t) // the suite knows a missing one; this names one that cannot work
+			}
+			t.FailNow()
 		}
 		t.Log(want)
 	}
