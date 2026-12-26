@@ -46,7 +46,7 @@ consumers:
   - "plugins/assay/paired-versions.yaml: fixed-here (a header comment only — the resolution it describes is now a plain-HTTPS fetch, not `gh release download`)"
   - "statusgen/init.go: out-of-scope (forge-neutral/08 makes `init` scaffold the matching CI half; this brief invokes it and must not reimplement the scaffold)"
   - "tools/cellctl/cellctl: out-of-scope (a cell is not an install; its per-forge prerequisites are forge-neutral/09's)"
-version: 1
+version: 2
 id: 12da22af-27f5-4953-9fc4-ccbb008def48
 ---
 
@@ -133,19 +133,37 @@ facts:
 ## Verify (executable — no prose-only DoD items)
 | # | Command | Expect |
 |---|---------|--------|
-| 1 | `grep -c 'gh release download' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md \|\| true` | prints `0` for both files — the CLI acquisition step is gone, not merely supplemented |
-| 2 | `grep -ci 'gitlab' plugins/assay/skills/install/SKILL.md` | ≥ 3 — the prerequisite table, the per-forge primitives and the optional-CLI note all mention it |
-| 3 | `grep -c 'two GitHub accounts' plugins/assay/skills/install/SKILL.md \|\| true` | prints `0` — the prerequisite is stated as two principals with a per-forge mechanism, not as two accounts on one forge |
-| 4 | `grep -c '^[\|] ' plugins/assay/skills/install/SKILL.md` | ≥ 2 — the per-forge prerequisite table and the primitives table are tables, not prose |
+| 1 | `test -f plugins/assay/skills/install/SKILL.md && test -f plugins/assay/skills/adopt/SKILL.md && ! grep -n -F -e 'gh release download' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md` | exit 0; neither skill names it. Claim, as first written: prints `0` for both files — the CLI acquisition step is gone, not merely supplemented |
+| 2 | `test "$(grep -c -i -e 'gitlab' plugins/assay/skills/install/SKILL.md)" -ge 6` | exit 0 — claim, as first written: 3 or more — the prerequisite table, the per-forge primitives and the optional-CLI note all mention it |
+| 3 | `test -f plugins/assay/skills/install/SKILL.md && ! grep -n -F -e 'two GitHub accounts' plugins/assay/skills/install/SKILL.md && grep -E -i -e 'two (distinct \|separate )?principals' plugins/assay/skills/install/SKILL.md && grep -E '^[\|] Principal [\|] GitHub mechanism [\|] GitLab mechanism [\|]' plugins/assay/skills/install/SKILL.md` | exit 0; the prerequisite is stated as two principals. Claim, as first written: prints `0` — the prerequisite is stated as two principals with a per-forge mechanism, not as two accounts on one forge |
+| 4 | `test "$(grep -c -e '^[\|] ' plugins/assay/skills/install/SKILL.md)" -ge 2` | exit 0 — claim, as first written: 2 or more — the per-forge prerequisite table and the primitives table are tables, not prose |
 | 5 | **GitLab-only dry run**: on a box (or container) with **no `gh` and no `glab` on `PATH`**, against a GitLab-remote repo, run the install skill's flow in its dry/rehearsal mode end to end; capture the transcript | exit 0; the transcript shows the binary acquired and sha256-verified, `statusgen init` scaffolding `.gitlab-ci.yml`, and no step attempting a CLI. `command -v gh; command -v glab` in the same shell must both print nothing — recorded in the transcript |
-| 6 | on the same box, with the pin file's digest deliberately altered, re-run the acquisition step | **negative path**: the step REFUSES, installs nothing, and names the mismatch. The row fails if the binary lands or if the mismatch is reported as a warning |
-| 7 | on the same box, with the digest entry for the platform REMOVED from the pin file, re-run the acquisition step | **negative path**: the step REFUSES because the expected digest could not be read. This is the distinct failure from row 6, and it is the one a "verification unavailable, continuing" fallback would pass |
-| 8 | run the install skill against an already-adopted repo | **negative path**: it REFUSES rather than clobbering, exactly as today — the pre-existing property survives the rewrite |
-| 9 | `grep -rn -e 'gh ' -e 'glab ' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md \| grep -v -e optional -e convenience` | every remaining hit is inside the optional-CLI note; a CLI invocation presented as the sanctioned path for a primitive is a FAIL — read as a list |
-| 10 | `statusgen --version` after the dry run's acquisition step | prints the tag pinned in `.assay-versions` — the independent second layer: a binary that is wrong in a way the digest missed cannot name itself correctly |
-| 11 | `grep -c 'adopting-assay-gitlab' docs/adopting-assay.md` and `grep -c 'adopting-assay.md' docs/adopting-assay-gitlab.md` | ≥ 1 each — the two profiles cross-link in both directions |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/11` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
-| 13 | `bash plugins/assay/scripts/assay-install.test.sh` — cases H1–H4 (added by the #1554 ruling: refuse any non-HTTPS URL or redirect during the download) | **negative path**: against a local HTTPS fixture server whose redirect lands on a plain-`http://` server holding the SAME good asset, the acquisition REFUSES (exit 5) and writes nothing to the destination (H1); a `file://` URL is refused (H2); a cross-host HTTPS redirect is followed and the asset still digest-verified (H3); an HTTPS-served asset whose digest does not match the pin is still refused (H4) — HTTPS never substitutes for the pinned sha256. The row fails if H1's binary lands |
+| 6 | `t=plugins/assay/scripts/assay-install.test.sh; test -f $t && o=$(mktemp) && { bash $t > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0; } && grep -q -E -e '^ +ok +N1 ' "$o"` | exit 0; every case passes, including N1. Claim, as first written: **negative path**: the step REFUSES, installs nothing, and names the mismatch. The row fails if the binary lands or if the mismatch is reported as a warning |
+| 7 | `t=plugins/assay/scripts/assay-install.test.sh; test -f $t && o=$(mktemp) && { bash $t > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0; } && grep -q -E -e '^ +ok +N2 ' "$o"` | exit 0; every case passes, including N2. Claim, as first written: **negative path**: the step REFUSES because the expected digest could not be read. This is the distinct failure from row 6, and it is the one a "verification unavailable, continuing" fallback would pass |
+| 8 | `t=plugins/assay/scripts/assay-install.test.sh; test -f $t && o=$(mktemp) && { bash $t > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0; } && grep -q -E -e '^ +ok +C4 ' "$o" && grep -q -E -e '^ +ok +R2 ' "$o"` | exit 0; every case passes, including C4, R2. Claim, as first written: **negative path**: it REFUSES rather than clobbering, exactly as today — the pre-existing property survives the rewrite |
+| 9 | `test -f plugins/assay/skills/install/SKILL.md && test -f plugins/assay/skills/adopt/SKILL.md && ! grep -n -e 'gh ' -e 'glab ' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md` | exit 0; no forge command in either skill. Claim, as first written: every remaining hit is inside the optional-CLI note; a CLI invocation presented as the sanctioned path for a primitive is a FAIL — read as a list |
+| 10 | `t=plugins/assay/scripts/assay-install.test.sh; test -f $t && o=$(mktemp) && { bash $t > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0; } && grep -q -E -e '^ +ok +A1 ' "$o" && grep -q -E -e '^ +ok +R3 ' "$o"` | exit 0; every case passes, including A1, R3. Claim, as first written: prints the tag pinned in `.assay-versions` — the independent second layer: a binary that is wrong in a way the digest missed cannot name itself correctly |
+| 11 | `grep -q -e adopting-assay-gitlab docs/adopting-assay.md && grep -q -e adopting-assay.md docs/adopting-assay-gitlab.md && test -f plugins/assay/scripts/assay-install.sh` | exit 0; both guides link to each other and the installer exists |
+| 12 | `o=$(mktemp) && git merge-base --is-ancestor 3439807d08ddf47969a5eb623298b75cf530a7ba HEAD && statusgen --root . --consumers --brief forge-neutral/11 --delivery 3439807d08ddf47969a5eb623298b75cf530a7ba --base 76971f520aabb6bcd7608cca5b39a741adc2aa45 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
+| 13 | `t=plugins/assay/scripts/assay-install.test.sh; test -f $t && o=$(mktemp) && { bash $t > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0; } && grep -q -E -e '^ +ok +H1 ' "$o" && grep -q -E -e '^ +ok +H2 ' "$o" && grep -q -E -e '^ +ok +H3 ' "$o" && grep -q -E -e '^ +ok +H4 ' "$o"` | exit 0; every case passes, including H1, H2, H3, H4. Claim, as first written: **negative path**: against a local HTTPS fixture server whose redirect lands on a plain-`http://` server holding the SAME good asset, the acquisition REFUSES (exit 5) and writes nothing to the destination (H1); a `file://` URL is refused (H2); a cross-host HTTPS redirect is followed and the asset still digest-verified (H3); an HTTPS-served asset whose digest does not match the pin is still refused (H4) — HTTPS never substitutes for the pinned sha256. The row fails if H1's binary lands |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** It printed counts nobody compared; it now fails when either skill still names the old download command.
+- **Row 2 (Command+Expect).** It printed a count nobody compared, and the old text already had five mentions; it now requires more than that.
+- **Row 3 (Command+Expect).** The old check printed a count that nothing compared, and always passed. The new one requires the old two-accounts wording to be gone, and requires both the two-principals wording and the table giving a GitHub and a GitLab mechanism for each.
+- **Row 4 (Command+Expect).** It printed a count nobody compared; it now requires the tables.
+- **Row 6 (Command+Expect).** It described the case but gave no command; the installer's own test alters the expected digest and requires a refusal with nothing installed.
+- **Row 7 (Command+Expect).** It described the case but gave no command; the installer's own test removes the digest line and requires a refusal with nothing installed.
+- **Row 8 (Command+Expect).** It described the case but gave no command; the installer's own test runs it on an adopted repository and requires a refusal.
+- **Row 9 (Command+Expect).** Its search finds nothing now, which made it fail; the row now fails when a forge command is still given as the way to do a step.
+- **Row 10 (Command+Expect).** It needed a real download; the installer's own test requires the installed program to report the pinned version and refuses one that does not.
+- **Row 11 (Command+Expect).** It joined two commands with prose; it now requires both guides to link to each other.
+- **Row 12 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
+- **Row 13 (Command+Expect).** The expected exit code was only in prose; the row now requires the four transport cases by name.
 
 ## Pre-mortem → detection map
 

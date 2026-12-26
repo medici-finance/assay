@@ -14,7 +14,7 @@ risk: {"regulatory": "no", "customer": "no", "irreversible": "no", "sensitive-da
 issues: [2111]
 schema: "brief-v2"
 outcome: none
-version: 2
+version: 3
 id: "b94c18ca-7a35-4495-8745-c07ff547e02f"
 authored: "2026-10-04 by desktools-v2/15"
 sources:
@@ -91,11 +91,18 @@ they already exist.
 | 6 | check | `cd tools/desk && GOOS=windows go vet ./cmd/deskboard` | exit 0; the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here) |
 | 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/20 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package |
 | 8 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 9 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
+| 9 | check | `statusgen --root . --consumers --brief desktools-v2/20 --delivery cc86c03eb5d44f91b7a4cf9aa1fb777c63ef62f0 --base e3bcdda4f1984958c5bd396a35963c093b13d4bd` | exit 0 — claim, as first written: no declared consumer routing disproved by the change |
 
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 10 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCLIHelpDoesNotDiscoverManifests$' ./cmd/deskboard/ > "$out" && grep -F -- '--- PASS: TestCLIHelpDoesNotDiscoverManifests ' "$out")` | exit 0; named PASS; compiled help/version with malformed config and a large manifest fixture performs zero operational config/discovery/custody reads; moving discovery before help fails |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 9 (Command+Expect).** Pinned to the delivery commit and its parent, because otherwise the tool compares with a moving base; handing it the parent commit instead makes it fail.
 
 ## Pre-mortem
 

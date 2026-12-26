@@ -24,7 +24,7 @@ consumers:
   - ".github/workflows/assay-statusgen.yml: fixed-here (this repo's own workflow; the human pushes workflow files)"
   - "examples/adopter-scaffold/.github/workflows/*: fixed-here"
   - "statusgen init scaffold (the workflow it writes for adopters): fixed-here"
-version: 2
+version: 3
 id: f48aa289-b2e2-4de0-83a7-f530c67f33f1
 ---
 
@@ -67,13 +67,21 @@ facts:
 | # | Command | Expect |
 |---|---------|--------|
 | 1 | `cd statusgen && go test . -run ReadmeTable -count=1` | `ok` |
-| 2 | `cd statusgen && go run . regen --readmes --root . --offline && git diff --stat -- docs/streams/derived-board/README.md` | table region rewritten; `git diff` outside the markers is empty (`git diff -U0 -- docs/streams/derived-board/README.md \| grep -v -E '^(@@\|\+\+\+\|---)' \| grep -v -E '^\|' \| wc -l` → `0`) |
-| 3 | `cd statusgen && go run . regen --readmes --root . --offline && go run . regen --readmes --root . --offline && git status --porcelain docs/streams \| wc -l` | second run changes nothing beyond the first |
+| 2 | `d=$(mktemp -d) && mkdir -p "$d/docs/streams" && cp docs/streams/graph-repos.yaml "$d/docs/streams/" && cp -r docs/streams/derived-board "$d/docs/streams/" && R="$d/docs/streams/derived-board/README.md" && (cd statusgen && go build -o "$d/sg" .) && "$d/sg" regen --readmes --root "$d" --offline && cp "$R" "$d/a" && sed '/statusgen:briefs:begin/,/statusgen:briefs:end/d' docs/streams/derived-board/README.md > "$d/x" && sed '/statusgen:briefs:begin/,/statusgen:briefs:end/d' "$d/a" > "$d/y" && cmp "$d/x" "$d/y" && sed -i 's/^\| 01 \| \[brief-v2 spec/\| 01 \| [EDITED/' "$R" && grep -q -F '\| 01 \| [EDITED' "$R" && printf '\nhand-written line outside the table\n' >> "$R" && "$d/sg" regen --readmes --root "$d" --offline && ! grep -q -F EDITED "$R" && test "$(diff "$d/a" "$R" \| grep -c '^[<>]')" -eq 2 && tail -n 1 "$R" \| grep -Fx 'hand-written line outside the table'` | exit 0 — claim, as first written: table region rewritten; `git diff` outside the markers is empty (`git diff -U0 -- docs/streams/derived-board/README.md \| grep -v -E '^(@@\|\+\+\+\|---)' \| grep -v -E '^\|' \| wc -l` → `0`) |
+| 3 | `d=$(mktemp -d) && mkdir -p "$d/docs" && cp -r docs/streams "$d/docs/" && R="$d/docs/streams/derived-board/README.md" && (cd statusgen && go build -o "$d/sg" .) && sed -i 's/^\| 01 \| \[brief-v2 spec/\| 01 \| [EDITED/' "$R" && grep -q -F '\| 01 \| [EDITED' "$R" && "$d/sg" regen --readmes --root "$d" --offline && ! grep -q -F EDITED "$R" && cp -r "$d/docs/streams" "$d/first" && "$d/sg" regen --readmes --root "$d" --offline && diff -r "$d/first" "$d/docs/streams"` | exit 0 — claim, as first written: second run changes nothing beyond the first |
 | 4 | `sed -i '' 's/^| 01 | \[brief-v2 spec/| 01 | [EDITED/' docs/streams/derived-board/README.md && cd statusgen && go run . --lint --root ..; echo rc=$?; git checkout -- ../docs/streams/derived-board/README.md` | `rc=1`; output contains `hand edit to a generated table` and `derived-board` |
 | 5 | `python3 -c "import yaml;w=yaml.safe_load(open('.github/workflows/assay-statusgen.yml'));assert 'schedule' in w[True] or 'schedule' in w['on'];print('ok')"` | `ok` (YAML parses; schedule trigger present) |
 | 6 | `python3 -c "import yaml;w=yaml.safe_load(open('.github/workflows/assay-statusgen.yml'));p=w['jobs']['reconcile']['permissions'];assert p=={'contents':'read','pull-requests':'read','issues':'read'},p;print('ok')"` | `ok` (the reconcile job's token is exactly read-only contents, pull-requests and issues — scoped to that job, so other jobs' grants in the file do not move the count) |
 | 7 | `grep -c 'statusgen:briefs:begin' docs/streams/derived-board/README.md` | `1` |
 | 8 | `cd statusgen && go run . init --dry-run /tmp/adopter-x \| grep -c 'reconcile'` | ≥ 1 (scaffold parity) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The old check printed a diff summary that nothing compared. The new one regenerates a copy, requires the text outside the generated table to match the committed file, then damages a table row and adds a line outside, and requires only the table row to be repaired.
+- **Row 3 (Command+Expect).** The old check printed a count of changed files that nothing compared. The new one damages a table in a copy of all the streams, regenerates twice, and requires the second run to leave every file exactly as the first run left it.
 
 ## Evidence
 ### Non-implementer verifier run — VERIFY: HELD (rows 1-3,7,8 PASS; rows 5-6 FAIL on the unlanded human-gated workflow half; row 4 could-not-check — env writeguard blocked the mutation, mechanism corroborated green) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5d20ff9`

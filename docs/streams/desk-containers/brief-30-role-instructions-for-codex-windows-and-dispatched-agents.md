@@ -17,7 +17,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-24 by the-desk (assay:author-brief, claude-opus-5-5; requested by human:<name>)
 exec-tier: strong
 exec-tier-why: "(a) the Codex binding is chosen at pickup from a probe; (b) one value crosses cellctl, the launch environment and deskdispatch; (c) it carries the rules dispatched agents follow, and a silent miss passes every happy-path test"
@@ -150,8 +150,15 @@ Every test a row names is new. None exists at 032dfc79d6425b7cdf248d01697991ef1c
 | 11 | check | `cd tools/desk && go test ./cmd/cellctl/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1 && echo PKG-OK` | exit 0; output contains `PKG-OK`. The whole packages pass, including every existing role-context, prompt and kit-text test. |
 | 12 | gate:model +dereference | `cmd: cellctl desk example-cell worker-desk` — on a machine with Codex installed, in a scratch house-kind cell, run this role on Codex and a second role (`pr-review-desk`) on Claude Code. Give each an `instructions` file holding a unique sentinel sentence, launch each, and ask the window to quote its role instructions. | Each window quotes its sentinel sentence. The Codex version and the binding used (inline key or prompt prefix) match what `docs/cellctl-role-context.md` records. |
 | 13 | check | `statusgen --root . --lint > "${TMPDIR:-/tmp}/r30-lint.out" 2>&1 && grep -q '^LINT: PASS' "${TMPDIR:-/tmp}/r30-lint.out"` | exit 0; the lint output ends `LINT: PASS` |
-| 14 | check | `statusgen --root . --consumers --brief desk-containers/30 --base $(git merge-base origin/main HEAD)` | exit 0, run pre-merge on the implementation branch; every declared implementation site and follow-up reference corroborates against the branch diff; the out-of-scope entries stay UNCHECKED and reviewer-owned |
+| 14 | check | `o=$(mktemp) && statusgen --root . --consumers --brief desk-containers/30 --delivery 0c5c8fef14f194aac0c7fc58b1a127d0b8f2eb42 --base 51376db7753ddb460a3caada7a30e219dc10e013 > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved. Claim, as first written: run pre-merge on the implementation branch; every declared implementation site and follow-up reference corroborates against the branch diff; the out-of-scope entries stay UNCHECKED and reviewer-owned |
 | 15 | check +dereference | `b=032dfc79d6425b7cdf248d01697991ef1c84d4f3; bad=0; for t in TestCodexRoleInstructions TestCodexUnboundKeysRefused TestDispatchRulesInPrompt TestBinaryDispatchRulesFlow TestDispatchRulesRefusals TestBinaryCheckDispatchRules TestDispatchKeyAbsent TestParseDispatchInstructions TestDispatchRecordInstructionsDigest TestShippedExampleDispatchRules; do if git grep -q "func $t(" "$b" -- tools; then echo "PREEXISTS $t"; bad=1; fi; git grep -q "func $t(" HEAD -- tools \|\| { echo "ABSENT $t"; bad=1; }; done; test "$bad" = 0 && echo NAMES-CHECKED` | exit 0; output is exactly `NAMES-CHECKED`. Any `PREEXISTS` or `ABSENT` line makes the row exit 1: no test that rows 2–10 (with 9b) name existed at the base, and every one exists at the implementation head. |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 14 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

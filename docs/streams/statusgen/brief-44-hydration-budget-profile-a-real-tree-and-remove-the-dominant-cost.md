@@ -10,7 +10,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-11-15 by statusgen newbrief
 sources:
   - "Measured on this repository's tree with the released v1.0.84 binary, 14 November 2026 (see Context facts): the gap between the bare load and the hydrated load"
@@ -117,7 +117,7 @@ the exact PASS line, so a selector that matches nothing fails the row.
 | 3 | check +flow | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | exit 0; PASS line printed (a skipped test prints no PASS line and fails the row). The same budget holds on this repository's own tree, and the test logs both wall times |
 | 4 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | exit 0; every existing statusgen test still passes, including `TestFlowQueue` (the `--gate-scores` golden), `TestEvaluationLibraryCLIParity`, `TestRunGateScoresHydratesFrontmatter` and the `TestDispatchView*` tests, so the hydrated modes' output is unchanged |
 | 5 | gate:model +dereference | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | exit 0; both lines printed. The reviewer then checks that each function named on the `dominant:` line exists in the tree at the recorded commit and that the diff changes it or its caller |
-| 6 | check | `cd statusgen && go run . --root .. --lint` | exit 0; output contains "LINT: PASS" |
+| 6 | check | `(cd statusgen && GOWORK=off go run . --root .. --lint)` | exit 0; output contains "LINT: PASS" |
 
 | Failure mode of the work | Caught by |
 |---|---|
@@ -126,6 +126,14 @@ the exact PASS line, so a selector that matches nothing fails the row.
 | The budget passes because the corpus never had the cost | row 2: the planted fixture must fail it |
 | The profile file names a function that was never the cost | row 5: review against the tree |
 | The timing check flakes on a slow host | review-only: the count guard is the primary assertion where one exists; the timing check takes the best of three |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 6 (Command).** The check is the same whole-board lint as before, run from the statusgen source in this tree so that the code being changed is what runs. Only its form changed: it starts from the top folder, and it passes only if the lint finds no problem.
 
 ## Verify command amendment — 2026-12-15
 

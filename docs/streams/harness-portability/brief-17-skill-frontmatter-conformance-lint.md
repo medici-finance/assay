@@ -27,7 +27,7 @@ exec-tier-why: >-
   (a): rewriting `pr-review-desk`'s and `install`'s descriptions is trigger-text judgement —
   which phrases a harness must still match on after the cut is a design call the facts do
   not pre-specify. The lint half alone would be `any`.
-version: 2
+version: 3
 ---
 
 # Brief 17 — Skill frontmatter conformance lint
@@ -120,7 +120,7 @@ per-skill limits, where a harness truncates or refuses one skill.
 | 10 | `curl -fsSL -o /tmp/hp17-render.rs https://raw.githubusercontent.com/openai/codex/30fc6864cc1318121eca1843c217fe00ce1212f1/codex-rs/ext/skills/src/render.rs && grep -c -e 'MAX_CATALOG_SKILL_DESCRIPTION_CHARS: usize = 1_024' -e 'MAX_SKILL_PROMPT_BYTES: usize = 8_000' -e 'DEFAULT_SKILL_METADATA_CHAR_BUDGET: usize = 8_000' /tmp/hp17-render.rs` | exit 0; prints `3` (the cited limits resolve at the pinned SHA) |
 | 11 | `S=$(git log --first-parent -1 --format=%H HEAD -- . ':(exclude)STATUS.md') && test -n "$S" && R=$(gh api "repos/medici-finance/assay/commits/$S/check-runs?check_name=skillslint&filter=all&per_page=100" --jq 'if .total_count < 1 or .total_count > 100 or .check_runs == [] then "could-not-check" elif any(.check_runs[]; .status == "completed" and .conclusion != "success") then "not-success" elif any(.check_runs[]; .status != "completed") then "could-not-check" else "success" end') && echo "$S $R" && test "$R" = success` (after merge) | exit 0; prints the 40-character source sha followed by `success`, meaning every `skillslint` run on that commit has completed and succeeded. `not-success` (a completed run concluded otherwise) and `could-not-check` (no run, a run not yet completed, or more runs than one page holds) exit 1, and neither is a pass |
 | 12 | `M=aa1cc0e3677570d1ec38e36d754a3cfe132bfc8d && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief harness-portability/17 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0` | exit 0; no routing claim disproved (the implementation flips its own `follow-up` entries to `fixed-here`). Pinned to PR #1663's squash-merge commit M and run inside a detached worktree of M, so the window is exactly `M^1..M`, the implementing change; `merge-base origin/main HEAD` is HEAD on merged main and the run there exits 2 (`COULD-NOT-CHECK`). Non-vacuity: the summary line reads `3 corroborated, 0 disproved, 2 unchecked` |
-| 13 | `cmd: statusgen --lint --root .` (built from this repo's `statusgen/`, not an older `PATH` binary) | exit 0; no PROBLEM line naming this brief |
+| 13 | `(cd statusgen && GOWORK=off go run . --root .. --lint)` | exit 0; no PROBLEM line naming this brief |
 
 Pre-mortem → detection map:
 
@@ -132,6 +132,14 @@ Pre-mortem → detection map:
 | Budget wired as a failure, reddening CI on every adopter bundle over 8000 | row 5 |
 | `--skills-dir` silently passes on an empty directory | review-only — Task 3 states exit 2; the reviewer checks the zero-match branch has a test |
 | Cited Codex limits were misread or moved upstream | row 10 |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 13 (Command).** The old row said to use statusgen built from this repository, but its command ran whichever copy was installed. The new one runs the lint straight from the source in this tree and passes only if it finds no problem.
 
 ## Evidence
 

@@ -88,7 +88,7 @@ consumers:
     `docs/repo-hardening-checklist.md` (planned) row set for `medici-finance/assay` is a follow-on,
     not this brief (the checklist file itself is not part of this public checkout today,
     per the freshness fact above)"
-version: 1
+version: 2
 id: 7f1c9a4e-6b3d-4e5a-9c2f-1d8e4a7b0c63
 ---
 
@@ -294,10 +294,17 @@ one component in isolation).
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
 | 1 | check +dereference | `gh api repos/medici-finance/assay/rulesets` then `gh api repos/medici-finance/assay/rulesets/<id>` for each returned id | `protect-main` (20301257) carries a `pull_request` rule with `required_approving_review_count: 1` and NO per-identity restriction on the approver; NEITHER branch ruleset's JSON carries a `bypass_actors` key; `leak-sweep` (20872509) carries `required_status_checks: [{"context":"leak-sweep"}]` and `required_approving_review_count: 0`. Confirms this brief's item-1 facts against LIVE state, not a stale description — re-run this row rather than trust the frozen numbers if time has passed |
-| 2 | check | `grep -n -A5 '^var requiredDuties = \[\]Duty{' tools/desk/internal/deskkit/preflight.go` — reads the fixed duty set every role App's installation grant is checked against (`checkAppScopes`, same file) | the block lists exactly three `Duty` entries — `pull_requests`, `issues`, `contents` — and no `workflows` entry appears anywhere in it: `workflows` is not among the three permissions every role App is gated on, so no role App installation is required (or checked) to carry it — confirms item 2's GitHub half is genuinely closed, not merely undocumented |
+| 2 | check | `o=$(mktemp) && sed -n '/^var requiredDuties = /,/^}/p' tools/desk/internal/deskkit/preflight.go > "$o" && test "$(grep -oE 'Permission: "[a-z_]+"' "$o" \| sort \| tr -d '\n')" = 'Permission: "contents"Permission: "issues"Permission: "pull_requests"'` | exit 0; exactly contents, issues and pull_requests. Claim, as first written: the block lists exactly three `Duty` entries — `pull_requests`, `issues`, `contents` — and no `workflows` entry appears anywhere in it: `workflows` is not among the three permissions every role App is gated on, so no role App installation is required (or checked) to carry it — confirms item 2's GitHub half is genuinely closed, not merely undocumented |
 | 3 | check +flow | **FIXTURE REPO ONLY — never `medici-finance/assay` (see Ground rules).** On a throwaway fixture repo carrying the SAME ruleset shape as `protect-main` + `leak-sweep` **plus** the proposed `human-approved` required check already wired to a stub workflow that only ever posts `failure`: push a branch as a worker-App token, post an APPROVING review as a second bot-App token (simulating collusion), then attempt `gh api repos/<fixture>/pulls/<n>/merge -X PUT` as either token | **REFUSED** (422/405, "Required status check \"human-approved\" is expected") — proves the proposed fix closes the collusion path the item-1 facts describe, entirely on a fixture; this row MUST NEVER be pointed at `medici-finance/assay` itself, since a SUCCESSFUL merge in that variant would be the exact incident this brief exists to prevent, not a demonstration of the fix |
 | 4 | check | **FIXTURE REPO ONLY — never `medici-finance/assay` (see Ground rules).** Same fixture, same stub workflow now posting `success` for a review from a login on the fixture's own trusted-human list at the PR's head SHA | merge is **NOT blocked by `human-approved`** (the other required checks may still gate it) — the POSITIVE control proving the check is a real gate a legitimate human approval clears, not a check that always fails closed regardless of who approved |
 | 5 | check | `gh api repos/medici-finance/assay/rulesets/20301257 --jq '.rules[] \| select(.type=="pull_request")'` after item-2's ruleset edit lands (future re-run, not at authoring time) | `required_status_checks` (via the paired `leak-sweep`-style ruleset) lists `human-approved` alongside `leak-sweep` — the audit confirms the proposed fix was actually applied, not merely proposed |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** It printed a list nobody compared; it now requires exactly the three permissions and no workflows one, and adding a workflows permission turns it red.
 
 ## Pre-mortem → detection map
 

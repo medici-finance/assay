@@ -15,7 +15,7 @@ decision-issue: 5428
 ruling: https://github.com/medici-finance/assay/issues/5428#issuecomment-6631318014
 issues: []
 schema: brief-v2
-version: 14
+version: 15
 authored: 2026-11-04 by statusgen newbrief
 outcome: none
 design: DR-forge-library
@@ -220,7 +220,14 @@ These are prospective implementation commands. Qualification uses the actual sel
 | 5 | check +dereference +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCompatibility$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCompatibility ' "$o")` | Named PASS; Dereference actual retained21/22 requirements and selected primitive/producer contract against closed witnesses for local versus external caller classes, all claims, custody and revocation. Raw primitive presence/default TTL does not qualify the profile. |
 | 6 | check:ci +dereference +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCI$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCI ' "$o")` | Named PASS; Actual workflow reaches every primitive/launcher/current-state/custody input and requires qualified named containment PASS. Missing producer/profile and ordinary skips are explicitly unqualified. |
 | 7 | check +mutation | `(e="${AUTH57_ENGINE_ENDPOINT:?UNQUALIFIED: explicit local engine endpoint required}" && w=$(mktemp -d) && s="$w/source" && trap 'git worktree remove --force "$s" 2>/dev/null; rm -rf "$w"' 0 && git worktree add -q --detach "$s" HEAD && python3 "$s/tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py" --source "$s" --work "$w/q" --go "$(command -v go)" --python "$(command -v python3)" --docker "$(command -v docker)" --endpoint "$e" --platform "linux/$(go env GOARCH)" --module-cache "$(go env GOMODCACHE)" --go-cache "$(go env GOCACHE)" && cat "$w/q/production-controls.stdout" && grep -F -- 'PASS: local authority production controls killed; exact bytes restored' "$w/q/production-controls.stdout")` | Owned clean linked feature worktree; every named production guard fault compiles and fails its independent passing runtime witness. Exact bytes restore; absent containment/setup failures do not count. The packet is produced inside the row as in row 3, never hand-supplied; the controls run only after the named custody PASS. |
-| 8 | check +dereference | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/57 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Actual producer/profile/launcher edges corroborate or remain explicitly held. Bind independently established immutable delivery/base for post-merge verification; mocks and routing are not auth, deployment or parent acceptance. Any forge lookup uses the verifier's explicit managed identity. |
+| 8 | check +dereference | `o=$(mktemp) && git merge-base --is-ancestor 4680203b0542bc63742fa61bac21ed2fecc38113 HEAD && statusgen --root . --consumers --brief forge-neutral/57 --delivery 4680203b0542bc63742fa61bac21ed2fecc38113 --base 4682059231e9c18b333fbd843102bfd88a2d1540 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; at least one corroborated claim and 0 disproved. Claim, as first written: Actual producer/profile/launcher edges corroborate or remain explicitly held. Bind independently established immutable delivery/base for post-merge verification; mocks and routing are not auth, deployment or parent acceptance. Any forge lookup uses the verifier's explicit managed identity. |
+
+## Acceptance amendment — 2026-12-25 (version 15)
+
+Version 15 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 8 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent.
 
 ## Evidence
 <!-- Independent non-implementer evidence; authoring and primitive-only tests pass no caller/custody row. -->

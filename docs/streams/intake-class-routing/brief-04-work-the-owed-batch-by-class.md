@@ -16,7 +16,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 outcome: none
 schema: brief-v2
-version: 1
+version: 2
 id: 2fa82b92-eb57-45ef-b2b8-4c404efc89e5
 authored: "2026-11-12 by a strong-tier authoring session (read-only review)"
 exec-tier: strong
@@ -92,9 +92,16 @@ design-fit:
 | 2 | check:ci +mutation | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestClassPassFlagsPlant$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestClassPassFlagsPlant ' "$o")` | exit 0 and the named PASS; a quarantined item that was routed is reported |
 | 3 | check:ci | tree | `test "$(wc -l < plugins/assay/skills/intake-desk/SKILL.md)" -le 712 && grep -c 'references/intake-class-pass.md' plugins/assay/skills/intake-desk/SKILL.md` | exit 0; prints 1 or more; the skill grew by two lines at most and points at the reference |
 | 4 | check:ci | tree | `(cd tools/skillslint && GOWORK=off go test -count=1 ./...)` | exit 0; output contains "ok" |
-| 5 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:04` | exit 0; output contains "0 disproved" |
+| 5 | check:ci | tree | `statusgen --consumers --delivery 58af60249fb8e9195adb01296626a75649ed4f91 --base b14e2ff73cdc2bc2d31c5c242f94ac2f899442ed --brief assay:assay:intake-class-routing:04` | exit 0; output contains "0 disproved" |
 
 Failure modes mapped: an example record the shipped code would not accept → row 1; an outcome missing from the procedure → row 1; quarantined text routed → row 2; the skill growing or losing its pointer → row 3; a stale generated copy → row 4. Whether a real session groups well is not checkable here: it is judged at review of each class brief it produces, and measured by milestone m-02 in the scoping document.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 5 (Command).** The check compared against a moving base; it now names the delivered commit and its parent, so it proves this change carried the sites it claims.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

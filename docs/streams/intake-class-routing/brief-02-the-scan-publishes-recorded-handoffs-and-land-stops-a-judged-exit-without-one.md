@@ -25,7 +25,7 @@ design: DR-handoff-publish
 issues: []
 outcome: none
 schema: brief-v2
-version: 2
+version: 3
 id: d3c50cab-89f6-4bdc-9079-fccb194019ee
 authored: "2026-11-12 by a strong-tier authoring session (read-only review)"
 exec-tier: strong
@@ -125,9 +125,16 @@ Rows 1 to 4 each name a test this brief delivers. Rows 5 and 6 each run a regres
 | 4 | check:ci +neighbour | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishKeepsRegister$' . > "$o" && grep -q -- '--- PASS: TestScanPublishKeepsRegister ' "$o")` | exit 0 and the named PASS; the register lane's export is unchanged by a publishing scan |
 | 5 | check:ci +dereference | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$o" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$o" && GOWORK=off go test -count=1 -v -run '^TestScanPublishPublicAllowlist$' . > "$o" && grep -q -- '--- PASS: TestScanPublishPublicAllowlist ' "$o")` | exit 0 and both named PASS lines; the existing admission behaviour still holds, and a publishing scan of a public root publishes a fully typed judgment and withholds, naming the field, one that carries free prose in a role, tier, successor or verification-source field, or overlong evidence |
 | 6 | check:ci | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$o" && GOWORK=off go test -count=1 -v -run '^TestScanCarrierLane_SuppliesJudgments$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestScanCarrierLane_SuppliesJudgments ' "$o")` | exit 0 and both named PASS lines; the existing writer behaviour still holds, and the drain hands the scan the local judgment log that writer appends to, together with the resolved scan target |
-| 7 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:02` | exit 0; output contains "0 disproved" |
+| 7 | check:ci | tree | `statusgen --consumers --delivery 1d5ed867e4b6256a8531e36f5c3a9ffc9ff31f15 --base 4c4ac6e5d650ff91ea809e92c4df602e5565ea75 --brief assay:assay:intake-class-routing:02` | exit 0; output contains "0 disproved" |
 
 Failure modes mapped: publication the board cannot read → row 1; a stale judgment published against a newer event → row 1's negative case; the refusal not firing, or firing on an exempt exit → row 2; free text reaching a public repository against the ruling, through any of the three fields, through a root the roster does not list, through a decision keyed on the issue's source repository or on the roster's home repository instead of the commit target, through a scan that was given no commit target, or through a declared target that differs from the repository the root's origin pushes to → row 3; the register lane changed by accident → row 4; regressions in the shipped path → the first test in rows 5 and 6; free prose published through a field other than the three ruled ones → row 5's second test; a drain that runs the scan without the judgments or the target → row 6's second test. Whether the refusal message reads clearly is review-only.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 7 (Command).** The check compared against a moving base; it now names the delivered commit and its parent, so it proves this change carried the sites it claims.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

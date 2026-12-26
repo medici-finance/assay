@@ -29,7 +29,7 @@ issues: [3196]
 outcome: none
 design: DR-scan-diff-reader
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-11-10 by a desk-dispatched authoring session (error-class design for issue 4284; the location half of issue 3196)
 sources:
   - "medici-finance/assay#3196 part 2 — the refusal's line number is hunk-relative (reported 20, the run sat near file line 667)"
@@ -166,7 +166,14 @@ Default if no answer: option 1 after 2026-11-17. Neither option changes what is 
 | 2 | check:ci +flow | `cd tools/desk && go test ./cmd/deskpr -run '^TestDiffFinding' -count=1 -v > "${TMPDIR:-/tmp}/dt62-find.log" 2>&1 && grep -F -e '--- PASS: TestDiffFindingFileLine ' "${TMPDIR:-/tmp}/dt62-find.log" && grep -F -e '--- PASS: TestDiffFindingVerdicts ' "${TMPDIR:-/tmp}/dt62-find.log"` | exit 0; both named PASS lines; the refusal names the file, line and side, and the verdict is unchanged |
 | 3 | check:ci +mutation | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -spec cmd/deskpr/difffinding-mutations.json > "$O" 2>&1 && grep -F -e 'Harness healthy: baseline GREEN, positive control CAUGHT.' "$O" && grep -F -e 'Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$O"` | exit 0; all four mutants caught |
 | 4 | check:ci +neighbour | `cd tools/desk && test -f internal/deskkit/difflines_test.go && go test ./internal/deskkit/ -count=1 && go test ./cmd/deskpr -count=1 && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt62-anch.log" 2>&1 && grep -F -e '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt62-anch.log"` | exit 0; the outbound check's added-line tests, deskpr's remote-scan and override tests, and every mutation anchor still pass |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && git diff --quiet "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit/bodycheck.go tools/desk/internal/deskkit/structured.go tools/desk/internal/deskkit/testdata && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-62-diff-finding-file-line.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/62 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; the scanner and its fixtures are untouched, and deskpr and its README row are in the delivering diff |
+| 5 | check +flow +dereference | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-62-diff-finding-file-line.md && git diff --quiet 41aaa64abad93ce902e5024346dc5c90a93e8f85 6335d2d8e3cdaac8897d21f8603d99ff3a0edcae -- tools/desk/internal/deskkit/bodycheck.go tools/desk/internal/deskkit/structured.go tools/desk/internal/deskkit/testdata && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/62 --delivery 6335d2d8e3cdaac8897d21f8603d99ff3a0edcae --base 41aaa64abad93ce902e5024346dc5c90a93e8f85 > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0 — claim, as first written: the scanner and its fixtures are untouched, and deskpr and its README row are in the delivering diff |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 5 (Command+Expect).** It could only run with the delivery itself checked out; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->

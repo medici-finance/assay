@@ -53,7 +53,7 @@ consumers:
   - "tools/desk/cmd/deskrun: follow-up forge-neutral/17-implementation (the `log`/`retry` subcommands on the verb brief 14 creates)"
   - "docs/streams/forge-gitlab/inventory.md: follow-up forge-neutral/17-implementation (two appended rows, numbered after whichever rows brief 14 lands first)"
   - "tools/desk/internal/forgeban/allowlist.go: out-of-scope (this brief adds no new call site outside the enumerated ops, so no permit row is added or retired here)"
-version: 2
+version: 3
 id: f7a8021b-db1e-433d-9ef7-40afb1b6f0b5
 ---
 
@@ -208,15 +208,28 @@ implementer: `TestDeskrunLogSucceedsWorkerAndReviewer` (planned), `TestDeskrunRe
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
 | 1 | check:ci | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | check:ci +flow | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunLogSucceedsWorkerAndReviewer -count=1 -v` | exit 0; the fixture run's log is read successfully under BOTH the worker-role and reviewer-role fixture credential, on both forges (GitHub fixture + GitLab fixture) — POSITIVE, proves the broad grant actually works end to end (verb → `ForgeFor` → backend) for both roles rather than only the one the implementer tested first |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetryRefusesOnHumanRoster -count=1 -v` | exit 0 — **negative path**: with the roster's retry-role entry bound to a human login (fixture), `deskrun retry` REFUSES (exit 5), performs zero forge requests (asserted via a recording fake), and the refusal message names the role and the resolved human login — both forges |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetrySucceedsOnAppRoster -count=1 -v` | with the roster's retry-role entry bound to a dedicated App/token (fixture), `deskrun retry` succeeds and issues exactly one retry request against the fixture run — both forges |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoPassthroughAfterRunLogRetry -count=1 -v` | exit 0 — the two new ops do not widen the seam into a generic/endpoint-taking method; `.github/workflows/forge-surface-control.yml`'s no-passthrough shape check stays green |
-| 6 | check:ci +dereference | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1` | exit 0 — `run_log` / `retry_run` golden-pinned contract cases pin each backend's REAL wire shape (not merely that a case exists) for both new ops |
-| 7 | check | `grep -cE -e 'RunLog' -e 'RetryRun' docs/streams/forge-gitlab/inventory.md` | prints `2` or more — both ops are recorded in the frozen op table with a ticked `gitlab impl` column |
-| 8 | check | `grep -cE -e 'deskrun log' -e 'deskrun retry' tools/desk/README.md` | prints `2`, exit 0 |
+| 2 | check:ci +flow | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunLogSucceedsWorkerAndReviewer -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestDeskrunLogSucceedsWorkerAndReviewer[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: the fixture run's log is read successfully under BOTH the worker-role and reviewer-role fixture credential, on both forges (GitHub fixture + GitLab fixture) — POSITIVE, proves the broad grant actually works end to end (verb → `ForgeFor` → backend) for both roles rather than only the one the implementer tested first |
+| 3 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetryRefusesOnHumanRoster -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestDeskrunRetryRefusesOnHumanRoster[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: with the roster's retry-role entry bound to a human login (fixture), `deskrun retry` REFUSES (exit 5), performs zero forge requests (asserted via a recording fake), and the refusal message names the role and the resolved human login — both forges |
+| 4 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetrySucceedsOnAppRoster -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestDeskrunRetrySucceedsOnAppRoster[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: with the roster's retry-role entry bound to a dedicated App/token (fixture), `deskrun retry` succeeds and issues exactly one retry request against the fixture run — both forges |
+| 5 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoPassthroughAfterRunLogRetry -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestForgeNoPassthroughAfterRunLogRetry[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: the two new ops do not widen the seam into a generic/endpoint-taking method; `.github/workflows/forge-surface-control.yml`'s no-passthrough shape check stays green |
+| 6 | check:ci +dereference | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGithubGolden\|TestForgeGitlabCoverage\|TestForgeGitlabGolden)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestForgeGitlabCoverage (" "$o" && grep -q -F -e "--- PASS: TestForgeGithubGolden/run_log (" "$o" && grep -q -F -e "--- PASS: TestForgeGithubGolden/retry_run (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/run_log (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/retry_run (" "$o"` | exit 0; each named test and golden case reports PASS. Claim, as first written: `run_log` / `retry_run` golden-pinned contract cases pin each backend's REAL wire shape (not merely that a case exists) for both new ops |
+| 7 | check | `f=docs/streams/forge-gitlab/inventory.md; grep -E '^[\|] [0-9]+ [\|] .RunLog\(.*[\|] implemented [\|]$' $f && grep -E '^[\|] [0-9]+ [\|] .RetryRun\(.*[\|] implemented [\|]$' $f` | exit 0; both operations are in the inventory. Claim, as first written: prints `2` or more — both ops are recorded in the frozen op table with a ticked `gitlab impl` column |
+| 8 | check | `f=tools/desk/README.md; grep -c -e 'deskrun log' $f && grep -c -e 'deskrun retry' $f` | exit 0; both commands are in the index |
 | 9 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/17` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff, not merely counted as present |
 | 10 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskrun/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the retry refusal and the custody gate.** In `cmdRetry`, ignore the resolver's refusal so a human-bound repo proceeds (then, separately, make `githubCustodyMint` accept any role, and widen the `log` role check) — run the command above on each mutated tree; restore each file and re-run it | exit **0** on the unmutated tree; exit non-zero on every mutated tree (the committed `cmd/deskrun/mutations.json` entries, run with `muhar -spec`, all report CAUGHT) — exit **0** again after restoring. Proves the human-bound refusal and the closed credential set are live controls, not checks nothing exercises |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** It never checked that the new cases ran; it now requires the log and retry golden cases on both forges.
+- **Row 7 (Command+Expect).** The old check printed a count that nothing compared, and any mention of the names would have counted. The new one requires each of the two operations to have its own numbered table row whose GitLab column reads implemented.
+- **Row 8 (Command+Expect).** It printed a count nobody compared; it now requires both commands in the index.
 
 ## Pre-mortem → detection map
 

@@ -27,7 +27,7 @@ issues: []
 schema: brief-v2
 authored: 2026-08-07 by harness-portability authoring session
 sources: ["authoring dispatch (Ian, 2026-08-07)", "harness-portability/01's capability matrix (the facts the ruling is made on)", "the publication stream (the marketplace channel's gate: publication is a fresh history-free copy into the public repo; nothing distributes from a private repo)", "superpowers precedent: distribution into openai-codex-plugins is a PR into OpenAI's fork repo (scripts/sync-to-codex-plugin.sh) — i.e. a public act", "freshness-checked 2026-08-07 (no prior harness-target ruling exists anywhere in docs/)"]
-version: 1
+version: 2
 id: c77edf22-8b5e-4f0b-9eb3-b0d0475debee
 ---
 
@@ -86,12 +86,22 @@ the ruling exists — it is the brief's actual completion condition.
 
 | # | Command | Expect |
 |---|---------|--------|
-| 1 | `test -f docs/harness-portability-ruling.md; echo $?` | `0` |
-| 2 | `grep -c '^RULED:' docs/harness-portability-ruling.md` | exactly `3` — one per decision, none dodged |
-| 2a | **Positive control for row 2** — `grep -c '^RULED-NEVER-WRITTEN:' docs/harness-portability-ruling.md \|\| true` | output `0` — proves the anchored-count probe distinguishes present from absent (same shape row 2 counts; `\|\| true` neutralises grep's exit-1 on the zero-match success path) |
+| 1 | `test -f docs/harness-portability-ruling.md` | exit 0 |
+| 2 | `test "$(grep -c '^RULED:' docs/harness-portability-ruling.md)" -eq 3` | exit 0; exactly three rulings. Claim, as first written: exactly `3` — one per decision, none dodged |
+| 2a | `test -f docs/harness-portability-ruling.md && ! grep -n '^RULED-NEVER-WRITTEN:' docs/harness-portability-ruling.md` | exit 0; no such line. Claim, as first written: output `0` — proves the anchored-count probe distinguishes present from absent (same shape row 2 counts; `\|\| true` neutralises grep's exit-1 on the zero-match success path) |
 | 3 | **BLOCKED (needs Ian)** — each `RULED:` line cites a github.com comment permalink; `gh api` the permalink's comment and check `.user.login` | the maintainer's account for all three. A `RULED:` line whose permalink resolves to any other account (an agent identity is spoofable) is RED, not a formality |
-| 4 | `grep -cE -e '[\|] *runs' -e '[\|] *degrades' -e '[\|] *refuses' docs/harness-portability-ruling.md` | `>= 7` — every bundled skill has a degradation cell for the ruled target set (separate `-e` patterns; `\|` "alternation" inside `-E` is a literal pipe — a grep gotcha logged upstream) |
+| 4 | `test "$(grep -cE -e '[\|] *runs' -e '[\|] *degrades' -e '[\|] *refuses' docs/harness-portability-ruling.md)" -ge 7` | exit 0; at least seven skill rows. Claim, as first written: `7` or more — every bundled skill has a degradation cell for the ruled target set (separate `-e` patterns; `\|` "alternation" inside `-E` is a literal pipe — a grep gotcha logged upstream) |
 | 5 | Decision issue exists: `gh issue list --repo medici-finance/assay --state all --search "harness portability ruling" --json number \| jq length` | `>= 1` |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The exit code was hidden by a trailing echo; the row now fails when the check fails.
+- **Row 2 (Command+Expect).** It printed a count nobody compared; it now requires exactly three rulings.
+- **Row 2a (Command+Expect).** It printed a count nobody compared; it now requires the search to find nothing for a word that was never written.
+- **Row 4 (Command+Expect).** It printed a count nobody compared; it now requires at least seven skills with a stated behaviour.
 
 ## Evidence
 

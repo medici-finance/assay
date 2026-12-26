@@ -14,7 +14,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Changes how the tool writes human attribution into Evidence: the stamped subject is a login on a target the roster states private, and the on-behalf-of annotation is an attribution control the segregation-of-duties checks trust. Human acceptance of the restamp-or-refuse rule is required at done."
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-22 by statusgen newbrief
 sources:
   - 'desktools-v2: Make deskevidence own the on-behalf-of principal on Runner cells'
@@ -119,13 +119,13 @@ implemented.
 
 | # | Class | Command | Expect |
 |---|---|---|---|
-| 1 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestPrincipalStamp$' -count=1 -v` | exit 0 and named PASS; the desk-role annotation and the unknown `human:` name are restamped to the resolved subject; the same-subject cell is byte-identical; a different known human refuses with nothing written; rows already on the branch are untouched; mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail |
-| 2 | check:ci +flow +mutation | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestPrincipalStampLintParity$' -count=1 -v` | exit 0 and named PASS; for every fixture where the stamp succeeds, the lint reports no attribution PROBLEM on the stamped row; the different-known-human fixture is refused with nothing written and is the one named case stricter than the lint; the other-form fixture is restamped in the target's form; mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestDryRunRestampsPlantedPrincipal$' -count=1 -v` | exit 0 and named PASS; a dry-run of a landing with a planted desk-role annotation shows the restamped row and runs the PROBLEM-diff before stopping |
+| 1 | check:ci +mutation | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskevidence/ -run '^TestPrincipalStamp$' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestPrincipalStamp ' "$o"` | exit 0 — claim, as first written: and named PASS; the desk-role annotation and the unknown `human:` name are restamped to the resolved subject; the same-subject cell is byte-identical; a different known human refuses with nothing written; rows already on the branch are untouched; mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail |
+| 2 | check:ci +flow +mutation | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskevidence/ -run '^TestPrincipalStampLintParity$' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestPrincipalStampLintParity ' "$o"` | exit 0 — claim, as first written: and named PASS; for every fixture where the stamp succeeds, the lint reports no attribution PROBLEM on the stamped row; the different-known-human fixture is refused with nothing written and is the one named case stricter than the lint; the other-form fixture is restamped in the target's form; mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail |
+| 3 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskevidence/ -run '^TestDryRunRestampsPlantedPrincipal$' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestDryRunRestampsPlantedPrincipal ' "$o"` | exit 0 — claim, as first written: and named PASS; a dry-run of a landing with a planted desk-role annotation shows the restamped row and runs the PROBLEM-diff before stopping |
 | 4 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ ./internal/deskkit/ -count=1` | exit 0; every package reports `ok` |
 | 5 | check:ci | `grep -n 'on-behalf-of' plugins/assay/skills/verify-desk/SKILL.md` | at least one match, in the Evidence-landing passage, naming `--dry-run` |
 | 6 | check:ci | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | exit 0; no Cursor-mirror drift reported |
-| 7 | check | `statusgen --root . --consumers --brief desktools-v2/73 --base $(git merge-base origin/main HEAD)` | pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 7 | check | `o=$(mktemp) && git merge-base --is-ancestor d8b64df87c1d94a61ca398fb5371acfe81569f78 HEAD && statusgen --root . --consumers --brief desktools-v2/73 --delivery d8b64df87c1d94a61ca398fb5371acfe81569f78 --base 19ec1644d5d8a1098756ae1d7605dd0d2abfb1b9 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved. Claim, as first written: pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
 | 8 | check | `statusgen --root . --lint` | exit 0; no PROBLEM line names this brief |
 
 Pre-mortem: a parser that differs from the lint's (first rather than last occurrence, or
@@ -136,6 +136,16 @@ case. Mutation check: revert `needsPrincipalStamp` to the bare `on-behalf-of` sk
 confirm rows 1 and 2 go red.
 
 The implementation must create the exact named tests; an empty go-test match is not PASS.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Evidence
 

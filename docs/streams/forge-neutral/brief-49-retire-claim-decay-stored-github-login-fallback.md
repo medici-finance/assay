@@ -11,7 +11,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 3
+version: 4
 id: fe04a55d-04af-4fb1-b046-f0158330f4de
 authored: 2026-11-03 by statusgen newbrief
 design: DR-forge-library
@@ -90,7 +90,14 @@ All fixtures are offline and synthetic. Named PASS output is mandatory; a missin
 | 1 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | Public, derived enterprise and explicit operator endpoints with no appropriate explicit token fail unavailable before zero requests and zero sentinel gh invocations. Existing claims are not replaced by a fresh complete-empty read. Restoring the actual CLI fallback or treating missing credentials as complete-empty fails the production flow control. |
 | 2 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | Existing explicit-token reads succeed with correct precedence; wrong-host credentials fail before requests, and the old fallback case now refuses without invoking gh. Removing host separation fails a real source mutation; no former host refusal is weakened. |
 | 3 | check +dereference | `sh tools/desk/scripts/forge-ban.sh` | Exit 0 under unchanged scan/ceilings. Record the source-pinned before/after counts: forge-ban counts one fewer subprocess (class a 31 to 30 and statusgen total 39 to 38 at the pickup source); the parent quoted-gh-line census separately loses the lookup and subprocess lines, two in all. Remaining statusgen sites remain explicitly incomplete and are not a passing /18 cutover claim. |
-| 4 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Pre-merge on the implementation branch: exit 0 corroborates actual edits; follow-ups prove routing only, exclusions remain unchecked. Pin the actual mainline delivery and first parent before post-merge verification; no producer-identity or complete-cutover inference. |
+| 4 | check +dereference | `o=$(mktemp) && git merge-base --is-ancestor 32f85d97060ef0b928b6555ded8601292b62036b HEAD && statusgen --root . --consumers --brief forge-neutral/49 --delivery 32f85d97060ef0b928b6555ded8601292b62036b --base 6bceac0fa40eb78b30e1d69c31050da4691727a0 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; at least one corroborated claim and 0 disproved. Claim, as first written: Pre-merge on the implementation branch: exit 0 corroborates actual edits; follow-ups prove routing only, exclusions remain unchecked. Pin the actual mainline delivery and first parent before post-merge verification; no producer-identity or complete-cutover inference. |
+
+## Acceptance amendment — 2026-12-25 (version 4)
+
+Version 4 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 4 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent.
 
 ## Pre-mortem and detection
 

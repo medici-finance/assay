@@ -50,7 +50,7 @@ consumers:
   - "plugins/assay/skills/pr-shepherd/SKILL.md: out-of-scope (the worker's reply-with-evidence duty already exists; this brief changes nothing on the author side)"
   - "tools/desk/cmd/deskdispatch/references/common-clauses.md: out-of-scope (wrong home — emitted to every dispatched class; the rule binds reviewers only)"
   - "tools/desk/cmd/deskflip: out-of-scope (route (b) chosen for review F3: an accept at an unchanged head records in the finding block; the standing CR clears at the next push or by the human — no new deskflip exemption)"
-version: 2
+version: 3
 id: 9a41e7d2-64c3-4f8a-b1e0-3c7d52a8f964
 ---
 
@@ -154,9 +154,17 @@ once the Task lands. Row 4 passes today and must still pass. Run from the repo r
 |---|-------|---------|--------|
 | 1 | check | `grep -rq 'resolved-by-author-disposition' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | prints `ok`: the clause exists in its home with its named resolution form (`disposition` alone cannot discriminate — the prompt-audit baseline already uses the word). FAILS today: the string appears 0 times in the reference. |
 | 2 | check | `grep -rq 're-statement round is neither' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | prints `ok`: the clause's own sentence for the illegal third move is present in its home (a phrase the clause introduces — `safety-consequence` and `restate` both already exist in the reference today, so neither can discriminate; alternations are written as repeated `-e`, never a `\|` BRE inside a cell). FAILS today: the phrase appears 0 times. |
-| 3 | check | `grep -q 'disposition' plugins/assay/skills/review-desk/SKILL.md && echo ok` | prints `ok`: the skill's reviewer's bar carries the rule's paragraph. FAILS today: the word appears 0 times in the skill. |
-| 4 | check +neighbour | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt33-sg" . && "${TMPDIR:-/tmp}/dt33-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && cd ../tools/skillslint && go run . --root ../.. > /dev/null 2>&1 && echo ok` | prints `ok`: tree lints clean, skillslint passes. The changelog fragment is deliberately NOT tested — the release workflow clears `changelog/` at aggregation. Passes today and must still pass. |
+| 3 | check | `grep -q -F -e 'explicit disposition on a finding is final' plugins/assay/skills/review-desk/SKILL.md && echo ok` | prints `ok`. Claim, as first written: prints `ok`: the skill's reviewer's bar carries the rule's paragraph. FAILS today: the word appears 0 times in the skill. |
+| 4 | check +neighbour | `(cd statusgen && GOWORK=off go run . --root .. --lint) && cd tools/skillslint && go run . --root ../..` | exit 0 — claim, as first written: prints `ok`: tree lints clean, skillslint passes. The changelog fragment is deliberately NOT tested — the release workflow clears `changelog/` at aggregation. Passes today and must still pass. |
 | 5 | check | `grep -rq 'never takes the Accept move' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | prints `ok`: the security-lane boundary sentence the clause must carry (S1's fix) is present in its home. FAILS today: the phrase appears 0 times in the reference. |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** A single common word could match anywhere, so the row now looks for the rule itself; the folder was renamed later, so the old-code run fails on the path alone, and taking the rule out turns it red.
+- **Row 4 (Command+Expect).** The old check hid the output of both tools and printed only a final word, so a failure gave no reason. The new one runs the board lint and then the skill lint, shows their output, and passes only if both succeed.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

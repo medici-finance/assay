@@ -44,7 +44,7 @@ consumers:
   - "tools/desk/cmd/deskflip: fixed-here (the ready-flip decision reads an ABSENT required leak-gate verdict as could-not-check, never a pass — task 1's three-state contract, verify row 10)"
   - "the private control-based sweep that posts the verdict: out-of-scope (it is house-side publication infrastructure, absent from this tree by design — this brief specifies the VERDICT SURFACE it must post to on a merge request, not the sweep)"
   - "plugins/assay/skills/install/SKILL.md: follow-up forge-neutral/11 (the install prose names the optional CLI per forge; cellctl's own prerequisites are fixed here)"
-version: 2
+version: 3
 id: a7231cc4-611d-44e3-8a14-ce5a0d9fe3f0
 ---
 
@@ -140,18 +140,36 @@ facts:
 ## Verify (executable — no prose-only DoD items)
 | # | Command | Expect |
 |---|---------|--------|
-| 1 | `bash -n tools/cellctl/testdata/cellctl-shell-oracle.sh` | exit 0 — the script parses |
-| 2 | `grep -c '^[\|] ' docs/streams/forge-neutral/leak-gate-shape.md` | ≥ 4 — the per-forge verdict-surface table and the three-state contract table are present as tables |
-| 3 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --help 2>&1 \| grep -c 'deskd-app-pem'` | ≥ 1, and the help text marks it as required on the GitHub path only — read as text, since the flag must still exist |
-| 4 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge gitlab --repo example/tracking --cells-yaml /tmp/cells.yaml 2>&1; echo $?` | **negative path**: exits non-zero naming the GitLab custody inputs it needs, and does NOT demand an App PEM; the row fails if the GitHub-only requirement still fires |
-| 5 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge github --repo example/tracking --cells-yaml /tmp/cells.yaml --orgs example-org 2>&1; echo $?` | **negative path**: still exits non-zero without `--deskd-app-pem` — the existing requirement survives on the forge where it applies |
-| 6 | `tools/cellctl/testdata/cellctl-shell-oracle.sh check --cell` — run against a cell whose configured forge is GitLab (manual: the verifier names the cell) | reports per-precondition ok/MISS for the GitLab preconditions; a GitHub-only precondition appears as MISS or as not-applicable, never as silently absent — read as text |
-| 7 | `{ grep -rn -e 'api.github.com' tools/cellctl/testdata/cellctl-shell-oracle.sh \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — the host comes from the cell's configured forge endpoint, not a literal. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
-| 8 | `grep -c 'gitlab' docs/cellctl.md` | ≥ 3 — the verb table and the custody hand-steps carry the GitLab shape |
-| 9 | `grep -c 'leak' docs/adopting-assay-gitlab.md` | ≥ 1 — the CI leak-sweep half the pilot found missing is in the runbook |
-| 10 | `cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v` | **negative path**: a change whose leak-gate verdict is ABSENT is treated as could-not-check by the ready-flip decision, not as a pass; the row fails if absence is silently tolerated |
-| 11 | `grep -c 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md` | ≥ 1 — the pipeline-side sweep job is part of the GitLab CI half `forge-neutral/08` templates, not a separate thing an adopter must remember |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/09` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
+| 1 | `test -f tools/cellctl/testdata/cellctl-shell-oracle.sh && { bash -n tools/cellctl/testdata/cellctl-shell-oracle.sh 2> /dev/null \|\| { echo "the script does not parse"; exit 1; }; }` | exit 0 — claim, as first written: the script parses |
+| 2 | `test "$(grep -c -e '^[\|] ' docs/streams/forge-neutral/leak-gate-shape.md)" -ge 4` | exit 0 — claim, as first written: 4 or more — the per-forge verdict-surface table and the three-state contract table are present as tables |
+| 3 | `S=tools/cellctl/testdata/cellctl-shell-oracle.sh; o=$(mktemp) && { bash $S new --help > "$o" 2>&1 \|\| true; } && grep -F -e 'deskd-app-pem is REQUIRED on the github path ONLY' "$o"` | exit 0; the help text says so. Claim, as first written: 1 or more, and the help text marks it as required on the GitHub path only — read as text, since the flag must still exist |
+| 4 | `S=tools/cellctl/testdata/cellctl-shell-oracle.sh; test -f $S && o=$(mktemp) && y=$(mktemp) && s=0 && { bash $S new demo --forge gitlab --repo example/tracking --cells-yaml "$y" > "$o" 2>&1 \|\| s=$?; } && cat "$o" && test $s -ne 0 && grep -q -F -e 'on the gitlab path --group is required' "$o" && grep -q -F -e 'role token store' "$o" && ! grep -q -F -e 'deskd-app-pem' "$o"` | exit 0; the command refuses and names the right missing input. Claim, as first written: **negative path**: exits non-zero naming the GitLab custody inputs it needs, and does NOT demand an App PEM; the row fails if the GitHub-only requirement still fires |
+| 5 | `S=tools/cellctl/testdata/cellctl-shell-oracle.sh; test -f $S && o=$(mktemp) && y=$(mktemp) && s=0 && { bash $S new demo --forge github --repo example/tracking --orgs example-org --cells-yaml "$y" > "$o" 2>&1 \|\| s=$?; } && cat "$o" && test $s -ne 0 && grep -q -F -e 'on the github path --orgs and --deskd-app-pem are required' "$o"` | exit 0; the command refuses and names the right missing input. Claim, as first written: **negative path**: still exits non-zero without `--deskd-app-pem` — the existing requirement survives on the forge where it applies |
+| 6 | `S=$PWD/tools/cellctl/testdata/cellctl-shell-oracle.sh; test -f $S && r=$(mktemp -d) && : > "$r/y" && o=$(mktemp) && CELLS_ROOT="$r/cells" bash $S new demo --forge gitlab --group example-group --repo "$PWD" --cells-yaml "$r/y" > "$r/new" 2>&1 && { CELLS_ROOT="$r/cells" bash $S check demo > "$o" 2>&1 \|\| true; } && cat "$o" && grep -q -E -e '^ +ok +GitLab group: example-group' "$o" && grep -q -E -e '^ +MISS +GitLab cell token' "$o" && grep -q -E -e '^ +n/a +GitHub App PEM' "$o" && grep -q -E -e '^ +(ok\|MISS) +GitLab role token store' "$o" && grep -q -E -e '^ +(ok\|MISS) +GitLab fetch transport reachable' "$o" && grep -q -E -e '^ +n/a +gh config link' "$o"` | exit 0; GitLab group reads ok, the missing token reads MISS and the GitHub App key reads n/a. Claim, as first written: reports per-precondition ok/MISS for the GitLab preconditions; a GitHub-only precondition appears as MISS or as not-applicable, never as silently absent — read as text |
+| 7 | `test -f tools/cellctl/testdata/cellctl-shell-oracle.sh && ! grep -n -F -e api.github.com tools/cellctl/testdata/cellctl-shell-oracle.sh` | exit 0; no hardcoded GitHub host. Claim, as first written: it prints `0` — the host comes from the cell's configured forge endpoint, not a literal. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
+| 8 | `test "$(grep -c -e 'gitlab' docs/cellctl.md)" -ge 3` | exit 0 — claim, as first written: 3 or more — the verb table and the custody hand-steps carry the GitLab shape |
+| 9 | `test "$(grep -c -e 'leak' docs/adopting-assay-gitlab.md)" -ge 1` | exit 0 — claim, as first written: 1 or more — the CI leak-sweep half the pilot found missing is in the runbook |
+| 10 | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestMissingLeakGateIsCouldNotCheck[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: a change whose leak-gate verdict is ABSENT is treated as could-not-check by the ready-flip decision, not as a pass; the row fails if absence is silently tolerated |
+| 11 | `test "$(grep -c -e 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md)" -ge 1` | exit 0 — claim, as first written: 1 or more — the pipeline-side sweep job is part of the GitLab CI half `forge-neutral/08` templates, not a separate thing an adopter must remember |
+| 12 | `o=$(mktemp) && git merge-base --is-ancestor 39ec71f0c7aded876ee4914f384170f976e3f14f HEAD && statusgen --root . --consumers --brief forge-neutral/09 --delivery 39ec71f0c7aded876ee4914f384170f976e3f14f --base 199bd5dd7bc8fbe5ef0c64abbde067dba3bbebb2 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** The script is not at this path on the older tree, so nothing could run there; a planted unclosed quote stops it from parsing, which is exactly what this row checks, and turns the row red.
+- **Row 2 (Command+Expect).** It printed a count nobody compared; it now requires the tables.
+- **Row 3 (Command+Expect).** It printed a count; it now requires the help text to mark the App key as required on the GitHub path only.
+- **Row 4 (Command+Expect).** The old check ended by printing the exit code, so it always passed, and it gave no cell name. The new one requires the command to refuse, to name the missing GitLab group and the role token store, and not to ask for the GitHub App key option.
+- **Row 5 (Command+Expect).** Its exit code was hidden by a trailing echo; it now requires the refusal that names the missing App key.
+- **Row 6 (Command+Expect).** The old check named no cell, so it never reached the preconditions and relied on someone reading the output. The new one creates a throwaway GitLab cell and requires a line for each of the four GitLab preconditions and a not-applicable line for the two GitHub-only ones.
+- **Row 7 (Command+Expect).** It printed a count nobody compared; it now fails when the script names the GitHub host.
+- **Row 8 (Command+Expect).** It printed a count nobody compared; it now requires at least three mentions.
+- **Row 9 (Command+Expect).** It printed a count nobody compared; it now requires the leak sweep in the GitLab guide.
+- **Row 10 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 11 (Command+Expect).** It printed a count nobody compared; it now requires the sweep job in the GitLab pipeline text.
+- **Row 12 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Pre-mortem → detection map
 

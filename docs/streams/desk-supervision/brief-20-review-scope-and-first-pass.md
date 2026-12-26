@@ -21,7 +21,7 @@ consumers: ["tools/desk/cmd/deskdispatch/references/review-prompt.md: fixed-here
 exec-tier: "strong"
 exec-tier-why: "Must distinguish genuine changed evidence from a bypass of a standing review rejection."
 domain: "complicated"
-version: 1
+version: 2
 id: "ca278906-2fd7-45ce-a4b8-aa2921d2ba9c"
 ---
 
@@ -104,15 +104,24 @@ Named tests below are planned. The verifier must see each named PASS; exit zero 
 
 | # | Class | Command | Expect |
 |---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeFirstPassInventory$ -v -count=1` | named PASS for TestReviewScopeFirstPassInventory; first-pass packet names the search, exclusions and all known in-scope occurrences in a synthetic multi-file example; incomplete searches never assert clean |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeRequiredAndUnrelated$ -v -count=1` | named PASS for TestReviewScopeRequiredAndUnrelated; an omitted required operator table remains blocking; unrelated stale prose is follow-up; a concrete safety consequence remains blocking even outside the edited lines |
-| 3 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeNoSilentPromotion$ -v -count=1` | named PASS for TestReviewScopeNoSilentPromotion; a previously non-blocking occurrence requires changed impact/evidence before promotion; a late sibling instance retains its original claim class |
+| 1 | check:ci | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeFirstPassInventory$ -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestReviewScopeFirstPassInventory ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: named PASS for TestReviewScopeFirstPassInventory; first-pass packet names the search, exclusions and all known in-scope occurrences in a synthetic multi-file example; incomplete searches never assert clean |
+| 2 | check:ci | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeRequiredAndUnrelated$ -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestReviewScopeRequiredAndUnrelated ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: named PASS for TestReviewScopeRequiredAndUnrelated; an omitted required operator table remains blocking; unrelated stale prose is follow-up; a concrete safety consequence remains blocking even outside the edited lines |
+| 3 | check:ci | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeNoSilentPromotion$ -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestReviewScopeNoSilentPromotion ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: named PASS for TestReviewScopeNoSilentPromotion; a previously non-blocking occurrence requires changed impact/evidence before promotion; a late sibling instance retains its original claim class |
 
 Prompt assertions alone do not prove reviewer behavior. The planned case corpus must include a first-pass review packet and a follow-up packet for each test scenario; an independent reviewer scores all three scope outcomes against the contract and records model/version, packet hashes and disagreements in Evidence. A literal-text test alone cannot satisfy this row.
 
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 4 | gate:model +flow | `cat docs/streams/desk-supervision/review-scope-cases.md` | independent reviewer records that the synthetic packets satisfy all three scope outcomes above; any disagreement prevents acceptance |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
 
 ## Evidence
 

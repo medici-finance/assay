@@ -41,7 +41,7 @@ consumers:
   - "statusgen/autoflip.go: follow-up forge-neutral/08"
   - "plugins/assay/skills/install/SKILL.md, plugins/assay/skills/adopt/SKILL.md: follow-up forge-neutral/11 (the two-principals prerequisite is stated from this grammar)"
   - "tools/cellctl/cellctl: follow-up forge-neutral/09"
-version: 1
+version: 2
 id: 9c18ec3c-2dc0-4735-b54e-a9d9ec40fec3
 ---
 
@@ -122,16 +122,31 @@ facts:
 | # | Command | Expect |
 |---|---------|--------|
 | 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeQualifiedEntry -count=1 -v` | exit 0; parses `reviewer=gitlab:assay-reviewer-bot:41987965` and `reviewer=github:assay-reviewer-app:300000004`, and records the forge on each |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterUnqualifiedEntryDefaultsToGitHub -count=1 -v` | exit 0; a legacy `reviewer=assay-reviewer-app:300000004` still parses, resolves to `github`, and is flagged as INFERRED rather than explicit |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeMismatchRefuses -count=1 -v` | **negative path**: a `gitlab:` entry against a repo whose resolved forge is `github` yields a refusal naming both forges; the entry is NOT silently dropped and NOT accepted |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterBareSlugStillRejected -count=1 -v` | **negative path**: a bare slug with no rendering qualifier is rejected on BOTH forges — the pre-existing property must survive the new grammar |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityPerForge -count=1 -v` | exit 0; a `github:` entry expects `<id>+<slug>[bot]@users.noreply.github.com`, a `gitlab:` entry expects the service-account noreply form, and neither accepts the other's |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityCrossForgeRejected -count=1 -v` | **negative path**: a commit authored with the GitHub noreply address fails the preflight for a `gitlab:` entry, and vice versa |
+| 2 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeQualifiedEntry -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterForgeQualifiedEntry[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: parses `reviewer=gitlab:assay-reviewer-bot:41987965` and `reviewer=github:assay-reviewer-app:300000004`, and records the forge on each |
+| 3 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterUnqualifiedEntryDefaultsToGitHub -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterUnqualifiedEntryDefaultsToGitHub[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: a legacy `reviewer=assay-reviewer-app:300000004` still parses, resolves to `github`, and is flagged as INFERRED rather than explicit |
+| 4 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeMismatchRefuses -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterForgeMismatchRefuses[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: a `gitlab:` entry against a repo whose resolved forge is `github` yields a refusal naming both forges; the entry is NOT silently dropped and NOT accepted |
+| 5 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterBareSlugStillRejected -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterBareSlugStillRejected[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: a bare slug with no rendering qualifier is rejected on BOTH forges — the pre-existing property must survive the new grammar |
+| 6 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityPerForge -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestCommitIdentityPerForge[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: a `github:` entry expects `<id>+<slug>[bot]@users.noreply.github.com`, a `gitlab:` entry expects the service-account noreply form, and neither accepts the other's |
+| 7 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityCrossForgeRejected -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestCommitIdentityCrossForgeRejected[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: a commit authored with the GitHub noreply address fails the preflight for a `gitlab:` entry, and vice versa |
 | 8 | `cd tools/desk && go test ./cmd/deskwt/... ./cmd/deskflip/... ./cmd/deskboard/... ./cmd/deskclose/... -count=1` | exit 0 — every suite carrying a roster fixture stays green with the legacy unqualified fixtures unmodified |
-| 9 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | ≥ 2 — the per-forge rendering table and the corroboration table are present as tables, not prose |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1` | exit 0 — no new unregistered `ASSAY_*` key; the grammar change rides the existing key so no deployment fails closed on an unknown name |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/02` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
+| 9 | `test "$(grep -c -e '^[\|] ' docs/streams/forge-neutral/identity.md)" -ge 2` | exit 0 — claim, as first written: 2 or more — the per-forge rendering table and the corroboration table are present as tables, not prose |
+| 10 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestRosterKnownKeySet)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestRosterKnownKeySet (" "$o"` | exit 0; the named test reports PASS. Claim, as first written: no new unregistered `ASSAY_*` key; the grammar change rides the existing key so no deployment fails closed on an unknown name |
+| 11 | `o=$(mktemp) && git merge-base --is-ancestor b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff HEAD && statusgen --root . --consumers --brief forge-neutral/02 --delivery b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff --base 1f52f6a63a4ccc060ee4d2f60f86d2079e016212 > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reports at least one corroborated claim and 0 disproved |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 9 (Command+Expect).** It printed a count nobody compared; it now requires the tables to be there.
+- **Row 10 (Command+Expect).** The key was registered after the change, so an older tree says nothing; removing the key from the known list turns the row red.
+- **Row 11 (Command+Expect).** It measured against a moving base; it is now pinned to the delivery commit and its parent, and must report claims corroborated and none disproved.
 
 ## Pre-mortem → detection map
 

@@ -41,7 +41,7 @@ consumers:
   - "tools/desk/cmd/deskboard, issueboard, scanloop: follow-up forge-neutral/06"
   - "tools/desk/cmd/desktoken: fixed-here (its --forge flag becomes the custody path selector the resolver drives, not an independent switch)"
   - "statusgen: follow-up forge-neutral/08 (statusgen resolves its own forge; it does not import deskkit)"
-version: 1
+version: 2
 id: 38a45459-d392-4a7c-a84e-8bf599ed0f75
 ---
 
@@ -133,16 +133,31 @@ facts:
 | # | Command | Expect |
 |---|---------|--------|
 | 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -count=1 -v` | exit 0; output contains `PASS` — no backend literal outside the resolver |
-| 3 | `grep -rn -e 'GitHubForge{' -e 'GitLabForge{' -e '&GitHubForge' -e '&GitLabForge' tools/desk --include='*.go' \| grep -v _test.go \| grep -cv 'forgeresolve.go' \|\| true` | prints `0` — independent cross-check of row 2 by a different instrument (the `\|\| true` neutralises grep's exit-1-on-no-match so the success path does not read as a failure) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForRejectsCallerSuppliedForge -count=1 -v` | exit 0; the test asserts `ForgeFor`'s signature takes no forge argument and that no exported symbol in `deskkit` accepts a forge name from a caller |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForUnconfiguredRepoRefuses -count=1 -v` | **negative path**: a repo with no configured forge and an unrecognisable remote yields `Unverifiable` (exit-code class 6) whose message names the repo and the configuration that would resolve it; it does NOT return a GitHub backend |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForMissingTokenRefuses -count=1 -v` | **negative path**: with the role's token file absent, and with it present at mode 0644, `ForgeFor` returns `Refused` naming the remedy and constructs no backend; no ambient credential is read |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestUnsupportedOperationIsCouldNotCheck -count=1 -v` | **negative path**: an operation the resolved backend cannot serve returns `Unverifiable` naming forge+operation+gap; the test asserts the call performed no request against the other forge and returned no zero-value success |
-| 8 | `cd tools/desk && go test ./cmd/deskpost/... -count=1` | exit 0 — `deskpost`'s existing suite green unmodified with its forge ops on the resolver |
-| 9 | `cd tools/desk && go test ./internal/forgeban/... -count=1 && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | exit 0 — the ratchet still reads 24 and the surface is still closed; this brief adds no shell-out and no passthrough |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v` | exit 0 — the test sets the new forge key in a roster fixture and asserts the load succeeds; an unregistered key would fail the roster closed, so this row fails if the key was added without registering it |
+| 2 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestForgeSingleConstructionSite[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: it reports `PASS` — no backend literal outside the resolver |
+| 3 | `o=$(mktemp) && test -f tools/desk/internal/deskkit/forgeresolve.go && grep -rn -e 'GitHubForge{' -e 'GitLabForge{' -e '&GitHubForge' -e '&GitLabForge' tools/desk --include=*.go > "$o" && test "$(grep -v _test.go: "$o" \| grep -v forgeresolve.go: \| { grep -v -E '^[^:]*:[0-9]+:[[:space:]]*//' \|\| true; } \| tee /dev/stderr \| wc -l)" -eq 0` | exit 0; every backend construction outside tests is in the resolver file. Claim, as first written: prints `0` — independent cross-check of row 2 by a different instrument (the `\|\| true` neutralises grep's exit-1-on-no-match so the success path does not read as a failure) |
+| 4 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestForgeForRejectsCallerSuppliedForge -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestForgeForRejectsCallerSuppliedForge[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: the test asserts `ForgeFor`'s signature takes no forge argument and that no exported symbol in `deskkit` accepts a forge name from a caller |
+| 5 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestForgeForUnconfiguredRepoRefuses -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestForgeForUnconfiguredRepoRefuses[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: a repo with no configured forge and an unrecognisable remote yields `Unverifiable` (exit-code class 6) whose message names the repo and the configuration that would resolve it; it does NOT return a GitHub backend |
+| 6 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestForgeForMissingTokenRefuses -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestForgeForMissingTokenRefuses[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: with the role's token file absent, and with it present at mode 0644, `ForgeFor` returns `Refused` naming the remedy and constructs no backend; no ambient credential is read |
+| 7 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestUnsupportedOperationIsCouldNotCheck -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestUnsupportedOperationIsCouldNotCheck[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: **negative path**: an operation the resolved backend cannot serve returns `Unverifiable` naming forge+operation+gap; the test asserts the call performed no request against the other forge and returned no zero-value success |
+| 8 | `cd tools/desk && grep -l -e "ForgeFor(" cmd/deskpost/comment.go && GOWORK=off go test ./cmd/deskpost/... -count=1` | exit 0; the suite passes and comment.go calls ForgeFor. Claim, as first written: `deskpost`'s existing suite green unmodified with its forge ops on the resolver |
+| 9 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeNoPassthrough\|TestNoForgeCLIShellout)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestNoForgeCLIShellout (" "$o" && grep -q -F -e "--- PASS: TestForgeNoPassthrough (" "$o" && GOWORK=off go test ./internal/forgeban/... -count=1` | exit 0; both named tests report PASS and the forgeban suite passes. Claim, as first written: the ratchet still reads 24 and the surface is still closed; this brief adds no shell-out and no passthrough |
+| 10 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterKnownKeySet[A-Za-z0-9_]* ' "$o"` | exit 0 — claim, as first written: the test sets the new forge key in a roster fixture and asserts the load succeeds; an unregistered key would fail the roster closed, so this row fails if the key was added without registering it |
 | 11 | `statusgen --root . --consumers --brief forge-neutral/01` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 3 (Command+Expect).** It printed a count and compared nothing; it now fails when any backend is built outside the resolver. A comment that only mentions one is left out.
+- **Row 4 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 5 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 6 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 7 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
+- **Row 8 (Command+Expect).** The suite passes on the old code too; the row now also requires that the tool gets its forge from the resolver, which the old code did not.
+- **Row 9 (Command+Expect).** These safeguards existed before the change; planting a direct launch of the forge command turns the row red.
+- **Row 10 (Command+Expect).** The test runner exits 0 even when no such test exists; the row now requires the named test to report PASS.
 
 ## Pre-mortem → detection map
 

@@ -36,7 +36,7 @@ consumers:
   - "tools/desk/cmd/repohardenguard/repohardenguard_test.go: follow-up forge-gitlab/12 (this brief — a GitLab fixture block with a `not available — Premium` row and a tier-403 row)"
   - "docs/streams/forge-gitlab/inventory.md (op 38 GitLab column) + edition-matrix.md (a row per kind): follow-up forge-gitlab/12"
   - "docs/adopting-assay-gitlab.md (the GitLab checklist template + the auditor role's minimum project role per kind): follow-up forge-gitlab/12"
-version: 2
+version: 3
 id: 7882834e-dcfc-4116-96aa-b211accb9610
 ---
 
@@ -124,10 +124,10 @@ row on CE; secret push protection is Ultimate and is `not available — Ultimate
 | # | Command | Expect | Class |
 |---|---------|--------|-------|
 | 1 | `cd tools/desk && go build ./cmd/repohardenguard ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/repohardenguard ./internal/deskkit` | Exit 0; the guard and its backend build and pass their suites. | check:ci |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGitlabGolden -v && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v` | exit 0; output contains `PASS`; the `push_rules_premium_gated` (planned) golden records a 403 classified could-not-check | check:ci +mutation |
-| 3 | `cd tools/desk && go test ./cmd/repohardenguard/ -run TestGitLabNotAvailableNoRequest -v && go test ./cmd/repohardenguard/ -run TestGitLabTierGateCouldNotCheck -v` | exit 0; output contains `PASS` — a `not available` row issues zero reads; a tier-403 row is could-not-check, never a value (`TestGitLabNotAvailableNoRequest` (planned), `TestGitLabTierGateCouldNotCheck` (planned)) | check +flow |
+| 2 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGitlabCoverage\|TestForgeGitlabGolden\|TestForgeNoPassthrough)$' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestForgeGitlabCoverage (" "$o" && grep -q -F -e "--- PASS: TestForgeNoPassthrough (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_approvals (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_approvals_ce_404 (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_github_kind_refused (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_project (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_protected_branches (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_protected_branches_ceiling_refuses (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_protected_branches_two_pages (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_protected_tags (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_push_rules_premium (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_push_rules_unconfigured_null (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/hardening_read_unknown_kind (" "$o"` | exit 0; each named test and golden case reports PASS. Claim, as first written: it reports `PASS`; the `push_rules_premium_gated` (planned) golden records a 403 classified could-not-check | check:ci +mutation |
+| 3 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestGitLabNotAvailableNoRequest\|TestGitLabTierGateCouldNotCheck)$' ./cmd/repohardenguard/ > "$o" 2>&1; s=$?; grep -e '^ok' -e FAIL -e '^--- ' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestGitLabNotAvailableNoRequest (" "$o" && grep -q -F -e "--- PASS: TestGitLabTierGateCouldNotCheck (" "$o"` | exit 0; each named test reports PASS. Claim, as first written: it reports `PASS` — a `not available` row issues zero reads; a tier-403 row is could-not-check, never a value (`TestGitLabNotAvailableNoRequest` (planned), `TestGitLabTierGateCouldNotCheck` (planned)) | check +flow |
 | 4 | `curl -sS -o /dev/null -w '%{http_code}' -H "PRIVATE-TOKEN: $(cat "$(desktoken auditor --forge gitlab --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')")")" "$GITLAB_API_BASE/projects/$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+)/([^/]+?)(\.git)?$#\1%2F\2#')/protected_branches"` | `200` — the auditor PAT at its documented minimum project role can read the protected-branches document (dereferences the role the adopter doc states) | gate:model +dereference |
-| 5 | `grep -c 'not available — Premium' docs/adopting-assay-gitlab.md` | `1` or more — the CE template records the Premium row as a divergence, not as a check | check |
+| 5 | `test "$(grep -c 'not available — Premium' docs/adopting-assay-gitlab.md)" -ge 1` | exit 0; the runbook states what is not available below Premium. Claim, as first written: `1` or more — the CE template records the Premium row as a divergence, not as a check | check |
 | 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief forge-gitlab/12 --delivery 4ce477d7100bc65a57e7fd1a1510bc2f86d22b76 --base 39a637693e6257df64ba0a126550d1a0ff070458 > "$o" && cat "$o" && grep -Fx -- 'summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 5 corroborated, 0 disproved, 0 unchecked. The auditor PAT and live authorization are checked separately. | check |
 
 ### Pre-mortem → detection map
@@ -149,6 +149,15 @@ row on CE; secret push protection is Ultimate and is `not available — Ultimate
 [x] 7. consumers: enumerated; row 3 is the flow row.
 [x] 8. Pre-mortem run; review-only items named.
 ```
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** It never checked that the new cases ran; it now requires every GitLab hardening-read case and the two surface tests to pass.
+- **Row 3 (Command+Expect).** The test runner exits 0 when no such test exists; the row now requires both named tests to pass.
+- **Row 5 (Command+Expect).** It printed a count nobody compared; it now requires the phrase to be present.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

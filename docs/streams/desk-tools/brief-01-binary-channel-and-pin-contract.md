@@ -36,7 +36,7 @@ why: >-
   follow. This brief publishes the grammar, adds a validator, generalises the reader off its one
   hardcoded consumer, and stamps desk-tools binaries with their release tag so a running binary
   can report which `desk-tools/vX.Y.Z` it is.
-version: 1
+version: 2
 id: cc19398b-3c5a-40c2-b66c-8a2cfdc3f85d
 ---
 
@@ -172,11 +172,18 @@ extended. The row asserts `pass` ≥ 14, so a filter that matched no test cannot
 | 6 | neighbour: `cd tools/desk && go test ./cmd/deskboard/... -run TestStatusgenPin -v > /tmp/n.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/n.txt); f=$(grep -c '^--- FAIL' /tmp/n.txt); echo "fail=$f rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]` | exit 0, `pass` ≥ 1, `fail=0` — the pre-existing pin reader still parses a good pin and refuses every unreadable one |
 | 7 | `grep -q -e 'deskkit.ReleaseTag' -e 'deskkit.Tag' .github/workflows/release.yml && grep -q 'RELEASE_TAG' .github/workflows/release.yml` | exit 0 — the computed tag is stamped, not assigned and discarded |
 | 8 | `cd tools/desk && go test ./internal/deskkit/... -run TestVersionStampedFromReleaseWorkflow -v > /tmp/v.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/v.txt); echo "rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$rc" -eq 0 ]` | exit 0, `pass` ≥ 1 — the new workflow-assertion test exists and passes |
-| 9 | `n=$(grep -rn 'ConsumerRepo' tools/desk/cmd/deskboard/*.go \| grep -v _test \| grep -c 'hardcoded' \| tr -d ' '); echo "hardcoded=$n"; [ "$n" -eq 0 ]` | exit 0, `hardcoded=0` — the single-consumer hardcoding is gone from non-test source |
+| 9 | `test -f tools/desk/cmd/deskboard/nextup.go && grep -n 'func resolveStatusgenPin(resolved ' tools/desk/cmd/deskboard/nextup.go && o=$(mktemp) && { grep -rn 'ConsumerRepo' --include='*.go' --exclude='*_test.go' tools/desk/cmd/deskboard > "$o"; test $? -le 1; } && ! grep hardcoded "$o"` | exit 0 — claim, as first written: `hardcoded=0` — the single-consumer hardcoding is gone from non-test source |
 
 **On `deskpins`**: the chosen name for the Task 4 validator (`tools/desk/cmd/deskpins`). Rows 3,
 3a and 4 build it outside the tree for each run. An implementer may pick a different name or a
 `deskboard --check-pins` mode but must then update rows 3, 3a and 4 in the same commit.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 9 (Command+Expect).** It passed even with the folder missing, and the hardcoded name never stood in this repository; it is now a guard that the reader takes its folder from the configured list, and a planted hardcoded name turns it red.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —

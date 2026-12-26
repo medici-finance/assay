@@ -37,7 +37,7 @@ consumers:
   - "docs/adopting-assay.md §3: follow-up composability/05 (the runbook gains the removal path in the adopter-doc delta)"
   - "tools/desk/cmd/deskinstall: fixed-here (the binary installer writes its ledger line)"
   - "tools/desk/cmd/clusterguard shim-off-PATH note: fixed-here (superseded by the shim's inverse)"
-version: 2
+version: 3
 id: 3c7ab933-8f9d-4de7-831f-dabc170095dc
 ---
 
@@ -105,15 +105,27 @@ facts:
 | # | Command | Expect |
 |---|---------|--------|
 | 1 | `{ grep -rn 'TODO composability/02' --include=component.yaml . \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
-| 2 | in a throwaway fixture repo: `git stash -u; tar cf /tmp/pre.tar .` then scripted install of `assay/streams-scaffold`, `assay/main-guard` (inside steps only), then `deskdisable assay/main-guard --yes && deskdisable assay/streams-scaffold --yes`, then `tar df /tmp/pre.tar` | empty diff (tree byte-identical) |
-| 3 | after row 2's install step, before disable: `wc -l .assay/ledger.jsonl` and `grep -c '"kind":"label"' .assay/ledger.jsonl` | one ledger line per outside step executed (labels created in the fixture) |
-| 4 | `deskdisable assay/labels --dry-run` in the fixture | exit 0; prints a plan; every label line says `list-for-human`; nothing deleted (`gh label list` unchanged) |
-| 5 | `deskdisable assay/desk-tools --yes` while `assay/pr-review-desk` is ACTIVE and requires `assay.desk.verbs` | non-zero; refuses naming the dependent; nothing changed |
-| 6 | mutation: remove the `ledger:` line from one outside step; `deskmanifest lint --root .` | exit 1; names the step; restore |
-| 7 | mutation: in the fixture, edit one inside `inverse` to a no-op; run row 2 | `tar df` reports a leftover file; the test suite fails; restore |
+| 2 | `o=$(mktemp) && (cd tools/desk && go test ./cmd/deskdisable/ -run '^TestDisable_InsideOnly_ByteIdenticalAfterDisable$' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e '^--- PASS: TestDisable_InsideOnly_ByteIdenticalAfterDisable ' "$o")" -eq 1` | exit 0 — claim, as first written: empty diff (tree byte-identical) |
+| 3 | `o=$(mktemp) && (cd tools/desk && go test ./cmd/deskdisable/ -run '^TestFixture_LedgerLineAfterOutsideInstall$' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e '^--- PASS: TestFixture_LedgerLineAfterOutsideInstall ' "$o")" -eq 1` | exit 0 — claim, as first written: one ledger line per outside step executed (labels created in the fixture) |
+| 4 | `o=$(mktemp) && (cd tools/desk && go test ./cmd/deskdisable/ -run '^TestDisable_LabelsDryRun_ListsForHuman$' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e '^--- PASS: TestDisable_LabelsDryRun_ListsForHuman ' "$o")" -eq 1` | exit 0 — claim, as first written: prints a plan; every label line says `list-for-human`; nothing deleted (`gh label list` unchanged) |
+| 5 | `o=$(mktemp) && (cd tools/desk && go test ./cmd/deskdisable/ -run '^TestDisable_RefusesActiveDependent$' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e '^--- PASS: TestDisable_RefusesActiveDependent ' "$o")" -eq 1` | exit 0 — claim, as first written: non-zero; refuses naming the dependent; nothing changed |
+| 6 | `d=$(mktemp -d) && (cd tools/desk && go build -o "$d/dm" ./cmd/deskmanifest) && git archive HEAD \| tar -x -C "$d" && "$d/dm" lint --root "$d" > "$d/clean.out" 2>&1 && f="$d/components/labels/component.yaml" && grep -q '^ *ledger:' "$f" && sed -i '/^ *ledger:/d' "$f" && { "$d/dm" lint --root "$d" > "$d/o" 2>&1; test $? -eq 1; } && grep -F 'outside apply step "label-set" has no ledger' "$d/o"` | exit 0 — claim, as first written: exit 1; names the step; restore |
+| 7 | `o=$(mktemp) && (cd tools/desk && go test ./cmd/deskdisable/ -run '^TestDisable_MutationNoOpInverseIsCaughtByTreeDiff$' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e '^--- PASS: TestDisable_MutationNoOpInverseIsCaughtByTreeDiff ' "$o")" -eq 1` | exit 0 — claim, as first written: `tar df` reports a leftover file; the test suite fails; restore |
 | 8 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/deskdisable/... ./cmd/deskmanifest/...` | exit 0 |
 | 9 | neighbour: `deskinstall --help` and a normal `deskinstall` dry-run against the fixture | exit 0; installer still works and now prints the ledger path |
 | 10 | flow: fixture install → `deskdisable` → re-install → `deskmanifest lint` | all exit 0; second install identical to first (idempotent after a full reverse) |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command+Expect).** The row was prose with no runnable command; the named test installs both components in a fixture repository, disables them in this order and requires a byte-identical tree.
+- **Row 3 (Command+Expect).** The row was prose with no runnable command; the named test requires exactly one ledger line, of kind label, after the outside step.
+- **Row 4 (Command+Expect).** The row was prose with no runnable command; the named test requires a clean dry run where every step reads list-for-human and neither tree nor ledger changes.
+- **Row 5 (Command+Expect).** The row was prose with no runnable command; the named test requires a refusal that names the active dependent and changes nothing.
+- **Row 6 (Command+Expect).** The old check described a change to make by hand and was not a runnable command. The new one removes the ledger line on a throwaway copy of the tree, and requires the lint to be clean before and to exit 1 afterwards with a message naming the step at fault.
+- **Row 7 (Command+Expect).** The row was prose with no runnable command; the named test swaps in a no-op inverse, requires the tree comparison to catch it, then restores it.
 
 ## Threat model
 

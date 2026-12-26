@@ -32,7 +32,7 @@ ruling: "https://github.com/medici-finance/assay/issues/9407#issuecomment-787482
 design: DR-row-path-inputs
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 id: fed5efed-1fa2-42aa-b43a-3872920d26a8
 outcome: none
 authored: 2026-12-14 by the intake desk (class brief for a held-row-input decision)
@@ -169,7 +169,7 @@ Default if no answer: none — blocks until answered.
 | 7 | check:ci | `cd statusgen && go test . -run '^TestRowInputContainerLane$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r7.out" 2>&1 && grep -q -- '--- PASS: TestRowInputContainerLane' "${TMPDIR:-/tmp}/sg50-r7.out"` | exit 0; output contains "--- PASS: TestRowInputContainerLane" — in the container-netns lane a row declaring path inputs is could-not-run with the host-only note |
 | 8 | check:ci +flow | `cd statusgen && go test . -run '^TestRowInputFlow$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r8.out" 2>&1 && grep -q -- '--- PASS: TestRowInputFlow' "${TMPDIR:-/tmp}/sg50-r8.out"` | exit 0; output contains "--- PASS: TestRowInputFlow" — verifyrun on a fixture brief whose host row runs `test -d "$ASSAY_INPUT_<NAME>/sub"`: with `--input-root` the row passes and the witness carries the origin line with `<input-root>`; without the flag the same row is could-not-run; a second host row whose command runs a committed helper script under `statusgen/testdata/rowinput/` (planned) and never names the variable, while the script reads one declared `dir` name and one declared `map` name and checks a file below the directory and a directory under each alias, passes with `--input-root` and its witness carries both origin lines; the lint, the admission and the witness agree |
 | 9 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec rowinput-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-9] caught' "$d/out" && ! grep -qE '^Totals: 1[0-2] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 13, the count taken from muhar's `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the thirteen Task 7 mutants; the positive control is reported on its own line, not in `Totals`); the command itself exits non-zero on a `Totals` count below 13 |
-| 10 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/50 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments |
+| 10 | check +flow | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/50 --delivery f10d1a53ed432cb95ba45708a700f603a3b8604f --base 0b09c0cb8ded686d792aaa1b403a082105f7699e` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments |
 
 Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 
@@ -195,6 +195,13 @@ Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 | The lint and admission disagree on one declaration | rows 4, 8 |
 | A container-lane row silently runs without its input and fails as a defect | row 7 |
 | The adopting rows still cannot run after merge | no row here: adopting rows change in their own repositories; this is review-only for this brief |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 10 (Command).** It took the commit from the environment; it now names the delivered commit and its parent.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

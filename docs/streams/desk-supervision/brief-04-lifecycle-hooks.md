@@ -41,7 +41,7 @@ consumers:
   - "tools/desk/cmd/desksupervise/actions.go: fixed-here (after_run when a claim is released or landed by the observer — the runAction seam lives in actions.go, not main.go)"
   - "tools/desk/cmd/deskdispatch/references/common-clauses.md KUBECONFIG clause: fixed-here (the clause stays as the agent-facing rule; the shipped before_run hook makes it checked, not remembered)"
   - "plugins/assay/skills/worker-desk/SKILL.md §Boot 'two residues': follow-up desk-supervision/04 (the residue paragraph shrinks to a pointer at the hooks file in the implementation PR, after the hooks are proven)"
-version: 2
+version: 3
 id: 9896223f-e63f-4fe6-a7c9-f7e935a2e884
 ---
 
@@ -108,12 +108,12 @@ facts:
 ## Verify (executable — no prose-only DoD items)
 | # | Command | Expect |
 |---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Hook' -count=1` | exit 0; output contains `ok` |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHooksIgnoreItemTreeFile -v -count=1` | exit 0; output contains `--- PASS: TestHooksIgnoreItemTreeFile` |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookTimeoutKills -v -count=1` | exit 0; output contains `--- PASS: TestHookTimeoutKills` |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookEnvScrubsSecrets -v -count=1` | exit 0; output contains `--- PASS: TestHookEnvScrubsSecrets` |
-| 5 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestBeforeRunFailureAbortsAndReleases -v -count=1` | exit 0; output contains `--- PASS: TestBeforeRunFailureAbortsAndReleases` |
-| 6 | `cd tools/desk && GOWORK=off go test ./cmd/deskwt/ -run 'TestAfterCreateRunsOnceForNewPath\|TestBeforeRemoveFailureStillRemoves' -v -count=1` | exit 0; output contains two `--- PASS:` lines |
+| 1 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Hook' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: (TestGitHubCustodyMinterHookIsHonored\|TestHooksIgnoreItemTreeFile\|TestHookTimeoutKills\|TestHookEnvScrubsSecrets\|TestHookFailureClass\|TestHooksAbsentIsNoop\|TestHooksMalformedFailsClosed) ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 7` | exit 0 — claim, as first written: it reports `ok` |
+| 2 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHooksIgnoreItemTreeFile -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestHooksIgnoreItemTreeFile ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: it reports `--- PASS: TestHooksIgnoreItemTreeFile` |
+| 3 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookTimeoutKills -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestHookTimeoutKills ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: it reports `--- PASS: TestHookTimeoutKills` |
+| 4 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookEnvScrubsSecrets -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestHookEnvScrubsSecrets ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: it reports `--- PASS: TestHookEnvScrubsSecrets` |
+| 5 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestBeforeRunFailureAbortsAndReleases -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestBeforeRunFailureAbortsAndReleases ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: it reports `--- PASS: TestBeforeRunFailureAbortsAndReleases` |
+| 6 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskwt/ -run 'TestAfterCreateRunsOnceForNewPath\|TestBeforeRemoveFailureStillRemoves' -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: (TestAfterCreateRunsOnceForNewPath\|TestBeforeRemoveFailureStillRemoves) ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 2` | exit 0 — claim, as first written: it reports two `--- PASS:` lines |
 | 7 | `test -f tools/desk/hooks.example.yaml && grep -c 'KUBECONFIG' tools/desk/hooks.example.yaml` | output is `1` or more |
 | 8 | `{ grep -rn -- '--hooks' tools/desk/cmd tools/desk/internal/deskkit/hooks.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` (no path argument exists — the source rule has no override). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
 | 9 | `statusgen --root . --consumers --brief desk-supervision/04` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
@@ -122,6 +122,18 @@ Pre-mortem → detection: "an untrusted head ships a hooks.yaml and it runs" →
 "a hung hook wedges the dispatcher" → row 3; "a hook leaks the App token into a log" →
 row 4; "before_run fails and the claim is left held" → row 5; "after_create re-runs on an
 existing worktree and clobbers identity" → row 6.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 4 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 5 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 6 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

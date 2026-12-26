@@ -39,7 +39,7 @@ consumers:
   - "spec/workflow-pattern-v1.md (the `observe` kind's fields): fixed-here"
   - ".github/workflows/verify-gate-open.yml and verify-gate-close.yml (the human sign-off pair): out-of-scope (unchanged — a human sign-off is a `decision` node; coverage governs the model lane's transitions and reports for the human lane)"
   - "statusgen/evidenceactor.go (attribution stays advisory): out-of-scope (this brief adds no identity gate; attribution and coverage are different questions and stay separate rules)"
-version: 5
+version: 6
 id: d94aa822-65e3-44ad-ba9a-479ddcb47fdc
 ---
 
@@ -94,15 +94,26 @@ Row 9 uses the Rule 51 host lane. Run `verifyrun --rule51` for the pinned forge-
 | 3 | check:ci +mutation | `cd statusgen && go test -run TestCoverageCouldNotCheckIsNotPass ./...` | exit 0; a `could-not-run` witness yields `could-not-check` and holds — never `pass` |
 | 4 | check:ci +mutation | `cd statusgen && go test -run TestAutoFlipRefusesUnreleasedCoverage ./...` | exit 0; a `verified` row with an approval at head but a `missing` mandatory claim is NOT flipped, and the dry-run output names the claim |
 | 5 | check:ci +flow | `cd statusgen && go test -run TestCoverageJoinRequiresIntegrationRow ./...` | exit 0; a brief at the pattern's join with only site rows is held on `integration-check`; adding one `+flow` row releases it |
-| 6 | check | `statusgen --coverage --json --root . > /tmp/ge03.json; python3 -c 'import json;d=json.load(open("/tmp/ge03.json"));print(sorted({c["result"] for b in d for c in b["claims"]}))'` | the printed set is a subset of `['could-not-check', 'error', 'fail', 'missing', 'pass', 'wrong-revision']` |
-| 7 | check +dereference | `grep -c 'observe' spec/workflow-pattern-v1.md schemas/workflow-pattern-v1.json spec/lifecycle-v1.md` | each count >= 1 |
+| 6 | check | `o=$(mktemp) && { statusgen --coverage --json --root . > "$o" \|\| test -s "$o"; } && python3 -c 'import json,sys;s={c["result"] for b in json.load(open(sys.argv[1])) for c in b["claims"]};print(sorted(s));sys.exit(0 if s and s<={"could-not-check","error","fail","missing","pass","wrong-revision"} else 1)' "$o"` | exit 0; every result is one of the six allowed values. Claim, as first written: the printed set is a subset of `['could-not-check', 'error', 'fail', 'missing', 'pass', 'wrong-revision']` |
+| 7 | check +dereference | `for f in spec/workflow-pattern-v1.md schemas/workflow-pattern-v1.json spec/lifecycle-v1.md; do test "$(grep -c observe $f)" -ge 1 \|\| { echo "missing in $f"; exit 1; }; done; for w in signal band window source; do grep -q -e "\"$w\": .*kind: observe ONLY" schemas/workflow-pattern-v1.json \|\| { echo "no $w"; exit 1; }; done; grep -q -F -e 'evidence coverage condition' spec/lifecycle-v1.md` | exit 0; every file names the step, the schema defines its four fields and the lifecycle text states the coverage condition |
 | 8 | check:ci +neighbour | `cd statusgen && go test -run TestAutoFlipNoOverride ./... && go test -run TestEvidenceActor ./...` | exit 0 — the no-override pin and the advisory attribution check are untouched |
-| 9 | check | `cd statusgen && go run . --root .. --lint` | exit 0; LINT: PASS |
-| 10 | check | `statusgen --consumers --brief graph-execution/03 --root . --delivery 909101d1aa202a00e7c18a1788a49f51031de9ff --base de45ad17171acfb56230b708921dfac8b02945cb` | `rc=0` on the authoring branch (every entry routes follow-up or out-of-scope); exit 2 (could-not-check) on a fully merged main is acceptable and must be recorded as such, never as pass |
+| 9 | check | `statusgen --root . --lint` | exit 0 |
+| 10 | check | `o=$(mktemp) && git merge-base --is-ancestor 909101d1aa202a00e7c18a1788a49f51031de9ff HEAD && statusgen --root . --consumers --brief graph-execution/03 --delivery 909101d1aa202a00e7c18a1788a49f51031de9ff --base de45ad17171acfb56230b708921dfac8b02945cb > "$o" 2>&1; s=$?; cat "$o"; test $s -eq 0 && grep -q -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; at least one corroborated claim and 0 disproved. Claim, as first written: `rc=0` on the authoring branch (every entry routes follow-up or out-of-scope); status 2 (could-not-check) on a fully merged main is acceptable and must be recorded as such, never as pass |
 | 11 | check:ci +mutation | `cd statusgen && go test -count=1 -v -run TestCoverageAdviceCannotSupplyWitness ./...` | exit 0; named test PASS; high-confidence advice does not satisfy missing mandatory evidence |
 | 12 | check:ci +mutation | `cd statusgen && go test -count=1 -v -run TestCoverageAcceptanceDigestChanged ./...` | exit 0; named test PASS; changed acceptance invalidates the affected witness |
 | 13 | check:ci +mutation | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestCoveragePolicyDependencyChanged.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCoveragePolicyDependencyChanged$" ./... > "$wi_out" && grep -q -- "--- PASS: TestCoveragePolicyDependencyChanged " "$wi_out")` | exit 0; named PASS; a policy edit outside touched files holds the affected claim and preserves the old receipt; mutation: bypass the policy-fingerprint comparison — the named test must fail |
 | 14 | check:ci +flow | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestCoverageReuseDoesNotRetargetPass.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCoverageReuseDoesNotRetargetPass$" ./... > "$wi_out" && grep -q -- "--- PASS: TestCoverageReuseDoesNotRetargetPass " "$wi_out")` | exit 0; named PASS; unchanged analysis can be reused but an old-head PASS cannot release the new subject |
+
+## Acceptance amendment — 2026-12-25 (version 6)
+
+Version 6 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 6 (Command+Expect).** It computes coverage for the whole board, which takes several minutes; it now also fails on any result outside the allowed set.
+- **Row 7 (Command+Expect).** It printed counts nobody compared; and the word was there before; it now requires the word in all three files, the four new schema fields, and the coverage rule in the lifecycle text.
+- **Row 9 (Command+Expect).** It only runs the whole-board check, which the build server runs.
+- **Row 10 (Command+Expect).** It allowed a could-not-check result; it now requires corroborated claims and none disproved at the delivery commit.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

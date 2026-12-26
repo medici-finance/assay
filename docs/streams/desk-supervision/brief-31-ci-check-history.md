@@ -15,7 +15,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-06 by an ad-hoc authoring session for the driver (pipeline analysis records)
 exec-tier: strong
 exec-tier-why: >-
@@ -124,7 +124,7 @@ facts:
 | 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | exit 0; a deskflip run whose Forge comes from the production construction path (`OutboundChecked` over a fake inner backend, state dir overridden) leaves records for the head it evaluated, and its verdict equals the verdict with recording disabled | check:ci +flow |
 | 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | exit 0; reflection over `CICheckRecord`'s JSON tags equals exactly the field list in `ci-check-v1.md` (the test reads the doc's field table), so adding an output/URL/actor field fails | check:ci +mutation |
 | 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | exit 0 (the choke point the recorder relies on is still the only construction site) | check:ci +neighbour |
-| 9 | `statusgen --consumers --root .` | exit 0 (every `consumers:` routing above is corroborated by the implementation diff) | check:ci |
+| 9 | `o=$(mktemp) && statusgen --root . --consumers --brief desk-supervision/31 --delivery ccc4318c397d7f7ca1a07f1bab445285a04a5a97 --base 69ca08c699a1fec7d76dace08859578d262b4ec0 > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved. Claim, as first written: (every `consumers:` routing above is corroborated by the implementation diff) | check:ci |
 | 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` (on a desk machine after one `deskboard` run on the built binary) | at least one line; for one printed `<repo> <attempt> <conclusion>` triple, `gh api repos/<repo>/check-runs/<attempt> --jq .conclusion` prints that same conclusion and `--jq .head_sha` equals the record's `head_sha` | gate:model +dereference |
 
 Pre-mortem → detection map:
@@ -140,6 +140,13 @@ Pre-mortem → detection map:
 | Someone later adds a URL, output or actor field | row 7 |
 | Records claim a conclusion the forge never reported | row 10 |
 | A recorded check name itself carries sensitive text | review-only — names are repo CI configuration, already visible to anyone who can read the PR; the file is local 0600 |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 9 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

@@ -46,7 +46,7 @@ consumers:
   - "tools/desk/cmd/deskprovenance/main.go: follow-up contributor-trust/01 (this brief; the verb that renders and posts the card)"
   - "docs/contributor-provenance.md: follow-up contributor-trust/01 (this brief; the published description of what the card measures and what it deliberately does not)"
   - ".github/workflows/inbound-triage.yml: out-of-scope (the card is posted by a desk verb under a role identity, not by a workflow; folding it into the pull_request_target job would put signal-gathering network reads next to a write-capable token, which that job's safety argument rests on not doing)"
-version: 2
+version: 3
 ---
 
 # Brief 01 — Contributor provenance probe
@@ -161,14 +161,14 @@ until this is decided.
 ## Verify (executable — no prose-only DoD items)
 | # | Command | Expect | Class |
 |---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Provenance' -count=1` | exit 0; output contains `ok` | check |
-| 2 | `cd tools/desk && GOWORK=off go build ./cmd/deskprovenance && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/ordinary-author.json; echo rc=$?` | output contains `rc=0`; output does not contain `flagged` | check +flow |
-| 3 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/bulk-sweep-author.json; echo rc=$?` | output contains `rc=1`; output does not contain `score`; output does not contain `verdict` | check +dereference |
-| 4 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/unreadable-signals.json; echo rc=$?` | output contains `rc=6`; output contains `could-not-check`; output does not contain `rc=0` | check +mutation |
-| 5 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/ci-paths-touched.json` | exit 1; output contains `continuous-integration` | check |
-| 6 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ProvenanceExcludedSignals' -count=1 -v` | exit 0; output contains `PASS` (the denylist test: an identity-adjacent signal in the registry fails the build) | check +mutation |
-| 7 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/bulk-sweep-author.json` | exit 1; output contains `not a judgement of the change` (the abstention is present on the flagged path, which is the path where it matters) | check |
-| 8 | `git -C . grep -n -e follower -e employer -e geograph -- tools/desk/internal/deskkit/provenance.go` | exit 1; no matching line (the excluded categories appear nowhere in the gatherer) | check |
+| 1 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Provenance' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: (TestProvenanceExcludedSignals\|TestProvenanceRegistryHasNoAggregateField\|TestProvenanceCardAlwaysCarriesAbstention\|TestProvenanceOverallCouldNotCheckDominates\|TestProvenanceOverallFlaggedBeatsClean\|TestProvenanceOverallAllCleanIsClean\|TestProvenanceExitCodes\|TestProvenanceGatherOrdinaryAuthorIsClean\|TestProvenanceGatherBulkSweepIsFlagged\|TestProvenanceGatherUnreadableIsCouldNotCheck\|TestProvenanceGatherCIPathsIsFlagged\|TestProvenanceCardIsDeterministic\|TestProvenanceCleanCardNeverMentionsFlagged) ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 13` | exit 0 — claim, as first written: it reports `ok` | check |
+| 2 | `d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/ordinary-author.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 0 && test -s "$d/o" && ! grep -q flagged "$d/o"; }` | exit 0 | check +flow |
+| 3 | `d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/bulk-sweep-author.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 1 && test -s "$d/o" && ! grep -q -e score -e verdict "$d/o"; }` | exit 0 | check +dereference |
+| 4 | `d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/unreadable-signals.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 6 && test -s "$d/o" && grep -q could-not-check "$d/o"; }` | exit 0 | check +mutation |
+| 5 | `d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/ci-paths-touched.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 1 && test -s "$d/o" && grep -q continuous-integration "$d/o"; }` | exit 0 — claim, as first written: exit 1; it reports `continuous-integration` | check |
+| 6 | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ProvenanceExcludedSignals' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestProvenanceExcludedSignals ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: it reports `PASS` (the denylist test: an identity-adjacent signal in the registry fails the build) | check +mutation |
+| 7 | `d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/bulk-sweep-author.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 1 && test -s "$d/o" && grep -q 'not a judgement of the change' "$d/o"; }` | exit 0 — claim, as first written: exit 1; it reports `not a judgement of the change` (the abstention is present on the flagged path, which is the path where it matters) | check |
+| 8 | `test -s tools/desk/internal/deskkit/provenance.go && { git grep -n -e follower -e employer -e geograph -- tools/desk/internal/deskkit/provenance.go; test $? -eq 1; }` | exit 0 — claim, as first written: exit 1; no matching line (the excluded categories appear nowhere in the gatherer) | check |
 | 9 | `grep -n 'deliberately' docs/contributor-provenance.md` | exit 0; at least one matching line naming the excluded signals | check |
 | 10 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:01 --delivery 01da8dfd6625f2fd70f1a70cf929170a2ef7c8a7 --base 4bf9c299243b41a9300ce058723d1e4b9083c77e > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$o")` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
@@ -182,6 +182,20 @@ verb fetches the head to compute a diff-touches-continuous-integration signal" �
 can prove a negative mechanically; the ground rule forbids it and the reviewer reads the
 gatherer for a fetch, which is review-only. "The wording is technically neutral and still
 lands badly" — no row; review-only by design, since tone is the review gate's judgement.
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 0 and no flag.
+- **Row 3 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 1 with no score or verdict wording.
+- **Row 4 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 6 and the could-not-check line.
+- **Row 5 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 1 and the continuous-integration flag.
+- **Row 6 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 7 (Command+Expect).** The row depended on a binary built by row 2 and hid or half-checked the exit code; it now builds its own and compares exit 1 and the abstention text.
+- **Row 8 (Command+Expect).** It passed when the file did not exist; the file must now be there and name none of the excluded categories.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

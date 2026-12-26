@@ -44,7 +44,7 @@ consumers:
   - "tools/desk/cmd/deskpost/github.go (trustGate / prTrustGate): out-of-scope — deskpost is the reference bar this brief aligns TO; it is read, asserted against, and left unchanged."
   - "tools/desk/internal/deskkit/trust.go (TrustedHumanAuthor): out-of-scope for BEHAVIOUR — the accountable-human axis (the board's review-neglect metric) keeps excluding shared machine accounts and is not widened here; only its doc comment, which defines its excluded set by reference to the retired function, is rewritten to stand on its own terms."
   - "tools/desk/README.md § trust gate, § quarantine visibility: follow-up in this brief's own Task step 4 (the documented bar must not outlive the code)."
-version: 1
+version: 2
 id: 960831d3-99c5-4efa-8fd7-df2706c20317
 ---
 
@@ -144,14 +144,14 @@ author its own admission.
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
 | 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestTrustedSharedLoginIsReviewableOnPublicRepo$' -count=1` | exit 0 — a trusted shared automation login on a risk-classed repo yields an ACTION row and no EXTERNAL / UNBLESSED entry |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestBoardAndPostGateAgreeOnAuthorTrust$' -count=1` | exit 0 — the parity table passes for every login class |
-| 4 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestUnlistedAuthorStillQuarantined$' -count=1` | exit 0 — the NEGATIVE control: an unlisted login on a public repo is still EXTERNAL / UNBLESSED with no ACTION row, and is admitted only by a blessing. MUTATION: forcing `authorTrusted := true` (the guard removed rather than aligned) reddens this row |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestTrustedAuthorUnconfiguredFailsClosed$' -count=1` | exit 0 — an unconfigured roster trusts nobody |
+| 2 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskboard/ -run '^TestTrustedSharedLoginIsReviewableOnPublicRepo$' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestTrustedSharedLoginIsReviewableOnPublicRepo ' "$o"` | exit 0 — a trusted shared automation login on a risk-classed repo yields an ACTION row and no EXTERNAL / UNBLESSED entry |
+| 3 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskboard/ -run '^TestBoardAndPostGateAgreeOnAuthorTrust$' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestBoardAndPostGateAgreeOnAuthorTrust ' "$o"` | exit 0 — the parity table passes for every login class |
+| 4 | check:ci +mutation | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskboard/ -run '^TestUnlistedAuthorStillQuarantined$' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestUnlistedAuthorStillQuarantined ' "$o"` | exit 0 — the NEGATIVE control: an unlisted login on a public repo is still EXTERNAL / UNBLESSED with no ACTION row, and is admitted only by a blessing. MUTATION: forcing `authorTrusted := true` (the guard removed rather than aligned) reddens this row |
+| 5 | check:ci | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run '^TestTrustedAuthorUnconfiguredFailsClosed$' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestTrustedAuthorUnconfiguredFailsClosed ' "$o"` | exit 0 — an unconfigured roster trusts nobody |
 | 6 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 — the whole suite, including the untouched accountable-human and blessing tests |
 | 7 | check:ci | `grep -rn 'TrustedPublicAuthor' tools/ > /tmp/tpa.out; test ! -s /tmp/tpa.out` | exit 0 — no residual reference, in code, tests or comments |
 | 8 | check:ci | `gofmt -l tools/desk/cmd/deskboard tools/desk/internal/deskkit > /tmp/b17-fmt.out; test ! -s /tmp/b17-fmt.out` | exit 0 |
-| 9 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
+| 9 | check:ci | `statusgen --root . --lint` | exit 0 |
 
 Pre-mortem → detection map:
 
@@ -163,6 +163,18 @@ Pre-mortem → detection map:
 | An unconfigured roster starts trusting everyone because the fail-closed arm was refactored away | row 5 |
 | `TrustedHumanAuthor`'s excluded set is quietly widened while its doc comment is edited | row 6 (its own tests are unchanged and must still pass) |
 | A stale doc keeps promising a higher public bar that no longer exists | row 7 (comment references) + Task step 4; adequacy of the prose stays review-only |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong, except the
+whole-board scan, which CI runs.
+
+- **Row 2 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 3 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 5 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 9 (Command+Expect).** Only the whole-board scan; written in the plain form the one scan ruling covers.
 
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —

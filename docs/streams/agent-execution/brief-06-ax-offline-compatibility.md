@@ -17,7 +17,7 @@ exec-tier-why: "Cross-component protocol, recovery and authority boundaries requ
 domain: "complicated"
 outcome: "none"
 consumers: ["loopadmin/adapters/axcompat: fixed-here", "docs/reports/agent-execution/ax-compatibility.md: fixed-here", "production AX adapter: out-of-scope (requires separately authored implementation and authorized qualification after this report)", "celld S5 and S6 experiments: out-of-scope (existing remote/cluster questions and authorization remain separate)"]
-version: 1
+version: 2
 id: "acdc950e-3762-4ab4-ac30-fab52bfc86d7"
 ---
 
@@ -66,7 +66,14 @@ These named tests, fixtures and mutations are deliverables of this brief; they h
 | 1 | check:ci +flow +mutation +dereference | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityMapping$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityMapping " "$execution_out")` | exit 0; named PASS; offline mapping preserves invocation/profile/receipt identity and refuses missing mandatory inputs; mutation: drop the invocation identity from the mapped task — the named test must fail |
 | 2 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityResumeAndTrustGaps$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityResumeAndTrustGaps " "$execution_out")` | exit 0; named PASS; file restoration does not imply process continuation and documented API/custody gaps cannot qualify production; mutation: classify task-visible credentials as a qualified custody boundary — the named test must fail |
 | 3 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityEvidenceBindings$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityEvidenceBindings " "$execution_out")` | exit 0; named PASS; report classifications dereference exact pinned fixture content and hashes; mutated sources invalidate affected claims; mutation: ignore a source hash mismatch when retaining a positive classification — the named test must fail |
-| 4 | check:ci | `statusgen --consumers --brief agent-execution/06 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 4 | check:ci | `o=$(mktemp) && statusgen --root . --consumers --brief agent-execution/06 --delivery 46f6cd397f8df6daf9bef1da6d4b2ee73e44a5e0 --base 11f287605987bd1ef489a194714664887f622be5 > "$o" 2>&1; s=$?; grep -e '^summary: ' -e DISPROVED -e COULD-NOT "$o"; test $s -eq 0 && grep -q -E -e '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0; the summary line reads at least one corroborated and 0 disproved. Claim, as first written: declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 4 (Command+Expect).** Pinned to the delivery commit and its parent, because without them the tool compares with a moving base; it attests the delivery itself so it cannot fail on the old code.
 
 ## Pre-mortem and dispatch checks
 

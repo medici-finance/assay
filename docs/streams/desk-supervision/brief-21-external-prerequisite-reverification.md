@@ -21,7 +21,7 @@ consumers: ["tools/desk/internal/deskkit/checkonlycr.go: fixed-here", "tools/des
 exec-tier: "strong"
 exec-tier-why: "Must distinguish genuine changed evidence from a bypass of a standing review rejection."
 domain: "complicated"
-version: 1
+version: 2
 id: "b7bf8dad-179d-4cdc-93f7-cbb9b2f69bf8"
 ---
 
@@ -103,11 +103,21 @@ Named tests below are planned. The verifier must see each named PASS; exit zero 
 
 | # | Class | Command | Expect |
 |---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteSameHead$ -v -count=1` | named PASS for TestExternalPrerequisiteSameHead; a sole typed prerequisite becoming satisfied allows independent re-review at unchanged head and consistent board/ready behavior |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteMixedAndForged$ -v -count=1` | named PASS for TestExternalPrerequisiteMixedAndForged; mixed content findings, worker-authored clearance, quoted markers, unrelated objects and unreadable source data cannot clear the rejection |
-| 3 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteFreshnessAndLanes$ -v -count=1` | named PASS for TestExternalPrerequisiteFreshnessAndLanes; wrong revision, prerequisite predating the rejection, later revocation and a standing security failure continue to block |
-| 4 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteRestartAndCheckOnly$ -v -count=1` | named PASS for TestExternalPrerequisiteRestartAndCheckOnly; restart preserves the exact condition and observation; existing check-only behavior and rejection of unchanged content findings remain intact |
+| 1 | check:ci | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteSameHead$ -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestExternalPrerequisiteSameHead ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: named PASS for TestExternalPrerequisiteSameHead; a sole typed prerequisite becoming satisfied allows independent re-review at unchanged head and consistent board/ready behavior |
+| 2 | check:ci | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteMixedAndForged$ -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestExternalPrerequisiteMixedAndForged ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: named PASS for TestExternalPrerequisiteMixedAndForged; mixed content findings, worker-authored clearance, quoted markers, unrelated objects and unreadable source data cannot clear the rejection |
+| 3 | check:ci | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteFreshnessAndLanes$ -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestExternalPrerequisiteFreshnessAndLanes ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: named PASS for TestExternalPrerequisiteFreshnessAndLanes; wrong revision, prerequisite predating the rejection, later revocation and a standing security failure continue to block |
+| 4 | check:ci | `o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteRestartAndCheckOnly$ -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e '^--- PASS: TestExternalPrerequisiteRestartAndCheckOnly ' "$o" \| sort -u -k3,3 \| wc -l)" -eq 1` | exit 0 — claim, as first written: named PASS for TestExternalPrerequisiteRestartAndCheckOnly; restart preserves the exact condition and observation; existing check-only behavior and rejection of unchanged content findings remain intact |
 | 5 | check +mutation | `cd tools/desk && GOWORK=off go run ./cmd/muhar -spec cmd/deskpost/externalprerequisite-mutations.json` | Harness healthy (baseline GREEN, positive control CAUGHT); `Totals: 6 caught, 0 NOT CAUGHT` — disarming any single fail-closed guard in the same-head decision (could-not-check, unrelated-object, revocation, wrong-revision, freshness, standing-security-failure) reddens its named negative-path test. The mixed-content guard is doubly layered and covered by TestExternalPrerequisiteMixedAndForged (see the spec's note) |
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 1 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 2 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 3 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
+- **Row 4 (Command+Expect).** Go exits 0 even when no test matches; the check now requires each named test to print its own PASS line.
 
 ## Evidence
 

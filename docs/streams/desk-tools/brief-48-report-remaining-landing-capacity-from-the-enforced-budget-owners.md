@@ -23,7 +23,7 @@ exec-tier: strong
 exec-tier-why: "Cross-component queue, input provenance and effect boundaries must agree; a subtle error can suppress needed verification or advance the wrong state."
 domain: complicated
 outcome: none
-version: 4
+version: 5
 id: 31b86553-356d-406c-9fb2-2b4513fd5a49
 consumers:
   - "tools/desk/cmd/deskroster/flow_48_test.go: fixed-here (planned test contract)"
@@ -101,9 +101,16 @@ Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVER
 |---|---------|--------|-------|
 | 1 | `cd tools/desk && go test ./cmd/deskroster -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log"` | exit 0; output contains `--- PASS: TestFlowCapacity`. Cases: report and enforced meter agree; breaker/reset/race boundaries; partial provider evidence remains unknown; held/human-only depth cannot produce widen advice | check:ci +mutation +flow +dereference |
 | 2 | `cd tools/desk && go test ./cmd/deskboard -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log"` | exit 0; output contains `--- PASS: TestFlowCapacity`. Cases: report and enforced meter agree; breaker/reset/race boundaries; partial provider evidence remains unknown; held/human-only depth cannot produce widen advice | check:ci +mutation +flow +dereference |
-| 3 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-48-report-remaining-landing-capacity-from-the-enforced-budget-owners.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/48 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 9 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; exact delivering head/base, no deferred route, and all 9 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
+| 3 | `! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-48-report-remaining-landing-capacity-from-the-enforced-budget-owners.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/48 --delivery a3c678dee039d0e0adff3ea87311562b6e02890d --base 5638ed549a0c3074046a77d708d9f1d4fb31099c > "$o" 2>&1; s=$?; tail -n 30 "$o"; test $s -eq 0 && grep -q -F -e 'summary: 9 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0 — claim, as first written: exact delivering head/base, no deferred route, and all 9 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
 | 4 | `cd tools/desk && go test ./internal/deskkit -run "^TestReadMetersAgreesWithGate$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-readmeters.log" 2>&1 && grep -F -e "--- PASS: TestReadMetersAgreesWithGate " "${TMPDIR:-/tmp}/flow-48-readmeters.log"` | exit 0; output contains `--- PASS: TestReadMetersAgreesWithGate`. Negative control on the read model against the enforcing gate, for four budget tiers (per-repo, repo-wide, new-PR, tool-wide): one write below the limit the gate admits and the meter reads 1 remaining; at the limit the gate refuses and the meter reads 0 remaining, exhausted and not admitting. On those four tiers, a meter that reports room the gate refuses, or overstates the remainder, fails the row. The per-PR tier, the breaker and the backstop are not driven to their limits by this row; without the delivery the test does not exist and the row is red | check:ci +mutation +dereference |
 
+
+## Acceptance amendment — 2026-12-25 (version 5)
+
+Version 5 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 3 (Command+Expect).** It could only run with the delivery itself checked out; it is now pinned to the delivery commit and its parent, and fails when handed the parent commit instead.
 
 ## Evidence
 

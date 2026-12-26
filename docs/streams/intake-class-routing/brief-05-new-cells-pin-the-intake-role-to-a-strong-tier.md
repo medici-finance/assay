@@ -19,7 +19,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 outcome: none
 schema: brief-v2
-version: 1
+version: 2
 id: 1d9db8d1-7cdc-4ae1-a550-15e932c381eb
 authored: "2026-11-12 by a strong-tier authoring session (read-only review)"
 domain: clear
@@ -97,11 +97,19 @@ design-fit:
 | 2 | check:ci +dereference +flow | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewPinsIntakeStrong$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestNewPinsIntakeStrong ' "$o")` | exit 0 and the named PASS; every scaffolded cell kind resolves intake to the strong pin and leaves other roles on the default |
 | 3 | check:ci +neighbour | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakePinSurvivesReset$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestIntakePinSurvivesReset ' "$o")` | exit 0 and the named PASS; the model reset does not undo the scaffolded pin |
 | 4 | check:ci | tree | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl)` | exit 0; output contains "ok" |
-| 5 | check:ci | tree | `sh tools/cellctl/tests/parity.test.sh` | exit 0; the Go scaffold and the shell oracle still agree |
-| 6 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:05` | exit 0; output contains "0 disproved" |
+| 5 | check:ci | tree | `(d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && (cd tools/desk && GOWORK=off go build -o "$d/cellctl" ./cmd/cellctl) && CELLCTL_B="$d/cellctl" bash tools/cellctl/tests/parity.test.sh > "$d/o" 2>&1; s=$?; grep -v -e "^  ok " "$d/o" \| tail -n 25; test $s -eq 0 && grep -E -e "^parity: [1-9][0-9]* cells, 0 divergent" "$d/o")` | exit 0; the Go tool and the shell oracle agree in every cell, 0 divergent |
+| 6 | check:ci | tree | `statusgen --consumers --delivery da01ede73a2b3691fdfaf4c5165491f4256a0628 --base e5986551342036dc219d356f94ae272e1f4c7e02 --brief assay:assay:intake-class-routing:05` | exit 0; output contains "0 disproved" |
 | 7 | check:ci +flow +mutation | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSetShadowedPinNotice$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestSetShadowedPinNotice ' "$o")` | exit 0 and the named PASS; a pin the cell will not read is written with a notice naming what decides, in both cases: under provider defaults, and in a pin namespace the cell's harness does not read. A per-cell override moves the role, and a pin the cell does read gets no notice in either case |
 
 Failure modes mapped: the seed left on mid, so the cell-file pin is overridden on house and k8s cells → row 1; another desk's tier moved by accident → row 1; a scaffold site missed, or the pin written where resolution does not read it → row 2; the reset silently reverting it → row 3; the coordinator pin or refusal disturbed → row 4; the oracle left behind → row 5; an operator's hand-set pin silently ignored, or the notice firing on a cell that does read the pin → row 7. Whether `opus` remains the right alias for the strong tier is not decided here; the alias table in `policy.go` owns it.
+
+## Acceptance amendment — 2026-12-25 (version 2)
+
+Version 2 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 5 (Command+Expect).** Run bare, the script compares the old shell tool with itself and always passes; it now builds the Go tool and compares the two. A changed scaffold line turns it red.
+- **Row 6 (Command).** The check compared against a moving base; it now names the delivered commit and its parent, so it proves this change carried the sites it claims.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

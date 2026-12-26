@@ -50,7 +50,7 @@ consumers:
   - "tools/desk/internal/deskkit/callout.go: follow-up desktools-v2/11 (this brief; an explicit-environment option on Callout — the three existing callers keep today's behaviour)"
   - "tools/desk/README.md and the adopter-facing callout documentation: follow-up desktools-v2/11 (this brief; the stdin contract and an example executable using invented values)"
   - "every deployment's own callout executable and token map: out-of-scope (supplied by the deployment; nothing of the kind is added to this repository)"
-version: 2
+version: 3
 id: be893ed6-782f-4000-9675-c03ddff205b2
 ---
 
@@ -198,16 +198,32 @@ The new callout keys remain validated by the existing roster parser and fail-clo
 | # | Command | Expect |
 |---|---------|--------|
 | 1 | `cd tools/desk && go build ./... && go vet ./internal/deskkit/` | exit 0 |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/ -run TestOutboundCalloutConformance -v` | output contains the literal line `--- PASS: TestOutboundCalloutConformance` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutAllowCannotClearCompiledBlock -v` | output contains `--- PASS: TestCalloutAllowCannotClearCompiledBlock` and the test asserts the stub recorded ZERO executions — only-widens proven structurally. Fail-first: with the consult step moved ahead of the compiled layer this is RED |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestBrokenCalloutBlocks -v` | output contains `--- PASS: TestBrokenCalloutBlocks` with one sub-test per failure in H4. Fail-first: with the error branch returning nil this is RED |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRequiredCalloutAbsentRefusesPublicOnly -v` | output contains `--- PASS: TestRequiredCalloutAbsentRefusesPublicOnly` |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestOutboundCalloutEnvironmentCarriesNoToken -v` | output contains `--- PASS: TestOutboundCalloutEnvironmentCarriesNoToken` |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutReasonNeverReachesForgeOrAudit -v` | output contains `--- PASS: TestCalloutReasonNeverReachesForgeOrAudit` — the recording fake forge and the audit log are both searched for the stub's reason string |
-| 8 | `cd tools/desk && go test ./cmd/deskfile/ ./cmd/deskpr/ -run 'TestHouseCallout' -v` | output contains `--- PASS: TestHouseCalloutBlocksIssueFiling` and `--- PASS: TestHouseCalloutBlocksPushOnCommitMessage` — the FLOW rows: the block is reached through two real verbs, not only through the function |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v` | output contains `--- PASS: TestRosterRecognisesOutboundCalloutKeys` — a roster carrying the three keys loads; without the parser change it refuses the whole roster |
-| 10 | `grep -c 'ASSAY_OUTBOUND_CALLOUT' tools/desk/README.md` | exit 0; count >= 3 (the three keys are documented) |
-| 11 | `statusgen --consumers --root .` | exit 0; no routing claim in this brief is disproved by the diff |
+| 2 | `o=$(mktemp) && cd tools/desk && go test -timeout 10m ./internal/deskkit/ -run TestOutboundCalloutConformance -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOutboundCalloutConformance[A-Za-z0-9_]* ' "$o"` | output contains the literal line `--- PASS: TestOutboundCalloutConformance` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) |
+| 3 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestCalloutAllowCannotClearCompiledBlock -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestCalloutAllowCannotClearCompiledBlock[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestCalloutAllowCannotClearCompiledBlock` and the test asserts the stub recorded ZERO executions — only-widens proven structurally. Fail-first: with the consult step moved ahead of the compiled layer this is RED |
+| 4 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestBrokenCalloutBlocks -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestBrokenCalloutBlocks[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestBrokenCalloutBlocks` with one sub-test per failure in H4. Fail-first: with the error branch returning nil this is RED |
+| 5 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRequiredCalloutAbsentRefusesPublicOnly -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRequiredCalloutAbsentRefusesPublicOnly[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestRequiredCalloutAbsentRefusesPublicOnly` |
+| 6 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestOutboundCalloutEnvironmentCarriesNoToken -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestOutboundCalloutEnvironmentCarriesNoToken[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestOutboundCalloutEnvironmentCarriesNoToken` |
+| 7 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestCalloutReasonNeverReachesForgeOrAudit -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestCalloutReasonNeverReachesForgeOrAudit[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestCalloutReasonNeverReachesForgeOrAudit` — the recording fake forge and the audit log are both searched for the stub's reason string |
+| 8 | `o=$(mktemp) && cd tools/desk && go test ./cmd/deskfile/ ./cmd/deskpr/ -run 'TestHouseCallout' -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestHouseCallout[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestHouseCalloutBlocksIssueFiling` and `--- PASS: TestHouseCalloutBlocksPushOnCommitMessage` — the FLOW rows: the block is reached through two real verbs, not only through the function |
+| 9 | `o=$(mktemp) && cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v -count=1 > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e '^--- PASS: TestRosterRecognisesOutboundCalloutKeys[A-Za-z0-9_]* ' "$o"` | output contains `--- PASS: TestRosterRecognisesOutboundCalloutKeys` — a roster carrying the three keys loads; without the parser change it refuses the whole roster |
+| 10 | `test "$(grep -c -F -e ASSAY_OUTBOUND_CALLOUT tools/desk/README.md)" -ge 3` | exit 0 — claim, as first written: count 3 or more (the three keys are documented) |
+| 11 | `statusgen --consumers --brief desktools-v2/11 --delivery 8284cf0296c8860401b9e6574c7a7aaa328b0ed9 --base b7217d55004a68182290209f1c0f2dc8f35d711f --root .` | exit 0 — claim, as first written: no routing claim in this brief is disproved by the diff |
+
+## Acceptance amendment — 2026-12-25 (version 3)
+
+Version 3 changes the cells named below. Row order, classes, shells and the Evidence record are
+unchanged. Each new check passes on main and was seen to fail when what it covers is wrong.
+
+- **Row 2 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 3 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 4 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 5 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 6 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 7 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 8 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 9 (Command).** Go test exits 0 even when no test has that name, so the row now requires the named PASS line; the test does not exist on the old code.
+- **Row 10 (Command+Expect).** It printed a count nobody compared; the count must now be at least 3, and it is 0 on the old code.
+- **Row 11 (Command+Expect).** Pinned to the delivery commit and its parent, because otherwise the tool compares with a moving base; handing it the parent commit instead makes it fail.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
