@@ -20,11 +20,10 @@ func TestNoMergeIsNotAnUnreadForge(t *testing.T) {
 	if why := judge(); why.Code != "no-delivery" || why.Result != fact.Unknown || !strings.Contains(why.Detail, `"approve x/1 delivered-by <its commit>"`) {
 		t.Errorf("%+v", why)
 	}
-	for name, unread := range map[string]func(){
-		"the pull requests are missing": func() { w.Forge.Missing["prs"] = "no answer" },
-		"nobody asked":                  func() { w.Forge = (*tree.Forge)(nil) },
-	} {
-		unread()
+	missing := *w.Forge
+	missing.Missing = map[string]string{"prs": "no answer"}
+	for name, forge := range map[string]*tree.Forge{"the pull requests are missing": &missing, "nobody asked": nil} {
+		w.Forge = forge
 		if why := judge(); why.Code != "forge-unread" {
 			t.Errorf("%s: %+v", name, why)
 		}
