@@ -170,17 +170,17 @@ func (s *subject) unproven() (out []Reason) {
 		case !ran && c.Class == "human":
 			out = append(out, s.signOff(cards.Yours)...)
 		case !ran:
-			if why := s.discounted(c); why != nil {
-				out = append(out, why...)
-				continue
+			why := s.discounted(c)
+			if why == nil {
+				why = held("check-not-run", "verifier", about+" has no run that counts and answers it as it reads now")
 			}
-			out = append(out, held("check-not-run", "verifier", about+" has no run that counts and answers it as it reads now")...)
+			out = append(out, s.approvalFirst(c, why)...)
 		default:
 			why := Reason{"check-" + r.Result.String(), about + " last answered " + r.Result.String(), ownerOf(nil, r.Result), r.Result}
 			if r.Result == fact.Unknown {
 				why.Result = fact.Held // that nobody knows the answer is known
 			}
-			out = append(out, why)
+			out = append(out, s.approvalFirst(c, []Reason{why})...)
 		}
 	}
 	return append(out, s.erased(nil)...)

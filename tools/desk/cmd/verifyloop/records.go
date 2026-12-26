@@ -147,14 +147,37 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 		set("could-not-check", "the last run did not pass and does not say which commit it looked at")
 		return
 	}
+	onBlocker := func(next string) {
+		switch blocker, why := deskkit.ReadBlocker(b.Ref, repo, issues); blocker {
+		case deskkit.BlockerClosed:
+			set("fire", "blocker closed: "+b.Ref)
+		case deskkit.BlockerCouldNotCheck:
+			set("could-not-check", "blocker "+b.Ref+" could-not-check: "+why+next)
+		default:
+			set("hold", "blocker "+b.Ref+" open ("+b.Kind+")"+next+" or "+b.Ref+" closes")
+		}
+	}
 	src := runTree{pendingTree{root: root, sha: e.Commit}, br.git}
 	brief, err := src.ReadFile(br.BriefPath)
 	if err == nil {
 		rec.Inputs, err = deskkit.OutcomeInputs(e.Commit, deskkit.OutcomeReceiptInput{
 			BriefPath: br.BriefPath, LandedBrief: brief, ToolVersion: deskkit.ReleaseTagOrDev(), Repo: repo}, src)
 	}
-	if err != nil {
+	if err != nil && e.Basis == fact.Recorded {
 		set("could-not-check", "what the last run looked at could not be read: "+oneLine(err))
+		return
+	}
+	if err != nil {
+		// The page had another form then, or the commit is one of another repository. No later
+		// scan can read it either, so the checks and the blocker decide.
+		lost := "what the last run looked at, before the records, can no longer be read"
+		if id := rewordedCheck(e.Run.Checks, br.checks); id != "" {
+			set("fire", "inputs changed: check "+id)
+		} else if _, err := deskkit.ParseBlockerRef(b.Ref, "", ""); err != nil {
+			set("fire", lost)
+		} else {
+			onBlocker("; next: " + rec.NextActor() + "; " + lost + "; wakes when a check is reworded")
+		}
 		return
 	}
 	if e.Basis != fact.Recorded {
@@ -191,14 +214,7 @@ func deriveRunPayload(payload map[string]string, br briefRow, root, repo string,
 		set("hold", fmt.Sprintf("the last run did not pass (%s) and nothing it looked at has changed%s", b.Kind, next))
 		return
 	}
-	switch blocker, why := deskkit.ReadBlocker(b.Ref, repo, issues); blocker {
-	case deskkit.BlockerClosed:
-		set("fire", "blocker closed: "+b.Ref)
-	case deskkit.BlockerCouldNotCheck:
-		set("could-not-check", "blocker "+b.Ref+" could-not-check: "+why+next)
-	default:
-		set("hold", "blocker "+b.Ref+" open ("+b.Kind+")"+next+" or "+b.Ref+" closes")
-	}
+	onBlocker(next)
 }
 
 // stillHeld gives the blockers that keep the whole brief waiting although a source file changed, or

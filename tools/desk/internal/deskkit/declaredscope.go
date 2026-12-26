@@ -93,14 +93,17 @@ func typedDeclaredFiles(front string) ([]string, error) {
 	if err := yaml.Unmarshal([]byte(front), &typed); err != nil {
 		return nil, Refused("refused: the brief's files list does not read: " + err.Error())
 	}
-	for _, f := range typed.Files {
-		_, rel, sibling := briefdoc.SiblingDeclaration(f)
+	for i, f := range typed.Files {
+		// A folder stands with a slash in the list and without one in a declaration.
+		decl := strings.TrimSuffix(f, "/")
+		_, rel, sibling := briefdoc.SiblingDeclaration(decl)
 		if !sibling {
-			rel = f
+			rel = decl
 		}
-		if !canonicalRepoPath(strings.TrimSuffix(rel, "/")) {
+		if !canonicalRepoPath(rel) {
 			return nil, Refused("refused: the brief's files list names " + strconv.Quote(f) + ", which is not a path in a repository")
 		}
+		typed.Files[i] = decl
 	}
 	if len(typed.Files) == 0 {
 		return nil, Refused("refused: the brief's files list is empty")

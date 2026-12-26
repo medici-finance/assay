@@ -12,7 +12,7 @@ func TestTypedFilesList(t *testing.T) {
 		bad         bool
 	}{
 		{name: "block list", front: "files:\n  - a/b.go\n  - ../sibling/c.go\n", want: []string{"a/b.go", "../sibling/c.go"}},
-		{name: "inline list", front: "files: [a/b.go, dir/]\n", want: []string{"a/b.go", "dir/"}},
+		{name: "inline list", front: "files: [a/b.go, dir/, ../sibling/dir/]\n", want: []string{"a/b.go", "dir", "../sibling/dir"}},
 		{name: "empty", front: "files: []\n", bad: true},
 		{name: "leaves the repository", front: "files: [../../etc/x]\n", bad: true},
 		{name: "absolute", front: "files: [/etc/x]\n", bad: true},

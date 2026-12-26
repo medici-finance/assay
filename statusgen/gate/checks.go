@@ -61,6 +61,9 @@ func (g *Gate) Answers(b *tree.Brief) []cards.Answer {
 			why, e = same, nil
 		}
 		a := cards.Answer{ID: c.ID, Code: cards.Passed}
+		if _, p := s.awaited(c); p != nil && len(why) > 0 {
+			e = p // the run that the reason speaks of
+		}
 		if e != nil {
 			a.At, a.Commit = e.At.UTC(), e.Commit
 		}
@@ -101,9 +104,52 @@ func (s *subject) found(c fact.Check) ([]Reason, *fact.Event) {
 		return why, e
 	}
 	if b := s.blocker(c, runs); b != nil {
-		return append([]Reason{{"blocked", "check " + c.ID + " is blocked: " + cmp.Or(b.Ref, b.Kind, "the run does not say by what"), ownerOf(b, why[0].Result), why[0].Result}}, why...), e
+		why = append([]Reason{{"blocked", "check " + c.ID + " is blocked: " + cmp.Or(b.Ref, b.Kind, "the run does not say by what"), ownerOf(b, why[0].Result), why[0].Result}}, why...)
 	}
-	return why, e
+	return s.approvalFirst(c, why), e
+}
+
+// awaited is the newest run that answers the check, if it passed as the check reads now and lacks only
+// the approval of its changed text, and what is missing.
+func (s *subject) awaited(c fact.Check) ([]Reason, *fact.Event) {
+	if c.Class == "human" || c.Waits != "" {
+		return nil, nil
+	}
+	for _, e := range s.runs() {
+		if unexplained(e.Run) {
+			return nil, nil
+		}
+		for _, r := range e.Run.Checks {
+			if r.ID != c.ID || r.Result == fact.Pass && r.Hash != c.Hash() {
+				continue
+			} else if r.Result != fact.Pass {
+				return nil, nil
+			}
+			why := s.fitted(c, "check "+c.ID+": ")
+			if !settled(why) || !slices.Equal(why, s.credit(e, c, r)) {
+				return nil, nil
+			}
+			return why, e
+		}
+	}
+	return nil, nil
+}
+
+// approvalFirst names the approval that awaited asks for in place of what older runs said. The brief
+// stands as it did: where one of those failed, that failure holds until then.
+func (s *subject) approvalFirst(c fact.Check, older []Reason) []Reason {
+	missing, _ := s.awaited(c)
+	if missing == nil || len(older) == 0 {
+		return older
+	}
+	why, stands := slices.Clone(missing), verdict(slices.Clone(older)).Result
+	if stands == fact.Fail && why[0].Result != fact.Fail {
+		why[0].Detail += "; until then the failure of an older run stands"
+	}
+	for i := range why {
+		why[i].Result = stands
+	}
+	return why
 }
 
 // blocker is the newest one that stopped the check, if no pass that counts, or may, came after it. A run

@@ -230,6 +230,37 @@ func TestRunBeforeConversionComparesChecks(t *testing.T) {
 	}
 }
 
+// A run from before the conversion may name a commit of another repository, or a page nobody can
+// read any more. Then its blocker decides, and without one the brief is run again.
+func TestRunBeforeConversionOfALostSource(t *testing.T) {
+	root, _ := recordRoot(t)
+	now := fact.Check{ID: "1", Class: "ci", Run: "true"}
+	blocker := &fact.Blocker{Kind: deskkit.BlockerEnvironment, Ref: "example-org/tracker#7"}
+	for name, c := range map[string]struct {
+		basis   fact.Basis
+		blocker *fact.Blocker
+		state   deskkit.BlockerState
+		hash    string
+		want    string
+	}{
+		"blocker open":     {basis: fact.Imported, blocker: blocker, state: deskkit.BlockerOpen, want: "hold"},
+		"blocker closed":   {basis: fact.Imported, blocker: blocker, state: deskkit.BlockerClosed, want: "fire"},
+		"blocker not read": {basis: fact.Imported, blocker: blocker, state: deskkit.BlockerCouldNotCheck, want: "could-not-check"},
+		"check reworded":   {basis: fact.Imported, blocker: blocker, state: deskkit.BlockerOpen, hash: "0123456789abcdef", want: "fire"},
+		"no blocker":       {basis: fact.Imported, want: "fire"},
+		"a later run":      {basis: fact.Recorded, blocker: blocker, state: deskkit.BlockerClosed, want: "could-not-check"},
+	} {
+		run := fact.Event{Brief: "made/01", Kind: fact.KRun, Basis: c.basis, Commit: strings.Repeat("d", 40), At: time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
+			Run: &fact.Run{Verdict: fact.Fail, Blocker: c.blocker, Checks: []fact.CheckResult{{ID: "1", Hash: c.hash}}}}
+		p := map[string]string{}
+		deriveRunPayload(p, briefRow{BriefPath: "docs/streams/made/brief-01-one.md", run: &run, checks: []fact.Check{now}}, root, "example-org/tracker",
+			deskkit.NewRootRevisionReader(root, deskkit.ReleaseTagOrDev()), fixedBlocker(c.state), time.Date(2026, 1, 4, 0, 0, 0, 0, time.UTC))
+		if p["wake_state"] != c.want {
+			t.Errorf("%s: %v, want %s", name, p, c.want)
+		}
+	}
+}
+
 // A changed source file alone starts no new run while an open, quiet blocker of the right kind
 // holds every check that is left. Whatever fails or cannot be read starts one.
 func TestSourceChangeAndHeldRecord(t *testing.T) {
