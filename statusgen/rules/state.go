@@ -137,7 +137,8 @@ func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Co
 			changes = append(changes, c)
 		}
 	}
-	for _, ref := range b.Issues {
+	named := b.Issues
+	for _, ref := range named {
 		n := cmp.Or(t.Issue(ref), t.Issue("#"+ref)) // a number alone is an issue here
 		for _, c := range t.Git.Commits {
 			if n > 0 && c.Code && fact.HasWord(c.Subject, "#"+strconv.Itoa(n)) {

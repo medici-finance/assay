@@ -305,7 +305,7 @@ type Forge struct {
 	PRs      map[int]*PR
 	Issues   map[int]*Issue
 	Branches List[string]      // open heads, for claims
-	Tips     map[string]string `json:",omitempty"` // by branch, the commit that it points to, where that was read
+	Tips     map[string]string // by branch, the commit that it points to, where that was read
 	Made     List[BranchPR]    // the pull requests made from the branches that hold a brief
 
 	Commits map[string]*Signed // by full hash

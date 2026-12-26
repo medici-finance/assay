@@ -242,12 +242,12 @@ func Build(t *tree.Tree, o Options) *Board {
 	b.decide(landed(t, o.Landed), unproven(o.Unproven))
 	b.queue()
 	b.Drives.Status = driveStatus(b)
+	b.mark(o.Problems)
 	b.Owed = owed(b, o.Landed)
 	b.OnlyYou = asksOf(b, g)
 	b.Reruns = reruns(b)
 	b.Unlanded = cmp.Or(unread(t, "prs"), unread(t, tree.OlderPRs))
 	b.Intake = readIntake(t)
-	b.mark(o.Problems)
 	return b
 }
 

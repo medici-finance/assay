@@ -25,6 +25,7 @@ changes) echo '{"schema":1,"repos":[{"repo":"acme/app","incomplete":true,"change
 change) say '"change":{"number":7,"state":"closed","createdAt":"2030-01-01T08:00:00Z","mergedAt":"2030-01-01T10:00:00Z","mergeCommitSha":"c7"}' ;;
 change-commits) if [ -n "$GONE" ]; then echo '{"schema":1,"items":[],"partial":[{"repo":"acme/app","number":7,"reason":"gone"}]}'; exit; fi
 	say '"changeCommits":{"complete":'"${WHOLE:-true}"',"commits":[{"sha":"b","authoredAt":"2030-01-01T07:00:00Z","verified":true},{"sha":"a","authoredAt":"2030-01-01T06:00:00Z","verified":true}]}' ;;
+issue-list) echo '{"schema":1,"repos":[{"repo":"acme/app","incomplete":false,"issues":[]}]}' ;;
 *) echo "deskread: refused: $1" >&2; exit 5 ;;
 esac
 `

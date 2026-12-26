@@ -77,7 +77,8 @@ func unproven(skips []gate.Skip) map[fact.ID]string {
 
 func short(sha string) string { return sha[:min(len(sha), 9)] }
 
-// owed leaves out a brief that the next run moves on: nobody has to do anything for it.
+// owed leaves out a brief that the next run moves on: nobody has to do anything for it. A problem
+// stops that run.
 func owed(b *Board, found []fact.Event) []Owed {
 	var out []Owed
 	moves := map[fact.ID]bool{}
@@ -97,7 +98,7 @@ func owed(b *Board, found []fact.Event) []Owed {
 	}
 	for _, d := range b.Decisions {
 		r := d.has(Delivered)
-		if r == nil || moves[d.ID] {
+		if r == nil || moves[d.ID] && !d.problem {
 			continue
 		}
 		br := d.brief
