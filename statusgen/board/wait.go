@@ -364,6 +364,7 @@ type judge interface {
 	Handed(*tree.Brief) (got fact.Result, owner, detail string)
 	Ruled(fact.ID) gate.Verdict
 	Untaken(*tree.Brief) string
+	ApprovedSince(*tree.Brief, *fact.Event) bool
 }
 
 func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, string, Act) {
@@ -377,7 +378,7 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 		}
 	}
 	w.verdict, w.blocker, w.runs = verdict(seen)
-	w.task = taskOf(t, w)
+	w.task = taskOf(g, t, b, w)
 	for _, c := range b.Checks {
 		switch r := seen.State.Result[c.ID].Result; {
 		case c.Waits != "":

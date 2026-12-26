@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -94,6 +95,39 @@ func (t *Tree) Issue(ref string) int {
 		return 0
 	}
 	return r.Issue
+}
+
+// Elsewhere is the other repository, in lower case, and the number in it that ref names, or "" and 0.
+// One that this tree does not name in public is none.
+func (t *Tree) Elsewhere(ref string) (repo string, n int) {
+	r, ok := ParseRef(ref)
+	if !ok || r.Issue == 0 || t.Issue(ref) > 0 {
+		return "", 0
+	}
+	repo = r.Repo
+	if a, known := t.Reg.Aliases[repo]; known {
+		if repo = a.Repo; a.Unpublished {
+			return "", 0
+		}
+	}
+	if !repoRe.MatchString(repo) {
+		return "", 0
+	}
+	return strings.ToLower(repo), r.Issue
+}
+
+var repoRe = regexp.MustCompile(`^\w[\w.-]*/\w[\w.-]*$`)
+
+// Where is what the forge said about the repository of the issue that ref names, or nil, and its number there.
+func (t *Tree) Where(ref string) (*Forge, int) {
+	if t.Forge == nil {
+		return nil, 0
+	}
+	if n := t.Issue(ref); n > 0 {
+		return t.Forge, n
+	}
+	repo, n := t.Elsewhere(ref)
+	return t.Forge.Elsewhere[repo], n
 }
 
 // own: a word for a repository means this one, by its name or by an alias.

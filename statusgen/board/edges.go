@@ -78,7 +78,7 @@ func edgeState(g judge, t *tree.Tree, s string) (fact.Result, string) {
 	case r.Milestone != "":
 		return milestoneState(t, s)
 	case r.Issue > 0:
-		return issueState(t, t.Issue(s))
+		return issueState(t, s)
 	}
 	b, why := target(t, r)
 	if b == nil {
@@ -95,14 +95,15 @@ func edgeState(g judge, t *tree.Tree, s string) (fact.Result, string) {
 
 // issueState: only an issue closed as completed is settled. A forge that knows no reasons says
 // none, and there a close is all there is.
-func issueState(t *tree.Tree, n int) (fact.Result, string) {
-	if t.Forge == nil || t.Forge.Issues[n] == nil {
+func issueState(t *tree.Tree, ref string) (fact.Result, string) {
+	f, n := t.Where(ref)
+	if f == nil || f.Issues[n] == nil {
 		return fact.Unknown, "the issue was not read"
 	}
-	if t.Forge.Issues[n].State != "closed" {
+	if f.Issues[n].State != "closed" {
 		return fact.Fail, "the issue is open"
 	}
-	states, read := t.Forge.Issues[n].States.All()
+	states, read := f.Issues[n].States.All()
 	if !read || len(states) == 0 || !states[len(states)-1].Closed {
 		return fact.Unknown, "how the issue was closed was not read"
 	}

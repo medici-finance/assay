@@ -180,7 +180,8 @@ type subject struct {
 	unsettledRead bool
 	uncompared    []Reason // why there may be more of them
 	unapproved    []Reason
-	agentsRead    bool // another agent's word on its checks is enough
+	agentsRead    bool      // another agent's word on its checks is enough
+	seconded      time.Time // when the approval came that second found
 }
 
 // requirement is one row of what a state needs. It binds every state from From on.

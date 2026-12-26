@@ -821,6 +821,7 @@ type says struct {
 	open, back []tree.Hold
 	untaken    string
 	enough     bool
+	approved   bool
 }
 
 func (s says) YesFinishes(*tree.Brief) bool                   { return s.yes }
@@ -832,6 +833,8 @@ func (s says) Handed(*tree.Brief) (fact.Result, string, string) {
 }
 func (s says) Ruled(fact.ID) gate.Verdict { return gate.Verdict{} }
 func (s says) Untaken(*tree.Brief) string { return s.untaken }
+
+func (s says) ApprovedSince(*tree.Brief, *fact.Event) bool { return s.approved }
 
 func (s says) Decide(fact.ID, fact.Status) gate.Verdict {
 	if s.enough {
@@ -938,6 +941,41 @@ func TestOnlyYou(t *testing.T) {
 	x.Forge.Issues[5].State = "closed"
 	if b = Build(x, Options{}); b.OnlyYou[0].ID == "a/05" {
 		t.Error("an act that was done is still asked for")
+	}
+}
+
+// One issue may ask for approvals of many briefs. Whether this one's are on record comes first, and
+// what became of the issue after that, in whichever repository it is.
+func TestAnActAskedForInAnotherRepository(t *testing.T) {
+	br := brief("a/01", fact.Implemented, 1, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Held, &fact.Blocker{Kind: "human-action", Ref: "acme/lib#7 - approve the checks"}))
+	br.State = fact.Reduce(br.Checks, br.Events)
+	person := []string{tree.AsksAPerson}
+	closed := tree.Read(tree.StateEvent{Closed: true, Reason: "completed"})
+	for name, c := range map[string]struct {
+		issue    *tree.Issue
+		approved bool
+		want     string
+		edge     fact.Result
+	}{
+		"open, and approved on record":     {&tree.Issue{State: "open", Labels: person}, true, "desk-actionable verify-desk run-after-act", fact.Fail},
+		"open, and nothing on record":      {&tree.Issue{State: "open", Labels: person}, false, "only a person driver human-action", fact.Fail},
+		"open, and nobody asks a person":   {&tree.Issue{State: "open"}, false, "desk-actionable verify-desk do-or-ask", fact.Fail},
+		"closed":                           {&tree.Issue{State: "closed", States: closed}, false, "desk-actionable verify-desk run-after-act", fact.Pass},
+		"not read":                         {nil, false, "environment-blocked operator read-human-action", fact.Unknown},
+		"not read, and approved on record": {nil, true, "desk-actionable verify-desk run-after-act", fact.Unknown},
+	} {
+		x := world(stream("a", "P1", br))
+		x.Forge.Issues = map[int]*tree.Issue{7: {State: "closed"}} // the same number here says nothing
+		if c.issue != nil {
+			x.Forge.Elsewhere = map[string]*tree.Forge{"acme/lib": {Issues: map[int]*tree.Issue{7: c.issue}}}
+		}
+		bucket, owner, act := bucketOf(says{approved: c.approved}, x, br, nil)
+		if got := fmt.Sprintf("%s %s %s", bucket, owner, act.Kind); got != c.want || act.Ref != "acme/lib#7" || act.Then != "run checks 1 again" {
+			t.Errorf("%s: %s (%s), want %s", name, got, act, c.want)
+		}
+		if got, why := edgeState(says{}, x, "acme/lib#7"); got != c.edge {
+			t.Errorf("%s: a brief that waits for it: %s %s", name, got, why)
+		}
 	}
 }
 

@@ -1335,6 +1335,7 @@ func (s *subject) second(scope, bound string, changers []fact.Actor, by []*tree.
 	})
 	switch {
 	case p != nil:
+		s.seconded = p.at
 		return nil
 	case len(why) > 0:
 		return why

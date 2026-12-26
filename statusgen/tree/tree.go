@@ -306,6 +306,10 @@ type Forge struct {
 	Missing         map[string]string // area → why it could not be read
 	Down            []string          `json:",omitempty"` // the kinds of read that gave no answer at all
 	Used            string            `json:"-"`          // what the reads cost
+
+	// Elsewhere is what was read of other repositories, by owner/name in lower case: only the state and
+	// the labels of the issues that hold work back here. The token of a job reads none of it.
+	Elsewhere map[string]*Forge `json:",omitempty"`
 }
 
 type PR struct {

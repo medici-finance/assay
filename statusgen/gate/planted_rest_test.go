@@ -440,12 +440,17 @@ func TestAnOldApprovalSettlesItsCheck(t *testing.T) {
 			return []fact.Check{was}, []fact.Check{was}, nil
 		})
 		w.Git.Landing = map[*tree.Commit]*tree.Commit{amend: amend}
+		early := *w.stop(b, fact.Imported, "1")
 		w.say(b, ada, "Approve acceptance-transition v2\nrepo="+repo+"\nbrief="+b.Path+"\nlink=1\namendment="+amend.Hash+"\nrows="+rows)
 		w.Forge.Issues[7].Body = "<!-- acceptance-transition: " + b.Path + " -->"
 		c := first(w.Forge.Issues[7].Comments)
 		w.add(b, fact.Event{Kind: fact.KCheckChange, Basis: fact.Imported, Commit: amend.Hash, Change: &fact.CheckChange{Check: "1"}}, writer)
 		w.add(b, fact.Event{Kind: fact.KApproval, Basis: fact.Imported, Commit: amend.Hash,
 			Approval: &fact.Approval{Repo: repo, Issue: 7, Comment: c.ID, Scope: scopeCheckChange}}, writer)
+		late := *w.stop(b, fact.Imported, "1")
+		if g := New(w.Tree); g.ApprovedSince(b, &early) != (want == 0) || g.ApprovedSince(b, &late) {
+			t.Errorf("rows %q: whether a run stopped before the approval is told wrongly", rows)
+		}
 		if got, why := New(w.Tree).Unsettled(b); len(got) != want || len(why) != 0 {
 			t.Errorf("rows %q: %+v %v", rows, got, why)
 		}

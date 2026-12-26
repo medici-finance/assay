@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"reflect"
@@ -32,23 +33,24 @@ const Schema = 1
 
 // Need says what the caller will ask about.
 type Need struct {
-	Repo     string   // owner/name
-	File     string   // read this snapshot instead of the forge
-	Issues   []int    // read these with their comments
-	PRs      []int    // read these with their comments, reviews and body history
-	Merges   []int    // the same without the comments: nobody is asked there
-	Told     []int    // read the comments of these pull requests: who ran the checks may say so there
-	ToldBy   []string // the same for those that hold these commits, whose number nothing here gives
-	Commits  []string // read who the forge says made these
-	OpenAll  bool     // list every open issue
-	Merged   bool     // list merged pull requests
-	Labelled bool     // list the issues that report a bug and those that ask a person, closed ones too
-	OpenPRs  bool     // list open pull requests
-	Files    bool     // with OpenPRs, the files of each
-	History  bool     // read the edits and the label log of Issues too
-	Edits    []int    // read these like Issues, and whether their text was edited
-	Labels   []int    // read these with their label log, and without their comments
-	Ended    []int    // read whether these are closed, by whom and as what, and their labels
+	Repo     string           // owner/name
+	File     string           // read this snapshot instead of the forge
+	Issues   []int            // read these with their comments
+	PRs      []int            // read these with their comments, reviews and body history
+	Merges   []int            // the same without the comments: nobody is asked there
+	Told     []int            // read the comments of these pull requests: who ran the checks may say so there
+	ToldBy   []string         // the same for those that hold these commits, whose number nothing here gives
+	Commits  []string         // read who the forge says made these
+	OpenAll  bool             // list every open issue
+	Merged   bool             // list merged pull requests
+	Labelled bool             // list the issues that report a bug and those that ask a person, closed ones too
+	OpenPRs  bool             // list open pull requests
+	Files    bool             // with OpenPRs, the files of each
+	History  bool             // read the edits and the label log of Issues too
+	Edits    []int            // read these like Issues, and whether their text was edited
+	Labels   []int            // read these with their label log, and without their comments
+	Ended    []int            // read whether these are closed, by whom and as what, and their labels
+	Others   map[string][]int // the same for issues of other repositories; a job has no token for them
 	Branches bool
 	Names    func(ref string) bool       // with Merged, read those that name one of these briefs like Merges
 	Hears    func(ref string) bool       // the same, like Told
@@ -164,27 +166,43 @@ func ReadFile(path, repo string) (*tree.Forge, error) {
 	case s.Forge == nil:
 		return nil, errors.New("the forge snapshot is empty")
 	}
-	base := empty(s.Forge.At)
-	if s.Forge.PRs == nil {
-		s.Forge.PRs = base.PRs
+	if err := sound(s.Forge); err != nil {
+		return nil, err
 	}
-	if s.Forge.Issues == nil {
-		s.Forge.Issues = base.Issues
-	}
-	if s.Forge.Missing == nil {
-		s.Forge.Missing = base.Missing
-	}
-	for n, p := range s.Forge.PRs {
-		if p == nil || p.Number != n {
-			return nil, fmt.Errorf("the forge snapshot files a pull request under the wrong number %d", n)
-		}
-	}
-	for n, i := range s.Forge.Issues {
-		if i == nil || i.Number != n {
-			return nil, fmt.Errorf("the forge snapshot files an issue under the wrong number %d", n)
+	for _, repo := range slices.Sorted(maps.Keys(s.Forge.Elsewhere)) {
+		o := s.Forge.Elsewhere[repo]
+		if o == nil || repo != strings.ToLower(repo) || len(o.Elsewhere) > 0 {
+			return nil, fmt.Errorf("the forge snapshot does not say what it read of %q", repo)
+		} else if err := sound(o); err != nil {
+			return nil, err
 		}
 	}
 	return s.Forge, nil
+}
+
+// sound fills in what was left out and refuses an item under a wrong number.
+func sound(f *tree.Forge) error {
+	base := empty(f.At)
+	if f.PRs == nil {
+		f.PRs = base.PRs
+	}
+	if f.Issues == nil {
+		f.Issues = base.Issues
+	}
+	if f.Missing == nil {
+		f.Missing = base.Missing
+	}
+	for n, p := range f.PRs {
+		if p == nil || p.Number != n {
+			return fmt.Errorf("the forge snapshot files a pull request under the wrong number %d", n)
+		}
+	}
+	for n, i := range f.Issues {
+		if i == nil || i.Number != n {
+			return fmt.Errorf("the forge snapshot files an issue under the wrong number %d", n)
+		}
+	}
+	return nil
 }
 
 // Encode is the file form of a snapshot.
@@ -326,6 +344,7 @@ func (r *reader) all(ctx context.Context) {
 	r.items(ctx, "change-trust", "--change", all, r.bodyHistory)
 	r.commits(ctx)
 	r.toldBy(ctx)
+	r.elsewhere(ctx)
 	if r.Branches {
 		raw, err := r.Run(ctx, "deskgit", "heads", "--repo", r.Repo)
 		var heads []string
@@ -340,6 +359,27 @@ func (r *reader) all(ctx context.Context) {
 		for _, h := range heads {
 			r.f.Branches.Add(strings.TrimPrefix(h, "refs/heads/"))
 		}
+	}
+}
+
+// elsewhere reads the state and the labels, and keeps no text: the board that shows them may be public
+// where the other repository is not. What fails there says nothing about the reads of this repository.
+func (r *reader) elsewhere(ctx context.Context) {
+	if r.Workflow {
+		return
+	}
+	for _, repo := range slices.Sorted(maps.Keys(r.Others)) {
+		o := &reader{Need: Need{Repo: repo, Ended: r.Others[repo], Run: r.Run}, f: empty(r.f.At)}
+		o.items(ctx, "issue", "--issue", o.Ended, o.issue)
+		closed := slices.DeleteFunc(slices.Clone(o.Ended), func(n int) bool { return o.f.Issues[n] == nil || !strings.EqualFold(o.f.Issues[n].State, "closed") })
+		o.items(ctx, "issue-states", "--issue", closed, o.states)
+		for _, i := range o.f.Issues {
+			i.Title, i.Body, i.Author = "", "", fact.Actor{}
+		}
+		if r.f.Elsewhere == nil {
+			r.f.Elsewhere = map[string]*tree.Forge{}
+		}
+		r.f.Elsewhere[repo] = o.f
 	}
 }
 
@@ -861,6 +901,18 @@ func Briefs(body string) []fact.ID {
 	return out
 }
 
+// other asks for the issue that ref names if it is one of another repository.
+func (n *Need) other(t *tree.Tree, ref string) {
+	repo, i := t.Elsewhere(ref)
+	if i == 0 || slices.Contains(n.Others[repo], i) {
+		return
+	}
+	if n.Others == nil {
+		n.Others = map[string][]int{}
+	}
+	n.Others[repo] = append(n.Others[repo], i)
+}
+
 // NeedOf is what the gate will ask about the briefs that can still move, or about some of them.
 // The issues that hold work back are read for all: they are few, and the board shows them. Finished
 // briefs are asked about only when they are named.
@@ -975,6 +1027,7 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 				if i := t.Issue(e.Ref); i > 0 {
 					n.Issues, n.Ended = append(n.Issues, i), append(n.Ended, i)
 				}
+				n.other(t, e.Ref)
 			}
 			for _, e := range b.Events { // the board says whose turn it is, also where no verdict hinges on it
 				if e.Run != nil && e.Run.Blocker != nil && strings.EqualFold(e.Run.Blocker.Kind, "human-action") && (st == fact.Implemented || st == fact.Verified) {
@@ -982,6 +1035,7 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 					if i := t.Issue(at); i > 0 {
 						n.Issues = append(n.Issues, i)
 					}
+					n.other(t, at)
 				}
 			}
 			if about != nil && !about(b) {

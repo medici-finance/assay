@@ -29,18 +29,23 @@ const (
 	noTask       task = iota
 	taskOpen          // the issue is open and marked as a person's
 	taskUnmarked      // open, but nobody says that it needs a person
-	taskDone          // closed
+	taskDone          // closed, or approved on record
 	taskUnread
 )
 
-func taskOf(t *tree.Tree, w *waiting) task {
+func taskOf(g judge, t *tree.Tree, b *tree.Brief, w *waiting) task {
 	if !w.blockedBy("human-action") || !issueRef(w.ref()) {
 		return noTask
 	}
-	if t.Forge == nil {
+	// One issue may ask for approvals of many briefs, and stays open until the last of them is there.
+	if g.ApprovedSince(b, w.runs[len(w.runs)-1]) {
+		return taskDone
+	}
+	f, n := t.Where(w.ref())
+	if f == nil {
 		return taskUnread
 	}
-	switch i := t.Forge.Issues[t.Issue(w.ref())]; {
+	switch i := f.Issues[n]; {
 	case i == nil:
 		return taskUnread
 	case strings.EqualFold(i.State, "closed"):
@@ -115,10 +120,11 @@ func issueOf(b *tree.Brief) string {
 }
 
 func (b *Board) issue(ref string) *tree.Issue {
-	if b.t.Forge == nil {
+	f, n := b.t.Where(ref)
+	if f == nil {
 		return nil
 	}
-	return b.t.Forge.Issues[b.t.Issue(ref)]
+	return f.Issues[n]
 }
 
 // onlyPerson: everything that is still missing is a person's to give.

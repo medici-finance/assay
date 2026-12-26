@@ -391,19 +391,58 @@ func TestSnapshotFile(t *testing.T) {
 	}
 }
 
+// Of another repository only what an issue came to is kept, and no word of it. A job doesn't ask.
+func TestIssuesElsewhere(t *testing.T) {
+	var asked []string
+	a := map[string]string{
+		"issue": `{"schema":1,"items":[{"repo":"acme/sib","number":3,"issue":{"state":"closed","title":"Secret","body":"words","labels":["bug"],"author":{"login":"ada","id":1}}},
+			{"repo":"acme/sib","number":4,"issue":{"state":"open"}}],"partial":[{"repo":"acme/sib","number":5,"reason":"gone"}]}`,
+		"issue-states": `{"schema":1,"items":[{"repo":"acme/sib","number":3,"issueStates":{"complete":true,"events":[{"kind":"closed","createdAt":"2026-11-02T00:00:00Z","reason":"completed"}]}}]}`,
+	}
+	n := Need{Repo: "acme/app", Others: map[string][]int{"acme/sib": {3, 4, 5}, "acme/off": {1}}, Run: fake(&asked, a)}
+	f := Load(context.Background(), n)
+	if len(f.Issues) != 0 || len(f.Down) != 0 || f.Elsewhere["acme/off"].Missing["issue issue 1"] == "" || f.Elsewhere["acme/sib"].Missing["issue issue 5"] != "gone" {
+		t.Errorf("here %v, down %q, elsewhere %+v", f.Issues, f.Down, f.Elsewhere)
+	}
+	i := f.Elsewhere["acme/sib"].Issues[3]
+	if st, read := i.States.All(); !read || len(st) != 1 || i.State != "closed" || !slices.Equal(i.Labels, []string{"bug"}) || i.Title+i.Body+i.Author.Login != "" {
+		t.Errorf("got %+v", i)
+	}
+	if want := "deskread issue-states --issue acme/sib#3"; !slices.Contains(asked, want) {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+	raw, err := Encode("acme/app", f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "forge.json")
+	for name, c := range map[string]struct{ old, new string }{"whole": {}, "misfiled": {`"Number": 4`, `"Number": 40`}, "misnamed": {`"acme/sib"`, `"Acme/Sib"`}} {
+		if err := os.WriteFile(p, []byte(strings.Replace(string(raw), c.old, c.new, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadFile(p, "acme/app"); (err == nil) != (name == "whole") || err == nil && !reflect.DeepEqual(got.Elsewhere, f.Elsewhere) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	asked, n.Workflow = nil, true
+	if f := Load(context.Background(), n); len(asked) != 0 || f.Elsewhere != nil {
+		t.Errorf("a job asked %q", asked)
+	}
+}
+
 func TestNeedOf(t *testing.T) {
-	b := &tree.Brief{ID: "x/1", DecisionIssue: 7, Gates: []fact.Edge{{Ref: "#5"}, {Ref: "me#6"}, {Ref: "sib#3"}, {Ref: "x/2"}}, Events: []fact.Event{
+	b := &tree.Brief{ID: "x/1", DecisionIssue: 7, Gates: []fact.Edge{{Ref: "#5"}, {Ref: "me#6"}, {Ref: "sib#3"}, {Ref: "Acme/Sib#3"}, {Ref: "dark#4"}, {Ref: "x/2"}}, Events: []fact.Event{
 		{Kind: fact.KDelivery, Delivery: &fact.Delivery{PR: 9}},
 		{Kind: fact.KDelivery, Src: "came-with-its-change.json", Delivery: &fact.Delivery{}},
 		{Kind: fact.KApproval, Approval: &fact.Approval{Repo: "acme/app", Issue: 8}},
 		{Kind: fact.KApproval, Approval: &fact.Approval{Repo: "evil/app", Issue: 99}}}}
 	done := &tree.Brief{ID: "x/2", DecisionIssue: 70, State: fact.State{Status: fact.Done}}
 	c, merge := &tree.Commit{}, &tree.Commit{PR: 12}
-	reg := tree.Registers{Aliases: map[string]tree.Alias{"me": {Repo: "acme/app"}, "sib": {Repo: "acme/sib"}}}
+	reg := tree.Registers{Aliases: map[string]tree.Alias{"me": {Repo: "acme/app"}, "sib": {Repo: "acme/sib"}, "dark": {Repo: "acme/dark", Unpublished: true}}}
 	tr := &tree.Tree{Repo: "acme/app", Reg: reg, Streams: []*tree.Stream{{Briefs: []*tree.Brief{b, done}}},
 		Git: &tree.Git{Records: map[tree.Written]*tree.Commit{{Path: "came-with-its-change.json"}: c}, Landing: map[*tree.Commit]*tree.Commit{c: merge}, Delivered: map[fact.ID][]*tree.Commit{"x/1": {{PR: 11}, {Hash: "on main"}}}}}
 	n := NeedOf(tr, nil)
-	if !reflect.DeepEqual(n.Issues, []int{5, 6, 7, 8}) || !reflect.DeepEqual(n.Ended, []int{5, 6}) || !reflect.DeepEqual(n.PRs, []int{8}) || !reflect.DeepEqual(n.Merges, []int{9, 12, 11}) || !reflect.DeepEqual(n.Commits, []string{"on main"}) {
+	if !reflect.DeepEqual(n.Issues, []int{5, 6, 7, 8}) || !reflect.DeepEqual(n.Ended, []int{5, 6}) || !reflect.DeepEqual(n.PRs, []int{8}) || !reflect.DeepEqual(n.Merges, []int{9, 12, 11}) || !reflect.DeepEqual(n.Commits, []string{"on main"}) || !reflect.DeepEqual(n.Others, map[string][]int{"acme/sib": {3}}) {
 		t.Errorf("need %+v", n)
 	}
 }
@@ -420,8 +459,8 @@ func TestNeedOfAPersonsAct(t *testing.T) {
 		at(fact.Implemented, run("human-action", "acme/app#5 - only he can")), at(fact.Verified, run("human-action", "#6")),
 		at(fact.Implemented, run("human-action", "acme/sib#7")), at(fact.Implemented, run("environment", "#8")), at(fact.Todo, run("human-action", "#9")),
 	}}}}
-	if n := NeedOf(tr, func(*tree.Brief) bool { return false }); !reflect.DeepEqual(n.Issues, []int{5, 6}) {
-		t.Errorf("issues %v", n.Issues)
+	if n := NeedOf(tr, func(*tree.Brief) bool { return false }); !reflect.DeepEqual(n.Issues, []int{5, 6}) || !reflect.DeepEqual(n.Others, map[string][]int{"acme/sib": {7}}) {
+		t.Errorf("issues %v, others %v", n.Issues, n.Others)
 	}
 }
 
