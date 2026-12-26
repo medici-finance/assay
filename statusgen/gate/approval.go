@@ -69,6 +69,7 @@ type decision struct {
 	verdict               fact.Result
 	subject, scope, bound string
 	option                bool   // of a question; see picked
+	mixed                 bool   // a no beside a yes that may be a condition of it; see yesAndNo
 	reason                string // of a yes that has to give one
 }
 
@@ -117,14 +118,19 @@ func leavesHidden(line string) bool {
 // that holds anything else is unknown: it is neither. So is a chosen option, as no program knows
 // what it means.
 func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold) (out []decision) {
-	plain, late := g.alone(c, hs), g.sinceCutover(c)
+	plain, late, both := g.alone(c, hs), g.sinceCutover(c), yesAndNo(c.Body, named)
 	for _, line := range unquoted(c.Body) {
 		ds := g.approval(line)
 		if name, _, ok := picked(line); ok && named(name) {
 			out = append(out, decision{verdict: fact.Unknown, subject: name, scope: scopeDesign, option: true})
 			continue
 		} else if words, no := refusal(line, late, late, named); no && (len(ds) == 0 || ds[0].verdict != fact.Pass) {
-			out = append(out, g.noTo(words, named)...)
+			for _, d := range g.noTo(words, named) {
+				if d.mixed = both; both {
+					d.verdict = fact.Held
+				}
+				out = append(out, d)
+			}
 			continue
 		}
 		if len(ds) == 0 || !named(ds[0].subject) {
@@ -255,7 +261,7 @@ func isDigest(s string) bool {
 
 // covers: the line speaks of this scope. A no that names none speaks of all of them.
 func (d decision) covers(scope string) bool {
-	return d.scope == scope || d.scope == "" && (d.verdict == fact.Fail || scope == scopeDesign || scope == scopeDelivery)
+	return d.scope == scope || d.scope == "" && (d.verdict == fact.Fail || d.mixed || scope == scopeDesign || scope == scopeDelivery)
 }
 
 // decides are the decisions of a comment about this brief.
@@ -542,7 +548,10 @@ func (s *subject) reads(c *tree.Comment, r ref, scope string, apps bool, want fu
 }
 
 func declined(d decision) []Reason {
-	return []Reason{{"approval-refused", "the comment declines, holds or attaches a condition", "human", d.verdict}}
+	if d.mixed || d.verdict == fact.Held {
+		return held("approval-mixed", "human", "the comment opens with an approval and says more, which is or may be a condition or a no; a person has to say what holds, in a new comment")
+	}
+	return fail("approval-refused", "human", "the comment declines or holds")
 }
 
 // sameRevision: a ruling is about one revision of the brief. Since the cutover one on the design says

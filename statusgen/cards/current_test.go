@@ -367,7 +367,7 @@ func TestCurrent(t *testing.T) {
 func TestNoNewCardAfterANo(t *testing.T) {
 	f := signable(t, nil)
 	card := one(t, f.load())
-	for code, want := range map[string]int{Refused: 0, "check-stale": 1} {
+	for code, want := range map[string]int{Refused: 0, Mixed: 0, "check-stale": 1} {
 		said := trusting{func(a []Answer) []Answer { a[0].Code = code; return a }}
 		if got := Plan(f.load(), Acceptance, card.Body, said); len(got) != want {
 			t.Errorf("%s: %d new cards, want %d", code, len(got), want)

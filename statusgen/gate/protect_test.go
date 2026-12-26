@@ -255,7 +255,7 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 		"a refusal that contains the word": {"no-decision", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, ada, "I do not approve x/1 delivery"), scopeDelivery)
 		}},
-		"a condition": {"approval-refused", func(w *world, b *tree.Brief) {
+		"a condition": {"approval-mixed", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, ada, "approve x/1 delivery once the tests pass"), scopeDelivery)
 		}},
 		"a rejection called a pass": {"approval-refused", func(w *world, b *tree.Brief) {

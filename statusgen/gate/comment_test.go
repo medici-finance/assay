@@ -210,8 +210,8 @@ func TestANoIsHeardInAnyWords(t *testing.T) {
 	for no, hold := range map[string]bool{
 		"I reject x/1": true, "Please hold x/1": true, "Do not start x/1": true, "Stop x/1": true, "not approved: x/1": true,
 		"@desk hold x/1": true, "I take my approval of x/1 back": true, "x/1 isn't ready": true, "Don’t merge x/1": true, "x/1: not yet": true, "x/1: no": true,
-		"I approve x/1, but wait for the log": true, "approve x/1 delivery, do not wait": true,
-		"I say no to x/1": true, "Hi, no to x/1": true, "I refuse x/1": true, "Pause x/1": true, "cancel x/1": true, "abort x/1": true, "I disapprove x/1": true, "rejecting x/1": true, "Holding x/1": true, "x/1 is on-hold": true,
+		"I approve x/1, but wait for the log": true,
+		"I say no to x/1":                     true, "Hi, no to x/1": true, "I refuse x/1": true, "Pause x/1": true, "cancel x/1": true, "abort x/1": true, "I disapprove x/1": true, "rejecting x/1": true, "Holding x/1": true, "x/1 is on-hold": true,
 		"no": true, "Reject.": true, "Not yet.": true, "- hold": true, "No, the other way": true, "reject x/2": false, "Please hold x/2": false,
 		"I cannot say": false, "What does x/1 cost?": false, "x/1 withholds nothing": false, "> stop x/1": false,
 	} {
@@ -265,6 +265,79 @@ func TestANoIsHeardInAnyWords(t *testing.T) {
 			if v := Decide(w.Tree, b.ID, fact.Verified); (v.Result == fact.Pass) != want {
 				t.Errorf("%q, then %q: %s (%s)", no, lift, v.Result, codes(v.Reasons))
 			}
+		}
+	}
+}
+
+// A comment that opens with an approval, and in which a no may be a condition or a limit of it, is no
+// refusal and no approval: it holds the brief until a person says what is meant. A no to the brief stays one.
+func TestAYesWithANoBesideItIsForAPersonToRead(t *testing.T) {
+	const wide = "Approve the following extension to DR-a D7 for x/1 and x/2: a skipped run is recorded, with no acceptance credit, and never counts as a failed assertion."
+	ours := func(n string) bool { return strings.EqualFold(n, "x/1") || strings.EqualFold(n, "DR-a") }
+	for body, both := range map[string]bool{
+		wide: true, "approve x/1 delivery, do not wait": true, "Approve x/1. No key leaves the shed.": true, "Approved.\n- No acceptance credit\n- never on a Monday": true,
+		"Ratified: option 1. A missing key refuses, never borrows.": true, "I approve x/1.\nThis does not open x/2.": true, "**Approved**: x/1, not the rest": true,
+		"approve x/1, but do not build part B": true, "Approve x/1.\nNot in this change: the menu.": true, "Approve the DR-b extension.\nIt never deletes.": true,
+		"Approve x/1. Hold times stay as they are.": true, "> no\n\nApprove x/1, never on a Monday": true, "Accepted for x/1. It cannot widen the roster.": true,
+
+		"OK for x/1, but never on a Monday": true, "LGTM x/1. No key leaves the shed.": true, "Agreed: x/1, never on a Monday": true, "Go ahead with x/1, but no menu": true,
+		"Yes to x/1, never on a Monday": true, "Okay for the design of x/1, not for part B": true, "x/1: approved, never on a Monday": true, "OK for x/1 delivery but never on a Monday": true, "LGTM x/1 only, not part B": true, "x/1: ok, but not part B": true,
+
+		"Ok, x/1, not part B": false, "LGTM, but not the menu": false, "OK for x/2, not x/1": false, "Go ahead with x/2, not x/1": false, "Go ahead and drop x/1": false, "Go on with x/1, not x/2": false,
+		"OK for x/1? Not yet": false, "Agreed that x/1 is not ready": false, "Agreed x/1 is not ready": false, "Agreed: x/1 still isn't ready": false, "Agreed: x/1 has not passed": false, "OK x/1 stays on hold": false, "OK for x/1 to wait, not to start": false, "OK for x/1. Hold it.": false, "Ok, hold x/1": false, "Agreed: x/1 never on a Monday": false,
+		"x/1: ok, not yet": false, "x/1: ok it is not ready": false, "x/1: agreed, no": false, "To x/2, not x/1": false, "approve x/1.\nreject x/1 design": false,
+		"I approve x/1, but wait for the log": false, "approve x/1. Hold it until Monday.": false, "Approve x/1.\nHold.": false, "Approve x/1.\nNot yet.": false,
+		"approve x/1 design, but do not build it yet": false, "Approve x/1.\nDo not start x/1 before Monday.": false, "Approve x/1. On second thought, no.": false,
+		"approve x/1 design; no to x/1": false, "Approve x/1.\nReject x/1.": false, "Approve DR-b, reject x/1": false, "approve x/2.\nx/1 is not ready": false,
+		"Approve DR-b, x/1 is not ready": false, "Approve x/1? Not ready.": false, "Approved? No.": false, "Approve neither": false, "approve x/1.\nx/1: no": false,
+		"approve x/1 design, and drop it": false, "Agreed, x/1 is not ready": false, "Ok. x/1 isn't ready": false, "x/1 is not approved": false, "No.": false, "": false, "I": false,
+		"I would approve x/1, but it is not ready": false, "x/1: 1a, never on a Monday": false, "approve x/1.\nStop all of them": false, "approve x/1.\nDon't merge this": false, "Approve x/1.\nDo not merge.": false, "Approve x/1. Please don't start yet.": false,
+	} {
+		if got := yesAndNo(body, ours); got != both {
+			t.Errorf("%q: %v", body, got)
+		}
+	}
+	for body, code := range map[string]string{
+		wide: "approval-mixed", "Approve x/1.\n- never on a Monday": "approval-mixed", "Approve x/1, never on a Monday": "approval-mixed", "approve x/1 delivery, do not wait": "approval-mixed",
+		"OK for x/1, but never on a Monday": "approval-mixed", "LGTM x/1, but not part B": "approval-mixed", "Agreed: x/1, never on a Monday": "approval-mixed", "x/1: approved, not part B of x/1": "approval-mixed",
+		"Agreed, x/1 is not ready": "approval-refused", "Ok. x/1 isn't ready": "approval-refused", "OK for x/2, not x/1": "approval-refused", "OK for x/1. Hold x/1.": "approval-refused",
+		"Approve x/1, never on a Monday.\nHold it.": "approval-refused", "Approve x/2.\nx/1 is not ready": "approval-refused",
+	} {
+		w, b := ready()
+		w.Now = t0.AddDate(0, 3, 0)
+		w.say(b, ada, body).At = t0.AddDate(0, 0, 40)
+		refused(t, w, b.ID, fact.Done, code) // alone it is no approval
+		w, b = ready()
+		w.Now = t0.AddDate(0, 3, 0)
+		w.say(b, ada, "approve x/1 delivery")
+		allowed(t, w, b.ID, fact.Done)
+		w.say(b, mallory, body).At = t0.AddDate(0, 0, 40)
+		allowed(t, w, b.ID, fact.Done)
+		w.say(b, ada, body).At = t0.AddDate(0, 0, 41)
+		refused(t, w, b.ID, fact.Done, code) // and it takes one back
+		if v := Decide(w.Tree, b.ID, fact.Done); code == "approval-mixed" && (v.Result != fact.Held || has(v.Reasons, "approval-refused")) {
+			t.Errorf("%q: %s (%s)", body, v.Result, codes(v.Reasons))
+		}
+		w.say(b, ada, "reject x/1").At = t0.AddDate(0, 0, 42)
+		refused(t, w, b.ID, fact.Done, "approval-refused")
+		w.say(b, ada, "approve x/1 delivery").At = t0.AddDate(0, 0, 43)
+		allowed(t, w, b.ID, fact.Done)
+
+		w = newWorld() // a run that an app verified
+		w.Now = t0.AddDate(0, 3, 0)
+		b = w.brief("1", nil)
+		w.deliver(b, builder)
+		w.pass(b)
+		allowed(t, w, b.ID, fact.Verified)
+		w.say(b, ada, body).At = t0.AddDate(0, 0, 40)
+		refused(t, w, b.ID, fact.Verified, code)
+
+		w = newWorld() // a brief that waits for its ruling
+		w.Now = t0.AddDate(0, 3, 0)
+		b = w.brief("1", guardedBrief)
+		w.say(b, ada, body).At = t0.AddDate(0, 0, 40)
+		if v := New(w.Tree).Ruled(b.ID); v.Result == fact.Pass || has(v.Reasons, "approval-refused") != (code == "approval-refused") {
+			t.Errorf("%q, before the work: %s (%s)", body, v.Result, codes(v.Reasons))
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
@@ -244,6 +245,7 @@ type voice struct {
 	at     time.Time
 	link   string
 	no     bool
+	mixed  bool // a no beside a yes: it holds the brief as any no, until a person says what is meant
 	whole  bool // it does not name one of several things, or the one it names is what the brief says now
 	all    bool // a no that names no scope, or a yes that takes such a no back and says no more here
 	other  bool // a yes with something else beside it: it takes an earlier yes back, and is none itself
@@ -281,8 +283,8 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 			}
 			_, signed := unsigned(c.Body)
 			for _, d := range s.decides(&c) {
-				v := voice{at: s.spokeAt(&c), link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held, first: first, scope: d.scope, bound: d.bound, signed: signed}
-				v.on, v.no = d.covers(scope), d.verdict == fact.Fail
+				v := voice{at: s.spokeAt(&c), link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held && !d.mixed, first: first, scope: d.scope, bound: d.bound, signed: signed}
+				v.on, v.no, v.mixed = d.covers(scope), d.verdict == fact.Fail || d.mixed, d.mixed
 				v.whole = d.bound == "" || !kinds[d.scope].several || d.bound == ChecksDigest(s.b.Checks)
 				v.all = v.no && d.scope == "" || !v.no && !v.on && (d.covers(scopeDesign) || d.covers(scopeDelivery))
 				switch {
@@ -293,7 +295,7 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 				}
 				said = append(said, v)
 			}
-			no := voice{at: s.spokeAt(&c), link: s.link(p, &c), on: true, no: true, first: first, whole: true, scope: scope}
+			no := voice{at: s.spokeAt(&c), link: s.link(p, &c), on: true, no: true, mixed: yesAndNo(c.Body, s.ours), first: first, whole: true, scope: scope}
 			if scope == scopeDelivery && !p.change && ours[p.number] && refuses(c.Body, hs) { // on its card a no need not name the brief
 				said = append(said, no)
 			}
@@ -314,6 +316,9 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 			}
 		}
 	}
+	slices.SortStableFunc(out, func(a, b voice) int { // a plain no is named before one that has to be read
+		return cmp.Compare(map[bool]int{true: 1}[a.mixed], map[bool]int{true: 1}[b.mixed])
+	})
 	return out, unheard
 }
 
@@ -353,6 +358,9 @@ func (s *subject) refusal(v voice, scope, bound string) []Reason {
 	}
 	if scope == scopeDesign {
 		back = "has to " + s.askRuling()
+	}
+	if v.mixed {
+		return held("approval-mixed", "human", "the comment "+v.link+" opens with an approval and says no to something as well, so a person has to say what holds: whoever approves "+back+"; whoever does not writes \"reject "+string(s.b.ID)+"\"")
 	}
 	return fail("approval-refused", "human", "the comment "+v.link+" "+what+"; to take it back, a person "+back)
 }

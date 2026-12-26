@@ -74,6 +74,10 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			fresh := func() *world { return entered([]tree.Record{open}, []tree.Record{now}) }
+			late := func(w *world, says string) { // from then on a no is heard anywhere in a line
+				w.Now = t0.AddDate(0, 3, 0)
+				w.on(12, ada, says).At = t0.AddDate(0, 0, 40)
+			}
 			stopped(t, fresh(), "needs-human")
 			if !Claimed(fresh().Tree) {
 				t.Error("the pull request is not asked")
@@ -116,6 +120,14 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 				}, "needs-human"},
 				"then no":           {func(w *world) { w.on(12, ada, w.yes(now.ID)); w.on(12, bob, "reject "+now.ID) }, "approval-refused"},
 				"approved, then no": {func(w *world) { w.reviewed(ada, "APPROVED", w.Git.Head); w.on(12, ada, "reject "+now.ID) }, "approval-refused"},
+				"then yes, with a limit": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					late(w, "Approve "+now.ID+".\n"+now.ID+" must not close before the menu lands")
+				}, "approval-mixed"},
+				"approved, then with a limit": {func(w *world) {
+					w.reviewed(ada, "APPROVED", w.Git.Head)
+					late(w, "Approve "+now.ID+", never on a Monday")
+				}, "approval-mixed"},
 				"no, then yes":      {func(w *world) { w.on(12, ada, "reject "+now.ID); w.on(12, ada, w.yes(now.ID)) }, ""},
 				"no, then approved": {func(w *world) { w.on(12, ada, "reject "+now.ID); w.reviewed(ada, "APPROVED", w.Git.Head) }, ""},
 				"on another pull request": {func(w *world) {

@@ -121,8 +121,8 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 		}
 		if open(status) && br.DecisionIssue > 0 {
 			for _, r := range b.gate.Ruled(br.ID).Reasons {
-				if r.Code == "approval-refused" {
-					hold(OnHold, fact.Fail, fmt.Sprintf("#%d", br.DecisionIssue), r.Detail)
+				if r.Code == "approval-refused" || r.Code == "approval-mixed" {
+					hold(OnHold, r.Result, fmt.Sprintf("#%d", br.DecisionIssue), r.Detail)
 				}
 			}
 		}

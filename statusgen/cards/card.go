@@ -77,6 +77,7 @@ const (
 	NotRun   = "accepted-not-run"
 	Unproven = "accepted-unproven" // it passed, and nothing shows that it can fail
 	Refused  = "approval-refused"  // a person said no
+	Mixed    = "approval-mixed"    // a person said yes and no, and has to say what holds
 )
 
 // Judge is the gate.
@@ -151,7 +152,7 @@ func Plan(t *tree.Tree, k Kind, bodies string, judge Judge) []Card {
 				continue
 			}
 			// after a person's no the card waits: their next word decides whether it holds again
-			overtaken = found && undone(b) && !slices.ContainsFunc(judge.Answers(b), func(a Answer) bool { return a.Code == Refused })
+			overtaken = found && undone(b) && !slices.ContainsFunc(judge.Answers(b), func(a Answer) bool { return a.Code == Refused || a.Code == Mixed })
 		}
 		if !overtaken && !k.due(b, judge) {
 			continue

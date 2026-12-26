@@ -668,6 +668,7 @@ func TestAnAnswerOnTheDecisionIssue(t *testing.T) {
 		{"an edited yes", "approve a/01 design" + about, ann, true, true, func(act string) bool { return len(act) > len(silent) }},
 		{"a yes to another revision", "approve a/01 design\nRuling-Subject: a/01@2 card=none", ann, false, true, func(act string) bool { return len(act) > len(silent) }},
 		{"a no", "no a/01", ann, false, false, func(act string) bool { return act != "" && act != silent }},
+		{"a yes with a limit", "Approve a/01, and never on a Monday." + about, ann, false, false, func(act string) bool { return strings.Contains(act, "what holds") }},
 		{"wait", "hold a/01", ann, false, false, func(act string) bool { return act != "" && act != silent }},
 	} {
 		x := world(stream("a", "P1", brief("a/01", fact.Todo, 1, func(b *tree.Brief) {
@@ -677,6 +678,10 @@ func TestAnAnswerOnTheDecisionIssue(t *testing.T) {
 		said := tree.Read[tree.Comment]()
 		if c.says != "" {
 			said = tree.Read(tree.Comment{ID: 1, Author: c.by, Body: c.says, At: ago(0), Edited: c.edited})
+		}
+		if strings.Contains(c.name, "limit") { // from then on a no is heard anywhere in a line
+			x.Now = time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+			said = tree.Read(tree.Comment{ID: 1, Author: c.by, Body: c.says, At: x.Now})
 		}
 		x.Forge.Issues = map[int]*tree.Issue{7: {Number: 7, Title: "Decide a/01", State: "open", History: true, Comments: said, LabelLog: tree.Read[tree.LabelEvent]()}}
 		b, act := Build(x, Options{}), ""
