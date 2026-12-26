@@ -2,12 +2,14 @@ package runner
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -373,6 +375,76 @@ var (
 	lookupRe    = regexp.MustCompile(`module lookup disabled by GOPROXY=off`)
 	goResolveRe = regexp.MustCompile(`module lookup disabled by GOPROXY=off|\(running go [^)]*GOTOOLCHAIN=local\)|missing go\.sum entry|modcache/cache(?:/download/\S*)?: read-only file system`)
 )
+
+var (
+	// the words for what nothing gets in here: a sandbox of its own, a file given to another user, and
+	// a root folder that is known to belong to root
+	refusedRe = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
+	goTurnRe  = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
+	goEndRe   = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
+)
+
+// refusedAll returns those words if they are in the own output of every test that failed, and nothing
+// but failed tests made a go test fail. A panic, a build that failed or one test that failed for
+// another reason leaves it "".
+func refusedAll(out []byte) (words string) {
+	type test struct {
+		failed, inner, told bool // inner: a part of it failed; told: it printed something
+		words               string
+	}
+	tests, now, in, seen := map[string]*test{}, "", 0, false // in: how far the lines of now are indented
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimRight(line, "\r\n")
+		if m := goTurnRe.FindStringSubmatch(line); m != nil {
+			if now, in = m[3], len(m[1])+4; tests[now] == nil {
+				tests[now] = &test{}
+			}
+			tests[now].failed = tests[now].failed || m[2] == "FAIL"
+			continue
+		}
+		if strings.HasPrefix(line, "panic: ") {
+			return ""
+		}
+		if m := goEndRe.FindStringSubmatch(line); m != nil {
+			if strings.HasPrefix(line, "FAIL") {
+				failed := slices.DeleteFunc(slices.Sorted(maps.Keys(tests)), func(name string) bool { return !tests[name].failed })
+				if m[1] == "" || len(failed) == 0 {
+					return ""
+				}
+				for _, name := range failed {
+					if i := strings.LastIndex(name, "/"); i > 0 && tests[name[:i]] != nil {
+						tests[name[:i]].inner = true
+					}
+				}
+				for _, name := range failed {
+					t := tests[name]
+					if t.words == "" && (t.told || !t.inner) {
+						return ""
+					}
+					words = cmp.Or(words, t.words)
+				}
+				seen = true
+			}
+			tests, now = map[string]*test{}, ""
+			continue
+		}
+		for indent := len(line) - len(strings.TrimLeft(line, " ")); now != "" && indent < in; in -= 4 {
+			now = now[:max(0, strings.LastIndex(now, "/"))] // it goes on with the outer test, or beside all
+		}
+		if t := tests[now]; t != nil {
+			t.told, t.words = true, cmp.Or(t.words, strings.TrimSpace(refusedRe.FindString(line)))
+		}
+	}
+	for _, t := range tests {
+		if t.failed { // and its go test never came to an end
+			return ""
+		}
+	}
+	if !seen {
+		return ""
+	}
+	return words
+}
 
 // probeList names the scripts that may have the login of the cluster.
 const probeList = "docs/streams/.pod-probes"

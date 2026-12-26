@@ -226,3 +226,52 @@ func TestWhatASandboxLacksIsNotAFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
+	const (
+		end   = "FAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
+		bwrap = "--- FAIL: TestA (0.01s)\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\n"
+		chown = "--- FAIL: TestB (0.01s)\n    b_test.go:9: chown /tmp/x/foreign.sock: invalid argument\n"
+		root  = "--- FAIL: TestC (0.02s)\n    --- FAIL: TestC/one (0.01s)\n        c_test.go:9: exit status 5\n            git: untrusted installation directory /. Nothing was claimed.\n"
+		real  = "--- FAIL: TestD (0.00s)\n    d_test.go:9: got 1, want 2\n"
+	)
+	for name, x := range map[string]struct {
+		out  string
+		want fact.Result
+	}{
+		"a sandbox of its own":        {bwrap + end, fact.Unknown},
+		"another user":                {chown + end, fact.Unknown},
+		"root's folder":               {root + end, fact.Unknown},
+		"all, among others that pass": {"ok  \texample.org/m/b\t0.1s\n" + bwrap + "printed beside\n" + chown + root + end + "?   \texample.org/m/c\t[no test files]\n", fact.Unknown},
+		"two packages":                {bwrap + end + chown + end, fact.Unknown},
+		"with -v": {"=== RUN   TestD\n    d_test.go:3: fine\n--- PASS: TestD (0.00s)\n=== RUN   TestA\n" +
+			"    a_test.go:9: bwrap: setting up uid map: Read-only file system\n--- FAIL: TestA (0.01s)\n" + end, fact.Unknown},
+
+		"one failed for another reason":       {bwrap + real + end, fact.Fail},
+		"another package did":                 {bwrap + end + real + end, fact.Fail},
+		"another part of the same test did":   {root + "    --- FAIL: TestC/two (0.01s)\n        c_test.go:9: got 1, want 2\n" + end, fact.Fail},
+		"the test itself did, beside a part":  {root + "    c_test.go:20: got 1, want 2\n" + end, fact.Fail},
+		"one says nothing":                    {bwrap + "--- FAIL: TestD (0.00s)\n" + end, fact.Fail},
+		"the words stand beside the tests":    {real + "bwrap: setting up uid map: Read-only file system\n" + end, fact.Fail},
+		"the words are of a test that passed": {"=== RUN   TestA\n    a_test.go:9: chown /x: invalid argument\n--- PASS: TestA (0.01s)\n=== RUN   TestD\n    d_test.go:9: got 1\n--- FAIL: TestD (0.00s)\n" + end, fact.Fail},
+		"a package does not build":            {bwrap + end + "FAIL\texample.org/m/b [build failed]\n", fact.Fail},
+		"a panic":                             {bwrap + "panic: test timed out after 1s\n" + end, fact.Fail},
+		"it never came to an end":             {bwrap, fact.Fail},
+		"no go test at all":                   {"bwrap: setting up uid map: Read-only file system\n", fact.Fail},
+		"a folder below root":                 {"--- FAIL: TestC (0.02s)\n    c_test.go:9: untrusted installation directory /opt/desk-tools\n" + end, fact.Fail},
+		"another word for a chown":            {"--- FAIL: TestB (0.02s)\n    c_test.go:9: chown /x: operation not permitted\n" + end, fact.Fail},
+	} {
+		e := evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(x.out)}}
+		c := one("1", "ci", "go test ./...")
+		if got := decide(c, e, true, nil, false); got.result != x.want {
+			t.Errorf("%s: %v %s, want %v", name, got.result, got.why, x.want)
+		}
+		if got := decide(c, e, false, nil, false); got.result != fact.Fail {
+			t.Errorf("%s: %v on the machine itself", name, got.result)
+		}
+		e.Exit = 0
+		if got := decide(c, e, true, nil, false); got.result != fact.Pass {
+			t.Errorf("%s: a pass became %v", name, got.result)
+		}
+	}
+}
