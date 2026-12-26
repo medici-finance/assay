@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"gopkg.in/yaml.v3"
 )
 
@@ -641,7 +642,7 @@ func consumersRun(root, base, briefFilter string, derive bool) int {
 		verdicts = append(verdicts, corroborateBrief(root, streams, changedSet, inherited, bf)...)
 	}
 
-	return emitConsumers(base, len(briefs), verdicts, claimless, false)
+	return consumerExit(emitConsumers(base, len(briefs), verdicts, claimless, false))
 }
 
 // deriveOrRefuse is the only path off the branch diff. It either runs the pinned
@@ -657,7 +658,20 @@ func deriveOrRefuse(root string, streams []*Stream, briefFilter, base, missed st
 	return 2
 }
 
-func emitConsumers(base string, briefCount int, verdicts []consumerVerdict, claimless []string, requireEvidence bool) int {
+// consumerExit is the CLI adapter. Preserve the typed outcome in-process:
+// an invalid range never becomes a disproved route just because both exit nonzero.
+func consumerExit(result evaluation.BaseObservation) int {
+	switch result {
+	case evaluation.BaseMatch:
+		return 0
+	case evaluation.BaseMismatch:
+		return 1
+	default:
+		return 2
+	}
+}
+
+func emitConsumers(base string, briefCount int, verdicts []consumerVerdict, claimless []string, requireEvidence bool) evaluation.BaseObservation {
 	nC, nD, nU := 0, 0, 0
 	label := base
 	if !requireEvidence {
@@ -706,13 +720,13 @@ func emitConsumers(base string, briefCount int, verdicts []consumerVerdict, clai
 	fmt.Printf("LIMIT: only the entries written above were judged — an OMITTED consumer is invisible to this gate.\n")
 	if nD > 0 {
 		fmt.Fprintf(os.Stderr, "statusgen: --consumers: %d routing claim(s) DISPROVED by the diff against %s\n", nD, base)
-		return 1
+		return evaluation.BaseMismatch
 	}
 	if requireEvidence && (nC == 0 || len(claimless) > 0) {
 		fmt.Fprintln(os.Stderr, "statusgen: --consumers: COULD-NOT-CHECK: delivery corroborated no routing claims or contains a claimless brief")
-		return 2
+		return evaluation.BaseUnavailable
 	}
-	return 0
+	return evaluation.BaseMatch
 }
 
 // selectConsumerBriefs picks the briefs to corroborate: the one named by

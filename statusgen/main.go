@@ -2382,7 +2382,7 @@ func main() {
 			}
 		})
 		if *consumersDelivery != "" {
-			exitProcess(runDeliveryConsumers(*root, *consumersBase, *consumersBrief, *consumersDelivery))
+			exitProcess(deliveryConsumerExit(*root, *consumersBase, *consumersBrief, *consumersDelivery))
 		}
 		if !baseGiven && *consumersBrief != "" {
 			exitProcess(runConsumersDerived(*root, *consumersBrief))

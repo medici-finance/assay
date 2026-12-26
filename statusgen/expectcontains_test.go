@@ -113,12 +113,9 @@ func TestContainsClausesAreRead(t *testing.T) {
 }
 
 // regression: #7389
-// TestFailFirstBaseMissingTestRed — the fail-first base run reads the row
-// through the same Expect reader as the head run. A row asserting a test's PASS
-// line, run at a base where the test does not exist yet (go test exits 0 with
-// "no tests to run"), is red at base, not green, so it is not reported as
-// non-discriminating.
-func TestFailFirstBaseMissingTestRed(t *testing.T) {
+// regression: #9527. An empty selection with no structural named-test
+// proof is inconclusive even when the output expectation fails.
+func TestFailFirstBaseMissingTestUnproven(t *testing.T) {
 	root, _, base, _, _, _ := ffRepo(t)
 	// flag.txt is "new" only at head: the stand-in for a test the change adds.
 	cmd := "if grep -q new flag.txt; then echo '--- PASS: TestNew (0.00s)'; else echo 'testing: warning: no tests to run'; fi; echo PASS"
@@ -128,8 +125,8 @@ func TestFailFirstBaseMissingTestRed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runFailFirstBase: %v", err)
 	}
-	if got["1"].State != baseRed {
-		t.Errorf("a base without the named test must be red; got %+v", got["1"])
+	if got["1"].State != baseUnproven {
+		t.Errorf("an empty selection is unproven; got %+v", got["1"])
 	}
 	head := runWitnessesSandboxed(resolveShellPlan(), sandboxUnshare, root, rows, "", "", "", "", time.Minute, false)
 	if len(head) != 1 || head[0].State != statePass {

@@ -272,7 +272,7 @@ func TestFailFirstDeliveringOffMain(t *testing.T) {
 // regression: #2721
 func TestFailFirstBaseIsHeadAfterMerge(t *testing.T) {
 	withBase(t, true)
-	root, _, _, deliv, head, _, briefPath := ffDeliveredRepo(t, false)
+	root, _, prep, deliv, head, _, briefPath := ffDeliveredRepo(t, false)
 	const want = "the base is the head the row ran on"
 	for _, rev := range []string{"", "HEAD", head} {
 		if base, _, err := failFirstBaseRev(root, rev, "", briefPath); err == nil || !strings.Contains(err.Error(), want) {
@@ -287,7 +287,12 @@ func TestFailFirstBaseIsHeadAfterMerge(t *testing.T) {
 	if base, _, err := failFirstBaseRev(root, "", "", briefPath); err != nil || base != deliv {
 		t.Errorf("runner, before the merge: base=%s err=%v, want %s", base, err, deliv)
 	}
-	if problems := ffDeliveredGate(t, root, ffDeliveredCell(deliv, "", head)); len(problems) != 0 {
+	// Delivery is already green. A forged red at that commit must fail.
+	if problems := ffDeliveredGate(t, root, ffDeliveredCell(deliv, "", head)); len(problems) == 0 {
+		t.Fatal("accepted red on an already green tree")
+	}
+	gitRun(t, root, "update-ref", remoteMainRef, prep)
+	if problems := ffDeliveredGate(t, root, ffDeliveredCell(prep, "", head)); len(problems) != 0 {
 		t.Errorf("gate, before the merge: problems=%v", problems)
 	}
 }

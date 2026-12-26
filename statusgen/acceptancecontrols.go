@@ -460,11 +460,12 @@ func (c controlAuthority) inspect(span []string, opened time.Time, runner string
 	return facts, nil
 }
 
+func (a containerAttestation) controlAdmission() evaluation.ControlAdmission {
+	return evaluation.ControlAdmission{Run: a.run, Issue: a.issue, Source: a.source, Model: a.model, Tier: a.tier}
+}
+
 func independentControls(a, b controlFacts) bool {
-	x, y := a.verifier, b.verifier
-	admissiblePair := x.tier == "strong" && (y.tier == "strong" || y.tier == "any") ||
-		y.tier == "strong" && x.tier == "any"
-	if !admissiblePair || x.run == "" || y.run == "" || x.run == y.run || x.issue == y.issue || strings.EqualFold(x.model, y.model) || x.source != y.source {
+	if !evaluation.IndependentAdmissions(a.verifier.controlAdmission(), b.verifier.controlAdmission()) {
 		return false
 	}
 	for _, f := range []controlFacts{a, b} {

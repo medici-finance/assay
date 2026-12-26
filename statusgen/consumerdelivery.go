@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -20,13 +22,23 @@ var consumerCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // history search; a malformed or unauthenticated marker is still a refusal.
 const noMarkerReason = "the committed Evidence has no Verification-Table marker naming the delivery"
 
-// runDeliveryConsumers evaluates the declared routes at a bounded historical
+// deliveryConsumerExit evaluates the declared routes at a bounded historical
 // delivery, including claims inherited from a separate authoring change. Ordinary
 // branch mode retains its entry-inheritance protection for Evidence-only edits.
-func runDeliveryConsumers(root, base, brief, delivery string) int {
-	fail := func(err any) int {
+func deliveryConsumerExit(root, base, brief, delivery string) int {
+	return consumerExit(runDeliveryConsumers(root, base, brief, delivery, nil))
+}
+
+// runDeliveryConsumers distinguishes an evaluated discrepancy from a refusal
+// before any shell or CLI rendering. It never infers a result from log text.
+func runDeliveryConsumers(root, base, brief, delivery string, probe *consumerRouteProbe) evaluation.BaseObservation {
+	if probe != nil {
+		probe.detected = false
+		probe.samples = [3][]consumerVerdict{}
+	}
+	fail := func(err any) evaluation.BaseObservation {
 		fmt.Fprintf(os.Stderr, "statusgen: --consumers --delivery: COULD-NOT-CHECK: %v\n", err)
-		return 2
+		return evaluation.BaseUnavailable
 	}
 	if brief == "" || !consumerCommit.MatchString(delivery) || !consumerCommit.MatchString(base) {
 		return fail("requires a named --brief and full immutable commit SHAs for --delivery and --base")
@@ -69,7 +81,14 @@ func runDeliveryConsumers(root, base, brief, delivery string) int {
 		return fail("base must be the delivery's first parent; wider or empty history ranges are refused")
 	}
 	if _, err := git("merge-base", "--is-ancestor", delivery, "HEAD"); err != nil {
-		return fail("delivery must be an ancestor of the checkout's HEAD")
+		refused := fail("delivery must be an ancestor of the checkout's HEAD")
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			if head, resolved := repo.ResolveCommit("HEAD"); resolved && head == base {
+				return evaluation.BaseParentRefusal
+			}
+		}
+		return refused
 	}
 	pathBytes, err := historyGit(root, "diff", "--name-only", "--no-renames", "-z", base, delivery, "--").Output()
 	if err != nil || len(pathBytes) == 0 {
@@ -114,8 +133,74 @@ func runDeliveryConsumers(root, base, brief, delivery string) int {
 	// Both explicit and Evidence-derived pins reach this one historical path.
 	// A bounded snapshot authenticates the inputs, not the caller's assertion
 	// that this commit implements the producer. Keep that separate from routing.
+	if probe != nil {
+		confirmed := false
+		for _, v := range verdicts {
+			if v.State == stateDisproved {
+				return evaluation.BaseMismatch
+			}
+			confirmed = confirmed || v.State == stateCorroborated
+		}
+		if !confirmed {
+			return evaluation.BaseUnavailable
+		}
+		probe.detected = probe.check(bf, verdicts, func(copy *BriefFile) []consumerVerdict {
+			return corroborateBriefWithSnapshot(snapshot, streams, changed, nil, copy, tree)
+		})
+		return evaluation.BaseMatch
+	}
 	fmt.Fprintln(os.Stderr, "PRODUCER-DELIVERY: COULD-NOT-CHECK — producer identity and implementation completeness are not evaluated; a follow-up route to another brief proves target existence and reference-back only, and a self-route corroborates only where this delivery's diff touches its site. Independently establish the actual producer delivery. Routing counts on stdout and the exit status concern declared consumer routes only.")
 	return emitConsumers(base+".."+delivery+" (immutable delivered snapshot)", 1, verdicts, nil, true)
+}
+
+// consumerRouteProbe exercises one exact declaration in an isolated fixture.
+// It cannot override the real result or grant credit. No CLI input selects it.
+type consumerRouteProbe struct {
+	route    string
+	detected bool
+	samples  [3][]consumerVerdict
+}
+
+func (p *consumerRouteProbe) check(bf *BriefFile, original []consumerVerdict, judge func(*BriefFile) []consumerVerdict) bool {
+	i := slices.Index(bf.Consumers, p.route)
+	if i < 0 || p.route == "" {
+		return false
+	}
+	run := func(remove bool) []consumerVerdict {
+		fixture := *bf
+		fixture.Consumers = slices.Clone(bf.Consumers)
+		if remove {
+			fixture.Consumers = slices.Delete(fixture.Consumers, i, i+1)
+		}
+		return judge(&fixture)
+	}
+	clean := run(false)
+	fault := run(true)
+	restored := run(false)
+	if !slices.Equal(clean, original) || !isolatedRouteLoss(p.route, clean, fault, restored) {
+		return false
+	}
+	p.samples = [3][]consumerVerdict{clean, fault, restored}
+	return true
+}
+
+// The ordinary checker cannot report an omitted route. Compare its actual
+// verdict inventories, including unchanged entry identities and reasons.
+func isolatedRouteLoss(route string, clean, fault, restored []consumerVerdict) bool {
+	if !slices.Equal(clean, restored) || len(clean) != len(fault)+1 {
+		return false
+	}
+	removed := -1
+	for i, v := range clean {
+		if v.Entry != route {
+			continue
+		}
+		if removed >= 0 || v.State != stateCorroborated {
+			return false
+		}
+		removed = i
+	}
+	return removed >= 0 && slices.Equal(clean[:removed], fault[:removed]) && slices.Equal(clean[removed+1:], fault[removed:])
 }
 
 // consumerRangeWhy uses the shared shell tokenizer and simple-command reader;
@@ -280,7 +365,7 @@ func runDerivedConsumers(root string, streams []*Stream, briefFilter string) (co
 	if why != "" {
 		return 2, why
 	}
-	return runDeliveryConsumers(root, base, briefFilter, delivery), ""
+	return deliveryConsumerExit(root, base, briefFilter, delivery), ""
 }
 
 // deriveHistoryDelivery names a merged brief's delivery from local history when

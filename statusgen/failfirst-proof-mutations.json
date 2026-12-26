@@ -1,0 +1,53 @@
+{
+  "test": "go test . ./evaluation -run '^Test(FailFirstRefusalGuard|FailFirstShellRefusal|FailFirstRangeProbe|FailFirstConflictingCell|ComparisonReader|FailFirstCustody|FailFirstRangeAndPreservation|FailFirstClosureAgreement)$' -count=1 -timeout 120s",
+  "control": {
+    "name": "trust a claimed red during import",
+    "file": "failfirst.go",
+    "old": "f.State = legacyFailureState(witnessRowCommand(cells), strings.TrimSpace(cells[0]), f)",
+    "new": "f.State = baseRed"
+  },
+  "mutations": [
+    {
+      "name": "credit an unavailable command during execution",
+      "file": "failfirst.go",
+      "old": "f.State = executedFailure(root, base, cmdOf[w.ID], w.ID, f)",
+      "new": "f.State = baseRed"
+    },
+    {
+      "name": "ignore other route changes",
+      "file": "consumerdelivery.go",
+      "old": "slices.Equal(clean[removed+1:], fault[removed:])",
+      "new": "true"
+    },
+    {
+      "name": "reuse runs admitted before approval",
+      "file": "evaluation/comparison.go",
+      "old": " || r.AdmittedAt <= a.ApprovedAt",
+      "new": ""
+    },
+    {
+      "name": "accept a different assertion",
+      "file": "evaluation/comparison.go",
+      "old": "step.Reason != reason",
+      "new": "false && step.Reason != reason"
+    },
+    {
+      "name": "accept changed retained output",
+      "file": "evaluation/comparison.go",
+      "old": " || step.OutputDigest != sha256Hex(step.RetainedOutput)",
+      "new": ""
+    },
+    {
+      "name": "skip the known-bad control",
+      "file": "comparisonrunner.go",
+      "old": "p.observe(input) != want",
+      "new": "i == 0 && p.observe(input) != want"
+    },
+    {
+      "name": "accept a missing retained log",
+      "file": "hostbaseline.go",
+      "old": "fmt.Sprintf(\"sha256:%x\", sha256.Sum256(data)) != entry.digest",
+      "new": "fmt.Sprintf(\"sha256:%x\", sha256.Sum256(data)) == \"\""
+    }
+  ]
+}

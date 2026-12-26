@@ -96,7 +96,7 @@ func containerBaselineWitness(home, brief string, check []byte, a *receiptAccept
 			}
 			continue
 		}
-		if f.Base != ffShort(a.DeliveryParent) || (f.State != baseRed && f.State != baseGreen) ||
+		if f.Base != ffShort(a.DeliveryParent) || (f.State != baseRed && f.State != baseGreen && f.Comparison == "") ||
 			f.Delivering != ffShort(a.Delivery) || f.OutputDigest == "" || f.LogName == "" {
 			return refuse("row %s lacks the exact first-parent comparison with retained output", id)
 		}

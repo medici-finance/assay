@@ -23,7 +23,7 @@ func deliveryFixture(t *testing.T, routes []string) (string, string, string) {
 // regression: #1915
 func TestDeliveryInherited(t *testing.T) {
 	root, base, delivery := deliveryFixture(t, []string{"web/fixed.go: fixed-here", "web/excluded.go: out-of-scope (unchanged reader contract)"})
-	if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 0 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 0 {
 		t.Fatalf("inherited delivery claims: got %d, want 0", got)
 	}
 	// Later committed and dirty claims/files cannot substitute for delivery inputs.
@@ -33,7 +33,7 @@ func TestDeliveryInherited(t *testing.T) {
 	}
 	mustGitCommitAll(t, root, "later removes brief")
 	mustWrite(t, filepath.Join(root, "web/fixed.go"), "dirty\n")
-	if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 0 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 0 {
 		t.Fatalf("latest tree masked delivery: got %d", got)
 	}
 }
@@ -43,7 +43,7 @@ func TestDeliveryPlantedRoutes(t *testing.T) {
 	for _, route := range []string{"web/untouched.go: fixed-here", "web/fixed.go: out-of-scope (must remain unchanged)"} {
 		t.Run(route, func(t *testing.T) {
 			root, base, delivery := deliveryFixture(t, []string{"web/fixed.go: fixed-here", route})
-			if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 1 {
+			if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 1 {
 				t.Fatalf("planted route %q: got %d, want DISPROVED", route, got)
 			}
 		})
@@ -54,14 +54,14 @@ func TestDeliveryPlantedRoutes(t *testing.T) {
 func TestDeliveryBounds(t *testing.T) {
 	root, base, delivery := deliveryFixture(t, []string{"web/fixed.go: fixed-here"})
 	for _, v := range [][3]string{{base, "", delivery}, {base, "alpha/99", delivery}, {delivery, "alpha/01", delivery}, {base, "alpha/01", "HEAD"}, {"main", "alpha/01", delivery}, {mustGitOut(t, root, "rev-parse", base+"^"), "alpha/01", delivery}, {base, "alpha/01", strings.Repeat("a", 40)}} {
-		if got := runDeliveryConsumers(root, v[0], v[1], v[2]); got != 2 {
+		if got := deliveryConsumerExit(root, v[0], v[1], v[2]); got != 2 {
 			t.Fatalf("invalid bounds %v: got %d", v, got)
 		}
 	}
 	// Missing parent objects and shallow history never count as a clean run.
 	gitdir := mustGitOut(t, root, "rev-parse", "--git-dir")
 	mustWrite(t, filepath.Join(root, gitdir, "shallow"), base+"\n")
-	if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 2 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 2 {
 		t.Fatalf("shallow got %d", got)
 	}
 	if err := os.Remove(filepath.Join(root, gitdir, "shallow")); err != nil {
@@ -79,13 +79,13 @@ func TestDeliveryBounds(t *testing.T) {
 		mustGitCommitAll(t, r, "snapshot interpretation control")
 		d := mustGitOut(t, r, "rev-parse", "HEAD")
 		b = mustGitOut(t, r, "rev-parse", "HEAD^1")
-		if got := runDeliveryConsumers(r, b, "alpha/01", d); got != 2 {
+		if got := deliveryConsumerExit(r, b, "alpha/01", d); got != 2 {
 			t.Fatalf("%s snapshot got %d", kind, got)
 		}
 	}
 
 	runGit(t, root, "checkout", "--detach", base)
-	if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 2 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 2 {
 		t.Fatalf("nonancestor got %d", got)
 	}
 }
@@ -93,7 +93,7 @@ func TestDeliveryBounds(t *testing.T) {
 // regression: #1915
 func TestDeliveryNoEvidence(t *testing.T) {
 	root, base, delivery := deliveryFixture(t, []string{"remote reader: out-of-scope (not visible in this repository)"})
-	if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 2 {
+	if got := deliveryConsumerExit(root, base, "alpha/01", delivery); got != 2 {
 		t.Fatalf("unchecked only got %d", got)
 	}
 }
@@ -135,7 +135,7 @@ func TestDeliveryIdentitySwapped(t *testing.T) {
 			var code int
 			var out string
 			diagnostic := captureStderr(t, func() {
-				out = captureStdout(t, func() { code = runDeliveryConsumers(root, tc.base, tc.brief, tc.delivery) })
+				out = captureStdout(t, func() { code = deliveryConsumerExit(root, tc.base, tc.brief, tc.delivery) })
 			})
 			if code != tc.code || !strings.Contains(out, tc.summary) {
 				t.Fatalf("self-route at this delivery: exit %d, want %d with %q\n%s", code, tc.code, tc.summary, out)
@@ -166,7 +166,7 @@ func TestDeliveryStdoutStable(t *testing.T) {
 	var code int
 	var out string
 	_ = captureStderr(t, func() {
-		out = captureStdout(t, func() { code = runDeliveryConsumers(root, base, "alpha/01", delivery) })
+		out = captureStdout(t, func() { code = deliveryConsumerExit(root, base, "alpha/01", delivery) })
 	})
 	want := "consumers corroboration — base " + base + ".." + delivery + " (immutable delivered snapshot), 1 brief(s)\n" +
 		"\nalpha/01\n  CORROBORATED  web/fixed.go: fixed-here\n" +

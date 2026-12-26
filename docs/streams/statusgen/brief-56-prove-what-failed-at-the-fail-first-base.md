@@ -20,6 +20,9 @@ gate-why: >-
   brief only, with four human approvals and two models. It also adds a route for
   ordinary tables, which have none today. Keep raw logs private.
 decision-trigger: creation
+decision-issue: 9527
+ruling: "https://github.com/medici-finance/assay/issues/9527#issuecomment-8001121024"
+design: DR-fail-first-proof
 issues: [9527]
 regression-of: "medici-finance/assay#5910"
 schema: brief-v2
@@ -38,6 +41,11 @@ sources:
 exec-tier: strong
 exec-tier-why: "(a, b, c, d) A recurring verification defect crosses runner, evidence and closure. An incorrect approval rule can silently accept missing isolation checks."
 consumers:
+  - "statusgen/evaluation/baseproof.go: follow-up statusgen/56 (shared base observation and legacy refusal policy)"
+  - "statusgen/evaluation/identity.go: follow-up statusgen/56 (identify the changed evaluation policy)"
+  - "statusgen/consumers.go: follow-up statusgen/56 (render typed results at the CLI boundary)"
+  - "statusgen/containerbaseline.go: follow-up statusgen/56 (import protected comparisons through the same Base reader)"
+  - "docs/library-first.md: follow-up statusgen/56 (document the evaluator generation)"
   - "statusgen/evaluation/selectedclosure.go: follow-up statusgen/56 (one pure proof decision)"
   - "statusgen/failfirst.go: follow-up statusgen/56 (classify base observations)"
   - "statusgen/verifyrun.go: follow-up statusgen/56 (bind head and base)"
@@ -90,6 +98,10 @@ design-fit:
   why-add: Extend the existing decision and reuse unproven. A shell rewrite at each site leaves imported witnesses unchecked.
 
 ## Human decision
+
+**Ruled on 2026-12-22.** [Option 1b](https://github.com/medici-finance/assay/issues/9527#issuecomment-7966305300)
+applies to both kinds of table. See [DR-fail-first-proof](../decisions/DR-fail-first-proof.md).
+This authorizes implementation only. Keep all approval and evidence gates for each row.
 
 A failed check at the previous revision can mean either a missing feature or a
 broken test setup. A check for unchanged behaviour should normally pass there.
@@ -203,6 +215,16 @@ Default if no answer: none — blocks until answered
    - Split the work with the I-2 slice of statusgen/37 by question. That slice selects the admitted delivery and owns the common acceptance evaluator. This brief supplies the proof result to that evaluator and adds no evaluator or delivery resolver. Neither brief waits for the other. Whichever lands second merges the first and reruns the tests of both on the shared files.
    - Do not depend on the proposed check schema in statusgen/54 or its converter statusgen/55, or introduce another runner executable.
    - Retire #5910's dependence on the tested checkout for the harness and its missing-file exit as evidence. Preserve its positive controls. Replace the recurring manual pins from #1908 and #8576 with the existing delivery-binding path where approved. Keep explicit historical coordinates and require protected amendments for old rows. Update the S-evidence-coverage row in `docs/contracts.md`.
+
+### Additional regression coverage under the ruling
+
+Exercise graph-execution/41 without changing its Verify table. Row 3 must
+first qualify as preservation with both actual trees green. A reviewed
+forbidden import must reach the embedded-engine assertion. Row 6 must retain
+the original delivery and parent. Reject the historical ancestry refusal as
+proof and test a missing and restored consumer route in a separate fixture.
+Neither row has an approved replacement result. Keep the rest of the table
+and its mandatory supplemental grants execution intact.
 
 ### First acceptance case
 

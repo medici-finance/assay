@@ -79,6 +79,9 @@ func withAncestry(t *testing.T, fn func(root, base, of string) (bool, string)) {
 	failFirstMergeBase = func(string) string { return strings.Repeat("a", 40) }
 	// The brief-held rule is exercised by TestFailFirstBaseMustHoldBrief and
 	// TestFailFirstBriefHeldRealGit; here every tree holds the brief.
+	prevReplay := replayLiteral
+	replayLiteral = func(string, verifyRow, failFirst) bool { return true }
+	t.Cleanup(func() { replayLiteral = prevReplay })
 	prevHeld := pathHeldAt
 	pathHeldAt = func(_, _, _ string) bool { return true }
 	t.Cleanup(func() {
@@ -285,9 +288,9 @@ func TestFailFirstRecordBoundToLatestWitnessAndCommand(t *testing.T) {
 	// A later fail-first run for the new command is accepted.
 	rerun := ffBriefRaw("no",
 		"| # | Command | Expect |\n|---|---------|--------|\n"+
-			"| 1 | `true` | exit 0 (live check) |\n"+
+			"| 1 | `grep -q delivered flag.txt` | exit 0 (live check) |\n"+
 			"| 2 | `test -f flag.txt` | exit 0 |\n",
-		good+"\n\n"+witnessTable([]witness{row("1", "true", red), row("2", "test -f flag.txt", skip)}))
+		good+"\n\n"+witnessTable([]witness{row("1", "grep -q delivered flag.txt", red), row("2", "test -f flag.txt", skip)}))
 	root = t.TempDir()
 	if problems, _ := failFirstGateChecks(root, ffStreamBrief(t, root, rerun)); len(problems) != 0 {
 		t.Fatalf("a fresh fail-first record for the current command is clean; got %v", problems)
@@ -460,7 +463,12 @@ func TestFailFirstBaseMustHoldBrief(t *testing.T) {
 		if c.deliver != "" {
 			cell += " · delivering=" + c.deliver[:12]
 		}
-		problems, _ := failFirstGateChecks(root, ffStream(t, root, ffTable(cell, skip)))
+		brief := ffBrief(ffTable(cell, skip))
+		if c.deliver != "" {
+			// This delivery changed other.txt. flag.txt changes only at HEAD.
+			brief = strings.ReplaceAll(brief, "grep -q new flag.txt", "grep -q y other.txt")
+		}
+		problems, _ := failFirstGateChecks(root, ffStreamBrief(t, root, brief))
 		if c.want == "" && len(problems) != 0 || c.want != "" && !containsSub(problems, c.want) {
 			t.Errorf("gate, %s: want %q; problems=%v", c.name, c.want, problems)
 		}

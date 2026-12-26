@@ -87,7 +87,7 @@ func TestRevisionCallerFlow(t *testing.T) {
 		root, base, delivery := deliveryFixture(t, []string{"web/fixed.go: fixed-here", "web/excluded.go: out-of-scope (unchanged reader contract)"})
 		marker := revisionNativeGuard(t)
 		var code int
-		captureStdout(t, func() { code = runDeliveryConsumers(root, base, "alpha/01", delivery) })
+		captureStdout(t, func() { code = deliveryConsumerExit(root, base, "alpha/01", delivery) })
 		if code != 0 {
 			t.Errorf("delivery got %d", code)
 		}

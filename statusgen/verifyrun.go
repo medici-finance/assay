@@ -3701,6 +3701,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	adoptKey := ""
 	controlsMode := strings.HasPrefix(transitionDescriptor, controlsMarker)
 	var controls *controlExecution
+	var proofs map[string]failFirst
+	var proofLogs *baseOutputLog
 	if controlsMode || strings.HasPrefix(transitionDescriptor, adoptMarker) {
 		if !netnsContainer || !*failFirstMode || rowsSet || *baseLog == "" || *dryRun || *ci || container.moduleBase != adoptParent || *historyPack == "" {
 			_, _ = fmt.Fprintln(stderr, "adoption requires the full admitted fail-first container run, history, base cache and logs")
@@ -4051,10 +4053,31 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if controlsMode {
 			riskyIDs = map[string]bool{"10": true}
 		}
-		ff, ferr = runFailFirstBase(plan, *sandbox, baseRoot, base, rows, riskyIDs, *timeout, *ci, retained)
+		ordinaryRisk := riskyIDs
+		if strings.Contains(evidence, proofMarker) {
+			if crossRepo || controlsMode || contractRun || adoptKey != "" {
+				return verifyrunExitCouldNot
+			}
+			proofs, ferr = prepareProofs(baseRoot, verify, evidence, base, delivering, attestation, *imageDigest, plan.rowScratch, rows, riskyIDs, retained, *timeout)
+			if ferr != nil {
+				_, _ = fmt.Fprintln(stderr, ferr)
+				return verifyrunExitCouldNot
+			}
+			proofLogs = retained
+			ordinaryRisk = map[string]bool{}
+			for id, v := range riskyIDs {
+				if _, ok := proofs[id]; !ok {
+					ordinaryRisk[id] = v
+				}
+			}
+		}
+		ff, ferr = runFailFirstBase(plan, *sandbox, baseRoot, base, rows, ordinaryRisk, *timeout, *ci, retained)
 		if ferr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", ferr)
 			return verifyrunExitCouldNot
+		}
+		for id, record := range proofs {
+			ff[id] = record
 		}
 		if comparison != nil {
 			comparison.retain(retained)
@@ -4133,9 +4156,26 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 	}
+	if len(proofs) > 0 {
+		required := map[string]bool{}
+		for id := range proofs {
+			required[id] = true
+		}
+		if err := baselineLogsIntact(proofLogs, proofs, required); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return verifyrunExitCouldNot
+		}
+	}
 	if ff != nil {
 		for i := range ws {
 			f := ff[ws[i].ID]
+			if f.Comparison != "" {
+				if !sameCommitID(f.Head, ws[i].Tree) || strings.Contains(ws[i].Tree, "+") {
+					return verifyrunExitCouldNot
+				}
+				ws[i].Base = f.proofCell()
+				continue
+			}
 			ws[i].Base = failFirstCell(f.Base, f.State, f.Exit, ws[i].Tree)
 			if f.Delivering != "" {
 				ws[i].Base += " · delivering=" + f.Delivering

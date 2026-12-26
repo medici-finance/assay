@@ -786,6 +786,21 @@ func controlCopyMatches(p controlPlan, index int, fault bool, root string) error
 	return nil
 }
 
+// Both comparison protocols require a new materialisation per observation.
+// Never use a checkout or an earlier (possibly planted) copy as the next input.
+func freshControlTree(repo *gitcore.Repo, rev, scratch string) (string, error) {
+	root, err := os.MkdirTemp(scratch, "comparison-")
+	if err != nil {
+		return "", err
+	}
+	result, err := repo.MaterialiseTree(rev, root)
+	if err != nil || result.Skipped != 0 {
+		removeRowScratch(root)
+		return "", fmt.Errorf("cannot materialise complete delivery: %v", err)
+	}
+	return root, nil
+}
+
 // No content from a log, the working tree or the review file is executed.
 // Each invocation has a separate materialisation and fresh admitted row home.
 func runControlCopy(repo *gitcore.Repo, p controlPlan, step controlStep, plan shellPlan, timeout time.Duration) (controlLog, error) {
@@ -794,15 +809,11 @@ func runControlCopy(repo *gitcore.Repo, p controlPlan, step controlStep, plan sh
 	if index < 0 || plan.rowScratch == "" || plan.env == nil || timeout <= 0 {
 		return zero, fmt.Errorf("control requires the admitted offline runner")
 	}
-	root, err := os.MkdirTemp(plan.rowScratch, "comparison-")
+	root, err := freshControlTree(repo, adoptDelivery, plan.rowScratch)
 	if err != nil {
 		return zero, err
 	}
 	defer removeRowScratch(root)
-	result, err := repo.MaterialiseTree(adoptDelivery, root)
-	if err != nil || result.Skipped != 0 {
-		return zero, fmt.Errorf("cannot materialise complete delivery: %v", err)
-	}
 	if err := controlCopyMatches(p, index, false, root); err != nil {
 		return zero, err
 	}
