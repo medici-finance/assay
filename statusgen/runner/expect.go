@@ -24,8 +24,9 @@ import (
 // evidence is what a matcher may look at.
 type evidence struct {
 	Outcome
-	tree   string // the export the check ran in, for matchers that read a file it wrote
-	hollow bool   // a go test ran no test, whatever became of its output
+	tree   string   // the export the check ran in, for matchers that read a file it wrote
+	hollow bool     // a go test ran no test, whatever became of its output
+	hide   []string // granted values, which no reason may repeat
 }
 
 // opUnknown on an exit matcher names an exit by which the command itself says it could not
@@ -184,10 +185,23 @@ func match(x fact.Expect, e evidence) (fact.Result, string) {
 	if holds(op, got, x) {
 		return fact.Pass, ""
 	}
-	if len(got) > 80 {
+	if got = seenAs(got, x, e); len(got) > 80 { // a cut or a quoted value would not be found later
 		got = got[:80] + "..."
 	}
 	return fact.Fail, fmt.Sprintf("%s: want %s %q, got %q", name, op, x.Value, got)
+}
+
+// seenAs is what a reason may say was there. It is measured again in the output as shown: some matchers
+// take a part of it or put it in another form.
+func seenAs(got string, x fact.Expect, e evidence) string {
+	if len(e.hide) == 0 {
+		return got
+	} else if x.Kind == "digest" && x.Path != "" {
+		return "another" // the file may hold a value
+	}
+	e.Stdout, e.Stderr = []byte(mask(string(e.Stdout), e.hide)), []byte(mask(string(e.Stderr), e.hide))
+	got, _ = kinds[x.Kind].measure(e, x)
+	return mask(got, e.hide)
 }
 
 func holds(op, got string, x fact.Expect) bool {

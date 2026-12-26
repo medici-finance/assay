@@ -473,7 +473,11 @@ func (s *session) check(ctx context.Context, c fact.Check, at source, without *p
 		res.Blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: "it reads a repository that this record may not name; the runner's own output has the reason"}
 	}
 	if a.ran {
-		res.Exit, res.Output = &a.out.Exit, a.out.Digest()
+		shown := a.out // the digest is of what may be shown
+		if len(a.secrets) > 0 {
+			shown.Stdout, shown.Stderr = []byte(mask(string(shown.Stdout), a.secrets)), []byte(mask(string(shown.Stderr), a.secrets))
+		}
+		res.Exit, res.Output = &a.out.Exit, shown.Digest()
 	}
 	if s.Watch != nil {
 		o := Observation{Check: c.ID, Base: without != nil, Result: a.result, Why: a.why, Blocker: a.blocker, Took: time.Since(start)}
@@ -913,7 +917,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	notes, _ := fileIn(filepath.Join(dir, "go"), gowatch.Notes)
 	// Without the delivery a pass is an answer: the check proves nothing.
 	hollow := without == nil && gowatch.Hollow(notes)
-	a = decide(c, evidence{out, filepath.Join(src, start), hollow}, box.Traits().Offline, gaps, without != nil && without.brought)
+	a = decide(c, evidence{out, filepath.Join(src, start), hollow, secrets}, box.Traits().Offline, gaps, without != nil && without.brought)
 	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, given.named
 	if a.why = mask(a.why, secrets); a.blocker != nil {
 		a.blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: mask(a.blocker.Ref, secrets), Lacks: a.blocker.Lacks}
@@ -1020,8 +1024,9 @@ func tail(b []byte, secrets []string) string {
 	}, s)
 }
 
+// mask takes the longest first, or what one value has more than another would stay.
 func mask(s string, secrets []string) string {
-	for _, v := range secrets {
+	for _, v := range slices.SortedFunc(slices.Values(secrets), func(a, b string) int { return len(b) - len(a) }) {
 		s = strings.ReplaceAll(s, v, "[redacted]")
 	}
 	return s
