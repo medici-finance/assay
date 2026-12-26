@@ -220,9 +220,9 @@ func (s *subject) fitted(c fact.Check, about string) []Reason {
 		i = slices.IndexFunc(s.unsettled, func(u Unsettled) bool { return u.Hash == "" })
 	}
 	if i < 0 {
-		return s.uncompared
+		return slices.Clone(s.uncompared)
 	} else if s.unapproved[0].Code != "needs-second" {
-		return s.unapproved
+		return slices.Clone(s.unapproved)
 	}
 	who, owner := "a person", "human"
 	if s.agentsRead {

@@ -236,7 +236,12 @@ func openCat(ctx context.Context, root string) (*catFile, error) {
 		return nil, err
 	}
 	c.out = bufio.NewReaderSize(p, 1<<20)
-	return c, c.cmd.Start()
+	if err := c.cmd.Start(); err != nil {
+		return nil, err
+	}
+	// Its trees read from it until nobody has one any more, and a program that runs for days loads many.
+	runtime.AddCleanup(c, func(c *catFile) { c.close() }, &catFile{cmd: c.cmd, in: c.in})
+	return c, nil
 }
 
 var errNoObject = errors.New("no such object")
