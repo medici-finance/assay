@@ -74,10 +74,7 @@ func (r *reader) commitsAndParts(ctx context.Context, shas []string) (inside []s
 		Commits []signed `json:"commits"`
 		Partial []signed `json:"partial"`
 	}
-	raw, err := r.Run(ctx, "deskread", args...)
-	if err == nil {
-		err = decode(raw, &env, &env.Schema)
-	}
+	err := r.ask(ctx, &env, &env.Schema, args...)
 	if err != nil {
 		for h := range left {
 			left[h] = err.Error()

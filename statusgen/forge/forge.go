@@ -633,11 +633,7 @@ func (r *reader) list(ctx context.Context, state string) (l listing, err error) 
 		Repos   []listing               `json:"repos"`
 		Partial []forgeread.Unavailable `json:"partial"`
 	}
-	raw, err := r.Run(ctx, "deskread", "changes", "--repo", r.Repo, "--state", state)
-	if err == nil {
-		err = decode(raw, &env, &env.Schema)
-	}
-	if err != nil {
+	if err := r.ask(ctx, &env, &env.Schema, "changes", "--repo", r.Repo, "--state", state); err != nil {
 		return l, err
 	}
 	err = errors.New("the read answered nothing for this repository")
@@ -678,6 +674,15 @@ func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
 		nums = append(nums, c.Number)
 	}
 	return nums
+}
+
+// ask runs one read of the forge into env, which holds the schema.
+func (r *reader) ask(ctx context.Context, env any, schema *int, args ...string) error {
+	raw, err := r.Run(ctx, "deskread", args...)
+	if err != nil {
+		return err
+	}
+	return decode(raw, env, schema)
 }
 
 func decode(raw []byte, env any, schema *int) error {
@@ -780,8 +785,7 @@ func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 		Items   []item `json:"items"`
 		Partial []item `json:"partial"`
 	}
-	raw, err := r.Run(ctx, "deskread", args...)
-	if err != nil || decode(raw, &env, &env.Schema) != nil {
+	if r.ask(ctx, &env, &env.Schema, args...) != nil {
 		return
 	}
 	if r.held == nil {
@@ -849,10 +853,7 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 	}
 	var err error
 	if len(args) > 1 {
-		var raw []byte
-		if raw, err = r.Run(ctx, "deskread", args...); err == nil {
-			err = decode(raw, &env, &env.Schema)
-		}
+		err = r.ask(ctx, &env, &env.Schema, args...)
 	}
 	if err != nil {
 		for n := range left {
@@ -908,11 +909,7 @@ func (r *reader) issue(it item) error {
 	if it.Issue == nil {
 		return errNoAnswer
 	}
-	i := r.f.Issues[it.Number]
-	if i == nil {
-		i = &tree.Issue{Number: it.Number}
-		r.f.Issues[it.Number] = i
-	}
+	i := r.madeIssue(it.Number)
 	i.State, i.Title, i.Body, i.Labels = it.Issue.State, it.Issue.Title, it.Issue.Body, it.Issue.Labels
 	if it.Issue.Author != nil {
 		i.Author = it.Issue.Author.actor()
@@ -945,13 +942,26 @@ func comments(it item) (out tree.List[tree.Comment], err error) {
 }
 
 func (r *reader) issueComments(it item) error {
-	i := r.f.Issues[it.Number]
-	if i == nil {
-		return errors.New("the issue itself was not read")
+	i, err := r.readIssue(it.Number)
+	if err == nil {
+		i.Comments, err = comments(it)
 	}
-	var err error
-	i.Comments, err = comments(it)
 	return err
+}
+
+// madeIssue is the issue in the snapshot, which starts empty when nothing told of it before.
+func (r *reader) madeIssue(n int) *tree.Issue {
+	if r.f.Issues[n] == nil {
+		r.f.Issues[n] = &tree.Issue{Number: n}
+	}
+	return r.f.Issues[n]
+}
+
+func (r *reader) readIssue(n int) (*tree.Issue, error) {
+	if i := r.f.Issues[n]; i != nil {
+		return i, nil
+	}
+	return nil, errors.New("the issue itself was not read")
 }
 
 func (r *reader) pr(n int) (*tree.PR, error) {
