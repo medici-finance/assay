@@ -291,17 +291,17 @@ func TestAValueThatCannotBeHidden(t *testing.T) {
 
 func TestPasswordsOfAService(t *testing.T) {
 	for at, want := range map[string]string{
-		"postgresql://u:pass%40word@h:1/d?sslmode=disable": "pass%40word pass@word",
-		"postgresql://u:pa@ss@h/d":                         "pa@ss",
-		"postgresql://h/d?user=u&password=pass%2Bword":     "pass%2Bword pass+word",
-		"host=h password=plain-word dbname=d":              "plain-word",
-		`password='it\'s it' host=h`:                       `it\'s it it's it`,
-		"root:pass-word@tcp(h:1)/d":                        "pass-word",
-		"root:pass/word@tcp(h:1)/d":                        "pass/word",
-		"postgresql://u:pass?word@h/d":                     "pass?word",
-		"host=h sslpassword=key-word":                      "key-word",
-		"postgresql://u@h/d":                               "",
-		"127.0.0.1:5432":                                   "",
+		"postgresql://u:pass%40word@h:1?sslmode=disable": "pass%40word pass@word",
+		"postgresql://u:pa@ss@h/d":                       "pa@ss",
+		"postgresql://h/d?user=u&password=pass%2Bword":   "pass%2Bword pass+word",
+		"host=h password=plain-word dbname=d":            "plain-word",
+		`password='it\'s it' host=h`:                     `it\'s it it's it`,
+		"root:pass-word@tcp(h:1)/d":                      "pass-word",
+		"root:pass/word@tcp(h:1)/d":                      "pass/word",
+		"postgresql://u:pass?word@h/d":                   "pass?word",
+		"host=h sslpassword=key-word":                    "key-word",
+		"postgresql://u@h/d":                             "",
+		"127.0.0.1:5432":                                 "",
 	} {
 		if got := strings.Join(passwords(at), " "); got != want {
 			t.Errorf("%s: %q, want %q", at, got, want)
