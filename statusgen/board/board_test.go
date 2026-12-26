@@ -979,6 +979,39 @@ func TestAnActAskedForInAnotherRepository(t *testing.T) {
 	}
 }
 
+// A run may name a pull request as what it waits for: its merge ends the wait, and only a person merges.
+func TestAnActThatIsAMerge(t *testing.T) {
+	merged := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		pr   tree.PR
+		want string
+		edge string
+	}{
+		"open":           {tree.PR{Number: 7, State: "open"}, "only a person human-action", "fail the pull request is open"},
+		"merged":         {tree.PR{Number: 7, State: "closed", MergedAt: merged}, "desk-actionable run-after-act", "pass "},
+		"closed":         {tree.PR{Number: 7, State: "closed"}, "desk-actionable run-after-act", "fail the pull request was closed without a merge"},
+		"nobody says so": {tree.PR{Number: 7}, "environment-blocked read-human-action", "unknown the state of the pull request was not read"},
+	} {
+		for _, ref := range []string{"#7", "acme/lib#7"} {
+			x := world(stream("a", "P1", brief("a/01", fact.Implemented, 1, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Held, &fact.Blocker{Kind: "human-action", Ref: ref}))))
+			prs := &tree.Forge{PRs: map[int]*tree.PR{7: &c.pr}}
+			if x.Forge = prs; ref != "#7" {
+				x.Forge = &tree.Forge{Elsewhere: map[string]*tree.Forge{"acme/lib": prs}}
+			}
+			b := Build(x, Options{})
+			if w := b.Waiting[0]; string(w.Bucket)+" "+w.Act.Kind != c.want {
+				t.Errorf("%s: %s: %s %s, want %s", name, ref, w.Bucket, w.Act.Kind, c.want)
+			}
+			if name == "open" && (len(b.OnlyYou) != 1 || b.OnlyYou[0].Act != "merge or close "+ref) {
+				t.Errorf("%s: a person is asked for %+v", ref, b.OnlyYou)
+			}
+			if r, why := issueState(x, ref); r.String()+" "+why != c.edge {
+				t.Errorf("%s: %s: a brief that waits for it: %s %s, want %s", name, ref, r, why, c.edge)
+			}
+		}
+	}
+}
+
 func TestAQuestionSentBackIsWorkForAnAgent(t *testing.T) {
 	br := brief("a/01", fact.Implemented, 1, func(b *tree.Brief) { b.Gate = "human" }, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Pass, nil), remarks, asks)
 	bucket, owner, act := bucketOf(says{yes: true, open: br.Holds[:1], back: br.Holds[1:]}, world(), br, br.Holds)

@@ -322,8 +322,9 @@ func (r *reader) all(ctx context.Context) {
 	r.Issues = append(slices.Clone(r.Issues), signOffs...)
 	r.record(ctx, "issue-record", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended))
 	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended), r.issue)
-	r.items(ctx, "comments", "--issue", r.Issues, r.issueComments)
-	r.items(ctx, "issue-states", "--issue", slices.Concat(signOffs, r.Ended), r.states)
+	r.pulls(ctx, slices.Concat(r.Issues, r.Ended))
+	r.items(ctx, "comments", "--issue", slices.DeleteFunc(slices.Clone(r.Issues), r.isPull), r.issueComments)
+	r.items(ctx, "issue-states", "--issue", slices.DeleteFunc(slices.Concat(signOffs, r.Ended), r.isPull), r.states)
 	if r.History {
 		signOffs = r.Issues
 	}
@@ -362,6 +363,21 @@ func (r *reader) all(ctx context.Context) {
 	}
 }
 
+// pulls reads those of the numbers that turned out to be pull requests: "#5" does not say which it is.
+func (r *reader) pulls(ctx context.Context, nums []int) {
+	r.items(ctx, "change", "--change", slices.DeleteFunc(slices.Clone(nums), func(n int) bool {
+		return !r.isPull(n) || r.f.PRs[n] != nil || slices.Contains(r.PRs, n) || slices.Contains(r.Merges, n)
+	}), r.change)
+}
+
+// isPull: the read of issues said that this number is a pull request.
+func (r *reader) isPull(n int) bool {
+	return strings.Contains(r.f.Missing["issue issue "+strconv.Itoa(n)], aChange)
+}
+
+// aChange is in the read verb's answer to an issue read whose number is a pull request's.
+const aChange = "is a change, not an issue"
+
 // elsewhere reads the state and the labels, and keeps no text: the board that shows them may be public
 // where the other repository is not. What fails there says nothing about the reads of this repository.
 func (r *reader) elsewhere(ctx context.Context) {
@@ -371,10 +387,14 @@ func (r *reader) elsewhere(ctx context.Context) {
 	for _, repo := range slices.Sorted(maps.Keys(r.Others)) {
 		o := &reader{Need: Need{Repo: repo, Ended: r.Others[repo], Run: r.Run}, f: empty(r.f.At)}
 		o.items(ctx, "issue", "--issue", o.Ended, o.issue)
+		o.pulls(ctx, o.Ended)
 		closed := slices.DeleteFunc(slices.Clone(o.Ended), func(n int) bool { return o.f.Issues[n] == nil || !strings.EqualFold(o.f.Issues[n].State, "closed") })
 		o.items(ctx, "issue-states", "--issue", closed, o.states)
 		for _, i := range o.f.Issues {
 			i.Title, i.Body, i.Author = "", "", fact.Actor{}
+		}
+		for n, p := range o.f.PRs {
+			o.f.PRs[n] = &tree.PR{Number: n, State: p.State, MergedAt: p.MergedAt}
 		}
 		if r.f.Elsewhere == nil {
 			r.f.Elsewhere = map[string]*tree.Forge{}
@@ -754,7 +774,7 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 		delete(left, it.Number)
 	}
 	// Of a number asked for as both, the answer to one of the two is always no; all sees whether both are.
-	sure := slices.DeleteFunc(slices.Clone(nums), r.either)
+	sure := slices.DeleteFunc(slices.Clone(nums), func(n int) bool { return r.either(n) || strings.Contains(left[n], aChange) })
 	if len(left) == len(nums) && (err != nil || len(sure) > 1) {
 		r.lost(kind, "", left[nums[0]])
 	}

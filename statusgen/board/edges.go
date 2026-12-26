@@ -93,10 +93,21 @@ func edgeState(g judge, t *tree.Tree, s string) (fact.Result, string) {
 	return fact.Fail, "it is " + string(b.State.Status)
 }
 
-// issueState: only an issue closed as completed is settled. A forge that knows no reasons says
-// none, and there a close is all there is.
+// issueState: only an issue closed as completed is settled, and only a pull request that was merged. A
+// forge that knows no reasons says none, and there a close is all there is.
 func issueState(t *tree.Tree, ref string) (fact.Result, string) {
 	f, n := t.Where(ref)
+	if p := pull(t, ref); p != nil {
+		switch {
+		case !p.MergedAt.IsZero():
+			return fact.Pass, ""
+		case strings.EqualFold(p.State, "open"):
+			return fact.Fail, "the pull request is open"
+		case strings.EqualFold(p.State, "closed"):
+			return fact.Fail, "the pull request was closed without a merge"
+		}
+		return fact.Unknown, "the state of the pull request was not read"
+	}
 	if f == nil || f.Issues[n] == nil {
 		return fact.Unknown, "the issue was not read"
 	}
@@ -111,6 +122,14 @@ func issueState(t *tree.Tree, ref string) (fact.Result, string) {
 		return fact.Fail, "the issue was closed as " + why + ", not as completed"
 	}
 	return fact.Pass, ""
+}
+
+// pull is the pull request that ref names, or nil for an issue and for what was not read.
+func pull(t *tree.Tree, ref string) *tree.PR {
+	if f, n := t.Where(ref); f != nil && f.Issues[n] == nil {
+		return f.PRs[n]
+	}
+	return nil
 }
 
 func handoffTo(p gate.Counted, consumer fact.ID) *fact.Handoff {

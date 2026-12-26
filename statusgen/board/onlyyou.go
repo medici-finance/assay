@@ -29,7 +29,7 @@ const (
 	noTask       task = iota
 	taskOpen          // the issue is open and marked as a person's
 	taskUnmarked      // open, but nobody says that it needs a person
-	taskDone          // closed, or approved on record
+	taskDone          // closed or merged, or approved on record
 	taskUnread
 )
 
@@ -44,6 +44,15 @@ func taskOf(g judge, t *tree.Tree, b *tree.Brief, w *waiting) task {
 	f, n := t.Where(w.ref())
 	if f == nil {
 		return taskUnread
+	}
+	if p := pull(t, w.ref()); p != nil { // what it asks for is its merge
+		switch state, _ := issueState(t, w.ref()); {
+		case state == fact.Unknown:
+			return taskUnread
+		case strings.EqualFold(p.State, "open"):
+			return taskOpen
+		}
+		return taskDone
 	}
 	switch i := f.Issues[n]; {
 	case i == nil:
@@ -81,6 +90,8 @@ func asksOf(b *Board, g judge) []Ask {
 		act := Act{Kind: w.Act.Kind, Ref: w.Act.Ref}.String()
 		if i := b.issue(w.Act.Ref); w.Act.Kind == actHuman && i != nil && i.Title != "" {
 			act = i.Title
+		} else if w.Act.Kind == actHuman && pull(b.t, w.Act.Ref) != nil {
+			act = "merge or close " + w.Act.Ref
 		}
 		ref := w.Act.Ref
 		if w.Act.Kind == actGate { // the act says it all

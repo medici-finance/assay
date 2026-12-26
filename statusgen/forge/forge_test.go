@@ -430,6 +430,29 @@ func TestIssuesElsewhere(t *testing.T) {
 	}
 }
 
+// A reference to an issue may be the number of a pull request. That is an answer and no failed read.
+func TestANumberThatIsAPullRequest(t *testing.T) {
+	var asked []string
+	a := map[string]string{
+		"issue": `{"schema":1,"items":[],"partial":[{"repo":"acme/app","number":3,"reason":"could-not-check: acme/app#3 is a change, not an issue"},{"repo":"acme/app","number":4,"reason":"could-not-check: acme/app#4 is a change, not an issue"},
+			{"repo":"acme/sib","number":3,"reason":"could-not-check: acme/sib#3 is a change, not an issue"}]}`,
+		"change": `{"schema":1,"items":[{"repo":"acme/app","number":3,"change":{"state":"closed","mergedAt":"2026-11-02T00:00:00Z"}},{"repo":"acme/app","number":4,"change":{"state":"open"}},
+			{"repo":"acme/sib","number":3,"change":{"state":"open","title":"Secret","body":"words","headRef":"secret","author":{"login":"ada","id":1}}}]}`,
+	}
+	f := Load(context.Background(), Need{Repo: "acme/app", Ended: []int{3, 4}, Others: map[string][]int{"acme/sib": {3}}, Run: fake(&asked, a)})
+	if len(f.Down) != 0 || len(f.Issues) != 0 || len(f.PRs) != 2 || f.PRs[3].MergedAt.IsZero() || f.PRs[4].State != "open" {
+		t.Errorf("down %q, issues %v, pull requests %v", f.Down, f.Issues, f.PRs)
+	}
+	if want := (&tree.PR{Number: 3, State: "open"}); !reflect.DeepEqual(f.Elsewhere["acme/sib"].PRs[3], want) {
+		t.Errorf("elsewhere %+v, want %+v", f.Elsewhere["acme/sib"].PRs[3], want)
+	}
+	asked = nil // one that is read anyway is not asked for twice
+	Load(context.Background(), Need{Repo: "acme/app", Issues: []int{3, 4}, PRs: []int{3}, Merges: []int{4}, Run: fake(&asked, a)})
+	if n := slices.DeleteFunc(asked, func(s string) bool { return !strings.HasPrefix(s, "deskread change ") }); len(n) != 1 {
+		t.Errorf("asked %q", n)
+	}
+}
+
 func TestNeedOf(t *testing.T) {
 	b := &tree.Brief{ID: "x/1", DecisionIssue: 7, Gates: []fact.Edge{{Ref: "#5"}, {Ref: "me#6"}, {Ref: "sib#3"}, {Ref: "Acme/Sib#3"}, {Ref: "dark#4"}, {Ref: "x/2"}}, Events: []fact.Event{
 		{Kind: fact.KDelivery, Delivery: &fact.Delivery{PR: 9}},
