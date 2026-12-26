@@ -24,11 +24,6 @@ const skew = fact.Skew
 // blamed on it nor hidden by it.
 func Transitions(t *tree.Tree) []tree.Finding { return New(t).Transitions() }
 
-// Refused reports whether findings stop a change.
-func Refused(fs []tree.Finding) bool {
-	return slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Sev == tree.Problem })
-}
-
 func (g *Gate) Transitions() []tree.Finding {
 	c := &change{Gate: g, kept: map[*tree.Brief]bool{}}
 	if g.base == nil {

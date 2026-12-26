@@ -73,12 +73,9 @@ func (s *subject) seesActions(p proven) []Reason {
 	if len(open) == 0 {
 		return nil
 	}
-	body, edited, whole := s.card(p.ref.issue)
-	switch {
-	case !whole:
-		return unknown("card-unread", "operator", "the forge did not say whether the card was edited, so what it showed is not known")
-	case !edited.Before(p.at):
-		return unknown("card-edited", "human", "the card was edited after the approval, so what it showed is not known; approve it again")
+	body, why := s.cardThen(p)
+	if why != nil {
+		return why
 	}
 	shown := before(spoken(body), func(l string) bool { return folds(l) || opensTag(l) })
 	for _, a := range open {
