@@ -808,3 +808,4 @@
 {"ts":"2026-12-25T16:38:20Z","brief":"statusgen/52","from":"todo","to":"withdrawn","sha":"dd1a34ff18de6464f85c707133a544dac2e9f821"}
 {"ts":"2026-12-25T16:38:20Z","brief":"verifyrun-services/04","from":"implemented","to":"withdrawn","sha":"dd1a34ff18de6464f85c707133a544dac2e9f821"}
 {"ts":"2026-12-25T16:38:20Z","brief":"windows-port/10","from":"implemented","to":"withdrawn","sha":"dd1a34ff18de6464f85c707133a544dac2e9f821"}
+{"ts":"2026-12-26T17:02:49Z","brief":"desktools-v2/85","from":"","to":"todo","sha":"a376c69b51792a01335e38b58e7a016b6b437177"}
