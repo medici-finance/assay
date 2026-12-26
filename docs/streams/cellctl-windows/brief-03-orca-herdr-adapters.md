@@ -29,6 +29,68 @@ consumers:
   - "tools/desk/internal/celllaunch/: fixed-here"
   - "docs/cellctl-windows.md: fixed-here"
   - "cellctl-windows/06: follow-up cellctl-windows/06"
+files:
+    - tools/desk/internal/cellconsole/
+    - tools/desk/internal/celllaunch/
+    - docs/cellctl-windows.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellconsole -run "^TestBackendLaunchContract$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestBackendLaunchContract \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: both adapters deliver exact executable/spec reference through compiled CLI fixtures; unsupported capability refuses before mutation
+    unmatched:
+      - 'Only inside the test, not in its output: both adapters deliver exact executable/spec reference through compiled CLI fixtures; unsupported capability refuses before mutation.'
+  - id: "2"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellconsole -run "^TestOwnedConsoleOnly$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnedConsoleOnly \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: status/reconnect/close use the recorded exact terminal; unrelated same-worktree terminal survives
+    unmatched:
+      - 'Only inside the test, not in its output: status/reconnect/close use the recorded exact terminal; unrelated same-worktree terminal survives.'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellconsole -run "^TestConsoleRecovery$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestConsoleRecovery \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: backend restart, malformed output, partial creation and changed auto-selection have explicit recoverable outcomes
+    unmatched:
+      - 'Only inside the test, not in its output: backend restart, malformed output, partial creation and changed auto-selection have explicit recoverable outcomes.'
+  - id: "4"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/cellctl ./internal/cellcontainer -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/cellctl\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/cellcontainer\s'}
+    text: pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform
+    unmatched:
+      - 'that no old assertion was taken out, and which tests skip themselves on this machine: a few of cmd/cellctl always do, because they wait for a switch'
+  - id: "5"
+    class: host
+    tags: ['shell:pwsh']
+    run: statusgen --root ../.. --consumers cellctl-windows/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer routing corroborates the implementation diff
 ---
 
 # Brief 03 — Windows Orca and Herdr console adapters
@@ -79,13 +141,6 @@ must run on Windows; Unix regression rows run separately. The Shell column is ex
 Windows witnesses use pwsh, not the row runner's default sh. Each PowerShell command
 asserts the exact selected PASS line and rejects skips as well as a nonzero exit. No live credentials are needed.
 
-| # | Command | Expect | Class | Shell |
-|---|---------|--------|-------|-------|
-| 1 | `$log = New-TemporaryFile; go test ./internal/cellconsole -run '^TestBackendLaunchContract$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestBackendLaunchContract ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; both adapters deliver exact executable/spec reference through compiled CLI fixtures; unsupported capability refuses before mutation | check +flow +dereference | pwsh |
-| 2 | `$log = New-TemporaryFile; go test ./internal/cellconsole -run '^TestOwnedConsoleOnly$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestOwnedConsoleOnly ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; status/reconnect/close use the recorded exact terminal; unrelated same-worktree terminal survives | check +flow | pwsh |
-| 3 | `$log = New-TemporaryFile; go test ./internal/cellconsole -run '^TestConsoleRecovery$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestConsoleRecovery ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; backend restart, malformed output, partial creation and changed auto-selection have explicit recoverable outcomes | check +flow | pwsh |
-| 4 | `go test ./cmd/cellctl ./internal/cellcontainer -count=1` | exit 0; pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform | check +neighbour | sh |
-| 5 | `statusgen --root ../.. --consumers cellctl-windows/03` | exit 0; declared consumer routing corroborates the implementation diff | check | pwsh |
 
 ## Threat model / pre-mortem
 

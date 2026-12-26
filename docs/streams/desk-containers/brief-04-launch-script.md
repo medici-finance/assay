@@ -21,6 +21,59 @@ why: >-
   credentials mounted correctly every time instead of hand-assembled docker flags.
 version: 3
 id: 8d6363a5-d747-4a47-b4da-52137ebcc3b9
+files:
+    - containers/desk-run.sh
+    - containers/desk-run.test.sh
+    - docs/docker.md
+checks:
+  - id: "1"
+    class: host
+    run: shellcheck containers/desk-run.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: sh containers/desk-run.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints a PASS line per case listed in Task 2
+  - id: "3"
+    class: host
+    run: containers/desk-run.sh pr-review-desk --dry-run
+    expect:
+      - {kind: stdout, op: contains, value: -it}
+      - {kind: stdout, op: contains, value: --name pr-review-desk}
+      - {kind: stdout, op: contains, value: /work}
+      - {kind: stdout, op: contains, value: /run/secrets/assay/app.pem}
+      - {kind: stdout, op: contains, value: ro}
+      - {kind: stdout, op: contains, value: --env-file}
+      - {kind: stdout, op: contains, value: ghcr.io/medici-finance/assay/pr-review-desk}
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      (with fixture PEM + env-file paths exported)
+      exit 0; output contains `-it`, `--name pr-review-desk`, `/work`, `/run/secrets/assay/app.pem`, `ro`, `--env-file`, `ghcr.io/medici-finance/assay/pr-review-desk`
+  - id: "4"
+    class: host
+    run: containers/desk-run.sh nonsense-desk --dry-run
+    expect:
+      - {kind: exit, op: ==, value: "2"}
+    text: output lists the five valid desk names (negative-path row)
+  - id: "5"
+    class: host
+    run: containers/desk-run.sh worker-desk --dry-run
+    expect:
+      - {kind: exit, op: ==, value: "3"}
+    text: |-
+      with the PEM path pointing at a missing file
+      output names the expected PEM location (fail-closed row)
+  - id: "6"
+    class: host
+    run: test -x containers/desk-run.sh && containers/desk-run.sh worker-desk --dry-run | { grep -c 'BEGIN' || [ $? -eq 1 ]; }
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: |-
+      (fixture PEM in place)
+      output is `0` — the script prints credential PATHS, never contents. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. While the script is absent the `test -x` leg fails the row.
 ---
 
 # Brief 04 — interactive launch script
@@ -71,14 +124,6 @@ facts:
    locations; first run vs re-attach).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `shellcheck containers/desk-run.sh` | exit 0 |
-| 2 | `sh containers/desk-run.test.sh` | exit 0; prints a PASS line per case listed in Task 2 |
-| 3 | `containers/desk-run.sh pr-review-desk --dry-run` (with fixture PEM + env-file paths exported) | exit 0; output contains `-it`, `--name pr-review-desk`, `/work`, `/run/secrets/assay/app.pem`, `ro`, `--env-file`, `ghcr.io/medici-finance/assay/pr-review-desk` |
-| 4 | `containers/desk-run.sh nonsense-desk --dry-run` | exit 2; output lists the five valid desk names (negative-path row) |
-| 5 | `containers/desk-run.sh worker-desk --dry-run` with the PEM path pointing at a missing file | exit 3; output names the expected PEM location (fail-closed row) |
-| 6 | `test -x containers/desk-run.sh && containers/desk-run.sh worker-desk --dry-run \| { grep -c 'BEGIN' \|\| [ $? -eq 1 ]; }` (fixture PEM in place) | output is `0` — the script prints credential PATHS, never contents. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. While the script is absent the `test -x` leg fails the row. |
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer.
@@ -96,18 +141,8 @@ facts:
 
 Fresh non-implementer verification on merged main dbfa166d5d96, re-run from scratch because medici-finance/assay#5227 changed docs/docker.md (an input of this brief) after the earlier pass at ca6f21abfc90. Between those two commits only docs/docker.md changed among this brief's inputs (75 added lines, the new compose section); the launcher, its test suite and containers/secrets.md are byte-identical. Admitted by the dispatcher check (exit 0, binding medici-finance/assay#5310 run=4bf30acc56478736, carried in the attestation lines under the tables). No Verify row is classed check:ci, so the container bracket does not apply to any row. The two tables below are the witnesses `statusgen verifyrun` (v1.0.69) wrote in write mode, run on the darwin host from the admitted home on a clean tree, with TMPDIR outside the home. Two runs were needed because rows 5 and 6 ask for opposite fixtures for worker-desk. First run (rows 1, 2, 3, 4 and 6): ASSAY_DESK_PEM_FILE named a three-line placeholder PEM whose first line contains BEGIN (text, not a key) and ASSAY_DESK_ENV_FILE named a one-line placeholder env-file, both outside the home. Second run (row 5 only): both variables unset and XDG_CONFIG_HOME pointing at a directory outside the home that holds the placeholder env-file at assay/desk.env and no worker-desk.pem, so the default PEM location is missing.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `shellcheck containers/desk-run.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `sh containers/desk-run.test.sh` | pass exit=0 | sha256:7268c29b5dff | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `containers/desk-run.sh pr-review-desk --dry-run` | pass exit=0 | sha256:f155a2b1564e | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `containers/desk-run.sh nonsense-desk --dry-run` | fail exit=2 | sha256:b2779a18adfb | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `test -x containers/desk-run.sh && containers/desk-run.sh worker-desk --dry-run \| { grep -c 'BEGIN' \|\| [ $? -eq 1 ]; }` | pass exit=0 | sha256:9a271f2a916b | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5310 run=4bf30acc56478736fa2636441d598771ee3da38642411e8cac2b84564a39a9ac source=dbfa166d5d967904f4b14956b8735933d48579d6 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `containers/desk-run.sh worker-desk --dry-run` | fail exit=3 | sha256:44d555a05162 | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5310 run=4bf30acc56478736fa2636441d598771ee3da38642411e8cac2b84564a39a9ac source=dbfa166d5d967904f4b14956b8735933d48579d6 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=strong
 
 Reading of the witnesses (plain prose, no row credit):
@@ -133,18 +168,8 @@ RISK-VALUE: DERIVED — tag length limit = 128 @ containers/desk-run.sh:214 — 
 
 Fresh non-implementer verification of the whole current Verify table on merged main d497f2a732e4, after #5312 (brief version 3) named the exit codes in rows 4 and 5 (exit 2 and exit 3). Nothing from earlier Evidence is reused. Since the earlier run at dbfa166d5d96 the only change among this brief's inputs is the brief itself (the two Expect cells and the earlier Evidence landing); the launcher, its test suite, containers/secrets.md, containers/entrypoint.sh and docs/docker.md are byte-identical. Admitted by the dispatcher check (exit 0, binding #5539 run=ab2d3a0dc105aca0, carried in the attestation lines under the tables). No Verify row is classed check:ci, so the container bracket does not apply; the two tables below are the witnesses `statusgen verifyrun --fail-first` (v1.0.75) wrote in write mode on the darwin arm64 host from the admitted home on a clean tree, with TMPDIR and every fixture outside the home and KUBECONFIG = /dev/null. Fail-first base = 40a7aace82c8 (first parent of the merge of #5152, which delivered containers/desk-run.sh and its suite). Two runs were needed because rows 5 and 6 ask for opposite fixtures for worker-desk. First run (rows 1, 2, 3, 4 and 6): ASSAY_DESK_PEM_FILE named a three-line placeholder PEM whose first line contains BEGIN (text, not a key) and ASSAY_DESK_ENV_FILE named a one-line placeholder env-file. Second run (row 5 only): both variables unset and XDG_CONFIG_HOME pointing at a directory that holds the placeholder env-file at assay/desk.env and no worker-desk.pem, so the default PEM location is missing.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `shellcheck containers/desk-run.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ d497f2a732e4 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d497f2a732e4 |
-| 2 | `sh containers/desk-run.test.sh` | pass exit=0 | sha256:7268c29b5dff | 2026-11-06 | assay-verifier-app[bot] @ d497f2a732e4 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d497f2a732e4 |
-| 3 | `containers/desk-run.sh pr-review-desk --dry-run` | pass exit=0 | sha256:1cefd35f3512 | 2026-11-06 | assay-verifier-app[bot] @ d497f2a732e4 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d497f2a732e4 |
-| 4 | `containers/desk-run.sh nonsense-desk --dry-run` | pass exit=2 | sha256:b2779a18adfb | 2026-11-06 | assay-verifier-app[bot] @ d497f2a732e4 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d497f2a732e4 |
-| 6 | `test -x containers/desk-run.sh && containers/desk-run.sh worker-desk --dry-run \| { grep -c 'BEGIN' \|\| [ $? -eq 1 ]; }` | pass exit=0 | sha256:9a271f2a916b | 2026-11-06 | assay-verifier-app[bot] @ d497f2a732e4 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d497f2a732e4 |
 Verification-Attestation: medici-finance/assay#5539 run=ab2d3a0dc105aca0980a1ca31e4e1cc61ee3704a2f01b1ad50b13371684e728d source=d497f2a732e444873b55fcac2d20c3577954feb6 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 5 | `containers/desk-run.sh worker-desk --dry-run` | pass exit=3 | sha256:64a259b491cc | 2026-11-06 | assay-verifier-app[bot] @ d497f2a732e4 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d497f2a732e4 |
 Verification-Attestation: medici-finance/assay#5539 run=ab2d3a0dc105aca0980a1ca31e4e1cc61ee3704a2f01b1ad50b13371684e728d source=d497f2a732e444873b55fcac2d20c3577954feb6 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=strong
 
 Reading of the witnesses (plain prose, no row credit):
@@ -174,18 +199,8 @@ RISK-VALUE: DERIVED — tag length limit = 128 @ containers/desk-run.sh:214 — 
 
 Fresh non-implementer verification of the whole current Verify table on merged main 8f5bb307de31. Nothing from earlier Evidence is reused. Since the earlier run at d497f2a732e4 the only change among this brief's inputs is the brief itself (the Evidence landing bf49c7a35015); the containers tree (desk-run.sh, desk-run.test.sh, secrets.md, entrypoint.sh) and docs/docker.md are byte-identical. Admitted by the dispatcher check (exit 0, binding medici-finance/assay#5611 run=bb2bad6666fd2089, carried in the attestation lines under the tables). No Verify row is classed check:ci, so the container bracket does not apply; the two tables below are the witnesses `statusgen verifyrun --fail-first --base 40a7aace82c8` (v1.0.75) wrote in write mode on the darwin arm64 host from the admitted home on a clean tree, under the normal HOME, with GH_TOKEN unset, KUBECONFIG = /dev/null, and TMPDIR and every fixture in a scratch directory outside the home. Fail-first base = 40a7aace82c8, the first parent of 282647d8e9a8 (the merge of medici-finance/assay#5152, which delivered containers/desk-run.sh and its suite). Two invocations were needed because rows 5 and 6 ask for opposite fixtures for worker-desk. First (rows 1, 2, 3, 4 and 6): ASSAY_DESK_PEM_FILE named a three-line placeholder PEM whose first line contains BEGIN (text, not a key) and ASSAY_DESK_ENV_FILE named a one-line placeholder env-file. Second (row 5 only): both variables unset and XDG_CONFIG_HOME pointing at a directory that holds the placeholder env-file at assay/desk.env and no worker-desk.pem, so the default PEM location is missing.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `shellcheck containers/desk-run.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ 8f5bb307de31 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8f5bb307de31 |
-| 2 | `sh containers/desk-run.test.sh` | pass exit=0 | sha256:7268c29b5dff | 2026-11-06 | assay-verifier-app[bot] @ 8f5bb307de31 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8f5bb307de31 |
-| 3 | `containers/desk-run.sh pr-review-desk --dry-run` | pass exit=0 | sha256:3ac810b4a3dd | 2026-11-06 | assay-verifier-app[bot] @ 8f5bb307de31 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8f5bb307de31 |
-| 4 | `containers/desk-run.sh nonsense-desk --dry-run` | pass exit=2 | sha256:b2779a18adfb | 2026-11-06 | assay-verifier-app[bot] @ 8f5bb307de31 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8f5bb307de31 |
-| 6 | `test -x containers/desk-run.sh && containers/desk-run.sh worker-desk --dry-run \| { grep -c 'BEGIN' \|\| [ $? -eq 1 ]; }` | pass exit=0 | sha256:9a271f2a916b | 2026-11-06 | assay-verifier-app[bot] @ 8f5bb307de31 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8f5bb307de31 |
 Verification-Attestation: medici-finance/assay#5611 run=bb2bad6666fd208982a323d3afb50866146268ac70aa9d1c0424a5106a274293 source=8f5bb307de31c64b7c96e38d631926fec8c69211 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=any
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 5 | `containers/desk-run.sh worker-desk --dry-run` | pass exit=3 | sha256:719ad221cb52 | 2026-11-06 | assay-verifier-app[bot] @ 8f5bb307de31 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8f5bb307de31 |
 Verification-Attestation: medici-finance/assay#5611 run=bb2bad6666fd208982a323d3afb50866146268ac70aa9d1c0424a5106a274293 source=8f5bb307de31c64b7c96e38d631926fec8c69211 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=any
 
 Reading of the witnesses (plain prose, no row credit):
@@ -215,18 +230,8 @@ RISK-VALUE: DERIVED — tag length limit = 128 @ containers/desk-run.sh:214 — 
 
 Fresh non-implementer verification of the whole current Verify table on merged main d725ec020dd6, a re-verification under desk tools v1.0.78 woken by a change to this item's inputs. Nothing from earlier Evidence is reused. Since the earlier run at 8f5bb307de31 the only change among this brief's inputs is the brief itself (the Evidence landing 569045495c69); the containers tree (desk-run.sh, desk-run.test.sh, secrets.md, entrypoint.sh) and docs/docker.md are byte-identical. Admitted by the dispatcher check (exit 0, binding medici-finance/assay#5715 run=5b8d9268bc676fad, carried in the attestation lines under the tables). No Verify row is classed check:ci, so the container bracket does not apply; the two tables below are the witnesses `statusgen verifyrun --fail-first --base 40a7aace82c8` (v1.0.78) wrote in write mode on the darwin arm64 host from the admitted home on a clean tree, under the normal HOME, with GH_TOKEN unset, KUBECONFIG = /dev/null, and TMPDIR and every fixture in a scratch directory outside the home. Fail-first base = 40a7aace82c8, the first parent of 282647d8e9a8 (the merge of medici-finance/assay#5152, which delivered containers/desk-run.sh and its suite). Two invocations were needed because rows 5 and 6 ask for opposite fixtures for worker-desk. First (rows 1, 2, 3, 4 and 6): ASSAY_DESK_PEM_FILE named a three-line placeholder PEM whose first line contains BEGIN (text, not a key) and ASSAY_DESK_ENV_FILE named a one-line placeholder env-file. Second (row 5 only): both variables unset and XDG_CONFIG_HOME pointing at a directory that holds the placeholder env-file at assay/desk.env and no worker-desk.pem, so the default PEM location is missing.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `shellcheck containers/desk-run.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d725ec020dd6 |
-| 2 | `sh containers/desk-run.test.sh` | pass exit=0 | sha256:7268c29b5dff | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d725ec020dd6 |
-| 3 | `containers/desk-run.sh pr-review-desk --dry-run` | pass exit=0 | sha256:d340acbb4533 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d725ec020dd6 |
-| 4 | `containers/desk-run.sh nonsense-desk --dry-run` | pass exit=2 | sha256:b2779a18adfb | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d725ec020dd6 |
-| 6 | `test -x containers/desk-run.sh && containers/desk-run.sh worker-desk --dry-run \| { grep -c 'BEGIN' \|\| [ $? -eq 1 ]; }` | pass exit=0 | sha256:9a271f2a916b | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d725ec020dd6 |
 Verification-Attestation: medici-finance/assay#5715 run=5b8d9268bc676fad8a4984d840a2b32efc7d815e66102ac46ceb0c2ac1086343 source=d725ec020dd66d4ff160ff8c02abbab6bb117631 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=any
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 5 | `containers/desk-run.sh worker-desk --dry-run` | pass exit=3 | sha256:4325f6f98693 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=d725ec020dd6 |
 Verification-Attestation: medici-finance/assay#5715 run=5b8d9268bc676fad8a4984d840a2b32efc7d815e66102ac46ceb0c2ac1086343 source=d725ec020dd66d4ff160ff8c02abbab6bb117631 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=any
 
 Reading of the witnesses (plain prose, no row credit):
@@ -256,18 +261,8 @@ RISK-VALUE: DERIVED — tag length limit = 128 @ containers/desk-run.sh:214 — 
 
 Fresh non-implementer verification of the whole current Verify table on merged main 6a5906851eb0, a re-verification under desk tools v1.0.78 woken by a change to this item's inputs. Nothing from earlier Evidence is reused. Since the earlier run at d725ec020dd6 the only change among this brief's inputs is the brief itself (the Evidence landing 2415a926c60b); the containers tree (desk-run.sh, desk-run.test.sh, secrets.md, entrypoint.sh) and docs/docker.md are byte-identical, and desk-run.sh and desk-run.test.sh are byte-identical to the delivering merge 282647d8e9a8. Admitted by the dispatcher check (exit 0, binding medici-finance/assay#5747 run=6898fce5a1bc, carried in the attestation lines under the tables). No Verify row is classed check:ci, so the container bracket does not apply; the two tables below are the witnesses `statusgen verifyrun --fail-first --base 40a7aace82c8` (v1.0.78) wrote in write mode on the darwin arm64 host from the admitted home on a clean tree, under the normal HOME, with GH_TOKEN unset, KUBECONFIG = /dev/null, and TMPDIR and every fixture in a scratch directory outside the home. Fail-first base = 40a7aace82c8, the first parent of 282647d8e9a8 (the merge of medici-finance/assay#5152, which delivered containers/desk-run.sh and its suite). Two invocations were needed because rows 5 and 6 ask for opposite fixtures for worker-desk. First (rows 1, 2, 3, 4 and 6): ASSAY_DESK_PEM_FILE named a three-line placeholder PEM whose first line contains BEGIN (text, not a key) and ASSAY_DESK_ENV_FILE named a one-line placeholder env-file. Second (row 5 only): both variables unset and XDG_CONFIG_HOME pointing at a directory that holds the placeholder env-file at assay/desk.env and no worker-desk.pem, so the default PEM location is missing.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `shellcheck containers/desk-run.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 6a5906851eb0 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=6a5906851eb0 |
-| 2 | `sh containers/desk-run.test.sh` | pass exit=0 | sha256:7268c29b5dff | 2026-11-08 | assay-verifier-app[bot] @ 6a5906851eb0 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=6a5906851eb0 |
-| 3 | `containers/desk-run.sh pr-review-desk --dry-run` | pass exit=0 | sha256:9812cad5a5ca | 2026-11-08 | assay-verifier-app[bot] @ 6a5906851eb0 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=6a5906851eb0 |
-| 4 | `containers/desk-run.sh nonsense-desk --dry-run` | pass exit=2 | sha256:b2779a18adfb | 2026-11-08 | assay-verifier-app[bot] @ 6a5906851eb0 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=6a5906851eb0 |
-| 6 | `test -x containers/desk-run.sh && containers/desk-run.sh worker-desk --dry-run \| { grep -c 'BEGIN' \|\| [ $? -eq 1 ]; }` | pass exit=0 | sha256:9a271f2a916b | 2026-11-08 | assay-verifier-app[bot] @ 6a5906851eb0 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=6a5906851eb0 |
 Verification-Attestation: medici-finance/assay#5747 run=6898fce5a1bcbeb72d833b08b348e4a6c9e42d538ce78af8d80940850113464b source=6a5906851eb0b9dbc640d15aa35f10b70f7bc7a8 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=any
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 5 | `containers/desk-run.sh worker-desk --dry-run` | pass exit=3 | sha256:1bffd0280b5f | 2026-11-08 | assay-verifier-app[bot] @ 6a5906851eb0 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=6a5906851eb0 |
 Verification-Attestation: medici-finance/assay#5747 run=6898fce5a1bcbeb72d833b08b348e4a6c9e42d538ce78af8d80940850113464b source=6a5906851eb0b9dbc640d15aa35f10b70f7bc7a8 brief=docs/streams/desk-containers/brief-04-launch-script.md model=claude-opus-5-5 tier=any
 
 Reading of the witnesses (plain prose, no row credit):

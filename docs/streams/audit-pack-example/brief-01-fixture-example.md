@@ -27,6 +27,11 @@ domain: clear
 version: 1
 id: 02a02706-356b-4bfe-ac06-b838f1949ef6
 satisfies: ["REQ-apfixture-ok"]
+checks:
+  - id: "1"
+    class: host
+    run: "true"
+    text: exit 0
 ---
 
 # Brief 01 — audit-pack fixture example
@@ -62,9 +67,6 @@ The pack format this brief demonstrates is verified by sdlc/08's own Verify tabl
 a structural placeholder only — it is never dispatched, so there is nothing behavioral to
 assert here.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `true` | exit 0 |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

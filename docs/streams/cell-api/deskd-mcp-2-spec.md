@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # deskd `mcp/2` release specification
 
 **Status:** draft

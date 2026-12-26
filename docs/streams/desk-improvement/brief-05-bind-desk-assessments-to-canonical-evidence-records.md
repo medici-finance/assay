@@ -20,6 +20,53 @@ domain: "complicated"
 outcome: "none"
 consumers: ["docs/streams/desk-improvement/evidence-bindings.md: follow-up desk-improvement/05", "schemas/desk-evidence-binding-v1.json: follow-up desk-improvement/05", "qualgen/deskquality/evidence.go: follow-up desk-improvement/05", "qualgen/deskquality/evidence_test.go: follow-up desk-improvement/05", "qualgen/deskquality/testdata/bindings/: follow-up desk-improvement/05", "schemas/run-record-v1.json: follow-up desk-improvement/05", "qualgen/briefquality/events.go: follow-up desk-improvement/05", "docs/contracts.md: follow-up desk-improvement/05"]
 gates: [{"on": "graph-execution/06", "type": "build-dep", "reason": "Consume the implemented and independently checked canonical owner; a proposed schema or board label alone is insufficient."}, {"on": "brief-quality/05", "type": "build-dep", "reason": "Consume the implemented and independently checked canonical owner; a proposed schema or board label alone is insufficient."}]
+files:
+    - docs/streams/desk-improvement/evidence-bindings.md
+    - schemas/desk-evidence-binding-v1.json
+    - qualgen/deskquality/evidence.go
+    - qualgen/deskquality/evidence_test.go
+    - qualgen/deskquality/testdata/bindings/
+    - schemas/run-record-v1.json
+    - qualgen/briefquality/events.go
+    - docs/contracts.md
+    - changelog/desk-improvement-05.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestEvidenceBinding$'' > "${TMPDIR:-/tmp}/di-05-TestEvidenceBinding.out" && grep -F -- ''--- PASS: TestEvidenceBinding'' "${TMPDIR:-/tmp}/di-05-TestEvidenceBinding.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestBindingNoFork$'' > "${TMPDIR:-/tmp}/di-05-TestBindingNoFork.out" && grep -F -- ''--- PASS: TestBindingNoFork'' "${TMPDIR:-/tmp}/di-05-TestBindingNoFork.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestBindingPrivacy$'' > "${TMPDIR:-/tmp}/di-05-TestBindingPrivacy.out" && grep -F -- ''--- PASS: TestBindingPrivacy'' "${TMPDIR:-/tmp}/di-05-TestBindingPrivacy.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "4"
+    class: model
+    tags: [dereference]
+    target: check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites
+    text: |-
+      What to look at: Open the source and contract behind each output claim, upstream prerequisites included. Pass: for every claim the exact evidence, the supported scope and the unresolved limits are recorded; a file or test merely existing does not count as truth or deployment.
+      Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment
+    unmatched:
+      - Which claims must be checked is not listed by the row; the reviewer names them.
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief desk-improvement/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after implementation routing matches the actual diff; omitted consumers still require review
 ---
 
 # Brief 05 — Bind desk assessments to canonical evidence records
@@ -78,13 +125,6 @@ Canonical source/contract revisions → validated evidence/assessment projection
 
 Rows run from this repository root. Named tests must actually execute; future implementation supplies them. Independent review assesses label/permission/benefit claims beyond structural validity.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd qualgen && go test -v ./deskquality/... -run '^TestEvidenceBinding$' > "${TMPDIR:-/tmp}/di-05-TestEvidenceBinding.out" && grep -F -- '--- PASS: TestEvidenceBinding' "${TMPDIR:-/tmp}/di-05-TestEvidenceBinding.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 2 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestBindingNoFork$' > "${TMPDIR:-/tmp}/di-05-TestBindingNoFork.out" && grep -F -- '--- PASS: TestBindingNoFork' "${TMPDIR:-/tmp}/di-05-TestBindingNoFork.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 3 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestBindingPrivacy$' > "${TMPDIR:-/tmp}/di-05-TestBindingPrivacy.out" && grep -F -- '--- PASS: TestBindingPrivacy' "${TMPDIR:-/tmp}/di-05-TestBindingPrivacy.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 4 | gate:model +dereference | check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites | Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment |
-| 90 | check | `statusgen --root . --consumers --brief desk-improvement/05` | exit 0 after implementation routing matches the actual diff; omitted consumers still require review |
 
 ## Definition of done
 

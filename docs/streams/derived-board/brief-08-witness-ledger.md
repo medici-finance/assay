@@ -37,6 +37,137 @@ consumers:
   - "tools/ci-load/activation/assay-statusgen.yml (the activation copy of the same workflow): out-of-scope (its regen step stays STATUS.md-only, passes no --record-ledger and so writes no ledger; it stays covered by the existing board-push tests)"
   - "the default branch's required status checks (add lint): out-of-scope (a ruleset change only the driver makes; named in Task 9 and the PR body)"
   - "adopter regen workflows (commit the ledger with the generated READMEs): out-of-scope (the release note of the version carrying brief 09 names the one-line workflow change; adopters apply it through upgrade-assay)"
+files:
+    - statusgen/witnessledger.go
+    - statusgen/witnessledger_test.go
+    - statusgen/reconcile.go
+    - statusgen/main.go
+    - ci/staged-workflows/assay-statusgen.yml
+    - statusgen/reconcilejobledger_test.go
+    - ci/staged-workflows/README.md
+    - ci/staged-workflows/declared-changes.json
+    - statusgen/briefauthoring.go
+    - docs/streams/derived-board/spec.md
+    - changelog/derived-board-08-witness-ledger.md
+checks:
+  - id: "1"
+    class: ci
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedger'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; echo "own=$(grep -E ''^--- PASS: TestWitnessLedger'' "$o" | grep -cvE ''TestWitnessLedger(BackfillRefsExact|FoldParity|MergeShapes|Tamper|ClosedTamper|FullReadAge|HandEditLint)'')"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^own=[1-9][0-9]*$'}
+    text: round trip; deterministic bytes; open PRs never recorded; no head ref or body stored; a run with a FAILED read (an `unread` disclosure) writes nothing, while a run whose records are `"not-fetched"` writes them
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the round trip, the same bytes each time, no open pull request, no head ref or body stored, and nothing written after a failed read'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedgerBackfillRefsExact'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWitnessLedgerBackfillRefsExact'}
+    text: 'property test over generated head refs, bodies and brief ids (NN of 2–3 digits, streams of 64 characters or fewer), including briefs added after recording: the read-time match equals `containsBackfillForm` on each original text separately; a run spanning ref and body never matches. Recording over the concatenation, or consulting the brief set, fails'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the property over generated refs, bodies and brief ids. The faults are asked by check F1'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedgerFoldParity'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWitnessLedgerFoldParity'}
+    text: on a recorded-response fixture, the fold over (ledger records + the open PRs) derives byte-identical `reconcile --backfill --json` to the full read, including a brief with two merged trailer PRs and an authoring-only PR
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the same JSON, byte for byte, as the full read, also for the two special briefs'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedgerMergeShapes'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWitnessLedgerMergeShapes'}
+    text: on a fixture repo, a squash-merged and a merge-commit-merged PR both witness clean with no `reread` (merge-commit change taken from `merge-base(M^1, M^2)..M^2` and `M^2 == headSha`). A merge-commit record with the wrong `headSha` goes to `reread`. Using `M^1..M` for a two-parent merge fails the clean case
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: both merge shapes are clean, and a wrong `headSha` goes to `reread`. The fault is asked by check F1'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedgerTamper'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWitnessLedgerTamper'}
+    text: an unreachable merge sha, a subject naming another PR, or an edited `files` list puts the record in `reread`; an unmapped forge status (`copied`) goes to `reread`; a header/record count mismatch (corruption) or a watermark later than the ledger commit makes the ledger unusable. Removing any one check fails its case
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: each kind of tampering goes to `reread` or makes the ledger unusable. The faults are asked by check F2'
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedgerClosedTamper'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWitnessLedgerClosedTamper'}
+    text: 'a merged record rewritten as `state: closed` with empty `mergeSha`/`mergedAt` goes to `reread` for both a squash subject `(#N)` and a merge subject `Merge pull request #N`. A genuinely closed PR does not. Removing the closed-record check fails'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: a merged record rewritten as closed goes to `reread`, a closed one does not. The fault is asked by check F2'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedgerFullReadAge'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWitnessLedgerFullReadAge'}
+    text: '`--ledger-writer` absent or empty makes the ledger unusable, as does an unresolvable `refs/remotes/origin/main` or no qualifying commit on its first-parent line. A qualifying writer commit that is reachable from `HEAD` (or a local `main`) but not from `refs/remotes/origin/main` does not count and makes the ledger unusable. `fullReadAt` is the newest writer-committed, ledger-touching, trailer-carrying commit. A trailer on a commit that does not touch the ledger is ignored, as is a trailer on a ledger commit with a web-flow committer, and a later writer commit without the trailer (incremental) does not refresh the age. A future-dated full-read commit, or a shallow clone, makes the ledger unusable. Dropping the path condition or the committer condition fails, as does resolving the default branch from `HEAD` or `refs/heads/main` instead of `refs/remotes/origin/main`'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: each case that makes the ledger unusable, and what `fullReadAt` is. The faults are asked by check F2'
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestRecordLedgerCommitMessage'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRecordLedgerCommitMessage'}
+    text: 'a full run''s message ends with `Ledger-Full-Read: yes` and an incremental run''s carries no trailer; both carry `[skip-status-regen]`. Writing the trailer unconditionally fails'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the trailer after a full run only, and `[skip-status-regen]` in both. The fault is asked by check F1'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestWitnessLedgerHandEditLint'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWitnessLedgerHandEditLint'}
+    text: a branch whose diff against `origin/main` edits one ledger line makes `--lint` exit non-zero with a PROBLEM naming the ledger and its single writer; without the ledger change it lints clean; a branch that is behind a main which moved the ledger, and did not touch it itself, lints clean (a two-point diff against main's tip fails this case); with the check unwired the edited branch lints clean and the test fails
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the three branches and what the lint says of each. The fault is asked by check F1'
+  - id: "10"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestReconcileJobRegenLedger'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileJobRegenLedger'}
+    text: 'job-text test in the style of `TestReconcileJob*`: it parses `ci/staged-workflows/assay-statusgen.yml`, takes `jobs.regen`''s "Commit STATUS.md if it changed" step exactly as the runner would run it, and executes it in the `pushcred_test.go` rig (throwaway bare origin, stub `statusgen`). Pins: (a) `permissions` are exactly `contents`, `pull-requests`, `issues` read and checkout has `fetch-depth: 0`; (b) the step sources `pushcred.sh`, calls `pushcred_preflight` before the commit and before the retry, pushes with `pushcred_push`, and holds no `env:` map; (c) first run, no ledger, reconcile exits non-zero: STATUS.md commits and pushes, exit 0, no `git add`/`git checkout` error; (d) a ledger-only change commits both paths with the message the stub wrote; (e) a non-fast-forward rejection re-syncs, regenerates BOTH files and recomputes the message (a trailer is carried only when the stub''s last run was a full read); (f) expired, revoked and scope credentials each fail once with their own line and no retry; (g) the workflow never writes `Ledger-Full-Read` itself; (h) `on.pull_request.paths` lists the ledger and `on.push.paths` does not. Mutations: pathspec back to `STATUS.md` only; unguarded `git add` of the ledger; unguarded `git checkout --` of it; retry calling only `statusgen --root .`; push path replaced by a bare `git push`; ledger added to the push paths. Each fails its case'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the pins (a) to (h). The faults are asked by check F2'
+  - id: "11"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: cd statusgen && go build -o "${TMPDIR:-/tmp}/sg" . && "${TMPDIR:-/tmp}/sg" reconcile --backfill --root .. --repo medici-finance/assay --record-ledger "${TMPDIR:-/tmp}/wl.jsonl" --commit-message-file "${TMPDIR:-/tmp}/msg" --ledger-writer "319272446+assay-board-writer[bot]@users.noreply.github.com" --json > /dev/null && head -1 "${TMPDIR:-/tmp}/wl.jsonl" && tail -1 "${TMPDIR:-/tmp}/msg"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the header names `witness-ledger-v1` and `medici-finance/assay`, and the message''s last line is `Ledger-Full-Read: yes` (a live full read of this repository, GITHUB_TOKEN set)'
+  - id: "12"
+    class: host
+    run: statusgen --root . --consumers --brief derived-board/08
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
+  - id: F2
+    class: model
+    target: 'Do checks 5, 6, 7 and 10 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: Removing any one check fails its case. Check 6: Removing the closed-record check fails. Check 7: Dropping the path condition or the committer condition fails, as does resolving the default branch from `HEAD` or `refs/heads/main` instead of `refs/remotes/origin/main`. Check 10: Mutations: pathspec back to `STATUS.md` only; unguarded `git add` of the ledger; unguarded `git checkout --` of it; retry calling only `statusgen --root .`; push path replaced by a bare `git push`; ledger added to the push paths. Each fails its case. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F1
+    class: model
+    target: 'Do checks 2, 4, 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Recording over the concatenation, or consulting the brief set, fails. Check 4: Using `M^1..M` for a two-parent merge fails the clean case. Check 8: Writing the trailer unconditionally fails. Check 9: with the check unwired the edited branch lints clean and the test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 08 — witness ledger
@@ -119,20 +250,6 @@ single-point-of-failure: the ledger only ever changing through the board writer,
 10. Changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `go test -count=1 -run TestWitnessLedger ./statusgen/...` | exit 0 — round trip; deterministic bytes; open PRs never recorded; no head ref or body stored; a run with a FAILED read (an `unread` disclosure) writes nothing, while a run whose records are `"not-fetched"` writes them | check:ci |
-| 2 | `go test -count=1 -run TestWitnessLedgerBackfillRefsExact ./statusgen/...` | exit 0 — property test over generated head refs, bodies and brief ids (NN of 2–3 digits, streams of 64 characters or fewer), including briefs added after recording: the read-time match equals `containsBackfillForm` on each original text separately; a run spanning ref and body never matches. Recording over the concatenation, or consulting the brief set, fails | check:ci +mutation |
-| 3 | `go test -count=1 -run TestWitnessLedgerFoldParity ./statusgen/...` | exit 0 — on a recorded-response fixture, the fold over (ledger records + the open PRs) derives byte-identical `reconcile --backfill --json` to the full read, including a brief with two merged trailer PRs and an authoring-only PR | check:ci +flow |
-| 4 | `go test -count=1 -run TestWitnessLedgerMergeShapes ./statusgen/...` | exit 0 — on a fixture repo, a squash-merged and a merge-commit-merged PR both witness clean with no `reread` (merge-commit change taken from `merge-base(M^1, M^2)..M^2` and `M^2 == headSha`). A merge-commit record with the wrong `headSha` goes to `reread`. Using `M^1..M` for a two-parent merge fails the clean case | check:ci +mutation |
-| 5 | `go test -count=1 -run TestWitnessLedgerTamper ./statusgen/...` | exit 0 — an unreachable merge sha, a subject naming another PR, or an edited `files` list puts the record in `reread`; an unmapped forge status (`copied`) goes to `reread`; a header/record count mismatch (corruption) or a watermark later than the ledger commit makes the ledger unusable. Removing any one check fails its case | check:ci +mutation |
-| 6 | `go test -count=1 -run TestWitnessLedgerClosedTamper ./statusgen/...` | exit 0 — a merged record rewritten as `state: closed` with empty `mergeSha`/`mergedAt` goes to `reread` for both a squash subject `(#N)` and a merge subject `Merge pull request #N`. A genuinely closed PR does not. Removing the closed-record check fails | check:ci +mutation |
-| 7 | `go test -count=1 -run TestWitnessLedgerFullReadAge ./statusgen/...` | exit 0 — `--ledger-writer` absent or empty makes the ledger unusable, as does an unresolvable `refs/remotes/origin/main` or no qualifying commit on its first-parent line. A qualifying writer commit that is reachable from `HEAD` (or a local `main`) but not from `refs/remotes/origin/main` does not count and makes the ledger unusable. `fullReadAt` is the newest writer-committed, ledger-touching, trailer-carrying commit. A trailer on a commit that does not touch the ledger is ignored, as is a trailer on a ledger commit with a web-flow committer, and a later writer commit without the trailer (incremental) does not refresh the age. A future-dated full-read commit, or a shallow clone, makes the ledger unusable. Dropping the path condition or the committer condition fails, as does resolving the default branch from `HEAD` or `refs/heads/main` instead of `refs/remotes/origin/main` | check:ci +mutation |
-| 8 | `go test -count=1 -run TestRecordLedgerCommitMessage ./statusgen/...` | exit 0 — a full run's message ends with `Ledger-Full-Read: yes` and an incremental run's carries no trailer; both carry `[skip-status-regen]`. Writing the trailer unconditionally fails | check:ci +mutation |
-| 9 | `go test -count=1 -run TestWitnessLedgerHandEditLint ./statusgen/...` | exit 0 — a branch whose diff against `origin/main` edits one ledger line makes `--lint` exit non-zero with a PROBLEM naming the ledger and its single writer; without the ledger change it lints clean; a branch that is behind a main which moved the ledger, and did not touch it itself, lints clean (a two-point diff against main's tip fails this case); with the check unwired the edited branch lints clean and the test fails | check:ci +mutation |
-| 10 | `go test -count=1 -timeout 300s -run TestReconcileJobRegenLedger ./statusgen/...` | exit 0 — job-text test in the style of `TestReconcileJob*`: it parses `ci/staged-workflows/assay-statusgen.yml`, takes `jobs.regen`'s "Commit STATUS.md if it changed" step exactly as the runner would run it, and executes it in the `pushcred_test.go` rig (throwaway bare origin, stub `statusgen`). Pins: (a) `permissions` are exactly `contents`, `pull-requests`, `issues` read and checkout has `fetch-depth: 0`; (b) the step sources `pushcred.sh`, calls `pushcred_preflight` before the commit and before the retry, pushes with `pushcred_push`, and holds no `env:` map; (c) first run, no ledger, reconcile exits non-zero: STATUS.md commits and pushes, exit 0, no `git add`/`git checkout` error; (d) a ledger-only change commits both paths with the message the stub wrote; (e) a non-fast-forward rejection re-syncs, regenerates BOTH files and recomputes the message (a trailer is carried only when the stub's last run was a full read); (f) expired, revoked and scope credentials each fail once with their own line and no retry; (g) the workflow never writes `Ledger-Full-Read` itself; (h) `on.pull_request.paths` lists the ledger and `on.push.paths` does not. Mutations: pathspec back to `STATUS.md` only; unguarded `git add` of the ledger; unguarded `git checkout --` of it; retry calling only `statusgen --root .`; push path replaced by a bare `git push`; ledger added to the push paths. Each fails its case | check:ci +mutation |
-| 11 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/sg" . && "${TMPDIR:-/tmp}/sg" reconcile --backfill --root .. --repo medici-finance/assay --record-ledger "${TMPDIR:-/tmp}/wl.jsonl" --commit-message-file "${TMPDIR:-/tmp}/msg" --ledger-writer "319272446+assay-board-writer[bot]@users.noreply.github.com" --json > /dev/null && head -1 "${TMPDIR:-/tmp}/wl.jsonl" && tail -1 "${TMPDIR:-/tmp}/msg"` | exit 0; the header names `witness-ledger-v1` and `medici-finance/assay`, and the message's last line is `Ledger-Full-Read: yes` (a live full read of this repository, GITHUB_TOKEN set) | check +dereference |
-| 12 | `statusgen --root . --consumers --brief derived-board/08` | exit 0 (routing claims corroborated against the diff) | check |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

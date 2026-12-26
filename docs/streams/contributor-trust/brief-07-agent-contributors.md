@@ -46,6 +46,76 @@ consumers:
   - ".github/PULL_REQUEST_TEMPLATE.md: follow-up contributor-trust/07 (this brief; the disclosure field's help text gains its purpose)"
   - "tools/desk/internal/deskkit/trusttier.go: out-of-scope (this brief adds no code path and no automatic tier change; the downgrade it defines is performed by a human through the existing recorded act)"
 version: 1
+files:
+    - docs/contributor-trust.md
+    - CONTRIBUTING.md
+    - .github/PULL_REQUEST_TEMPLATE.md
+    - changelog/contributor-trust-agents.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -n -i 'operating human' docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: grep -n -i 'is not a ground' docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the use of automation is excluded explicitly, not by omission)
+  - id: "3"
+    class: host
+    run: grep -n -i 'requested' CONTRIBUTING.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (disclosure is requested, not required)
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: for f in CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md docs/contributor-trust.md; do git ls-files --error-unmatch -- "$f" >/dev/null || exit 3; done; git -C . grep -n -i -e 'must disclose' -e 'required to disclose' -- CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: no matching line
+  - id: "5"
+    class: host
+    run: grep -n -c -i 'downgrade' docs/contributor-trust.md
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `3` or more (each enumerated ground is stated, not summarised in one line)
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: git -C . grep -n -i 'recorded human act' -- docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (a downgrade is written by a person, with a reason)
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: git -C . grep -n -i -e downgrade -e demote -- tools statusgen
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: no matching line (no code path performs a tier change; the downgrade this brief defines is a human's recorded act)
+  - id: "8"
+    class: host
+    tags: [flow]
+    run: grep -n -i 'automated' .github/PULL_REQUEST_TEMPLATE.md && grep -n -i 'operating human' CONTRIBUTING.md && grep -n -i 'is not a ground' docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line from each (the disclosure field, the contributor-facing explanation of what it is for, and the position it feeds all exist and connect)
+  - id: "9"
+    class: host
+    run: statusgen --root . --consumers --brief assay:assay:contributor-trust:07
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: 'COULD-NOT-CHECK:'}
+      - {kind: stdout, op: contains, value: corroborated}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 07 — Agent contributors
@@ -148,17 +218,6 @@ be recorded about a person.
 This table gates PRESENCE and the boundary statements. Whether the position is the right one
 is the review gate's and the human gate's judgement, not this table's.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `grep -n -i 'operating human' docs/contributor-trust.md` | exit 0; at least one matching line | check |
-| 2 | `grep -n -i 'is not a ground' docs/contributor-trust.md` | exit 0; at least one matching line (the use of automation is excluded explicitly, not by omission) | check +dereference |
-| 3 | `grep -n -i 'requested' CONTRIBUTING.md` | exit 0; at least one matching line (disclosure is requested, not required) | check |
-| 4 | `git -C . grep -n -i -e 'must disclose' -e 'required to disclose' -- CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md docs/contributor-trust.md` | exit 1; no matching line | check +mutation |
-| 5 | `grep -n -c -i 'downgrade' docs/contributor-trust.md` | exit 0; output is `3` or more (each enumerated ground is stated, not summarised in one line) | check |
-| 6 | `git -C . grep -n -i 'recorded human act' -- docs/contributor-trust.md` | exit 0; at least one matching line (a downgrade is written by a person, with a reason) | check +dereference |
-| 7 | `git -C . grep -n -i -e downgrade -e demote -- tools statusgen` | exit 1; no matching line (no code path performs a tier change; the downgrade this brief defines is a human's recorded act) | check +mutation |
-| 8 | `grep -n -i 'automated' .github/PULL_REQUEST_TEMPLATE.md && grep -n -i 'operating human' CONTRIBUTING.md && grep -n -i 'is not a ground' docs/contributor-trust.md` | exit 0; at least one matching line from each (the disclosure field, the contributor-facing explanation of what it is for, and the position it feeds all exist and connect) | check +flow |
-| 9 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:07` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "The published text excludes automation as a downgrade ground by
 saying nothing about it, so a maintainer reasonably reads the bulk-submission ground as

@@ -39,6 +39,114 @@ consumers:
   - "tools/desk/cmd/clusterguard shim-off-PATH note: fixed-here (superseded by the shim's inverse)"
 version: 2
 id: 3c7ab933-8f9d-4de7-831f-dabc170095dc
+files:
+    - tools/desk/internal/deskkit/ledger.go
+    - tools/desk/cmd/deskinstall/
+    - tools/desk/cmd/deskdisable/
+    - tools/desk/component.yaml
+    - components/
+    - plugins/assay/hooks/component.yaml
+    - "plugins/assay/skills/*/component.yaml"
+    - statusgen/component.yaml
+checks:
+  - id: "1"
+    class: host
+    run: '{ grep -rn ''TODO composability/02'' --include=component.yaml . || [ $? -eq 1 ]; } | wc -l'
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it.'
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskdisable/ -run '^TestDisable_InsideOnly_ByteIdenticalAfterDisable$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDisable_InsideOnly_ByteIdenticalAfterDisable \('}
+    text: |-
+      in a throwaway fixture repo: `git stash -u; tar cf /tmp/pre.tar .` then scripted install of `assay/streams-scaffold`, `assay/main-guard` (inside steps only), then `deskdisable assay/main-guard --yes && deskdisable assay/streams-scaffold --yes`, then `tar df /tmp/pre.tar`
+      empty diff (tree byte-identical)
+    unmatched:
+      - The test calls the disable code directly and installs through its own fixture helpers, so the built `deskdisable … --yes` command line and the real scripted install are not exercised.
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskdisable/ -run '^TestFixture_LedgerLineAfterOutsideInstall$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFixture_LedgerLineAfterOutsideInstall \('}
+    text: |-
+      after row 2's install step, before disable: `wc -l .assay/ledger.jsonl` and `grep -c '"kind":"label"' .assay/ledger.jsonl`
+      one ledger line per outside step executed (labels created in the fixture)
+    unmatched:
+      - The test's own helper creates the label line, so this does not show that the real scaffold writes one; the brief's Task 2 needs that.
+  - id: "4"
+    class: host
+    run: 'o=$(mktemp) && (cd tools/desk && go test ./cmd/deskdisable/ -run ''^TestDisable_LabelsDryRun_ListsForHuman$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e ''^--- PASS: TestDisable_LabelsDryRun_ListsForHuman '' "$o")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      in the fixture
+      prints a plan; every label line says `list-for-human`; nothing deleted (`gh label list` unchanged)
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskdisable/ -run '^TestDisable_RefusesActiveDependent$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDisable_RefusesActiveDependent \('}
+    text: |-
+      `deskdisable assay/desk-tools --yes` while `assay/pr-review-desk` is ACTIVE and requires `assay.desk.verbs`
+      non-zero; refuses naming the dependent; nothing changed
+    unmatched:
+      - The non-zero exit is asserted on the returned error (the refused exit code), not on a run of the built command.
+  - id: "6"
+    class: host
+    run: '(M=components/labels/component.yaml; T=$(mktemp -d) && trap ''rm -rf "$T"'' 0 && go -C tools/desk build -o "$T/deskmanifest" ./cmd/deskmanifest && "$T/deskmanifest" lint --root "$PWD" >&2 && cp "$M" "$T/keep" && sed ''/^ *ledger: label/d'' "$T/keep" > "$M" && ! cmp -s "$M" "$T/keep" || { echo ''setup failed''; exit 3; }; "$T/deskmanifest" lint --root "$PWD" 2>&1; echo "without the ledger line rc=$?"; cp "$T/keep" "$M"; "$T/deskmanifest" lint --root "$PWD" >&2; echo "restored rc=$?")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: outside apply step "label-set" has no ledger}
+      - {kind: lines, op: contains, value: without the ledger line rc=1}
+      - {kind: lines, op: contains, value: restored rc=0}
+    text: |-
+      mutation: remove the `ledger:` line from one outside step; `deskmanifest lint --root .`
+      names the step; restore
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskdisable/ -run '^TestDisable_MutationNoOpInverseIsCaughtByTreeDiff$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDisable_MutationNoOpInverseIsCaughtByTreeDiff \('}
+    text: |-
+      mutation: in the fixture, edit one inside `inverse` to a no-op; run row 2
+      `tar df` reports a leftover file; the test suite fails; restore
+    unmatched:
+      - 'That the test suite as a whole fails with a no-op inverse in the source: the swap happens inside this one test.'
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/... ./cmd/deskdisable/... ./cmd/deskmanifest/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "9"
+    class: host
+    run: (cd tools/desk && T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && GOWORK=off go build -o "$T/deskinstall" ./cmd/deskinstall && "$T/deskinstall" --help > "$T/help" 2>&1; echo "help rc=$?"; GOWORK=off go test -count=1 -v ./cmd/deskinstall/ -run '^TestWindowsInstallVerifiesCorrectHash$')
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: help rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsInstallVerifiesCorrectHash \('}
+    text: |-
+      neighbour: `deskinstall --help` and a normal `deskinstall` dry-run against the fixture
+      installer still works and now prints the ledger path
+    unmatched:
+      - 'A dry run: deskinstall has `--dry-run` only for the cursor harness, so the fixture install stands in for it; the reviewer decides whether that is enough.'
+  - id: "10"
+    class: host
+    run: (T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && R=$PWD && cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskdisable/ -run '^TestDisable_FullReverseThenReinstallIsIdempotent$' && GOWORK=off go build -o "$T/deskmanifest" ./cmd/deskmanifest && "$T/deskmanifest" lint --root "$R" 2>&1)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDisable_FullReverseThenReinstallIsIdempotent \('}
+      - {kind: stdout, op: regex, value: '(?m)^checked-clean: [1-9][0-9]* manifest\(s\)'}
+    text: |-
+      flow: fixture install → `deskdisable` → re-install → `deskmanifest lint`
+      all exit 0; second install identical to first (idempotent after a full reverse)
+    unmatched:
+      - The lint reads this repository's manifests, not the re-installed fixture; the text ends the flow with a lint of the fixture.
 ---
 
 # Brief 02 — Install ledger, paired inverses, and the `disable` verb
@@ -102,18 +210,6 @@ facts:
 
 ## Verify
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `{ grep -rn 'TODO composability/02' --include=component.yaml . \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
-| 2 | in a throwaway fixture repo: `git stash -u; tar cf /tmp/pre.tar .` then scripted install of `assay/streams-scaffold`, `assay/main-guard` (inside steps only), then `deskdisable assay/main-guard --yes && deskdisable assay/streams-scaffold --yes`, then `tar df /tmp/pre.tar` | empty diff (tree byte-identical) |
-| 3 | after row 2's install step, before disable: `wc -l .assay/ledger.jsonl` and `grep -c '"kind":"label"' .assay/ledger.jsonl` | one ledger line per outside step executed (labels created in the fixture) |
-| 4 | `deskdisable assay/labels --dry-run` in the fixture | exit 0; prints a plan; every label line says `list-for-human`; nothing deleted (`gh label list` unchanged) |
-| 5 | `deskdisable assay/desk-tools --yes` while `assay/pr-review-desk` is ACTIVE and requires `assay.desk.verbs` | non-zero; refuses naming the dependent; nothing changed |
-| 6 | mutation: remove the `ledger:` line from one outside step; `deskmanifest lint --root .` | exit 1; names the step; restore |
-| 7 | mutation: in the fixture, edit one inside `inverse` to a no-op; run row 2 | `tar df` reports a leftover file; the test suite fails; restore |
-| 8 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/deskdisable/... ./cmd/deskmanifest/...` | exit 0 |
-| 9 | neighbour: `deskinstall --help` and a normal `deskinstall` dry-run against the fixture | exit 0; installer still works and now prints the ledger path |
-| 10 | flow: fixture install → `deskdisable` → re-install → `deskmanifest lint` | all exit 0; second install identical to first (idempotent after a full reverse) |
 
 ## Threat model
 
@@ -139,18 +235,6 @@ rule honoured); each test name below stands in for "the fixture repo path" the r
 since a `t.TempDir()` path is ephemeral by construction and the test itself is the reproducible
 artifact.
 
-| # | Command | Result |
-|---|---------|--------|
-| 1 | `grep -rn 'TODO composability/02' --include=component.yaml . \| wc -l` | `0` — checked-clean |
-| 2 | `go test -run TestDisable_InsideOnly_ByteIdenticalAfterDisable ./cmd/deskdisable/... -timeout 60s` | PASS — fixture installs `assay/streams-scaffold` + `assay/main-guard` (plus pre-existing "adopter" content in `docs/streams/` and at the repo root), disables `assay/main-guard` then `assay/streams-scaffold` (row 2's literal order), and the Go-native tree-diff (`treeDiff`, equivalent to `tar cf`/`tar df`) is empty — byte-identical, adopter content untouched |
-| 3 | `go test -run TestFixture_LedgerLineAfterOutsideInstall ./cmd/deskdisable/... -timeout 60s` | PASS — after `assay/labels`' outside step is recorded, `.assay/ledger.jsonl` has exactly 1 line and `grep -c '"kind":"label"'` = 1 |
-| 4 | `go test -run TestDisable_LabelsDryRun_ListsForHuman ./cmd/deskdisable/... -timeout 60s` | PASS — `--dry-run` exits clean, every step's detail is prefixed `list-for-human:`, names the ledgered id (`review-request`), and touches neither the tree nor the ledger |
-| 5 | `go test -run TestDisable_RefusesActiveDependent ./cmd/deskdisable/... -timeout 60s` | PASS — disabling `assay/desk-tools` while `assay/pr-review-desk` requires `assay.desk.verbs` refuses (`ExitRefused`), names the dependent, and changes nothing; `TestDisable_CascadeDisablesDependentFirst` additionally proves `--cascade` disables the named dependent BEFORE the target |
-| 6 | manual mutation against the real tree: removed `ledger: label` from `components/labels/component.yaml`, ran `go run ./cmd/deskmanifest lint --root ../..` → exit 1, `PROBLEM: components/labels/component.yaml (assay/labels): outside apply step "label-set" has no ledger: value ...`; restored the file (`diff` against the pre-mutation copy is empty) and re-ran → `checked-clean: 23 manifest(s)...` | PASS |
-| 7 | `go test -run TestDisable_MutationNoOpInverseIsCaughtByTreeDiff ./cmd/deskdisable/... -timeout 60s` | PASS — with `main-guard`'s registered inverse swapped for a no-op, the disable call itself does not error, but the tree-diff check catches the leftover `.githooks/pre-commit` + `core.hooksPath`; the executor is then restored and the same flow leaves a byte-identical tree |
-| 8 | `go test -timeout 180s ./internal/deskkit/... ./cmd/deskdisable/... ./cmd/deskmanifest/...` | exit 0 — `ok  .../internal/deskkit  ~34-52s`, `ok .../internal/deskkit/untrustcorpus`, `ok .../cmd/deskdisable  ~1-5s`, `ok .../cmd/deskmanifest` (includes the pre-existing house-wide `TestRegistryCoversCmdBinaries` and `TestCorpusHasNoWithheldStreamPaths` guards, both green after registering `deskdisable` in `audittoolkey.go` and scrubbing the stream slug from every new/edited tools/desk file's prose) |
-| 9 | `go test -run TestWindowsInstallVerifiesCorrectHash ./cmd/deskinstall/... -timeout 30s` and `go build ./cmd/deskinstall/...` | PASS — `deskinstall`'s success output now contains `ledger: .assay/ledger.jsonl (this install has only inside-boundary effects; nothing to record)`; `--help` documents the same; the installer's existing acquire→verify→place behaviour is unchanged (all prior deskinstall tests still pass) |
-| 10 | `go test -run TestDisable_FullReverseThenReinstallIsIdempotent ./cmd/deskdisable/... -timeout 60s` | PASS — install → disable both components → re-install produces a tree byte-identical to the first install |
 
 **Extra row (Review's invitation, §"which Verify row proves..."):**
 `TestDisable_MisclassifiedOutsideStepRefusesRatherThanExecute` — a fixture component claims

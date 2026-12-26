@@ -31,9 +31,132 @@ exec-tier: any
 domain: complicated
 consumers:
   - "each consumer repo's .assay-versions, regen workflow and brief migration: out-of-scope (each consumer repo tracks its own rollout on its own board; re-scoped in version 2)"
-  - "tools/desk/cmd/deskreconcile/reconcile.go: out-of-scope (calls `statusgen reconcile --backfill --apply`; Task 4 keeps the flag, so this caller is unchanged)"
+  - "tools/desk/cmd/deskreconcile/reconcile.go: out-of-scope (called `statusgen reconcile --backfill --apply` when this was written; it now calls `reconcile --apply` without the flag, which statusgen still accepts, Task 4)"
 version: 3
 id: 3535fcb8-1d38-4a68-b59d-202985f32264
+files:
+    - .assay-versions
+    - docs/brief-rules.md
+    - docs/brief-template.md
+checks:
+  - id: "1"
+    class: ci
+    run: ls docs/streams/board-drift-*.md | wc -l
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: a number ≥ 1 (this repo's committed drift reports)
+  - id: "2"
+    class: host
+    run: (cd statusgen && GOWORK=off go run . regen --check-generated --root ..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and a positive number of checked stream boards with zero ungenerated or unmarked. A failed or empty scan exits nonzero.
+  - id: "3"
+    class: ci
+    run: grep -c '^  schedule:' .github/workflows/assay-statusgen.yml
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (the board workflow carries the scheduled reconcile trigger)
+  - id: "4"
+    class: ci
+    run: cd statusgen && GOWORK=off go test ./wiring -run '^TestReconcileJobStatusgenArgs$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReconcileJobStatusgenArgs \('}
+    text: named PASS (the scheduled job's run blocks, extracted from the workflow, call `reconcile --apply` with no `--backfill`)
+  - id: "5"
+    class: ci
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) && mkdir -p "$d/h/.config/assay" "$d/r/docs/streams/dp" "$d/r/src" && (umask 077; printf '%s\n' ASSAY_TRUSTED_LOGINS=example-owner:1 ASSAY_HUMAN_LOGIN_MAP=example-owner:ada > "$d/h/.config/assay/roster.env") && cd "$d/r" || exit 1
+      export HOME="$d/h" GIT_CONFIG_NOSYSTEM=1; t=docs/streams/dp/README.md
+      g() { git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"; }
+      page() { printf '%s\n' --- "brief: dp/$1" 'schema: brief-v1' "title: Made up $1" 'wave: 0' 'effort: S' 'gate: model' 'risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}' 'issues: []' 'unblocks: []' 'depends: []' 'outcome: none' 'authored: 2026-09-01 by somebody' 'sources: ["made up"]' --- '' "# Brief $1 (made up)" '' '## Verify' '' '| # | Command | Expect |' '|---|---|---|' "| 1 | \`test -f src/$1.txt\` | exit 0 |" > "docs/streams/dp/brief-$1-x.md"; }
+      row() { echo "| $1 | [Made up $1](./brief-$1-x.md) | 0 | S | $2 | $3 | $4 |"; }
+      { printf '%s\n' --- 'stream: dp' 'status: active' 'priority: P1' 'track: platform' --- '' '# Made-up stream' '' '## Briefs' '' '| # | Brief | Wave | Effort | Status | Verified | Reviewed |' '|---|---|---|---|---|---|---|'
+      row 01 todo — —; row 02 verified '2026-09-17 a-verifier' —; row 03 'done' '2026-09-17 a-verifier' '2026-09-18 a-reviewer'; row 04 todo — '2026-09-18 human:ada'; } > "$t"
+      for n in 01 02 03 04; do page $n; done; g init -q . && g add -A && g commit -qm base || exit 1
+      for n in 01 02 03 04; do echo "$n" > "src/$n.txt"; g add -A && g commit -qm "work on $n (#${n#0})
+
+      Brief: dp/$n" || exit 1; done
+      "$d/sg" reconcile --apply --root . > "$d/out" 2>&1; echo "reconcile: rc=$?"; cat "$d/out"; git diff -U0 -- "$t" | grep -E '^[-+]\|'; echo "changed lines of the table: $(git diff -U0 -- "$t" | grep -c -E '^[-+]\|')"; g status --porcelain
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'reconcile: rc=0'}
+      - {kind: lines, op: contains, value: '-| 01 | [Made up 01](./brief-01-x.md) | 0 | S | todo | — | — |'}
+      - {kind: lines, op: contains, value: '+| 01 | [Made up 01](./brief-01-x.md) | 0 | S | implemented | — | — |'}
+      - {kind: lines, op: contains, value: '+| 04 | [Made up 04](./brief-04-x.md) | 0 | S | implemented | — | 2026-09-18 human:ada |'}
+      - {kind: lines, op: contains, value: 'changed lines of the table: 4'}
+      - {kind: stdout, op: regex, value: '(?m)^ M docs/streams/dp/README\.md\n?\z'}
+    text: 'On a small made-up stream in which each of four briefs has a landed change that names it, `reconcile --apply` gives the three cases: (a) a `todo` row becomes `implemented`; (b) the `verified` and the `done` row are left byte for byte as they were, although a new delivery names them too; (c) in a row that carries a `human:<name>` stamp in Reviewed only the Status cell changes and the stamp stays word for word. No other line of the table and no other file is touched.'
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: n=$(grep -c '"reconcile", "--apply", "--root", ".", "--json", "--repo", repo}' tools/desk/cmd/deskreconcile/reconcile.go); echo "calls=$n backfill=$(grep -v -E '^[[:space:]]*//' tools/desk/cmd/deskreconcile/reconcile.go | grep -c -e --backfill)"; cd statusgen && GOWORK=off go test ./cli -run '^TestLife$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: calls=1 backfill=0}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestLife \('}
+    text: 'Both sides of the flag contract (Task 4): the reconcile verb of the desk tools calls `reconcile --apply --json --repo` and no longer passes `--backfill`; statusgen still accepts `--backfill` from an older desk tool and answers `--apply --json` in the form the verb reads'
+  - id: "7"
+    class: ci
+    run: go -C tools/desk test ./cmd/deskreconcile/ -count=1 -timeout 300s
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+    text: (the reconcile verb that depends on the kept flag)
+  - id: "8"
+    class: ci
+    run: git ls-files '*reconcile.patch' | wc -l
+    expect:
+      - {kind: stdout, op: ==, value: "0"}
+    text: (the stale staged reconcile patch stays retired)
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: for n in 735 736 945 1010 1194 5037; do gh pr view $n -R medici-finance/assay --json state --jq .state; done | sort | uniq -c
+    expect:
+      - {kind: stdout, op: contains, value: 6 MERGED}
+    needs: [forge]
+    text: (every PR that Task 1 and `delivery:` cite resolves to a merged PR)
+  - id: "10"
+    class: host
+    run: statusgen --consumers --brief derived-board/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (after the merge it pins itself to the delivery the single `Brief:` trailer commit names); 0 disproved; the two out-of-scope entries stay UNCHECKED and reviewer-owned
+  - id: "11"
+    class: host
+    tags: [dereference]
+    run: gh run list -R medici-finance/assay -w assay-statusgen.yml -e schedule -L 1 --json conclusion --jq '.[0].conclusion'
+    expect:
+      - {kind: stdout, op: contains, value: success}
+    needs: [forge]
+    text: '(version 1''s row 6, restored: the most recent scheduled board-workflow run, which carries the reconcile job, concluded success)'
+  - id: "12"
+    class: ci
+    run: |-
+      r=$PWD; d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) && mkdir -p "$d/h/.config/assay" "$d/r/docs/streams/dp" && (umask 077; printf '%s\n' ASSAY_TRUSTED_LOGINS=example-owner:1 ASSAY_HUMAN_LOGIN_MAP=example-owner:ada > "$d/h/.config/assay/roster.env") && cd "$d/r" || exit 1
+      h=$HOME; export HOME="$d/h" GIT_CONFIG_NOSYSTEM=1; t=docs/streams/dp/README.md
+      g() { git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"; }
+      page() { printf '%s\n' --- "brief: dp/$1" 'schema: brief-v1' "title: Made up $1" 'wave: 0' 'effort: S' 'gate: model' 'risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}' 'issues: []' 'unblocks: []' 'depends: []' 'outcome: none' 'authored: 2026-09-01 by somebody' 'sources: ["made up"]' --- '' "# Brief $1 (made up)" '' '## Verify' '' '| # | Command | Expect |' '|---|---|---|' "| 1 | \`test -f src/$1.txt\` | exit 0 |" > "docs/streams/dp/brief-$1-x.md"; }
+      row() { echo "| $1 | [Made up $1](./brief-$1-x.md) | 0 | S | $2 | $3 | $4 |"; }
+      { printf '%s\n' --- 'stream: dp' 'status: active' 'priority: P1' 'track: platform' --- '' '# Made-up stream' '' '## Briefs' '' '| # | Brief | Wave | Effort | Status | Verified | Reviewed |' '|---|---|---|---|---|---|---|'
+      row 01 todo — —; } > "$t"
+      page 01; g init -q . && g add -A && g commit -qm base || exit 1
+      "$d/sg" reconcile --apply --root . --repo acme/app > "$d/out" 2>&1; echo "unread: rc=$?"; cat "$d/out"; echo "changed: $(git status --porcelain | wc -l)"
+      sed -i.x 's/| todo | — | — |/| implemented | — | — |/' "$t"
+      "$d/sg" --lint --base HEAD > "$d/out" 2>&1; echo "asserted: rc=$?"; cat "$d/out"; echo "asserted: $(tail -n 1 "$d/out")"
+      cd "$r/statusgen" && HOME="$h" GOWORK=off go test ./wiring -run '^TestReconcileJobCouldNotCheckFails$' -count=1 -v
+    expect:
+      - {kind: lines, op: contains, value: 'unread: rc=2'}
+      - {kind: lines, op: contains, value: 'changed: 0'}
+      - {kind: lines, op: contains, value: 'asserted: rc=0'}
+      - {kind: lines, op: contains, value: 'asserted: LINT: PASS'}
+      - {kind: stdout, op: regex, value: '(?m)the merged pull requests were not read, so nothing was written'}
+      - {kind: stdout, op: regex, value: '(?m)^NOTICE: dp/01 \(implemented\): could-not-check: .*history names no merge that did, and not every merged pull request was read'}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileJobCouldNotCheckFails \('}
+    text: A `reconcile --apply` that could not read the forge exits 2 and writes nothing. A state that somebody typed without a witness is reported as could-not-check with a reason that names the state, also when the pull requests were not read. And the scheduled job fails its tick on such an exit, so a `success` in check 11 is never an offline or unread run
 ---
 
 # Brief 07 — rollout + backfill
@@ -98,27 +221,14 @@ facts:
    remove the historical fallback flag, or leave it refusing. Neither: the flag stays as
    an explicit, declared opt-in, because the desk-side reconcile verb calls
    `statusgen reconcile --backfill --apply` (`tools/desk/cmd/deskreconcile/reconcile.go`,
-   the `sgArgs` line in step 3). Removing or refusing the flag would break that caller. The
+   the `sgArgs` line in step 3) when this was decided. That verb has since dropped the flag; the
+   new statusgen still accepts it, without effect, for desk tools of an older release. The
    default path stays trailer-only: the scheduled reconcile job in the board workflow runs
    without `--backfill`, and its job tests pin that.
 
 ## Verify (executable — no prose-only DoD items)
 Every row runs from the repository root on `main`.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `ls docs/streams/board-drift-*.md \| wc -l` | a number ≥ 1 (this repo's committed drift reports) |
-| 2 | check | `(cd statusgen && GOWORK=off go run . regen --check-generated --root ..)` | exit 0 and a positive number of checked stream boards with zero ungenerated or unmarked. A failed or empty scan exits nonzero. |
-| 3 | check:ci | `grep -c '^  schedule:' .github/workflows/assay-statusgen.yml` | `1` (the board workflow carries the scheduled reconcile trigger) |
-| 4 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestReconcileJobStatusgenArgs$' . > "$out" && grep -q -- '--- PASS: TestReconcileJobStatusgenArgs ' "$out")` | exit 0; named PASS (the scheduled job's run blocks, extracted from the workflow, call `reconcile --apply` with no `--backfill`) |
-| 5 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^(TestApplyReconcileWrites_TodoToImplemented\|TestApplyReconcileWrites_DoneRowImmutable\|TestApplyReconcileWrites_NeverTouchesHumanStamp)$' . > "$out" && grep -c -- '^--- PASS: TestApplyReconcileWrites_' "$out")` | `3` (top-level PASS lines only), the three named cases: (a) a fixture `todo` row with a merged-PR witness becomes `implemented` under `reconcile --backfill --apply`; (b) a `done`/`verified` row is left byte-for-byte untouched even when fed a fresh `implemented` witness; (c) a row already carrying a `human:<name>` stamp (in Reviewed) is left untouched — the write never touches anything but the Status cell |
-| 6 | check:ci +flow | `grep -c 'fs.Bool("backfill"' statusgen/reconcile.go && grep -c '"reconcile", "--backfill", "--apply"' tools/desk/cmd/deskreconcile/reconcile.go` | `1` then `1` (Task 4, both sides of the flag contract: statusgen still declares `--backfill`, and the reconcile verb still passes it) |
-| 7 | check:ci | `go -C tools/desk test ./cmd/deskreconcile/ -count=1 -timeout 300s` | `ok` (the reconcile verb that depends on the kept flag) |
-| 8 | check:ci | `git ls-files '*reconcile.patch' \| wc -l` | `0` (the stale staged reconcile patch stays retired) |
-| 9 | check +dereference | `for n in 735 736 945 1010 1194 5037; do gh pr view $n -R medici-finance/assay --json state --jq .state; done \| sort \| uniq -c` | `6 MERGED` (every PR that Task 1 and `delivery:` cite resolves to a merged PR) |
-| 10 | check | `statusgen --consumers --brief derived-board/07` | exit 0 (after the merge it pins itself to the delivery the single `Brief:` trailer commit names); 0 disproved; the two out-of-scope entries stay UNCHECKED and reviewer-owned |
-| 11 | check +dereference | `gh run list -R medici-finance/assay -w assay-statusgen.yml -e schedule -L 1 --json conclusion --jq '.[0].conclusion'` | `success` (version 1's row 6, restored: the most recent scheduled board-workflow run, which carries the reconcile job, concluded success) |
-| 12 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^(TestApplyReconcileBackfill\|TestApplyReconcileBackfill_PullFetchFailed\|TestApplyCouldNotCheckExitsNonzero\|TestReconcileJobCouldNotCheckFails)$' . > "$out" && grep -c -- '^--- PASS: Test' "$out")` | `4` (version 1's row 5, as a fixture row: a hand-asserted state with no witness renders `unknown` with a reason naming that state, even when the pull read failed; a reconcile `--apply` that could not read the forge exits 3 and writes nothing; and the scheduled job fails its tick on that exit, so a `success` in row 11 is never an offline or unread run) |
 
 ## Evidence
 <!-- appended at implementation time -->
@@ -168,16 +278,6 @@ above, so the row stays in-progress while Tasks 2-4 are owed.
 
 **Verify rows, run offline against the head above.**
 
-| # | Result |
-|---|--------|
-| 1 | could-not-check as written: no root `.assay-versions` in the source repo (not an adopter) |
-| 2 | `statusgen --root . --lint` (v1.0.67): zero `ungenerated board` NOTICEs; one PROBLEM, `desktools-v2/65: ... --acceptance-forge is required` -- a could-not-check of human authority, because CI runs lint with `--acceptance-forge` and this offline run cannot reach the forge. Not a pass |
-| 3 | 36 of 43 stream dirs carry `board: generated`; the other seven (`decisions`, `deploys`, `issue-flow`, `verify-outcomes`, `witnesses`, `findings`, `requirements`) hold no stream README or no briefs table, so the row's equality does not hold as written |
-| 4 | `docs/streams/board-drift-2026-09-12.md` (70 table lines) and `board-drift-2026-09-16.md` (75) exist; a fresh report needs the forge, could-not-check offline |
-| 5, 6 | could-not-check: need an authenticated forge read; not run |
-| 7 | could-not-check: the other four stream-bearing repos are other checkouts, outside this run |
-| 8 | not applicable: this is the public repo, not the private toolkit |
-| 9 | `go test ./statusgen/ -run TestApplyReconcileWrites -v` (run in `statusgen/`): all five tests PASS, including the todo-to-implemented, done/verified-immutable and human-stamp-untouched cases |
 
 **Fail-first.** Not applicable: this diff carries no test, only docs, a changelog fragment and
 the removal of a stale patch file; the Verify-9 suite is unchanged and was re-run green.
@@ -209,20 +309,6 @@ row numbers (their row 9 is row 5 below).
 **Verify rows, run against the head above** (statusgen v1.0.87, offline except where noted;
 rows 11 and 12 were added in review and run on 2026-11-18 on this branch after merging main).
 
-| # | Result |
-|---|--------|
-| 1 | `2` — `board-drift-2026-09-12.md` and `board-drift-2026-09-16.md` |
-| 2 | `0` ungenerated-board notices (the full lint itself exits 1 on three pre-existing PROBLEMs in other streams, each `could-not-check human authority: --acceptance-forge is required`; none in this stream) |
-| 3 | `1` |
-| 4 | exit 0; `--- PASS: TestReconcileJobStatusgenArgs` |
-| 5 | `3` (the full `TestApplyReconcileWrites_*` family, five tests, also passes) |
-| 6 | `1`, `1` |
-| 7 | `ok` |
-| 8 | `0` |
-| 9 | `6 MERGED` (authenticated forge read) |
-| 10 | exit 0; `0 corroborated, 0 disproved, 2 unchecked` |
-| 11 | `success` (authenticated forge read, 2026-11-18; the five most recent scheduled runs on main all concluded `success`) |
-| 12 | `4` (`TestApplyCouldNotCheckExitsNonzero`, `TestApplyReconcileBackfill`, `TestApplyReconcileBackfill_PullFetchFailed`, `TestReconcileJobCouldNotCheckFails`) |
 
 ## Review
 Gate: model. Reviewer records verdict + date via the generated board.

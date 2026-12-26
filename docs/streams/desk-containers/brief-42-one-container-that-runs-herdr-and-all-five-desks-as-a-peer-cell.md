@@ -43,6 +43,95 @@ design-fit:
   retires: []
   weight: images +1, verbs +0, flags +0, config keys +0, mount points +1 (a key directory beside app.pem)
   why-add: No existing image runs more than one desk; each per-desk image takes one key and one role (Context). The new image composes existing pieces (desk-base, cellctl peer kind, cellctl's herdr cockpit) and adds no desk verb.
+files:
+    - containers/cell/Dockerfile
+    - containers/cell/entrypoint.sh
+    - containers/cell/entrypoint.test.sh
+    - containers/cell/entrypoint.mutate.sh
+    - containers/cell/cell-run.sh
+    - containers/cell/cell-run.test.sh
+    - containers/secrets.md
+    - containers/README.md
+    - tools/release/images.py
+    - tools/release/images_test.py
+    - changelog/feat-desk-containers-42-cell-container.md
+checks:
+  - id: "1"
+    class: host
+    env: tree
+    run: sh containers/cell/entrypoint.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every case prints PASS, among them a missing `apps.env`, a role with no key, and a key that is not a regular file, each refusing non-zero with the expected path named; keys placed at 0600 under both names inside the cell; nothing key-shaped under `/work`; no sentinel in any output. On an empty volume, `init` clones every root before `cellctl new` (the stub records the order) and writes no key; a normal boot with no cell refuses naming `cell-run.sh --init`.
+  - id: "2"
+    class: host
+    env: tree
+    run: sh containers/cell/entrypoint.mutate.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: for each mutation (missing-key refusal removed, key mode loosened) the suite reports FAIL, so the guard is shown to bite.
+  - id: "3"
+    class: host
+    env: tree
+    run: sh containers/cell/cell-run.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--dry-run` shows the read-only key mount, the tmpfs and the named volume; `--init --dry-run` shows the same volume and key mount and no tmpfs; missing or empty key-dir and env-file inputs refuse; no sentinel in any output.'
+  - id: "4"
+    class: host
+    tags: [dereference]
+    env: tree
+    run: python3 -m unittest discover -s tools/release -p 'images_test.py'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: including a named test asserting `desk-cell` is in `NAMES` after every desk and in the layer-secret scan loop.
+  - id: "5"
+    class: host
+    env: tree
+    run: grep -n -F '/run/secrets/assay/keys/' containers/secrets.md && grep -n -F '/run/secrets/assay/app.pem' containers/secrets.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:.*/run/secrets/assay/keys/'}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:.*/run/secrets/assay/app\.pem'}
+    text: 'Both match: the multi-key section is added and the single-key contract is still there.'
+    unmatched:
+      - 'That the new part describes the key folder, apps.env and the in-memory mount, and that the old part is unchanged: the reviewer reads it.'
+  - id: "6"
+    class: host
+    tags: [flow]
+    env: host
+    run: docker build -f containers/cell/Dockerfile -t desk-cell:verify . && sh containers/scripts/layer-secret-scan.sh desk-cell:verify && docker run --rm --entrypoint herdr desk-cell:verify --version
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: the scan reports no key-shaped content in any layer; herdr prints the pinned version.
+  - id: "7"
+    class: host
+    tags: [flow]
+    env: host
+    run: docker run --rm desk-cell:verify; test $? -ne 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: '(the container itself exits non-zero): with no key mount it refuses before creating a cell, and its message names `/run/secrets/assay/keys/`.'
+  - id: "8"
+    class: human
+    env: host
+    target: On an empty volume, driver runs `containers/cell/cell-run.sh --init` (planned) and then `containers/cell/cell-run.sh` (planned) for a scratch cell with that cell's own Apps, then attaches to herdr in the container
+    text: |-
+      What to look at: On an empty volume, run `containers/cell/cell-run.sh --init` and then `containers/cell/cell-run.sh` for a scratch cell with its own Apps, and attach to herdr in the container. Pass, all of it: five role tabs are open; `cellctl check` on that cell shows no MISS; every App that minted a token is one of that cell's own.
+      Five role tabs are open; `cellctl check` on that cell shows no MISS; the Apps that minted are the cell's own, never another cell's App.
+  - id: "9"
+    class: host
+    env: tree
+    run: test -f containers/cell/cell-run.sh && statusgen --root . --consumers --brief desk-containers/42 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+    unmatched:
+      - The entries that the report leaves unchecked stay with the reviewer; the report proves only that the delivery touches the named paths.
 ---
 
 # Brief 42 — One container that runs herdr and all five desks as a peer cell
@@ -177,17 +266,6 @@ All tests below are implementation deliverables (planned), not results claimed b
 PR. The brief declares `sensitive-data: yes`, so every risk-bearing row must fail on the
 implementation's base.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0; every case prints PASS, among them a missing `apps.env`, a role with no key, and a key that is not a regular file, each refusing non-zero with the expected path named; keys placed at 0600 under both names inside the cell; nothing key-shaped under `/work`; no sentinel in any output. On an empty volume, `init` clones every root before `cellctl new` (the stub records the order) and writes no key; a normal boot with no cell refuses naming `cell-run.sh --init`. |
-| 2 | check | tree | `sh containers/cell/entrypoint.mutate.sh` | exit 0; for each mutation (missing-key refusal removed, key mode loosened) the suite reports FAIL, so the guard is shown to bite. |
-| 3 | check | tree | `sh containers/cell/cell-run.test.sh` | exit 0; `--dry-run` shows the read-only key mount, the tmpfs and the named volume; `--init --dry-run` shows the same volume and key mount and no tmpfs; missing or empty key-dir and env-file inputs refuse; no sentinel in any output. |
-| 4 | check +dereference | tree | `python3 -m unittest discover -s tools/release -p 'images_test.py'` | exit 0, including a named test asserting `desk-cell` is in `NAMES` after every desk and in the layer-secret scan loop. |
-| 5 | check | tree | `grep -n -F '/run/secrets/assay/keys/' containers/secrets.md && grep -n -F '/run/secrets/assay/app.pem' containers/secrets.md` | Both match: the multi-key section is added and the single-key contract is still there. |
-| 6 | check +flow | host | `docker build -f containers/cell/Dockerfile -t desk-cell:verify . && sh containers/scripts/layer-secret-scan.sh desk-cell:verify && docker run --rm --entrypoint herdr desk-cell:verify --version` | exit 0; the scan reports no key-shaped content in any layer; herdr prints the pinned version. |
-| 7 | check +flow | host | `docker run --rm desk-cell:verify; test $? -ne 0` | exit 0 (the container itself exits non-zero): with no key mount it refuses before creating a cell, and its message names `/run/secrets/assay/keys/`. |
-| 8 | gate:human | host | On an empty volume, driver runs `containers/cell/cell-run.sh --init` (planned) and then `containers/cell/cell-run.sh` (planned) for a scratch cell with that cell's own Apps, then attaches to herdr in the container | Five role tabs are open; `cellctl check` on that cell shows no MISS; the Apps that minted are the cell's own, never another cell's App. |
-| 9 | check | tree | `statusgen --consumers --brief desk-containers/42 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
 
 ### Pre-mortem map
 

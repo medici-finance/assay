@@ -45,6 +45,102 @@ consumers:
   - "plugins/assay/paired-versions.yaml / release matrix: out-of-scope (new verbs ride the existing desk-tools tarball; no new artifact)"
 version: 2
 id: f032490f-5170-4cb9-95f7-f97cfab1f592
+files:
+    - tools/desk/cmd/deskmonitor/main.go
+    - tools/desk/cmd/deskmonitor/inbound.go
+    - tools/desk/cmd/deskmonitor/pr.go
+    - tools/desk/cmd/deskmonitor/state.go
+    - tools/desk/cmd/deskmonitor/parity_test.go
+    - tools/desk/cmd/desktick/main.go
+    - tools/desk/cmd/desktick/grammar.go
+    - tools/desk/cmd/desktick/grammar_test.go
+    - tools/desk/cmd/scanloop/monitor.go
+    - tools/desk/cmd/scanloop/plan.go
+    - docs/streams/windows-port/portability-audit.md
+    - changelog/windows-port-11-pollers.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go vet ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/ && go test -count=1 ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && go test -count=1 -run 'TestParityInboundMonitor' -v ./cmd/deskmonitor/ | grep -c -- '--- PASS'
+    expect:
+      - {kind: stdout, op: contains, value: '>= 1'}
+    text: |-
+      **Parity (the oracle)**:
+      verb stdout equals script stdout on every recorded fixture (requires bash on the runner; records could-not-check on a bash-less runner with that reason)
+  - id: "3"
+    class: host
+    run: cd tools/desk && GH_TOKEN=leak go test -count=1 -run 'TestMonitorDropsRoleToken' ./cmd/deskmonitor/
+    text: |-
+      **Negative (A) — identity**:
+      PASS — the forge client the verb builds carries no `leak` credential
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test -count=1 -run 'TestMonitorRetainsOnFailedRead' ./cmd/deskmonitor/
+    expect:
+      - {kind: stdout, op: contains, value: MONITOR-DEGRADED}
+    text: |-
+      **Negative (B) — retention**:
+      PASS — a 404/zero/at-limit/collapsed read keeps the baseline and prints `MONITOR-DEGRADED`
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test -count=1 -run 'TestMonitorBurstCollapse' ./cmd/deskmonitor/
+    text: |-
+      **Negative (C) — burst**:
+      PASS
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: bash plugins/assay/scripts/tick-summary.sh regexp > /tmp/a.txt; desktick regexp > /tmp/b.txt; diff /tmp/a.txt /tmp/b.txt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Tick grammar equality:
+      `rc=0`
+  - id: "7"
+    class: host
+    run: test -n "$(git ls-tree --name-only HEAD tools/desk/cmd/scanloop/)" && { git grep -n '"/bin/bash"' HEAD -- tools/desk/cmd/scanloop/ || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: |-
+      No hard-coded interpreter:
+      output is `0` — no quoted `"/bin/bash"` literal anywhere under `tools/desk/cmd/scanloop/` at HEAD. A reintroduced literal prints its match count and fails the output check; a `git grep` error (any status other than no-match) fails the row's exit status; a missing or renamed `scanloop/` directory fails the `ls-tree` leg rather than passing on an empty search. _Re-written 2026-09-30 per #1699: the former `git grep … | wc -l` exited 1 on the success path, because `git grep` exits 1 when it matches nothing and the witness shell runs with `pipefail`. The row failed exactly when the property held, and its bare `0` Expect was not machine-decidable, so a present literal would have passed on exit status alone._
+  - id: "8"
+    class: host
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Windows build of the three verbs:'
+  - id: "9"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test -count=1 -run 'TestScanloopArmsDeskmonitor' ./cmd/scanloop/
+    text: |-
+      **Flow — scanloop arms the verb**:
+      PASS — `execMonitor` argv[0] is `deskmonitor`, and the state dir it passes is read back as arming evidence
+  - id: "10"
+    class: host
+    run: grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' docs/streams/windows-port/portability-audit.md
+    expect:
+      - {kind: stdout, op: contains, value: '>= 4'}
+    text: 'Audit rows added:'
+  - id: "11"
+    class: host
+    run: statusgen --root . --consumers windows-port/11
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Consumers routing corroborated:'
+  - id: "12"
+    class: ci
+    run: statusgen --root . --lint
+    text: |-
+      Board lint:
+      `0` PROBLEMs
 ---
 
 # Brief 11 — Portable desk-role pollers
@@ -84,20 +180,6 @@ single-point-of-failure: the ONE control is the parity test (verb ≡ script on 
 5. Changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go vet ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/ && go test -count=1 ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/` | exit 0 | `check` |
-| 2 | **Parity (the oracle)**: `cd tools/desk && go test -count=1 -run 'TestParityInboundMonitor' -v ./cmd/deskmonitor/ \| grep -c -- '--- PASS'` | `>= 1` — verb stdout equals script stdout on every recorded fixture (requires bash on the runner; records could-not-check on a bash-less runner with that reason) | `check +dereference` |
-| 3 | **Negative (A) — identity**: `cd tools/desk && GH_TOKEN=leak go test -count=1 -run 'TestMonitorDropsRoleToken' ./cmd/deskmonitor/` | PASS — the forge client the verb builds carries no `leak` credential | `check` |
-| 4 | **Negative (B) — retention**: `cd tools/desk && go test -count=1 -run 'TestMonitorRetainsOnFailedRead' ./cmd/deskmonitor/` | PASS — a 404/zero/at-limit/collapsed read keeps the baseline and prints `MONITOR-DEGRADED` | `check` |
-| 5 | **Negative (C) — burst**: `cd tools/desk && go test -count=1 -run 'TestMonitorBurstCollapse' ./cmd/deskmonitor/` | PASS | `check` |
-| 6 | Tick grammar equality: `bash plugins/assay/scripts/tick-summary.sh regexp > /tmp/a.txt; desktick regexp > /tmp/b.txt; diff /tmp/a.txt /tmp/b.txt; echo rc=$?` | `rc=0` | `check +dereference` |
-| 7 | No hard-coded interpreter: `test -n "$(git ls-tree --name-only HEAD tools/desk/cmd/scanloop/)" && { git grep -n '"/bin/bash"' HEAD -- tools/desk/cmd/scanloop/ \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — no quoted `"/bin/bash"` literal anywhere under `tools/desk/cmd/scanloop/` at HEAD. A reintroduced literal prints its match count and fails the output check; a `git grep` error (any status other than no-match) fails the row's exit status; a missing or renamed `scanloop/` directory fails the `ls-tree` leg rather than passing on an empty search. _Re-written 2026-09-30 per #1699: the former `git grep … \| wc -l` exited 1 on the success path, because `git grep` exits 1 when it matches nothing and the witness shell runs with `pipefail`. The row failed exactly when the property held, and its bare `0` Expect was not machine-decidable, so a present literal would have passed on exit status alone._ | `check` |
-| 8 | Windows build of the three verbs: `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/` | exit 0 | `check` |
-| 9 | **Flow — scanloop arms the verb**: `cd tools/desk && go test -count=1 -run 'TestScanloopArmsDeskmonitor' ./cmd/scanloop/` | PASS — `execMonitor` argv[0] is `deskmonitor`, and the state dir it passes is read back as arming evidence | `check +flow` |
-| 10 | Audit rows added: `grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' docs/streams/windows-port/portability-audit.md` | `>= 4` | `check` |
-| 11 | Consumers routing corroborated: `statusgen --root . --consumers windows-port/11; echo $?` | `0` | `check` |
-| 12 | Board lint: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -106,20 +188,6 @@ single-point-of-failure: the ONE control is the parity test (verb ≡ script on 
 
 Execution witness: `statusgen verifyrun` built from this tree at merged main 89042b8fcc7e, run on a darwin/arm64 host (go1.26.5, GOWORK=off, no GH_TOKEN in the environment). The verbs named in rows 6, 11 and 12 (desktick, statusgen) resolved to binaries built from this same tree. The rows below are the tool's output, unedited.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go vet ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/ && go test -count=1 ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/` | pass exit=0 | sha256:cc04abd6649a | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -count=1 -run 'TestParityInboundMonitor' -v ./cmd/deskmonitor/ \| grep -c -- '--- PASS'` | pass exit=0 | sha256:54183f4323f3 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GH_TOKEN=leak go test -count=1 -run 'TestMonitorDropsRoleToken' ./cmd/deskmonitor/` | pass exit=0 | sha256:424b06cce823 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test -count=1 -run 'TestMonitorRetainsOnFailedRead' ./cmd/deskmonitor/` | pass exit=0 | sha256:e4f7eb757cb4 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 -run 'TestMonitorBurstCollapse' ./cmd/deskmonitor/` | pass exit=0 | sha256:9dadac2282c7 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `bash plugins/assay/scripts/tick-summary.sh regexp > /tmp/a.txt; desktick regexp > /tmp/b.txt; diff /tmp/a.txt /tmp/b.txt; echo rc=$?` | pass exit=0 | sha256:93ff7811a209 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `git grep -n '"/bin/bash"' HEAD -- tools/desk/cmd/scanloop/ \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test -count=1 -run 'TestScanloopArmsDeskmonitor' ./cmd/scanloop/` | pass exit=0 | sha256:9050f150e246 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' docs/streams/windows-port/portability-audit.md` | pass exit=0 | sha256:aa67a169b0bb | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --consumers windows-port/11; echo $?` | pass exit=0 | sha256:6329b9fd9f85 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --lint` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
 
 **Rows that are not a witnessed pass (why there is no status flip):**
 
@@ -152,35 +220,7 @@ VERIFY: FAIL (witness). 10 of 12 rows pass exit=0. Row 7 fails on a Verify-row c
 
 Non-implementer re-verify on merged main 35496323b8fc591651e44537baf51206cc22bbdd after the 2026-09-25 FAIL (rows 7 and 12); row 7 was rewritten per #1699. First table: the `statusgen verifyrun` execution witness, landed verbatim. It ran on Linux (golang:1.25-bookworm, `--network none`, a full clone pinned to this SHA, statusgen built from main's own source) and passed 12/12. Second table: the hand run on the host (darwin/arm64, go1.27.1).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go vet ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/ && go test -count=1 ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/` | pass exit=0 | sha256:8bf2633e6ef0 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 2 | `cd tools/desk && go test -count=1 -run 'TestParityInboundMonitor' -v ./cmd/deskmonitor/ \| grep -c -- '--- PASS'` | pass exit=0 | sha256:54183f4323f3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 3 | `cd tools/desk && GH_TOKEN=leak go test -count=1 -run 'TestMonitorDropsRoleToken' ./cmd/deskmonitor/` | pass exit=0 | sha256:4e639fa28dc8 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 4 | `cd tools/desk && go test -count=1 -run 'TestMonitorRetainsOnFailedRead' ./cmd/deskmonitor/` | pass exit=0 | sha256:fa1b93f41585 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 5 | `cd tools/desk && go test -count=1 -run 'TestMonitorBurstCollapse' ./cmd/deskmonitor/` | pass exit=0 | sha256:7b96884fc9c3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 6 | `bash plugins/assay/scripts/tick-summary.sh regexp > /tmp/a.txt; desktick regexp > /tmp/b.txt; diff /tmp/a.txt /tmp/b.txt; echo rc=$?` | pass exit=0 | sha256:93ff7811a209 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 7 | `test -n "$(git ls-tree --name-only HEAD tools/desk/cmd/scanloop/)" && { git grep -n '"/bin/bash"' HEAD -- tools/desk/cmd/scanloop/ \|\| [ $? -eq 1 ]; } \| wc -l` | pass exit=0 | sha256:9a271f2a916b | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 8 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 9 | `cd tools/desk && go test -count=1 -run 'TestScanloopArmsDeskmonitor' ./cmd/scanloop/` | pass exit=0 | sha256:e424a222ee09 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 10 | `grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' docs/streams/windows-port/portability-audit.md` | pass exit=0 | sha256:aa67a169b0bb | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 11 | `statusgen --root . --consumers windows-port/11; echo $?` | pass exit=0 | sha256:f4a3ad3d7275 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 12 | `statusgen --root . --lint` | pass exit=0 | sha256:6a95520915ff | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
 
-| # | Verify row | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | row 1 as written (exact command in the witness table above) | exit 0 | exit 0; ok deskmonitor 17.139s, ok desktick 0.845s, ok scanloop 4.317s | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 2 | row 2 as written (exact command in the witness table above) | >= 1 | exit 0 under pipefail; printed 17 (parent plus 16 fixture subtests, none bypassed, 0 FAIL). The subtests include the four degraded cases at-limit-retained, collapse-below-floor-retained, failed-read-retained and zero-after-nonzero-retained, plus burst-collapse. The test runs inbound-monitor.sh for real through bash and compares stdout, exit code, state files and repos read. It masks only the failed-read diagnostic span | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 3 | row 3 as written (exact command in the witness table above) | PASS | exit 0; ok deskmonitor 0.212s. The -v rerun shows 3 subtests and --- PASS TestMonitorDropsRoleToken | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 4 | row 4 as written (exact command in the witness table above) | PASS | exit 0; --- PASS for the subtests 404_read, zero_after_nonzero, at_the_limit and collapsed_below_the_floor | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 5 | row 5 as written (exact command in the witness table above) | PASS | exit 0; --- PASS TestMonitorBurstCollapse (named test matched, not an empty selection) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 6 | row 6 as written (exact command in the witness table above) | rc=0 | rc=0. Both outputs are 183 bytes with the same sha256, d2d66af7a37b. The two temp files went to the verifier scratch dir instead of /tmp, because the offline envelope confines file writes and /tmp already held another session's a.txt and b.txt. desktick was built from this tree | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 7 | row 7 as written (exact command in the witness table above) | output 0 | exit 0 under bash -o pipefail; printed 0 (this is the rewritten row per #1699) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 8 | row 8 as written (exact command in the witness table above) | exit 0 | exit 0; the output dir was redirected to scratch and received deskmonitor.exe, desktick.exe and scanloop.exe | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 9 | row 9 as written (exact command in the witness table above) | PASS | exit 0; --- PASS TestScanloopArmsDeskmonitor and its subtest through_scanloop_run | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 10 | row 10 as written (exact command in the witness table above) | >= 4 | exit 0; printed 8 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 11 | row 11 as written (exact command in the witness table above) | 0 | printed 0; line: consumers: no brief files in the diff against 35496323b8fc - nothing to corroborate (a vacuous pass: there is no diff against main at main) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 12 | row 12 as written (exact command in the witness table above) | 0 PROBLEMs | exit 0; LINT: PASS; 0 lines begin with PROBLEM (1076 NOTICE lines). This ran on the darwin host with the network NOT sandboxed. The check:ci hermetic network-off execution needs unshare --net, which is Linux-only, so that re-execution was not available on this host | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
 
 Execution witness: `statusgen verifyrun` on linux, network-off, 12/12 pass at 35496323b8fc. `desktick` was built from main's own source for row 6. The container carries jq-1.6 from Debian bookworm packages, mounted read-only, because the row 2 parity oracle refuses to run without jq. Row 2's output hash matches the 2026-09-25 witness.
 

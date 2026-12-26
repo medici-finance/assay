@@ -48,6 +48,73 @@ consumers:
   - "statusgen/evaluation/: out-of-scope (existing domain evaluation meaning preserved)"
   - "plugins/assay/skills/: out-of-scope (no caller wired to an unshipped service)"
   - "tools/desk/internal/forgeservice/auth/reviewcustody_test.go: follow-up forge-neutral/40"
+files:
+    - tools/desk/internal/forgeservice/auth/
+    - tools/desk/internal/forgeservice/server/
+    - tools/desk/internal/forgeexecutor/
+    - tools/desk/cmd/forgeserve/
+    - tools/desk/cmd/forge-executor/
+    - tools/desk/internal/deskkit/forgeresolve.go
+    - tools/desk/internal/deskkit/outboundforge.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/forge-service.md
+    - docs/enforcement-model.md
+    - changelog/forge-service-auth.md
+    - tools/desk/internal/forgeservice/auth/reviewcustody_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMountedForgeAuthorization$'' ./internal/forgeservice/... > "$r" && grep -F -- ''--- PASS: TestMountedForgeAuthorization '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual served permitted request succeeds; unauthenticated/wrong audience, forged role, a capability minted by the caller without the signing key, wrong host/cell/admission, expired/revoked grants fail. Cached bodies/counts/errors/pagination cannot reveal the private canary. Bypassing middleware must fail the oracle. Success, in-flight and failure-cache paths all authorize before lookup and at shared-fill delivery; cold misses can fill through the admitted source. New-fill quotas use the authenticated stable caller/admission, never caller-selected request ids; local quota refusal cannot poison the shared source-failure entry.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestExecutorIndependentAuthority$'' ./internal/forgeexecutor/... > "$r" && grep -F -- ''--- PASS: TestExecutorIndependentAuthority '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Send directly to the executor, bypassing ingress: valid scoped worker comment reaches only its provider account; reviewer escalation, changed payload/candidate, stale incarnation/generation, stop and expiry cause zero provider effects; replay of a valid capability cannot cause a second effect. Provider scope independently refuses an out-of-installation target when the application gate is bypassed.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeCredentialContainment$'' ./internal/forgeservice/... > "$r" && grep -F -- ''--- PASS: TestForgeCredentialContainment '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real disposable process boundary hides executor custody from the client/query process, preserves represented/executing identities, and contains no credentials in results/logs/snapshots. A fake credential inventory alone is not a process-isolation pass.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestAccessEpochAndRevocation$'' ./internal/forgeservice/... > "$r" && grep -F -- ''--- PASS: TestAccessEpochAndRevocation '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Warm cache -> revoke/increment access epoch or expire entitlement lease -> next in-bound query/operation refuses within the configured contract; old SQL generation after rollback cannot reactivate a grant. New permitted epoch remains a positive control. A failure cached for A or an old access/configuration epoch cannot poison admitted B or a new epoch; revocation still refuses before cached failure details or data.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/40
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes.
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewServingCustody$'' ./internal/forgeservice/... > "$o" && grep -F -- ''--- PASS: TestReviewServingCustody '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Permitted review-context/queue path succeeds while changed admission/expiry refuses even for reused bytes/counts; saved context cannot authorize a role write or bypass the executor recheck.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestExecutorProviderReuseAndRoleSeparation$'' ./internal/forgeservice/... > "$out" && grep -F -- ''--- PASS: TestExecutorProviderReuseAndRoleSeparation '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; served repeated requests use the real internal provider with zero minter children, expire correctly and refuse cross-role/executor access; token broker or exec-per-request plants fail
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Bypassing middleware must fail the oracle. Success, in-flight and failure-cache paths all authorize before lookup and at shared-fill delivery; cold misses can fill through the admitted source. New-fill quotas use the authenticated stable caller/admission, never caller-selected request ids; local quota refusal cannot poison the shared source-failure entry. Check 7: token broker or exec-per-request plants fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 40 — Authenticated forge serving and role executor custody
@@ -173,18 +240,7 @@ the inherited graph-execution/19 explicitly disposable PostgreSQL harness and fa
 unavailable; no live context or silent skip. Faulty controls exercise the actual production
 boundary and independent expectation, not another implementation of the same checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestMountedForgeAuthorization$' ./internal/forgeservice/... > "$r" && grep -F -- '--- PASS: TestMountedForgeAuthorization ' "$r")` | exit 0; named PASS. Actual served permitted request succeeds; unauthenticated/wrong audience, forged role, a capability minted by the caller without the signing key, wrong host/cell/admission, expired/revoked grants fail. Cached bodies/counts/errors/pagination cannot reveal the private canary. Bypassing middleware must fail the oracle. Success, in-flight and failure-cache paths all authorize before lookup and at shared-fill delivery; cold misses can fill through the admitted source. New-fill quotas use the authenticated stable caller/admission, never caller-selected request ids; local quota refusal cannot poison the shared source-failure entry. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestExecutorIndependentAuthority$' ./internal/forgeexecutor/... > "$r" && grep -F -- '--- PASS: TestExecutorIndependentAuthority ' "$r")` | exit 0; named PASS. Send directly to the executor, bypassing ingress: valid scoped worker comment reaches only its provider account; reviewer escalation, changed payload/candidate, stale incarnation/generation, stop and expiry cause zero provider effects; replay of a valid capability cannot cause a second effect. Provider scope independently refuses an out-of-installation target when the application gate is bypassed. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeCredentialContainment$' ./internal/forgeservice/... > "$r" && grep -F -- '--- PASS: TestForgeCredentialContainment ' "$r")` | exit 0; named PASS. Real disposable process boundary hides executor custody from the client/query process, preserves represented/executing identities, and contains no credentials in results/logs/snapshots. A fake credential inventory alone is not a process-isolation pass. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestAccessEpochAndRevocation$' ./internal/forgeservice/... > "$r" && grep -F -- '--- PASS: TestAccessEpochAndRevocation ' "$r")` | exit 0; named PASS. Warm cache -> revoke/increment access epoch or expire entitlement lease -> next in-bound query/operation refuses within the configured contract; old SQL generation after rollback cannot reactivate a grant. New permitted epoch remains a positive control. A failure cached for A or an old access/configuration epoch cannot poison admitted B or a new epoch; revocation still refuses before cached failure details or data. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/40` | exit 0; implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes. |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewServingCustody$' ./internal/forgeservice/... > "$o" && grep -F -- '--- PASS: TestReviewServingCustody ' "$o")` | exit 0; named PASS. Permitted review-context/queue path succeeds while changed admission/expiry refuses even for reused bytes/counts; saved context cannot authorize a role write or bypass the executor recheck. |
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 7 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestExecutorProviderReuseAndRoleSeparation$' ./internal/forgeservice/... > "$out" && grep -F -- '--- PASS: TestExecutorProviderReuseAndRoleSeparation ' "$out")` | exit 0; named PASS; served repeated requests use the real internal provider with zero minter children, expire correctly and refuse cross-role/executor access; token broker or exec-per-request plants fail |
 
 ## Pre-mortem and detection
 

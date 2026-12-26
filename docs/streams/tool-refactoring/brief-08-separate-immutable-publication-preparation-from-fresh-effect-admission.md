@@ -33,6 +33,48 @@ consumers:
   - "tools/desk/internal/deskkit/publishidentity.go: follow-up tool-refactoring/08 (this brief; source implementation is still owed)"
   - "tools/desk/internal/deskkit/evidencelanding.go: follow-up tool-refactoring/08 (this brief; source implementation is still owed)"
   - "tools/desk/cmd/deskevidence/writeflow.go: follow-up tool-refactoring/08 (this brief; source implementation is still owed)"
+files:
+    - tools/desk/internal/deskkit/publicationplan.go
+    - tools/desk/internal/deskkit/publicationplan_test.go
+    - tools/desk/internal/deskkit/publishidentity.go
+    - tools/desk/internal/deskkit/evidencelanding.go
+    - tools/desk/cmd/deskevidence/writeflow.go
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-08.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestPublicationPlanMatrix$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestPublicationPlanMatrix'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestPublicationPlanMatrix"; preparation and revalidation matrix'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestPublicationPlanClassGuard$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestPublicationPlanClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestPublicationPlanClassGuard"; stale input and unlocked-write plants'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestPublicationPlanConcurrency$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestPublicationPlanConcurrency'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestPublicationPlanConcurrency"; two concurrent callers and budget flow'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: statusgen --root . --consumers --brief tool-refactoring/08 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 
 # Brief 08 — Separate immutable publication preparation from fresh effect admission
@@ -108,12 +150,6 @@ Row 4 runs only in a clean isolated checkout of the independently resolved imple
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestPublicationPlanMatrix$' -count=1` | exit 0; output contains "--- PASS: TestPublicationPlanMatrix"; preparation and revalidation matrix | check:ci +dereference |
-| 2 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestPublicationPlanClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestPublicationPlanClassGuard"; stale input and unlocked-write plants | check:ci +mutation +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestPublicationPlanConcurrency$' -count=1` | exit 0; output contains "--- PASS: TestPublicationPlanConcurrency"; two concurrent callers and budget flow | check:ci +flow |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/08 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done
 

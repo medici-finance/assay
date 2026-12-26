@@ -1,0 +1,2 @@
+{"v":1,"kind":"note","brief":"audit-pack-example/01","at":"0001-01-01T00:00:00Z","by":{},"basis":"imported","note":"| # | Command | Expect |\n|---|---------|--------|\n| 1 | `true` | exit 0 |\n"}
+{"v":1,"kind":"state","brief":"audit-pack-example/01","at":"2026-11-15T16:54:52Z","by":{},"commit":"dd62c97e7f515ae9877a95d8d2ebdd273e1a8f36","basis":"imported","state":{"to":"todo"}}

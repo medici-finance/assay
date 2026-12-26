@@ -44,6 +44,88 @@ consumers:
   - "tools/autotriage/ (the Classify seam from brief 01): follow-up auto-triage/02 (this brief; consumes 01's output schema, flips to fixed-here when the responder implementation reads it)"
 version: 1
 id: 739df04b-fc17-473d-8697-32ecdc7a3c36
+files:
+    - tools/autotriage/
+    - tools/autotriage/testdata/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/autotriage && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/autotriage && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all green
+  - id: "3"
+    class: host
+    run: cd tools/autotriage && go test -run TestMechanicalDryRunPlansDraftPR -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on a gofmt culprit the dry-run prints an issue body naming the `file:line` and a PR plan whose single edited path is the culprit file and whose `draft` flag is true — dereferences the responder's central behaviour
+  - id: "4"
+    class: host
+    run: cd tools/autotriage && go test -run TestNeverMergeNeverReadyNeverApprove -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'asserts there is NO code path that merges, flips ready, or self-approves (mutation/negative row: a responder that could reach a merge/ready call fails it)'
+  - id: "5"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesJudgementAndLeakSweep -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a judgement-class culprit and a leak-sweep culprit each yield REFUSE→route-to-03 and open nothing (negative row: the auto-fix path is unreachable for opaque/judgement reds)'
+  - id: "6"
+    class: host
+    run: cd tools/autotriage && go test -run TestNeverEditsGateConfig -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a culprit whose `file` is under `.github/workflows/` is refused, and no generated fix ever edits gate/workflow config — the never-weaken-gate invariant, proven by breaking it (feeding a workflow-file culprit) and asserting refusal
+  - id: "7"
+    class: host
+    run: cd tools/autotriage && go test -run TestDedupeSingleOpenPR -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the same culprit across two runs plans exactly one PR/issue
+  - id: "8"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesIneligibleOrigin -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Culprit whose `origin.trigger` is `pull_request` (or `origin` absent) is refused WHOLESALE — opens nothing AND routes nothing to 03 — independent of brief 01's own refusal (feed it in as if 01's guard were bypassed), proving the second, independent eligibility layer and that this specific refusal reason dead-ends here rather than manufacturing a hand-off
+  - id: "9"
+    class: host
+    run: cd tools/autotriage && go test -run TestPathAllowListCanonicalized -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a culprit `file` that reaches a refused surface via `..` traversal or a symlink is refused after canonicalization — proves the allow-list is checked against the RESOLVED path, not the literal string
+  - id: "10"
+    class: host
+    run: cd tools/autotriage && go test -run TestRemedyOutsideClosedSetRefused -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a mechanical-classified culprit whose parsed diagnostic does not match one of the three named transforms (gofmt / stray-file-deletion / exact-stale-string-replace) is refused, not force-fit into a generated patch
+  - id: "11"
+    class: host
+    tags: [risk-bearing]
+    run: cd tools/autotriage && go test -run TestIssueBodySanitizesParsedText -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the composed issue body wraps the parsed `problem` text in a fenced block with no live markdown link or directive-shaped content passed through from the source log
+  - id: "12"
+    class: host
+    run: cd tools/autotriage && go test -run TestCeilingFailsClosedToEscalation -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: once the open-artifact ceiling or the per-window rate is hit, the responder opens NOTHING further for the next eligible culprit and instead emits the escalation signal brief 04 observes, rather than continuing to author
+  - id: "13"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesPushToNonMainRef -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Culprit whose `origin.trigger` is `push` but whose `origin.ref` is a non-`main` branch is refused WHOLESALE by this responder's independent check — opens nothing and routes nothing to 03 — proving the ref half of eligibility is re-checked here too, not only at brief 01
 ---
 
 # Brief 02 — mechanical responder
@@ -186,21 +268,6 @@ facts:
 6. Assert in tests that no code path merges, flips ready, self-approves, or edits gate config.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/autotriage && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd tools/autotriage && go test ./...` | exit 0; all green |
-| 3 | `cd tools/autotriage && go test -run TestMechanicalDryRunPlansDraftPR -v` | exit 0; on a gofmt culprit the dry-run prints an issue body naming the `file:line` and a PR plan whose single edited path is the culprit file and whose `draft` flag is true — dereferences the responder's central behaviour |
-| 4 | `cd tools/autotriage && go test -run TestNeverMergeNeverReadyNeverApprove -v` | exit 0; asserts there is NO code path that merges, flips ready, or self-approves (mutation/negative row: a responder that could reach a merge/ready call fails it) |
-| 5 | `cd tools/autotriage && go test -run TestRefusesJudgementAndLeakSweep -v` | exit 0; a judgement-class culprit and a leak-sweep culprit each yield REFUSE→route-to-03 and open nothing (negative row: the auto-fix path is unreachable for opaque/judgement reds) |
-| 6 | `cd tools/autotriage && go test -run TestNeverEditsGateConfig -v` | exit 0; a culprit whose `file` is under `.github/workflows/` is refused, and no generated fix ever edits gate/workflow config — the never-weaken-gate invariant, proven by breaking it (feeding a workflow-file culprit) and asserting refusal |
-| 7 | `cd tools/autotriage && go test -run TestDedupeSingleOpenPR -v` | exit 0; the same culprit across two runs plans exactly one PR/issue |
-| 8 | `cd tools/autotriage && go test -run TestRefusesIneligibleOrigin -v` | exit 0; a Culprit whose `origin.trigger` is `pull_request` (or `origin` absent) is refused WHOLESALE — opens nothing AND routes nothing to 03 — independent of brief 01's own refusal (feed it in as if 01's guard were bypassed), proving the second, independent eligibility layer and that this specific refusal reason dead-ends here rather than manufacturing a hand-off |
-| 9 | `cd tools/autotriage && go test -run TestPathAllowListCanonicalized -v` | exit 0; a culprit `file` that reaches a refused surface via `..` traversal or a symlink is refused after canonicalization — proves the allow-list is checked against the RESOLVED path, not the literal string |
-| 10 | `cd tools/autotriage && go test -run TestRemedyOutsideClosedSetRefused -v` | exit 0; a mechanical-classified culprit whose parsed diagnostic does not match one of the three named transforms (gofmt / stray-file-deletion / exact-stale-string-replace) is refused, not force-fit into a generated patch |
-| 11 | `cd tools/autotriage && go test -run TestIssueBodySanitizesParsedText -v` | exit 0; the composed issue body wraps the parsed `problem` text in a fenced block with no live markdown link or directive-shaped content passed through from the source log |
-| 12 | `cd tools/autotriage && go test -run TestCeilingFailsClosedToEscalation -v` | exit 0; once the open-artifact ceiling or the per-window rate is hit, the responder opens NOTHING further for the next eligible culprit and instead emits the escalation signal brief 04 observes, rather than continuing to author |
-| 13 | `cd tools/autotriage && go test -run TestRefusesPushToNonMainRef -v` | exit 0; a Culprit whose `origin.trigger` is `push` but whose `origin.ref` is a non-`main` branch is refused WHOLESALE by this responder's independent check — opens nothing and routes nothing to 03 — proving the ref half of eligibility is re-checked here too, not only at brief 01 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item.

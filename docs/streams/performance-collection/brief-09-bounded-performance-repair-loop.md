@@ -37,6 +37,65 @@ consumers:
   - "docs/performance-collection.md: follow-up performance-collection/09"
   - "docs/contracts.md: follow-up performance-collection/09"
   - "changelog/performance-repair-proposals.md: follow-up performance-collection/09"
+files:
+    - perfdata/assessment/
+    - perfdata/proposals/
+    - perfdata/testdata/performance-repair/
+    - plugins/assay/skills/operating-report/SKILL.md
+    - docs/streams/continuing-operations/spec.md
+    - docs/performance-collection.md
+    - docs/contracts.md
+    - changelog/performance-repair-proposals.md
+    - tools/desk/internal/deskkit/autolane.go
+    - tools/desk/cmd/deskautolane/lane.go
+checks:
+  - id: "1"
+    class: ci
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./assessment/... -run ''^TestPerformanceAssessmentCoverage$'' > "$o" && grep -F -- ''--- PASS: TestPerformanceAssessmentCoverage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; compatible persistent fixture regression nominates once; sparse/missing/mismatched cohort returns gap/hold
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./proposals/... -run ''^TestRepairProposalIdempotency$'' > "$o" && grep -F -- ''--- PASS: TestRepairProposalIdempotency '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; duplicate triggers, crash and lost ACK reconcile one issue/attempt identity
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./proposals/... -run ''^TestRepairAuthorityAndBudgets$'' > "$o" && grep -F -- ''--- PASS: TestRepairAuthorityAndBudgets '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; lower executor refuses stale authority, exceeded/unknown budgets, merge, policy self-modification and the executor never applies the lane admission label to a repair PR, even with the upper filter bypassed; every repair PR the executor creates in draft-repair mode carries both the `performance-repair` label and the `<!-- assay:performance-repair -->` body line, and a create path that cannot apply either refuses the effect rather than opening an unmarked PR
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./proposals/... -run ''^TestRepairProposalJourney$'' > "$o" && grep -F -- ''--- PASS: TestRepairProposalJourney '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; dry-run makes no writes; accepted fixture routes one draft PR and independent correctness evidence
+  - id: "5"
+    class: ci
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./assessment/... -run ''^TestRepairOutcomeWindow$'' > "$o" && grep -F -- ''--- PASS: TestRepairOutcomeWindow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; merged repair remains awaiting observation; adverse/inconclusive result cannot be labelled improved
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./internal/deskkit/ -run ''^TestAutoLaneRefusesPerformanceRepairPR$'' > "$o" && grep -F -- ''--- PASS: TestAutoLaneRefusesPerformanceRepairPR '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; `AdmitAutoLane` refuses a repair PR that is otherwise admissible (worker-App author, valid trailer, in-area path, risk classifier clear) when it carries only the label, and again when it carries only the body marker, with the perfdata executor and its refusals never consulted; the same PR whose label timeline holds a `performance-repair` application is refused although the label was later removed and the body marker is absent (an unreadable timeline trips `unreadable`); the same PR without either marker and with no such timeline entry is judged by the existing tripwires unchanged
+  - id: "7"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/09
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 09 — Bounded performance issue and repair-PR loop
@@ -98,15 +157,6 @@ Acceptance/activation remains held; offline implementation can proceed.
 
 Named commands below are implementation deliverables. Each must run the named test (not succeed with no matching tests).
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./assessment/... -run '^TestPerformanceAssessmentCoverage$' > "$o" && grep -F -- '--- PASS: TestPerformanceAssessmentCoverage ' "$o")` | exit 0; named PASS; compatible persistent fixture regression nominates once; sparse/missing/mismatched cohort returns gap/hold |
-| 2 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./proposals/... -run '^TestRepairProposalIdempotency$' > "$o" && grep -F -- '--- PASS: TestRepairProposalIdempotency ' "$o")` | exit 0; named PASS; duplicate triggers, crash and lost ACK reconcile one issue/attempt identity |
-| 3 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./proposals/... -run '^TestRepairAuthorityAndBudgets$' > "$o" && grep -F -- '--- PASS: TestRepairAuthorityAndBudgets ' "$o")` | exit 0; named PASS; lower executor refuses stale authority, exceeded/unknown budgets, merge, policy self-modification and the executor never applies the lane admission label to a repair PR, even with the upper filter bypassed; every repair PR the executor creates in draft-repair mode carries both the `performance-repair` label and the `<!-- assay:performance-repair -->` body line, and a create path that cannot apply either refuses the effect rather than opening an unmarked PR |
-| 4 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./proposals/... -run '^TestRepairProposalJourney$' > "$o" && grep -F -- '--- PASS: TestRepairProposalJourney ' "$o")` | exit 0; named PASS; dry-run makes no writes; accepted fixture routes one draft PR and independent correctness evidence |
-| 5 | check:ci | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./assessment/... -run '^TestRepairOutcomeWindow$' > "$o" && grep -F -- '--- PASS: TestRepairOutcomeWindow ' "$o")` | exit 0; named PASS; merged repair remains awaiting observation; adverse/inconclusive result cannot be labelled improved |
-| 6 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./internal/deskkit/ -run '^TestAutoLaneRefusesPerformanceRepairPR$' > "$o" && grep -F -- '--- PASS: TestAutoLaneRefusesPerformanceRepairPR ' "$o")` | exit 0; named PASS; `AdmitAutoLane` refuses a repair PR that is otherwise admissible (worker-App author, valid trailer, in-area path, risk classifier clear) when it carries only the label, and again when it carries only the body marker, with the perfdata executor and its refusals never consulted; the same PR whose label timeline holds a `performance-repair` application is refused although the label was later removed and the body marker is absent (an unreadable timeline trips `unreadable`); the same PR without either marker and with no such timeline entry is judged by the existing tripwires unchanged |
-| 7 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/09` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
 
 ## Perf-v3 delivery amendment — 19 October 2026
 

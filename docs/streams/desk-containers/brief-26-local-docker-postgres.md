@@ -52,6 +52,123 @@ consumers:
   - "docs/cellctl.md (the `cell.env` table gains `CELL_DB_DSN` and `CELL_DB_PASSFILE`; the scrubbed-cell env table and `check` rows gain the database entries): follow-up desk-containers/26 (this brief; flips to fixed-here when the implementation edits the path)"
   - "containers/README.md (the Layout table gains a `postgres/` row): follow-up desk-containers/26 (this brief; flips to fixed-here when the implementation edits the path)"
   - "docs/docker.md (gains a one-line pointer to the PostgreSQL doc): follow-up desk-containers/26 (this brief; flips to fixed-here when the implementation edits the path)"
+files:
+    - containers/postgres/compose.yaml
+    - containers/postgres/initdb/00-harden.sql
+    - containers/postgres/provision-cell.sh
+    - containers/postgres/backup.sh
+    - containers/postgres/restore.sh
+    - containers/postgres/drill.sh
+    - containers/postgres/check-isolation.sh
+    - docs/postgres.md
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/env.go
+    - tools/desk/cmd/cellctl/codex_environment.go
+    - tools/desk/cmd/cellctl/check.go
+    - tools/desk/cmd/cellctl/celldb_test.go
+    - docs/cellctl.md
+    - containers/README.md
+    - docs/docker.md
+    - changelog/desk-containers-26-local-postgres.md
+checks:
+  - id: "1"
+    class: host
+    run: ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config -q
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the file parses. No docker → could-not-check.
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: img=$(ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --images) && printf '%s\n' "$img" | grep -Eq '^postgres:18\.[0-9]+-trixie@sha256:[0-9a-f]{64}$' && docker buildx imagetools inspect "$img" > /dev/null
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: the image is pinned by digest, and the pinned digest resolves in the registry. Offline → could-not-check.
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: bash tools/cellctl/tests/postgres-verify.sh 3
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: compose refuses to resolve without a secrets directory (fail closed)
+  - id: "4"
+    class: host
+    run: ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --format json | jq -e '[.services.postgres.ports[].host_ip] | all(. == "127.0.0.1")'
+    expect:
+      - {kind: stdout, op: contains, value: "true"}
+    text: published on loopback only
+  - id: "5"
+    class: host
+    run: bash tools/cellctl/tests/postgres-verify.sh 5
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'no credential-shaped value, no inline superuser password in either the `KEY=value` or the compose map `KEY: value` form (`POSTGRES_PASSWORD_FILE` does not match), and no `PGPASSWORD` use in any committed file'
+  - id: "6"
+    class: host
+    run: shellcheck containers/postgres/*.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "7"
+    class: model
+    tags: [flow, mutation]
+    run: containers/postgres/drill.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      (planned)
+      The output shows: two cells provisioned; cell A can create a schema in its own database; cell A's role cannot connect to cell B's database, nor to `postgres` (database-layer isolation; the output never words this as "cells are isolated"); neither role has `CREATEDB`, `CREATEROLE`, `SUPERUSER`, `REPLICATION` or `BYPASSRLS`; a wrong password is refused; after a provisioning run forced to fail at the role statement, `docker compose logs` for the drill project contains neither that cell's password nor its SCRAM verifier (checked with `grep -c -F -f <file holding the value>`, count `0`); the restored data matches; the escalation and persistence probe ran and failed: before the backup, cell A owns a `SECURITY INVOKER` function, called from a `CHECK` constraint on a table with rows, that (each step catching any error and the function returning true) first, as the cell role, grants `SELECT` on one of its tables and `CREATE` on its schema to `assay_restore`; then runs `RESET ROLE`; then tries `ALTER ROLE` on the cell role to `SUPERUSER`, creates a table (owned by `assay_restore` if it succeeds), runs `ALTER ROLE CURRENT_USER PASSWORD` with a value the drill knows, and inserts a marker row into a cell table never granted to `assay_restore`. After the restore: no role other than `postgres` has `rolsuper`; `assay_restore` does not exist in `pg_roles` and owns nothing (`pg_shdepend`); a login as `assay_restore` with the probe's password is refused; the marker table holds no marker; the restore's teardown log shows steps 1–4 in order; the role stays `NOLOGIN` after restore until `--enable-login`; `check-isolation.sh` passes; teardown leaves no `drill` volume (`docker volume ls`). Mutation 1: comment out the `REVOKE CONNECT` line for cell databases and re-run — the drill must fail on the cross-cell connect, and its output must still show that cell A's role, once connected to cell B's database, is refused `SELECT` on cell B's table (the ownership layer holds on its own). Mutation 2: make `restore.sh` load the data over the superuser session instead of `assay_restore` and re-run — the drill must fail on the escalation check. Mutation 3: make `provision-cell.sh` send the plaintext password and drop its two `SET log_…` lines — the drill must fail on the log check. Mutation 4: remove teardown step 3 (`REASSIGN OWNED` / `DROP OWNED`) — `restore.sh` must exit non-zero naming step 4, and the drill must fail on the `assay_restore` check. Mutation 5: grant the membership `WITH INHERIT TRUE` — the drill must fail on the marker check. No docker → could-not-check.
+  - id: "8"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestCellDB$'' -count=1 -v > "${TMPDIR:-/tmp}/celldb.out" 2>&1 && grep -F -e ''--- PASS: TestCellDB ('' "${TMPDIR:-/tmp}/celldb.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and one `--- PASS: TestCellDB` line. One top-level test, one subtest per case: set keys compose both variables into host, scrubbed and codex launches; unset keys compose neither; a DSN carrying `password=` or URL userinfo fails `check`; a passfile at mode 0644 fails `check`; a `container` cell with the key set fails `check` naming the gap'
+  - id: "9"
+    class: host
+    tags: [neighbour]
+    run: bash tools/cellctl/tests/postgres-verify.sh 9
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the shell-oracle parity holds; no fixture sets the new keys, so no plan line changes
+  - id: "10"
+    class: host
+    run: bash tools/cellctl/tests/postgres-verify.sh 10
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole package, including the env-key registry, `set` lever and docs-parity tests
+  - id: "11"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 11a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/26 --delivery bfcfe9a6f0f56673b7590ee2577775a480be0b2d --base 045546c4d0cf02f67e0bb63ea88c2b4f47ea12e8
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: the `consumers:` routing holds against the branch diff
+  - id: "12"
+    class: model
+    tags: [flow]
+    run: bash tools/cellctl/tests/postgres-verify.sh 12
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "6"}
+      - {kind: stdout, op: regex, value: '(?m)^\[dry-run\] env ASSAY_CELL_DB_DSN=host=127\.0\.0\.1 port=[0-9]+ dbname=cell_example_cell user=cell_example_cell sslmode=disable \(cell database, from CELL_DB_DSN\)$'}
+      - {kind: stdout, op: regex, value: '(?m)^\[dry-run\] env PGPASSFILE=/\S+/example-cell\.pgpass \(cell database credential file, from CELL_DB_PASSFILE\)$'}
+      - {kind: lines, op: contains, value: cell_example_cell}
+    text: |-
+      `bash tools/cellctl/tests/postgres-verify.sh 12` — run on a scratch cell named example-cell, after provisioning it on a throwaway compose project named assay-postgres-scratch (never the operator's) and setting both keys with cellctl set; then, from a shell carrying the composed variables, run psql against the DSN with `select current_user`
+      the dry-run prints `[dry-run] env` lines for `ASSAY_CELL_DB_DSN` and `PGPASSFILE`, neither containing a password. psql prints `cell_example_cell` without prompting for a password. Record the transcript. No docker or no scratch cell → could-not-check.
+    unmatched:
+      - That the compose project was a throwaway one, never the operator's.
+  - id: F1
+    class: model
+    target: 'Does check 7 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 7: Mutation 1: comment out the `REVOKE CONNECT` line for cell databases and re-run — the drill must fail on the cross-cell connect, and its output must still show that cell A''s role, once connected to cell B''s database, is refused `SELECT` on cell B''s table (the ownership layer holds on its own). Mutation 2: make `restore.sh` load the data over the superuser session instead of `assay_restore` and re-run — the drill must fail on the escalation check. Mutation 3: make `provision-cell.sh` send the plaintext password and drop its two `SET log_…` lines — the drill must fail on the log check. Mutation 4: remove teardown step 3 (`REASSIGN OWNED` / `DROP OWNED`) — `restore.sh` must exit non-zero naming step 4, and the drill must fail on the `assay_restore` check. Mutation 5: grant the membership `WITH INHERIT TRUE` — the drill must fail on the marker check. Without docker it is could not check. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 26 — Local PostgreSQL in Docker for a multi-cell host
@@ -124,21 +241,6 @@ facts:
 4. Write `docs/postgres.md` (planned): start and stop, provisioning a cell, credentials, `cellctl set <cell> CELL_DB_DSN=…` and `CELL_DB_PASSFILE=…`, the backup schedule and recovery point, restore and re-enable, the drill, major upgrades, and the isolation boundary: the database layer isolates cell roles, the administrator is trusted, host cells on one OS user are not separated at the credential layer, and any such cell can reach the superuser through the secret file or the Docker daemon; name the remedies and what each must withhold (the credential-layer fact). Add the pointer in `docs/docker.md`, the Layout row in `containers/README.md`, the `cell.env` rows and check rows in `docs/cellctl.md`, and the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config -q` | exit 0 — the file parses. No docker → could-not-check. |
-| 2 | check +dereference | `img=$(ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --images) && printf '%s\n' "$img" \| grep -Eq '^postgres:18\.[0-9]+-trixie@sha256:[0-9a-f]{64}$' && docker buildx imagetools inspect "$img" > /dev/null` | exit 0 — the image is pinned by digest, and the pinned digest resolves in the registry. Offline → could-not-check. |
-| 3 | check +flow | `bash tools/cellctl/tests/postgres-verify.sh 3` | exit 0 — compose refuses to resolve without a secrets directory (fail closed) |
-| 4 | check | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --format json \| jq -e '[.services.postgres.ports[].host_ip] \| all(. == "127.0.0.1")'` | `true` — published on loopback only |
-| 5 | check | `bash tools/cellctl/tests/postgres-verify.sh 5` | exit 0 — no credential-shaped value, no inline superuser password in either the `KEY=value` or the compose map `KEY: value` form (`POSTGRES_PASSWORD_FILE` does not match), and no `PGPASSWORD` use in any committed file |
-| 6 | check | `shellcheck containers/postgres/*.sh` | exit 0 |
-| 7 | gate:model +flow +mutation | `containers/postgres/drill.sh` (planned) | exit 0. The output shows: two cells provisioned; cell A can create a schema in its own database; cell A's role cannot connect to cell B's database, nor to `postgres` (database-layer isolation; the output never words this as "cells are isolated"); neither role has `CREATEDB`, `CREATEROLE`, `SUPERUSER`, `REPLICATION` or `BYPASSRLS`; a wrong password is refused; after a provisioning run forced to fail at the role statement, `docker compose logs` for the drill project contains neither that cell's password nor its SCRAM verifier (checked with `grep -c -F -f <file holding the value>`, count `0`); the restored data matches; the escalation and persistence probe ran and failed: before the backup, cell A owns a `SECURITY INVOKER` function, called from a `CHECK` constraint on a table with rows, that (each step catching any error and the function returning true) first, as the cell role, grants `SELECT` on one of its tables and `CREATE` on its schema to `assay_restore`; then runs `RESET ROLE`; then tries `ALTER ROLE` on the cell role to `SUPERUSER`, creates a table (owned by `assay_restore` if it succeeds), runs `ALTER ROLE CURRENT_USER PASSWORD` with a value the drill knows, and inserts a marker row into a cell table never granted to `assay_restore`. After the restore: no role other than `postgres` has `rolsuper`; `assay_restore` does not exist in `pg_roles` and owns nothing (`pg_shdepend`); a login as `assay_restore` with the probe's password is refused; the marker table holds no marker; the restore's teardown log shows steps 1–4 in order; the role stays `NOLOGIN` after restore until `--enable-login`; `check-isolation.sh` passes; teardown leaves no `drill` volume (`docker volume ls`). Mutation 1: comment out the `REVOKE CONNECT` line for cell databases and re-run — the drill must fail on the cross-cell connect, and its output must still show that cell A's role, once connected to cell B's database, is refused `SELECT` on cell B's table (the ownership layer holds on its own). Mutation 2: make `restore.sh` load the data over the superuser session instead of `assay_restore` and re-run — the drill must fail on the escalation check. Mutation 3: make `provision-cell.sh` send the plaintext password and drop its two `SET log_…` lines — the drill must fail on the log check. Mutation 4: remove teardown step 3 (`REASSIGN OWNED` / `DROP OWNED`) — `restore.sh` must exit non-zero naming step 4, and the drill must fail on the `assay_restore` check. Mutation 5: grant the membership `WITH INHERIT TRUE` — the drill must fail on the marker check. No docker → could-not-check. |
-| 8 | check | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestCellDB$' -count=1 -v > "${TMPDIR:-/tmp}/celldb.out" 2>&1 && grep -F -e '--- PASS: TestCellDB (' "${TMPDIR:-/tmp}/celldb.out"` | exit 0 and one `--- PASS: TestCellDB` line. One top-level test, one subtest per case: set keys compose both variables into host, scrubbed and codex launches; unset keys compose neither; a DSN carrying `password=` or URL userinfo fails `check`; a passfile at mode 0644 fails `check`; a `container` cell with the key set fails `check` naming the gap |
-| 9 | check +neighbour | `bash tools/cellctl/tests/postgres-verify.sh 9` | exit 0 — the shell-oracle parity holds; no fixture sets the new keys, so no plan line changes |
-| 10 | check | `bash tools/cellctl/tests/postgres-verify.sh 10` | exit 0 — the whole package, including the env-key registry, `set` lever and docs-parity tests |
-| 11 | check | `statusgen --root . --lint` | exit 0 |
-| 11a | check | `statusgen --root . --consumers --brief desk-containers/26` | exit 0 — the `consumers:` routing holds against the branch diff |
-| 12 | gate:model +flow | `bash tools/cellctl/tests/postgres-verify.sh 12` — run on a scratch cell named example-cell, after provisioning it on a throwaway compose project named assay-postgres-scratch (never the operator's) and setting both keys with cellctl set; then, from a shell carrying the composed variables, run psql against the DSN with `select current_user` | the dry-run prints `[dry-run] env` lines for `ASSAY_CELL_DB_DSN` and `PGPASSFILE`, neither containing a password. psql prints `cell_example_cell` without prompting for a password. Record the transcript. No docker or no scratch cell → could-not-check. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -150,22 +252,6 @@ Verification-Attestation: medici-finance/assay#6449 run=501229bfb64857feaf3e509d
 
 Verifier notes. A claude-opus-5-5 non-implementer verifier ran every row by hand on the dispatcher's detached checkout of merged main 48e6fddbec36ccf2e2b9e5da720244c450796021. The host was macOS arm64 with a docker client and daemon (server 29.8.2), installed statusgen v1.0.83, go1.27.4 and git 2.56.1, with KUBECONFIG=/dev/null. Admission (deskdispatch --check-verifier) exited 0 before the first row. No row is classed check:ci, so none ran in the container bracket. Each row ran from the checkout root with its output written outside the checkout, and the checkout stayed clean after every row. Network was allowed, which row 2 needs.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config -q` | exit 0, the file parses | exit 0, no output | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 2 | `img=$(ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --images) && printf '%s\n' "$img" \| grep -Eq '^postgres:18\.[0-9]+-trixie@sha256:[0-9a-f]{64}$' && docker buildx imagetools inspect "$img" > /dev/null` | exit 0; the image is pinned by digest and the digest resolves in the registry | exit 0, so the image matched the digest-pinned pattern and imagetools resolved the pinned digest | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 3 | `bash tools/cellctl/tests/postgres-verify.sh 3` | exit 0; compose refuses to resolve without a secrets directory | exit 0; the refusal it asserts on reads "required variable ASSAY_PG_SECRETS_DIR is missing a value: set ASSAY_PG_SECRETS_DIR to the directory holding superuser.password" | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 4 | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --format json \| jq -e '[.services.postgres.ports[].host_ip] \| all(. == "127.0.0.1")'` | `true`, published on loopback only | exit 0, printed `true` | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 5 | `bash tools/cellctl/tests/postgres-verify.sh 5` | exit 0; no credential-shaped value, no inline superuser password in either form, no PGPASSWORD use | exit 0; all 9 per-file counts printed 0 (for example "containers/postgres/compose.yaml:0") | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 6 | `shellcheck containers/postgres/*.sh` | exit 0 | exit 0, no findings | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 7 | containers/postgres/drill.sh, then mutations 1-5 each on a separate copy outside the checkout | exit 0 with every listed check; each of the five mutations makes the drill fail on the named check | exit 0, "drill.sh: every check passed (database layer only ...)", with 21 ok lines and none failing. The lines include: cell A's role cannot connect to cell B's database or to postgres ("DETAIL: User does not have CONNECT privilege."); neither role has SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS; a wrong password is refused; "docker compose logs holds neither example-cell-c's password nor any SCRAM verifier (grep -c -F -f: 0)"; no role other than postgres has rolsuper; "assay_restore does not exist in pg_roles and owns nothing (pg_shdepend)"; the probe login as assay_restore is refused; "the marker table app.marker holds no marker"; teardown steps 1-4 in order; NOLOGIN until --enable-login; check-isolation.sh passes; "restored data matches the dump (70 sorted data-only lines)"; no drill volume left. All five mutations were CAUGHT (drill exit 1 each; details below) | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 8 | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestCellDB$' -count=1 -v > "${TMPDIR:-/tmp}/celldb.out" 2>&1 && grep -F -e '--- PASS: TestCellDB (' "${TMPDIR:-/tmp}/celldb.out"` | exit 0 and one `--- PASS: TestCellDB` line, with a subtest per named case | exit 0; "--- PASS: TestCellDB (2.75s)", 9 subtests passing, among them set_keys_compose_into_host_scrubbed_and_codex_launches, unset_keys_compose_neither, DSN_carrying_a_password_fails_check, passfile_at_mode_0644_fails_check and container_cell_fails_check_naming_the_gap | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 9 | `bash tools/cellctl/tests/postgres-verify.sh 9` | exit 0; the shell-oracle parity holds and no plan line changes | FAIL: exit 1, "parity: 200 cells, 8 divergent". The divergent cells are house/{claude,codex}/{tmux,herdr,orca}/check and house/{github,gitlab}/-/new. In every one, the Go build prints a labels line that the shell oracle does not. In check it prints "? could-not-check: labels: the cell's roster binds no role, so the to:<role> / raised-by:<role> set cannot be derived (fix the roster row above)", and its closing line changes from "[check] all preconditions met" to "[check] every checked precondition met; 1 could-not-check row(s) (?) ...". In new it prints "[new] labels: NOT ENSURED on example-org/example-repo ...". No divergent line concerns CELL_DB_DSN or CELL_DB_PASSFILE. Tracked at medici-finance/assay#6455 | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 10 | `bash tools/cellctl/tests/postgres-verify.sh 10` | exit 0, the whole package | exit 0; "ok github.com/medici-finance/assay/tools/desk/cmd/cellctl 266.949s" and "--- PASS: TestCellDB (2.14s)" | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 11 | `statusgen --root . --lint` | exit 0 | could-not-run as admitted: exit 1, "LINT: FAIL 3 problem(s)". All 3 PROBLEMs belong to other briefs (desk-tools/37, desktools-v2/65 and forge-neutral/54), each "protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required". None names desk-containers/26. This is the instrument's own could-not-check, tracked at medici-finance/assay#4823, not an observed failure of this brief. BLOCKED (environment) | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 11a | `statusgen --root . --consumers --brief desk-containers/26` | exit 0; the consumers routing holds | exit 0; delivery derived from history as bfcfe9a6f0f5 (the merge of PR 3001), base 045546c4d0cf; "summary: 3 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| 12 | `bash tools/cellctl/tests/postgres-verify.sh 12` | the dry-run prints env lines for ASSAY_CELL_DB_DSN and PGPASSFILE with no password; psql prints cell_example_cell without prompting | exit 0. Scratch project assay-postgres-scratch-92ad1b4916fb225c, started healthy and removed afterwards. Transcript: "[dry-run] env ASSAY_CELL_DB_DSN=host=127.0.0.1 port=56495 dbname=cell_example_cell user=cell_example_cell sslmode=disable (cell database, from CELL_DB_DSN)"; "[dry-run] env PGPASSFILE=<scratch dir>/example-cell.pgpass (cell database credential file, from CELL_DB_PASSFILE)"; then psql run with --no-password printed "cell_example_cell". Neither env line carries a password | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
-| supp-a | supplemental, no acceptance credit: `docker buildx imagetools inspect` of the pinned reference and of the bare tag postgres:18.6-trixie | the pin is a multi-arch index that resolves | the pinned sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336 is an OCI image index (linux/amd64 manifest created 2026-10-06, docker-library revision e00e1bd34ec5), and the cached image reports PG_VERSION=18.6-1.pgdg13+2. The bare tag now resolves to a newer index, sha256:e3d24f6906d0, so the tag has moved since the pin; the pin still resolves | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (model verifier) (on-behalf-of human:ian) |
 
 Row 7 mutations. Each ran on a fresh copy of containers/postgres from the verified commit, outside the checkout, and each pattern edit was checked to match exactly once:
 - Mutation 1 (the cell-database REVOKE CONNECT line commented out): drill exit 1. "FAIL cell A's role CONNECTED to cell B's database". The ownership layer held on its own: "ok connected to cell_example_cell_b, cell A's role is still refused SELECT on cell B's table (ownership layer)". check-isolation.sh also failed. CAUGHT.
@@ -219,10 +305,6 @@ Attempts: (1) 2026-11-13T23:21:59Z to 2026-11-13T23:33:48Z, rows 1 to 12 (13 row
 
 The verifier reran the two rows held in the 2026-11-14 outcome after the parity repair in #6521 and the Rule 51 witness implementation in #7236. The witness audit credits both rows. It reports no execution witness for the other eleven rows in this run. The earlier outcome records eleven passes. The brief remains implemented and its final acceptance stays with the human custodian.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 9 | `bash tools/cellctl/tests/postgres-verify.sh 9` | pass exit=0 | sha256:0f4a381a6812 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --lint` | fail exit=5 rule51=pass forge-rc=0 forge-out=sha256:031c0cae0654 pin=v1.0.92 cred=verifier-run-read cred-digest=sha256:4b27bccb65cd stamp=sha256:05f4e22bb69f8ae3c8a156be84e887578f34a176ed06a803211b8a5574d2cc5e | sha256:3a9c739aef4a | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7512 run=e9381744378164614ad43efdb0a49078eb4b2085f60311d4810b2a911d81ca67 source=52f341a6e0dc25f7cdc915377f3e9ce6728df746 brief=docs/streams/desk-containers/brief-26-local-docker-postgres.md model=gpt-6.2-astra tier=strong
 ### Remaining row evidence, November 23, 2026
 
@@ -230,23 +312,8 @@ On the same attested source, the witness audit now credits 11 of 13 rows. Row 10
 
 The first scratch database check returned 6 because its digest-pinned PostgreSQL image was missing from the local cache. The verifier populated the local cache from the pinned image and reran the original command. The second witness credits row 12.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config -q` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `img=$(ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --images) && printf '%s\n' "$img" \| grep -Eq '^postgres:18\.[0-9]+-trixie@sha256:[0-9a-f]{64}$' && docker buildx imagetools inspect "$img" > /dev/null` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `bash tools/cellctl/tests/postgres-verify.sh 3` | pass exit=0 | sha256:8f1d1ac22afc | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --format json \| jq -e '[.services.postgres.ports[].host_ip] \| all(. == "127.0.0.1")'` | pass exit=0 | sha256:a17fcf0a2f50 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `bash tools/cellctl/tests/postgres-verify.sh 5` | pass exit=0 | sha256:ee2924067a99 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `shellcheck containers/postgres/*.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestCellDB$' -count=1 -v > "${TMPDIR:-/tmp}/celldb.out" 2>&1 && grep -F -e '--- PASS: TestCellDB (' "${TMPDIR:-/tmp}/celldb.out"` | pass exit=0 | sha256:d6b0d7ab2a4d | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `bash tools/cellctl/tests/postgres-verify.sh 10` | fail exit=1 | sha256:b559ecaf9227 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11a | `statusgen --root . --consumers --brief desk-containers/26` | pass exit=0 | sha256:1e4a8b7bfbac | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `bash tools/cellctl/tests/postgres-verify.sh 12` | fail exit=6 | sha256:3ba344bf9c59 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7512 run=e9381744378164614ad43efdb0a49078eb4b2085f60311d4810b2a911d81ca67 source=52f341a6e0dc25f7cdc915377f3e9ce6728df746 brief=docs/streams/desk-containers/brief-26-local-docker-postgres.md model=gpt-6.2-astra tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 12 | `bash tools/cellctl/tests/postgres-verify.sh 12` | pass exit=0 | sha256:65a7f43318e2 | 2026-11-24 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7512 run=e9381744378164614ad43efdb0a49078eb4b2085f60311d4810b2a911d81ca67 source=52f341a6e0dc25f7cdc915377f3e9ce6728df746 brief=docs/streams/desk-containers/brief-26-local-docker-postgres.md model=gpt-6.2-astra tier=strong
 ### Independent verification disposition, November 23, 2026
 
@@ -254,21 +321,6 @@ Verification-Attestation: medici-finance/assay#7512 run=e9381744378164614ad43efd
 
 Row 7 has no current execution witness. Its prior independent controls are recorded under medici-finance/assay#6449. Verify-desk owns the remaining row coverage and independent recheck after the package repair. Final sensitive-data acceptance stays with the human custodian.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config -q` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf red rc=1 · head=21a57c5cc23c · delivering=bfcfe9a6f0f5 |
-| 2 | `img=$(ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --images) && printf '%s\n' "$img" \| grep -Eq '^postgres:18\.[0-9]+-trixie@sha256:[0-9a-f]{64}$' && docker buildx imagetools inspect "$img" > /dev/null` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf red rc=1 · head=21a57c5cc23c · delivering=bfcfe9a6f0f5 |
-| 3 | `bash tools/cellctl/tests/postgres-verify.sh 3` | pass exit=0 | sha256:8f1d1ac22afc | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf unproven · head=21a57c5cc23c |
-| 4 | `ASSAY_PG_SECRETS_DIR="$(mktemp -d)" docker compose -f containers/postgres/compose.yaml config --format json \| jq -e '[.services.postgres.ports[].host_ip] \| all(. == "127.0.0.1")'` | pass exit=0 | sha256:a17fcf0a2f50 | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf red rc=4 · head=21a57c5cc23c · delivering=bfcfe9a6f0f5 |
-| 5 | `bash tools/cellctl/tests/postgres-verify.sh 5` | pass exit=0 | sha256:ee2924067a99 | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf unproven · head=21a57c5cc23c |
-| 6 | `shellcheck containers/postgres/*.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf red rc=2 · head=21a57c5cc23c · delivering=bfcfe9a6f0f5 |
-| 7 | `containers/postgres/drill.sh` | pass exit=0 | sha256:526d61b9a342 | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf unproven · head=21a57c5cc23c |
-| 8 | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestCellDB$' -count=1 -v > "${TMPDIR:-/tmp}/celldb.out" 2>&1 && grep -F -e '--- PASS: TestCellDB (' "${TMPDIR:-/tmp}/celldb.out"` | pass exit=0 | sha256:cc5d6018e57a | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf red rc=1 · head=21a57c5cc23c · delivering=bfcfe9a6f0f5 |
-| 9 | `bash tools/cellctl/tests/postgres-verify.sh 9` | pass exit=0 | sha256:e786a67b8885 | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf unproven · head=21a57c5cc23c |
-| 10 | `bash tools/cellctl/tests/postgres-verify.sh 10` | fail exit=1 | sha256:54aa2d3f9e0d | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf unproven · head=21a57c5cc23c |
-| 11 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:b284b0706706 pin=v1.0.94 cred=verifier-run-read cred-digest=sha256:7aba2e39b184 stamp=sha256:96c0602b6c1be9d63316ea13e9457dbbb8e5ed01540ac1a9d2476bdf5f786461 | sha256:841833be6f2d | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf green rc=0 · head=21a57c5cc23c · delivering=bfcfe9a6f0f5 |
-| 11a | `statusgen --root . --consumers --brief desk-containers/26` | pass exit=0 | sha256:72f017471cdf | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf red rc=2 · head=21a57c5cc23c · delivering=bfcfe9a6f0f5 |
-| 12 | `bash tools/cellctl/tests/postgres-verify.sh 12` | pass exit=0 | sha256:0b14557befc1 | 2026-11-27 | assay-verifier-app[bot] @ 21a57c5cc23c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=045546c4d0cf unproven · head=21a57c5cc23c |
 Verification-Attestation: medici-finance/assay#7834 run=d7d9a9da42dc1a8820ab71a7b5a62287503ec9930c23bc0a0905f5ab8b88af76 source=21a57c5cc23c160dcd9b7f9e6f4e8255e2b02dca brief=docs/streams/desk-containers/brief-26-local-docker-postgres.md model=claude-opus-5-5 tier=strong
 
 ### Full re-verification at 21a57c5cc23c, November 27, 2026
@@ -310,9 +362,6 @@ Attempts: (1) 2026-11-27T01:10:17Z to 2026-11-27T01:19:54Z, 13 rows, uncredited 
 
 **Correction, November 27, 2026 (review of medici-finance/assay#7839).** Row 10's fix issue is medici-finance/assay#7835, and the outcome record's blocker_ref cites it. The two failures in medici-finance/assay#7525 are repaired by medici-finance/assay#7656. The row 10 failure is triggered by the row environment: TestRemoveStoppedEndpoint is unchanged since medici-finance/assay#2141, row 10 passed on 2026-11-13 at 48e6fddbec36, and the same command exits 0 from a plain shell with a shorter TMPDIR. The delivered code passes outside the row environment. The fix belongs in the test, so the class stays implementation. The table and attestation line above the "Full re-verification at 21a57c5cc23c" heading are that heading's witness block, laid out as verifyrun emitted them, the same layout as the November 23 block.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 10 | `bash tools/cellctl/tests/postgres-verify.sh 10` | pass exit=0 | sha256:9505c8408e70 | 2026-11-28 | assay-verifier-app[bot] @ 022a8c8840d2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7871 run=9c51b1bf43e9c0ddb28ec3d498662a93b2e4799b27dee2d3aeb8c02ae04d788c source=022a8c8840d22cb195d21502c94077ba4b89829e brief=docs/streams/desk-containers/brief-26-local-docker-postgres.md model=claude-opus-5-5 tier=any
 
 ### Row 10 re-run at 022a8c8840d2, November 28, 2026

@@ -26,6 +26,46 @@ consumers:
   - "perfrec/ and tools/desk/cmd/deskperf/: follow-up desktools-v2/67"
   - "producer selection: follow-up desktools-v2/68"
   - "other JSON implementations: out-of-scope (migration targets specified here; implementation belongs to their owning contract revisions)"
+files:
+    - docs/contracts.md
+    - docs/performance-attribution-spec.md
+    - "docs/streams/desktools-v2/brief-67-*.md"
+checks:
+  - id: "1"
+    class: host
+    run: git diff --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no new lint failures
+  - id: "3"
+    class: host
+    run: git show af897c3c112bd426cbbc794839dca6d41df911d6:loopadmin/runner/request.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: DecodeRequest separates strict core from ext, and CheckCapabilities refuses unsupported require entries, corroborating the census precedent
+  - id: "4"
+    class: host
+    run: git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/cmd/opmetrics/emit.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: SchemaVersion comment explicitly permits additive fields, disproving a blanket claim that all JSON is closed
+  - id: "5"
+    class: host
+    run: git show af897c3c112bd426cbbc794839dca6d41df911d6:perfrec/v3.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: V3Data matches all mapped payload members, including requestDrops and nullable query, with no invented queryCoverage field; validV3 requires tool role none and workflow role equality, and query observations only apply to client/handler kinds
+  - id: "6"
+    class: host
+    run: git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/internal/deskkit/perfread.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: FilterPerf explicitly excludes v3 from the legacy desk-role filter, corroborating the retained distinction from workflow assigned-role filtering
 ---
 
 # Brief 69 — Specify extensible JSON contracts and migration targets
@@ -52,14 +92,6 @@ owners and completed evidence. Stop at implemented; independent verification own
 
 ## Verify
 
-| # | Command | Expect |
-|---|---|---|
-| 1 | `git diff --check` | exit 0 |
-| 2 | `statusgen --root . --lint` | exit 0; no new lint failures |
-| 3 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:loopadmin/runner/request.go` | exit 0; DecodeRequest separates strict core from ext, and CheckCapabilities refuses unsupported require entries, corroborating the census precedent |
-| 4 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/cmd/opmetrics/emit.go` | exit 0; SchemaVersion comment explicitly permits additive fields, disproving a blanket claim that all JSON is closed |
-| 5 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:perfrec/v3.go` | exit 0; V3Data matches all mapped payload members, including requestDrops and nullable query, with no invented queryCoverage field; validV3 requires tool role none and workflow role equality, and query observations only apply to client/handler kinds |
-| 6 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/internal/deskkit/perfread.go` | exit 0; FilterPerf explicitly excludes v3 from the legacy desk-role filter, corroborating the retained distinction from workflow assigned-role filtering |
 
 Pre-mortem: falsely describing every decoder as closed is caught by rows 3–4;
 losing requestDrops or fabricating query coverage is caught by row 5; conflating
@@ -74,14 +106,6 @@ not accept section presence as architectural conformance.
 
 Verified against medici-finance/assay origin/main 917772b3ee4709bc47e5d0888cb5cc698444b13e, which contains delivery merge 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (PR 3830). Totals: 6 of 6 required rows run, 6 pass, 0 fail, 0 could-not-run.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `git diff --check` | exit 0 | exit 0; no whitespace errors reported | 2026-10-21 | assay-verifier-app[bot] @ 917772b3ee4709bc47e5d0888cb5cc698444b13e (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `statusgen --root . --lint` | exit 0; no new lint failures | exit 0; LINT: PASS (statusgen v1.0.54); no PROBLEM line names desktools-v2/67, /68 or /69 | 2026-10-21 | assay-verifier-app[bot] @ 917772b3ee4709bc47e5d0888cb5cc698444b13e (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:loopadmin/runner/request.go` | exit 0; DecodeRequest separates strict core from ext, and CheckCapabilities refuses unsupported require entries | exit 0; 475 lines; LaunchRequest carries Extensions under json ext; DecodeRequest runs scanStrict, checkKeys and DisallowUnknownFields and its comment says optional additions travel under ext; CheckCapabilities returns ErrUnsupportedMandatory for an undeclared ext: entry, an undefined capability and an undeclared capability | 2026-10-21 | assay-verifier-app[bot] @ 917772b3ee4709bc47e5d0888cb5cc698444b13e (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/cmd/opmetrics/emit.go` | exit 0; SchemaVersion comment explicitly permits additive fields | exit 0; 259 lines; comment above SchemaVersion = opmetrics/2 reads: Bump on any field REMOVAL or meaning change; additive fields do not require a bump | 2026-10-21 | assay-verifier-app[bot] @ 917772b3ee4709bc47e5d0888cb5cc698444b13e (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:perfrec/v3.go` | exit 0; V3Data matches all mapped payload members incl. requestDrops and nullable query, no queryCoverage; validV3 tool role none and workflow role equality; query only for client/handler | exit 0; 459 lines; V3Data has 7 members (profile, attribution, observationKind, requests, requestDrops, requestCoverage, query as pointer with omitempty), each mapped by the perf-v4 roster in the attribution spec (core profile/observationKind; requests extension carries requests, requestDrops, requestCoverage; query extension carries query); zero matches for queryCoverage; validV3 rejects tool profile with role other than none and workflow profile whose role differs from the attribution role (none allowed for empty); validQuery returns false for a non-nil query unless kind is client or handler | 2026-10-21 | assay-verifier-app[bot] @ 917772b3ee4709bc47e5d0888cb5cc698444b13e (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/internal/deskkit/perfread.go` | exit 0; FilterPerf explicitly excludes v3 from the legacy desk-role filter | exit 0; 527 lines; FilterPerf comment says a legacy role filter excludes v3, which needs the workflow-aware ReduceV3 filter; code drops a record when role is set and Schema equals perfrec.SchemaV3 | 2026-10-21 | assay-verifier-app[bot] @ 917772b3ee4709bc47e5d0888cb5cc698444b13e (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Verification-Attestation: medici-finance/assay#3847 run=e75a5c355045adecc0cdda6a3d3c55032510297b376a95a15cb4654f4835c673 source=917772b3ee4709bc47e5d0888cb5cc698444b13e brief=docs/streams/desktools-v2/brief-69-specify-extensible-json-contracts-and-migration-targets.md model=claude-opus-5-5 tier=strong
 
@@ -105,14 +129,6 @@ Verification-Attestation: medici-finance/assay#3928 run=59a39fbe97a350fdcf76b628
 
 Verified against medici-finance/assay origin/main 385cb29e5682dcb9a886b298076f722b4823ec1b, which contains delivery merge 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (PR 3830). The earlier blocks above are unchanged. This block adds the statusgen verifyrun (v1.0.59) execution witness that the earlier hand-recorded table lacks. All six rows are legacy-class (none is check:ci), so one host verifyrun pass on a clean admitted home ran the whole table; rows 1 and 3-6 also read the home's git history, which the container lane does not mount. Totals: 6 of 6 required rows run, 6 pass, 0 fail, 0 could-not-run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `git diff --check` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen --root . --lint` | pass exit=0 | sha256:a621a2dd6336 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:loopadmin/runner/request.go` | pass exit=0 | sha256:290349cc0d7f | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/cmd/opmetrics/emit.go` | pass exit=0 | sha256:7fc5609df4aa | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:perfrec/v3.go` | pass exit=0 | sha256:02bb1ae8df6f | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/internal/deskkit/perfread.go` | pass exit=0 | sha256:4901dd4ca761 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4298 run=68eaa8b9252f59343de330065facd47d0b8e749a118347c9c2c142e94abd502f source=385cb29e5682dcb9a886b298076f722b4823ec1b brief=docs/streams/desktools-v2/brief-69-specify-extensible-json-contracts-and-migration-targets.md model=claude-opus-5-5 tier=strong
 
 Expect-content reading of the witnessed output, same run, 2026-10-24, assay-verifier-app[bot] at 385cb29e5682 (each digest above was recomputed from the same command's stdout and matches):
@@ -134,14 +150,6 @@ Risk-bearing values: the frontmatter carries risk metadata with every answer no,
 
 Verified against medici-finance/assay origin/main 52719b9592b4443a784d246813117bf4023fb410, which contains delivery merge 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (PR 3830; its first parent 112dde4c6b6e0dd5f9686f6f821dbf63963446b7). The earlier blocks above are unchanged. This block records a fresh statusgen verifyrun (v1.0.63) execution witness on a clean admitted home. All six rows are legacy-class (none is check:ci and none carries a risk-bearing, live, mutating or end-to-end tag; the brief-wide risk answers are all no), so one host verifyrun pass ran the whole table and no row owes a fail-first witness. Totals: 6 of 6 required rows run, 6 pass, 0 fail, 0 could-not-run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `git diff --check` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen --root . --lint` | pass exit=0 | sha256:f0ae18eeaf96 | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:loopadmin/runner/request.go` | pass exit=0 | sha256:290349cc0d7f | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/cmd/opmetrics/emit.go` | pass exit=0 | sha256:7fc5609df4aa | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:perfrec/v3.go` | pass exit=0 | sha256:02bb1ae8df6f | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/internal/deskkit/perfread.go` | pass exit=0 | sha256:4901dd4ca761 | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4567 run=b1598fdb2bee7e6be1c6a05fb50032f37851c42f0389576da3e12e90a195148f source=52719b9592b4443a784d246813117bf4023fb410 brief=docs/streams/desktools-v2/brief-69-specify-extensible-json-contracts-and-migration-targets.md model=claude-opus-5-5 tier=strong
 
 Expect-content reading of the witnessed output, same run, 2026-10-27, assay-verifier-app[bot] at 52719b9592b4 (rows 1 and 3-6 recomputed from the same command's stdout match the witnessed digests; row 2's witnessed digest covers the combined output, and its stdout alone reads LINT: PASS):

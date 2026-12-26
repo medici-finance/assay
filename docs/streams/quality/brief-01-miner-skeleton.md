@@ -29,6 +29,65 @@ exec-tier-why: >-
   do not fully pre-specify.
 version: 1
 id: 50b3b541-ec92-4096-adf2-8972cd67b846
+files:
+    - qualgen/go.mod
+    - qualgen/main.go
+    - qualgen/measure.go
+    - qualgen/measure_test.go
+    - qualgen/commit.go
+    - qualgen/commit_test.go
+    - qualgen/diff.go
+    - qualgen/diff_test.go
+    - qualgen/store.go
+    - qualgen/store_test.go
+    - qualgen/mine.go
+    - qualgen/mine_test.go
+    - qualgen/report.go
+    - qualgen/pr.go
+    - qualgen/check.go
+    - qualgen/testdata/
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run TestMeasureThreeStateRoundTrip
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`measured` / `measured-zero` / `could-not-measure` each round-trip through JSONL as a distinct `state` string, and `could-not-measure` requires a non-empty `reason`'
+  - id: "3"
+    class: host
+    run: cd qualgen && go test ./... -run TestMineExtractsAllCommits
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the mined commit-record count equals `git rev-list --count HEAD` on the fixture — DEREFERENCES extraction against real history
+  - id: "4"
+    class: host
+    run: cd qualgen && go test ./... -run TestMineIncrementalExtends
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a second mine over added commits appends records and advances the recorded tip/horizon, and re-mining with no new commits is a no-op (extend-never-replace: prior lines byte-identical)'
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./... -run TestDiffThreeStateDistinguishesZeroFromUnmeasured
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a text file changed by zero lines emits `measured-zero`, a binary/unreadable blob emits `could-not-measure` with a reason — the two are never conflated
+  - id: "6"
+    class: host
+    run: 'TMP=$(mktemp -d); cd qualgen && go run . mine --repo .. --out "$TMP" && grep -Eq "\"tip_sha\": *\"$(git rev-parse HEAD)\"" "$TMP/docs/quality/mine.json" && test -f "$TMP/docs/quality/commits.jsonl"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: mine writes header + commit table under the tracking root, and the header's recorded `tip_sha` equals the repo's actual HEAD — DEREFERENCES a real output value, not just presence
+  - id: "7"
+    class: host
+    run: cd qualgen && go run . report --out /tmp/x; go run . pr 1 --out /tmp/x; go run . check qualgen/main.go --out /tmp/x
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each mode is recognized, parses flags, prints a `not yet implemented` NOTICE, and exits 0 (mode scaffolding wired, no behavior)
 ---
 
 # Brief 01 — qualgen miner skeleton: go-git extraction, incremental mine, three-state plumbing
@@ -134,15 +193,6 @@ Store — each aggregate value a `Measure[...]`.
    Verify rows below.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run TestMeasureThreeStateRoundTrip` | exit 0; `measured` / `measured-zero` / `could-not-measure` each round-trip through JSONL as a distinct `state` string, and `could-not-measure` requires a non-empty `reason` |
-| 3 | `cd qualgen && go test ./... -run TestMineExtractsAllCommits` | exit 0; the mined commit-record count equals `git rev-list --count HEAD` on the fixture — DEREFERENCES extraction against real history |
-| 4 | `cd qualgen && go test ./... -run TestMineIncrementalExtends` | exit 0; a second mine over added commits appends records and advances the recorded tip/horizon, and re-mining with no new commits is a no-op (extend-never-replace: prior lines byte-identical) |
-| 5 | `cd qualgen && go test ./... -run TestDiffThreeStateDistinguishesZeroFromUnmeasured` | exit 0; a text file changed by zero lines emits `measured-zero`, a binary/unreadable blob emits `could-not-measure` with a reason — the two are never conflated |
-| 6 | `TMP=$(mktemp -d); cd qualgen && go run . mine --repo .. --out "$TMP" && grep -Eq "\"tip_sha\": *\"$(git rev-parse HEAD)\"" "$TMP/docs/quality/mine.json" && test -f "$TMP/docs/quality/commits.jsonl"` | exit 0; mine writes header + commit table under the tracking root, and the header's recorded `tip_sha` equals the repo's actual HEAD — DEREFERENCES a real output value, not just presence |
-| 7 | `cd qualgen && go run . report --out /tmp/x; go run . pr 1 --out /tmp/x; go run . check qualgen/main.go --out /tmp/x; echo rc=$?` | each mode is recognized, parses flags, prints a `not yet implemented` NOTICE, and exits 0 (mode scaffolding wired, no behavior) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -152,15 +202,6 @@ Store — each aggregate value a `Measure[...]`.
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `ea7fea5`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. `qualgen/` module.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 | exit 0 — clean build + vet | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `go test ./... -run TestMeasureThreeStateRoundTrip` | 3 states distinct; could-not-measure needs reason | exit 0 — 7 subtests PASS (measured/measured-zero/could-not-measure distinct; empty-reason rejected) | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `go test ./... -run TestMineExtractsAllCommits` | count == git rev-list | exit 0 — PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `go test ./... -run TestMineIncrementalExtends` | extend-never-replace | exit 0 — PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 5 | `go test ./... -run TestDiffThreeStateDistinguishesZeroFromUnmeasured` | exit 0 | exit 0 — PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 6 | `go run . mine --repo .. --out $TMP` (tip_sha==HEAD; commits.jsonl) | exit 0 | exit 1 IN THE LINKED WORKTREE only (go-git PlainOpen cannot resolve a linked worktree per-worktree HEAD); substance reproduced vs a normal repo of the shape CI checks out: exit 0, tip_sha==HEAD, commits.jsonl written — environment artifact, not a regression | 2026-08-26 | opus-4.8[1m]-verifier |
-| 7 | `go run . report/pr/check --out /tmp/x` | each recognized; 'not yet implemented' NOTICE; exit 0 | exit 0 — all three emit the mode-scaffolding NOTICE | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: N/A-equivalent** — enumeration over the qualgen diff found only reversible operational literals (dir/file perms 0o755/0o644, JSONL buffer sizes, short-SHA length 12) and structural identifiers (schema tag, three-state enum strings); no irreversible/authority/financial constant. The only write is to an operator-chosen `--out` root, read-only against the mined target.
 

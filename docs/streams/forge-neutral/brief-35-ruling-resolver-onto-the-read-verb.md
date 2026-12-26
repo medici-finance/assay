@@ -84,6 +84,119 @@ consumers:
   - "tools/desk/internal/deskkit/forge.go: out-of-scope (no operation added; every read here already exists or is forge-neutral/33's)"
 version: 2
 id: 61620d38-216a-4c21-b390-046d3d03402c
+files:
+    - statusgen/decisionruling.go
+    - statusgen/decisionruling_test.go
+    - statusgen/decisionruling-mutations.json
+    - statusgen/corroborate.go
+    - statusgen/ghfetch.go
+    - statusgen/transcribescan.go
+    - statusgen/transcribeverdict.go
+    - statusgen/main.go
+    - statusgen/transcribescan_test.go
+    - statusgen/transcribeverdict_test.go
+holds:
+    - id: S1
+      ask: 'The name of the GitHub program was to be gone from statusgen''s code. One line still has it: a table of programs that need a login, which starts nothing. Do you accept that one line?'
+      why: output is `0`
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && go build ./... && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestRulingReaderMappingRefuses$'' -count=1 -v > "${TMPDIR:-/tmp}/b35-r3.out" 2>&1 && grep -F -e ''--- PASS: TestRulingReaderMappingRefuses'' "${TMPDIR:-/tmp}/b35-r3.out" && muhar -spec decisionruling-mutations.json'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRulingReaderMappingRefuses \('}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CAUGHT +mutation \(c\)'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CAUGHT +mutation \(d\)'}
+    text: '**negative path**: `TestRulingReaderMappingRefuses` (planned) drives `resolveRuling` through a fake reader. Each case in Task 1 and Task 2 gives its refusal: verb failure, bad schema and a `partial` item give `unresolvable-link`; a complete thread without the id gives `deleted-comment`; a change number gives `unresolvable-link`; an empty author login, an empty author type, and an empty or unparseable `createdAt` or `updatedAt` each give `unresolvable-link`; author types `Bot`, `Organization` and `Mannequin` each give `bot-author`; differing times give `edited-comment`; the offline reader gives `unresolvable-link` for every ruling. Every non-`User` case uses a login that IS in the human map, so only the type check can refuse it. No case that refuses at the base passes after the move. The `muhar` leg (the harness built from `tools/desk/cmd/muhar`) reports the baseline green, the control caught, and every manifest entry caught, with none not caught. In the manifest the names of the two added entries begin with `mutation (c)` and `mutation (d)`, as the table of named mutations calls them; an entry of today that already is one of them is renamed'
+    unmatched:
+      - 'Only inside the test, not in its output: each refusal and its reason.'
+      - The muhar binary must be on PATH, built from tools/desk/cmd/muhar.
+  - id: "4"
+    class: host
+    run: cd statusgen && test -d gate && test -d intake && test -d forge && test -d cards && echo "lines=$(grep -rnF -e '"auth", "token"' -e GH_TOKEN -e GITHUB_TOKEN -e os.Getenv -e os.LookupEnv -e '"net/http"' gate intake forge cards --include='*.go' | grep -v -E '^[^:]+_test\.go:' | wc -l | tr -d ' ')"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: lines=0}
+    text: None of the packages that judge rulings, take in issues and verdicts, read the forge or make the cards names a token variable, an environment read or `net/http`
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: 'test -d statusgen && { grep -rnF ''"gh"'' statusgen --include=''*.go'' | grep -v -E ''^[^:]+_test\.go:'' | grep -v -E ''^[^:]+:[0-9]+:[[:space:]]*//''; } | sed -E ''s/:[0-9]+:[[:space:]]*/: /''; echo ''end of list'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: "\\Astatusgen/needs/needs\\.go: \"gh\": \\{thing: Forge, except: about\\}, \"glab\": \\{thing: Forge, except: about\\},\nend of list\\n?\\z"}
+    text: 'No line of statusgen outside tests and comments starts the forge program: the one line with the double-quoted `"gh"` is the table of programs that need a login. What this cannot see: a name in back quotes, an escaped one, a path that ends in `gh`, a name inside a shell command, one that is put together at run time, and one from outside the file. So the reviewer still confirms the sites by reading'
+  - id: "6"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/35
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./intake ./cli ./forge -run '^(TestLane|TestTheLanesReadWithTheTokenOfTheirJob|TestLoadReadsEachKindOnce|TestFailedReadsAreMissingNotEmpty)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestLane \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTheLanesReadWithTheTokenOfTheirJob \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestLoadReadsEachKindOnce \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFailedReadsAreMissingNotEmpty \('}
+    text: '**negative path**: the lane stays inert when the sign-off was not read, the read failed, or its author is somebody else, a copy of the login with another id, software, or of a type or an id that is not told; and when the comment accepts another ruling. A sound sign-off arms it, on an issue and on a pull request, and one that was edited does not; another comment of the same person, an empty thread and a link that names a pull request as an issue arm nothing either; each kind is read once, and a failed read counts as missing, not as empty'
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: test -f statusgen/intake/scan.go && test -f statusgen/forge/forge.go && echo "lines=$({ grep -rnF '"gh"' statusgen/intake statusgen/forge --include='*.go' | grep -v -E '^[^:]+_test\.go:' | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//'; } | wc -l | tr -d ' ')"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: lines=0}
+    text: No line outside tests and comments carries the literal `"gh"` in the packages that scan issues and read the forge for it
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestVerdictIssueReaderMappingRefuses$'' -count=1 -v > "${TMPDIR:-/tmp}/b35-r9.out" 2>&1 && grep -F -e ''--- PASS: TestVerdictIssueReaderMappingRefuses'' "${TMPDIR:-/tmp}/b35-r9.out" && muhar -spec verdictissueresolver-mutations.json'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestVerdictIssueReaderMappingRefuses \('}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: ([4-9]|[1-9][0-9]+) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+    text: 'negative path**: `TestVerdictIssueReaderMappingRefuses` (planned) drives the reader-backed verdict-issue resolver through a fake reader, first on its own and then through the R-6 clause battery and the R-7 scan-delta lane. On its own, each Task 4 case returns an error: verb failure, bad schema and a `partial` item on either read; a change number; `complete: false` on the trust read; an empty author login, an author id of 0, and an empty author type; and the offline reader. Through each lane, every one of those cases is a could-not-read and transcribes nothing. A pinned `Bot` author whose trust read reports a non-empty `bodyEditedAt` is refused by each lane''s edited-issue check. The fake reader records call order: the `trust` read comes after the `issue` read has returned. In the mid-read case, the fake applies a body edit right after the first read either way round; the resolver must never return the edited body with `Edited == false`. The one positive case, a pinned `Bot` author with an empty `bodyEditedAt` on a complete trust read, is accepted as today. The `muhar` leg reports the baseline green, the control caught, and mutations (j) to (m) caught, with none not caught'
+    unmatched:
+      - 'Only inside the test, not in its output: the resolver cases, both lanes, the read order and the mid-read edit.'
+      - 'That the four or more caught entries are (j) to (m): the text gives no names for them.'
+      - The muhar binary must be on PATH, built from tools/desk/cmd/muhar.
+  - id: "10"
+    class: host
+    tags: [dereference]
+    run: test -f statusgen/intake/verdict.go && test -f statusgen/forge/forge.go && echo "lines=$({ grep -rnF '"gh"' statusgen/intake statusgen/forge --include='*.go' | grep -v -E '^[^:]+_test\.go:' | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//'; } | wc -l | tr -d ' ')"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: lines=0}
+    text: No line outside tests and comments carries the literal `"gh"` in the packages that take in verdicts and read the forge for them
+  - id: F2
+    class: model
+    target: 'Does check 3 catch the faults (a) and (b) that the table of named mutations names? In a throwaway copy, plant each fault below alone, run the named test, or the entry of the manifest that is this fault, and see it fail for that reason; then take the fault out and see it pass. Mutation (a): read a `partial` thread as a complete thread without the comment, so that the outcome is `deleted-comment` where it must be `unresolvable-link`. Mutation (b): treat an empty `updatedAt` as equal to `createdAt`. An entry of the manifest that check 3 shows as caught counts when you name it. A good answer gives the failing line for each fault.'
+  - id: F3
+    class: model
+    target: 'Does check 7 catch the faults (e) to (i) that the table of named mutations names? They were written for a file that is gone, so plant them in the code that does the same work now. In a throwaway copy, plant each fault below alone, run the tests of check 7 and see one fail for that reason; then take the fault out and see it pass. (e) In actor, statusgen/forge/forge.go: an account whose type is not told counts as a person. (f) In signOff, statusgen/cli/intake.go: the sign-off is found by its author, and, as a second fault, is the first comment of the thread, not the one with the linked number. (g) In signOff, and by itself in items, statusgen/forge/forge.go: a read that failed or left the item out gives an empty answer and no reason. (h) In signOff: a link to a pull request is read as an issue. (i) In signOff: after a no under one kind the other kind is tried, once from issue to pull request and once from pull request to issue. The answer is yes only if every one of these was planted and a test of check 7 failed for that reason. If one was not planted, or no test failed, the answer is no. Name for each the file and line where it was planted and the line of the test that failed.'
 ---
 
 # Brief 35 — Human-ruling resolvers onto the read verb
@@ -408,18 +521,6 @@ the paragraph above names, and it is human-gated. What stays here regardless of 
 
 Test names are planned, created by the implementer.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go build ./... && go test ./... -count=1` | exit 0 |
-| 2 | check | `statusgen --root . --lint` | `LINT: PASS`, exit 0 |
-| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestRulingReaderMappingRefuses$' -count=1 -v > "${TMPDIR:-/tmp}/b35-r3.out" 2>&1 && grep -F -e '--- PASS: TestRulingReaderMappingRefuses' "${TMPDIR:-/tmp}/b35-r3.out" && muhar -spec decisionruling-mutations.json` | **negative path**: `TestRulingReaderMappingRefuses` (planned) drives `resolveRuling` through a fake reader. Each case in Task 1 and Task 2 gives its refusal: verb failure, bad schema and a `partial` item give `unresolvable-link`; a complete thread without the id gives `deleted-comment`; a change number gives `unresolvable-link`; an empty author login, an empty author type, and an empty or unparseable `createdAt` or `updatedAt` each give `unresolvable-link`; author types `Bot`, `Organization` and `Mannequin` each give `bot-author`; differing times give `edited-comment`; the offline reader gives `unresolvable-link` for every ruling. Every non-`User` case uses a login that IS in the human map, so only the type check can refuse it. No case that refuses at the base passes after the move. The `muhar` leg (the harness built from `tools/desk/cmd/muhar`) reports the baseline green, the control caught, and every manifest entry caught, with none not caught |
-| 4 | check | `test -f statusgen/decisionruling.go && test -f statusgen/corroborate.go && { grep -n -F -e rulingForgeClient -e '"auth", "token"' -e GH_TOKEN -e GITHUB_TOKEN -e os.Getenv -e os.LookupEnv -e newGHClient -e ghClient -e GetIssueComment -e '"net/http"' statusgen/decisionruling.go statusgen/corroborate.go; test $? -eq 1; }` | exit 0 after the move: neither the resolver's file nor its caller's file names the old client, a token variable, an environment read, a client constructor or `net/http`. Only grep's no-match status passes. A match, a missing file or a grep error fails the row. Measured at `35c303e47` with BSD and GNU grep: 13 matching lines, exit 1. The `ghClient` pattern is what holds `resolveRuling` to the reader interface. The row errs strict: a later, unrelated `os.Getenv` in either file also fails it, and that is wanted |
-| 5 | check +dereference | `test -d statusgen/ && { grep -rnF '"gh"' statusgen/ --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+_test\.go:' \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`. This is forge-neutral/18's row 3 with no path excluded, so it is the stream's completion count for statusgen: 18's row takes every other file to 0, and this row adds `decisionruling.go` and the two lines 18 leaves in `ghCommentResolver` and `ghVerdictIssueResolver`. What a `0` cannot see is listed in 18's row 3 Expect. Measured at `35c303e47`: `32` |
-| 6 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/35` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
-| 7 | check:ci +mutation | `cd statusgen && go test . -run '^TestSignoffReaderMappingRefuses$' -count=1 -v > "${TMPDIR:-/tmp}/b35-r7.out" 2>&1 && grep -F -e '--- PASS: TestSignoffReaderMappingRefuses' "${TMPDIR:-/tmp}/b35-r7.out" && muhar -spec signoffresolver-mutations.json` | **negative path**: `TestSignoffReaderMappingRefuses` (planned) drives the reader-backed sign-off resolver through a fake reader, first on its own and then through both `transcribeEnactmentGate` and `transcribeVerdictEnactmentGate`. On its own, each Task 3 case returns an error: verb failure, bad schema and a `partial` item; a complete thread without the URL's comment id, where the thread also holds a blessing-authority comment naming the ruling under another id; an unparseable number in the URL; a path segment other than `issues` or `pull`, with zero reads; a target-kind mismatch, where the fake reader holds the linked comment only under the other target than the URL names; an empty author login, an author id of 0, and an empty `authorType`; and the offline reader. Through each gate, every one of those cases, plus authors of type `Bot`, `Organization` and `Mannequin`, leaves the lane INERT. Every non-`User` case uses the blessing authority's own login and numeric id, so only the type check can refuse it. The fake reader is keyed by target, so a read under the wrong target finds nothing. Two positive cases arm both gates: a `User` author with the blessing authority's login and id, in a complete thread, whose body names the ruling, linked once as `/issues/N` and read under the issue target, and once as `/pull/N` and read under the change target. The second is a sign-off posted on a pull request, which keeps arming. The fake shows the target is passed; that the real kind serves a pull request's thread is forge-neutral/33's row 29. The `muhar` leg reports the baseline green, the control caught, and mutations (e) to (i) caught, with none not caught |
-| 8 | check +dereference | `test -f statusgen/transcribescan.go && awk '/^func /{fn=$0; sub(/^func (\([^)]*\) )?/, "", fn); sub(/\(.*/, "", fn)} /"gh"/ && !/^[[:space:]]*\/\// {print fn}' statusgen/transcribescan.go \| wc -l` | output is `0`: no non-comment line of `transcribescan.go` carries the literal `"gh"`, in any function. This is forge-neutral/18's row 19 run after this brief: 18 leaves exactly one line, in `ghCommentResolver`, and this brief removes it. Measured at `e6cb7d2a0` with BSD awk and GNU awk: `2` (`ghAuthorResolver`, `ghCommentResolver`). Row 5 counts the same line in its whole-tree total; this row names the file so a reviewer sees which resolver it is |
-| 9 | check:ci +mutation | `cd statusgen && go test . -run '^TestVerdictIssueReaderMappingRefuses$' -count=1 -v > "${TMPDIR:-/tmp}/b35-r9.out" 2>&1 && grep -F -e '--- PASS: TestVerdictIssueReaderMappingRefuses' "${TMPDIR:-/tmp}/b35-r9.out" && muhar -spec verdictissueresolver-mutations.json` | **negative path**: `TestVerdictIssueReaderMappingRefuses` (planned) drives the reader-backed verdict-issue resolver through a fake reader, first on its own and then through the R-6 clause battery and the R-7 scan-delta lane. On its own, each Task 4 case returns an error: verb failure, bad schema and a `partial` item on either read; a change number; `complete: false` on the trust read; an empty author login, an author id of 0, and an empty author type; and the offline reader. Through each lane, every one of those cases is a could-not-read and transcribes nothing. A pinned `Bot` author whose trust read reports a non-empty `bodyEditedAt` is refused by each lane's edited-issue check. The fake reader records call order: the `trust` read comes after the `issue` read has returned. In the mid-read case, the fake applies a body edit right after the first read either way round; the resolver must never return the edited body with `Edited == false`. The one positive case, a pinned `Bot` author with an empty `bodyEditedAt` on a complete trust read, is accepted as today. The `muhar` leg reports the baseline green, the control caught, and mutations (j) to (m) caught, with none not caught |
-| 10 | check +dereference | `test -f statusgen/transcribeverdict.go && awk '/^func /{fn=$0; sub(/^func (\([^)]*\) )?/, "", fn); sub(/\(.*/, "", fn)} /"gh"/ && !/^[[:space:]]*\/\// {print fn}' statusgen/transcribeverdict.go \| wc -l` | output is `0`: no non-comment line of `transcribeverdict.go` carries the literal `"gh"`, in any function. This is forge-neutral/18's row 20 run after this brief: 18 leaves exactly one line, in `ghVerdictIssueResolver`, and this brief removes it. Measured at `e6cb7d2a0` with BSD awk and GNU awk: `2` (`ghVerdictIssueResolver`, `ghVerdictMainHealth`) |
 
 ### Named mutations for the `+mutation` rows
 

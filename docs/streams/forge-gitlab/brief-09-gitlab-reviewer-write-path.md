@@ -40,6 +40,54 @@ consumers:
   - "tools/desk/cmd/deskfile, tools/desk/cmd/desktoken: fixed-here (reviewer-role auth resolves the GitLab reviewer PAT on a GitLab-resolved repo, not REVIEWER_APP_ID)"
 version: 1
 id: fdf0682e-24b8-48fc-93de-becea3aedf5a
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forge_github.go
+checks:
+  - id: "1"
+    class: host
+    run: go build ./... && go test ./tools/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: deskpost review --dry-run
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      against a GitLab-resolved repo fixture forms an APPROVE verdict through the Forge write path
+      output shows a verdict formed via the GitLab backend and does NOT contain `deskpost has no gitlab write backend` (the exit-6 fail-closed is gone)
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabRequestChanges -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`PASS` — a request-changes verdict lands as unapprove + a head-SHA verdict note and is then read back by `ReviewsAtHead` at that head (approve↔request-changes both visible to the read path)'
+  - id: "4"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '`deskfile check` against a GitLab-resolved repo fixture, with `REVIEWER_APP_ID` unset'
+    text: completes without ever calling the GitHub App mint path — a trace/test assertion shows the reviewer PAT (`gitlab-reviewer.token`) resolved and no `no App ID for App "reviewer-app"` error
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desktoken/ -run TestReviewerAuthGitlabPAT -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`PASS` — `desktoken reviewer` on a GitLab repo resolves the custody-file PAT and refuses (does not fall back to ambient identity) when it is absent; `REVIEWER_APP_ID` is not read on the GitLab path'
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./... -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on both; `PASS` — the GitLab write path adds no `glab` shell-out and no arbitrary-endpoint passthrough method
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabWriteTierErrors -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a 403 on a write fixture surfaces `could-not-check`, distinct from a landed verdict — a Premium-gated failure is never reported as a clean write
 ---
 
 # Brief 09 — GitLab reviewer write path
@@ -148,15 +196,6 @@ brief names none.
    tests green.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `go build ./... && go test ./tools/...` | exit 0 |
-| 2 | `deskpost review --dry-run` against a GitLab-resolved repo fixture forms an APPROVE verdict through the Forge write path | exit 0; output shows a verdict formed via the GitLab backend and does NOT contain `deskpost has no gitlab write backend` (the exit-6 fail-closed is gone) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabRequestChanges -v` | exit 0; `PASS` — a request-changes verdict lands as unapprove + a head-SHA verdict note and is then read back by `ReviewsAtHead` at that head (approve↔request-changes both visible to the read path) |
-| 4 | `deskfile check` against a GitLab-resolved repo fixture, with `REVIEWER_APP_ID` unset | exit 0; completes without ever calling the GitHub App mint path — a trace/test assertion shows the reviewer PAT (`gitlab-reviewer.token`) resolved and no `no App ID for App "reviewer-app"` error |
-| 5 | `cd tools/desk && GOWORK=off go test ./cmd/desktoken/ -run TestReviewerAuthGitlabPAT -v` | exit 0; `PASS` — `desktoken reviewer` on a GitLab repo resolves the custody-file PAT and refuses (does not fall back to ambient identity) when it is absent; `REVIEWER_APP_ID` is not read on the GitLab path |
-| 6 | `cd tools/desk && GOWORK=off go test ./... -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v` | exit 0 on both; `PASS` — the GitLab write path adds no `glab` shell-out and no arbitrary-endpoint passthrough method |
-| 7 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabWriteTierErrors -v` | exit 0; a 403 on a write fixture surfaces `could-not-check`, distinct from a landed verdict — a Premium-gated failure is never reported as a clean write |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
@@ -164,15 +203,6 @@ brief names none.
 
 Target: merged `origin/main` @ `fc9001a7ab48ee9c859dd7e52f7543dec5f86c50` (two-protocol confirmed; feature commits #800 §2 auth + control tests, #807 forge.go/forge_gitlab.go request-changes verdict). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer; go rows from `tools/desk`. gate: model, risk all=no.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `go build ./... && go test ./...` (tools/desk) | 0 | 70 packages `ok`, 0 FAIL | PASS |
-| 2 | `deskpost review <gitlab-repo> 7 --verdict approve --head <sha> --dry-run` (roster forge=gitlab) | **6** | output CONTAINS `could-not-check: deskpost has no gitlab write backend — … the gitlab write path is the follow-up to …#772`. The brief requires this string GONE + an APPROVE verdict formed via the GitLab backend; observed the exact opposite | **FAIL** |
-| 3 | `go test ./internal/deskkit/ -run TestForgeGitlabRequestChanges -v` | 0 | PASS — APPROVE → APPROVED@head + verdict note@head; REQUEST_CHANGES → unapprove + note@head; both read back by `ReviewsAtHead` | PASS |
-| 4 | `deskfile check -R <gitlab-repo>` (`REVIEWER_APP_ID` unset, no PAT) | 6 | took the GitLab PAT custody path: "no `gitlab-reviewer.token` on the App-credential search path"; NO `no App ID`/`REVIEWER_APP_ID` (App mint never reached) — refuses via custody, no ambient fallback | PASS |
-| 5 | `go test ./cmd/desktoken/ -run TestReviewerAuthGitlabPAT -v` | 0 | PASS — resolves PAT via rotate path (App mint never contacted); refuses exit 6 when PAT absent, no ambient fallback; `REVIEWER_APP_ID` unread on GitLab | PASS |
-| 6 | `go test ./... -run TestNoForgeCLIShellout -v && … -run TestForgeNoPassthrough -v` | 0 | both PASS — no `glab` shell-out; interface shape unchanged (37-op inventory, no generic/endpoint method) | PASS |
-| 7 | `go test ./internal/deskkit/ -run TestForgeGitlabWriteTierErrors -v` | 0 | PASS — 403 on approve/unapprove → could-not-check (`*ForgeAPIError{Status:403}` → `ExitUnverifiable`); a grant/revoke 403 never reported as a clean write | PASS |
 
 **Why FAIL — the §1 core deliverable did not land.** The brief's §1 requires `deskpost review`/`security-review`/`comment`/`ready` to route the verdict/comment/ready WRITE through the resolved Forge on GitLab and REMOVE the exit-6 fail-closed. On merged main these still call `newGHClient()` → `requireGitHubForge()` (`cmd/deskpost/github.go:289`), which fails closed on a GitLab-resolved repo with the templated message rendering exactly `deskpost has no gitlab write backend` (github.go:299) — the exact string row 2 requires gone. **§6 freeze-rule corollary violated:** the added `Forge.PostReview` op has NO shipping (non-test) consumer in deskpost (`grep '.PostReview(' non-test → none`); exercised only by `forge_gitlab_reviewwrite_test.go`. So the row was flipped `implemented` before §1 existed — the deskpost write-path is still the pending follow-up (#772).
 
@@ -188,16 +218,6 @@ Target: merged `origin/main` @ `fc9001a7ab48ee9c859dd7e52f7543dec5f86c50` (two-p
 
 The row-2 FAIL above ran against `fc9001a7`, BEFORE §1 landed. §1 merged in `#846` (merge `b2b18ae6`, "route verdict/comment/ready through the resolved Forge on GitLab — forge-gitlab/09 §1"), an ancestor of the re-verify head. Re-verified against current merged main `8953d38d5` (two-protocol confirmed), offline, isolated worktree.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | 0 | every package `ok`, no FAIL | PASS |
-| 2 | `deskpost review <gitlab-repo> --verdict approve --dry-run` (GitLab-resolved) | 0 | `TestGitLabReviewDryRunFormsVerdict` PASS — verdict FORMED via the Forge path, output does NOT contain `no gitlab write backend`, dry-run posts nothing (audit `verb=review:correctness:approve result=dryrun`). Source: `review.go:187`/`ready.go:38`/`comment.go:60` route through `newPostBackend` → typed Forge for a non-GitHub resolved repo; the fail-closed string is reachable from NO code path (survives only in explanatory comments) | PASS |
-| 3 | `go test ./internal/deskkit/ -run TestForgeGitlabRequestChanges -v` | 0 | request-changes → unapprove + head-SHA note, read back by `ReviewsAtHead` | PASS |
-| 4 | `deskfile check -R <gitlab-repo>` (`REVIEWER_APP_ID` unset) | 0 | routes through the backend, no "GitHub only" refusal, no App-mint (`TestDeskfileFilesOnGitLabThroughBackend`/`…RefusesWithoutMintedToken`/`…UnresolvableForgeCouldNotCheck`); PAT-custody guarantee covered by row 5 | PASS |
-| 5 | `go test ./cmd/desktoken/ -run TestReviewerAuthGitlabPAT -v` | 0 | resolves the GitLab PAT without reaching the App mint; refuses when absent, never ambient fallback; `REVIEWER_APP_ID` unread on GitLab | PASS |
-| 6 | `TestNoForgeCLIShellout` + `TestForgeNoPassthrough` | 0 | both PASS — no `glab` shell-out; frozen 37-op surface, no generic/endpoint method | PASS |
-| 7 | `go test ./internal/deskkit/ -run TestForgeGitlabWriteTierErrors -v` | 0 | approve/unapprove 403 → could-not-check, distinct from a landed verdict | PASS |
-| §6 | `grep -rn '\.PostReview(' cmd/deskpost --include='*.go' \| grep -v _test.go` | — | **1 shipping consumer** — `cmd/deskpost/forgeclient.go:263` `b.fg.PostReview(b.repo, pr, deskkit.ReviewInput{HeadSHA, Event, Body})`. Prior FAIL noted ZERO; now satisfied | PASS |
 
 **Risk-bearing value:** `RISK-VALUE: DERIVED [top] — reviewer-PAT custody refuse-no-ambient.` The write path authenticates only from the resolved reviewer PAT (`gitlab-reviewer.token`, PRIVATE-TOKEN header) via the single `deskkit.ForgeFor(repo,"reviewer")` site (`forgeclient.go:61-63`), never an ambient glab/keyring identity — proven CLOSED by row 5's "refuses when the pat is absent never falls back". `RISK-VALUE: DERIVED — head-SHA binding of the verdict (PostReview carries HeadSHA; ReviewsAtHead reads at head).` `RISK-VALUE: DERIVED — 403→could-not-check (row 7).`
 

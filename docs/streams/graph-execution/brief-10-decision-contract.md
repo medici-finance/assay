@@ -29,6 +29,36 @@ consumers:
 - 'tools/desk/internal/deskkit/admission.go: follow-up graph-execution/13'
 version: 1
 id: 2a0db879-6a28-4530-8f8a-c1b5c54ca540
+files:
+    - spec/decision-assessment-v1.md
+    - schemas/decision-assessment-v1.json
+    - tools/desk/internal/deskkit/decide.go
+    - tools/desk/internal/deskkit/decide_test.go
+    - tools/desk/internal/deskkit/decisionassessment.go
+    - tools/desk/internal/deskkit/decisionassessment_test.go
+    - tools/desk/internal/deskkit/decide.md
+    - changelog/graph-execution-10-decision-contract.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessment" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestDecisionAssessment, with no [no tests to run] for its owning package
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentMalformedDefaults" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestDecisionAssessmentMalformedDefaults, with no [no tests to run] for its owning package
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentDecideJournal" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestDecisionAssessmentDecideJournal, with no [no tests to run] for its owning package
 ---
 
 # Brief 10 — Typed advice and separate deterministic policy records
@@ -67,11 +97,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessment" ./...` | exit 0; output includes PASS for TestDecisionAssessment, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentMalformedDefaults" ./...` | exit 0; output includes PASS for TestDecisionAssessmentMalformedDefaults, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentDecideJournal" ./...` | exit 0; output includes PASS for TestDecisionAssessmentDecideJournal, with no [no tests to run] for its owning package |
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
 
@@ -79,11 +104,6 @@ The flow row must call production contract code across the seam; isolated serial
 
 <!-- Independent verifier records command, exit, key output/digest, subject revision, environment and date. No implementation or execution evidence is asserted by this authoring change. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessment" ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentMalformedDefaults" ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentDecideJournal" ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier notes — VERIFY: BLOCKED — 0/3 hermetic pass, 3 could-not-check (environment), 0 fail — 2026-09-27 claude-opus-5-5-verifier
 
@@ -126,17 +146,7 @@ VERIFY: BLOCKED — every row passes on a direct run and the mutation and lower-
 
 Non-implementer verification on merged main b0088804294b8b68ad8d06f341e6f0fd9dd2637d, gate: model, all four risk answers no. First table: the `statusgen verifyrun` execution witness, landed verbatim; it ran on Linux (golang:1.25-bookworm pinned by digest, `--network none`, `unshare --net` available), statusgen built in-container from a clone pinned to this SHA. Second table: the hand run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessment" ./...` | pass exit=0 | sha256:c404d724d215 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentMalformedDefaults" ./...` | pass exit=0 | sha256:84a0e5a87684 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentDecideJournal" ./...` | pass exit=0 | sha256:c402bc22a8c5 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | Verify row 1: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessment" ./... | exit 0; PASS for TestDecisionAssessment; owning package not [no tests to run] | exit 0; --- PASS for TestDecisionAssessment, TestDecisionAssessmentMalformedDefaults, TestDecisionAssessmentDecideJournal (17 subtests PASS); owning package line "ok github.com/medici-finance/assay/tools/desk/internal/deskkit"; [no tests to run] only on other packages (e.g. deskkit/untrustcorpus), as expected for a name filter | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 2 | Verify row 2: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentMalformedDefaults" ./... | exit 0; PASS for TestDecisionAssessmentMalformedDefaults; owning package not [no tests to run] | exit 0; --- PASS TestDecisionAssessmentMalformedDefaults with 13 rejection subtests PASS; owning package deskkit "ok". Mutation probes (below) bite | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 3 | Verify row 3: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestDecisionAssessmentDecideJournal" ./... | exit 0; PASS for TestDecisionAssessmentDecideJournal; owning package not [no tests to run] | exit 0; --- PASS TestDecisionAssessmentDecideJournal with 4 subtests PASS (well-formed advised+journalled, malformed to default-error, abstained to default-invalid, journal failure to default); owning package deskkit "ok". Test drives production Question.Decide through PredictionAdvisor | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
 
 RISK-VALUE: DERIVED — PredictionNormalizationTolerance = 1e-6 @ tools/desk/internal/deskkit/decisionassessment.go:68 (restated spec/decision-assessment-v1.md:87) — float64 summation of k probabilities in [0,1] accumulates rounding error of order k x 1.1e-16, so for any realistic label vocabulary 1e-6 is many orders of magnitude above float error (no false reject of a correctly normalized distribution) while any real normalization defect (the test's 0.7 sum) is refused; a provider that rounds to few decimals and misses by more than 1e-6 is refused to the conservative default, never admitted (fail-closed, reversible).
 RISK-VALUE: DERIVED — probability bounds 0 and 1 (prob < 0 or prob > 1 refused) @ tools/desk/internal/deskkit/decisionassessment.go:165, normalization target 1 (math.Abs(sum-1)) @ decisionassessment.go:195 — the definition of a probability distribution; NaN/Inf is refused first at :161 because NaN compares false against both bounds and the sum check.

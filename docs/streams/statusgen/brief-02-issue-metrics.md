@@ -28,6 +28,50 @@ why: >-
   been sitting** (the same rot the intake-debt alarm catches, applied to issues).
 version: 1
 id: 5dafd80b-f7ed-4067-a108-b217df548789
+files:
+    - statusgen/
+checks:
+  - id: "1"
+    class: host
+    run: statusgen --root . --issues
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints open/closed counts, age buckets, internal/external, by-desk
+  - id: "2"
+    class: host
+    run: statusgen --root . --issues | grep -i 'DIAGNOSTIC'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥1 — the banner is present
+  - id: "3"
+    class: host
+    run: statusgen --root . --issues | grep -iE -e unattributed -e raised-by
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥1 — the by-desk cut renders (unattributed until the desks stamp the label)
+  - id: "4"
+    class: host
+    run: statusgen --root . --issues --json | jq -e '.open,.byDesk,.internal,.external,.ageBuckets,.byType,.defects.critical' >/dev/null
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: JSON carries the cuts incl. type/severity
+  - id: 4b
+    class: host
+    run: statusgen --root . --issues | grep -iE -e 'verify-gate' -e 'critical' -e 'defect'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥1 — states, defects, and critical severity render as distinct classes (verify-gate is NOT counted as a bug)
+  - id: "5"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -run 'Issue' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (stale-issue alarm is a NOTICE, gh-guarded)
 ---
 
 # Brief 02 — Issue metrics (`statusgen --issues`)
@@ -101,15 +145,6 @@ across the repo set — the same repos `--dora` covers):
    by-desk grouping incl. the `unattributed` fallback, banner presence.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `statusgen --root . --issues` | exit 0; prints open/closed counts, age buckets, internal/external, by-desk |
-| 2 | `statusgen --root . --issues \| grep -i 'DIAGNOSTIC'` | ≥1 — the banner is present |
-| 3 | `statusgen --root . --issues \| grep -iE -e unattributed -e raised-by` | ≥1 — the by-desk cut renders (unattributed until the desks stamp the label) |
-| 4 | `statusgen --root . --issues --json \| jq -e '.open,.byDesk,.internal,.external,.ageBuckets,.byType,.defects.critical' >/dev/null` | exit 0 — JSON carries the cuts incl. type/severity |
-| 4b | `statusgen --root . --issues \| grep -iE -e 'verify-gate' -e 'critical' -e 'defect'` | ≥1 — states, defects, and critical severity render as distinct classes (verify-gate is NOT counted as a bug) |
-| 5 | `cd statusgen && GOWORK=off go test . -run 'Issue' -count=1` | exit 0 |
-| 6 | `statusgen --root . --lint` | exit 0 (stale-issue alarm is a NOTICE, gh-guarded) |
 
 ## Evidence
 <!-- filled by a non-implementer at verify time -->
@@ -117,15 +152,6 @@ across the repo set — the same repos `--dora` covers):
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `ea7fea5`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. `statusgen/` module; go-test row ran from inside the module dir.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `statusgen --root . --issues` | open/closed, age buckets, internal/external, by-desk | exit 0 — open/closed + close-rate + time-to-close median/p90; age buckets; internal-vs-external + agent-vs-human; by-raising-desk all render | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `statusgen --root . --issues \| grep -i DIAGNOSTIC` | >=1 | exit 0 — the DIAGNOSTIC/Goodhart banner line | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `statusgen --root . --issues \| grep -iE -e unattributed -e raised-by` | >=1 | exit 0 — multiple raised-by:* lines + the unattributed bucket | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `--issues --json \| jq -e '.open,.byDesk,.internal,.external,.ageBuckets,.byType,.defects.critical'` | exit 0 | exit 0 — all seven JSON paths present and non-null | 2026-08-26 | opus-4.8[1m]-verifier |
-| 5 | `--issues \| grep -iE -e verify-gate -e critical -e defect` | >=1 | exit 0 — process-states (verify-gate/live-verify/needs-decision) held distinct from bug/defect totals | 2026-08-26 | opus-4.8[1m]-verifier |
-| 6 | `go test -run Issue -count=1` (module dir) | exit 0 | exit 0 — TimeToClose, AgeBucketing, AuthorClassification, ByDeskGrouping, BotDetection, EmptyCorpusDegrades PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 7 | `statusgen --root . --lint` | exit 0 | exit 0 — LINT: PASS (stale-issue alarm a non-fatal NOTICE) | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — `defaultStaleIssueDays = 7` @ statusgen/issues.go:53 — reversible alarm threshold, flag-overridable via `--stale-issue-days`, matching the brief default and the existing intake untriaged-age cadence; a wrong value only shifts when a NOTICE fires. Age-bucket boundaries (1/3/7d), oldest-N=5, and the p90 percentile are reversible display knobs, rank last. No irreversible constant in scope.
 

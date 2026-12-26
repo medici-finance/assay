@@ -36,6 +36,65 @@ sources:
   - "freshness-checked 2026-08-25 @ 657cab1 (origin/main) — no such subcommand exists; the dispatcher's known-subcommand list names the existing subcommands and no brief generator among them."
 version: 1
 id: b6ee79e4-d377-49e6-8146-48522d1863b1
+files:
+    - statusgen/
+    - plugins/assay/skills/author-brief/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    run: git grep -c 'newbrief' -- statusgen/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: no brief generator exists. Inverts at implementation'
+  - id: "2"
+    class: host
+    run: git grep -n 'known subcommands' -- statusgen/main.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the printed list names the existing subcommands and **no brief generator** — **DEREFERENCE**: the dispatcher seam is real and the new name genuinely has to be added to it'
+  - id: "3"
+    class: host
+    run: git grep -n -e 'never overwrites an existing file' -e 'only if absent' -- statusgen/init.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the never-overwrite convention this brief inherits is real, not assumed'
+  - id: "4"
+    class: host
+    run: git grep -n 'tokenizeCommand' -- statusgen/verifyrows.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the tokenizer to reuse ships today, so task step 7 writes no second one'
+  - id: "5"
+    class: host
+    run: go test ./statusgen/ -run 'NewBrief' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the generator's tests pass
+  - id: "6"
+    class: host
+    run: go test ./statusgen/ -run 'NewBriefRefuses' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control on the refusals**: a supplied gate value, an unanswered risk question in non-interactive mode, a nonexistent dependency, a failed fetch, and an untokenizable command each produce a refusal, not output'
+  - id: "7"
+    class: host
+    run: go test ./statusgen/ -run 'NewBriefInverseEdgeAtomic' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the inverse edge is written into every named dependency, and a mid-write failure leaves no partial graph
+  - id: "8"
+    class: host
+    run: go test ./statusgen/ -run 'NewBriefOutputLintsClean' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a generated brief passes the lint, including the checks added by the three briefs this one depends on
+  - id: "9"
+    class: host
+    run: git grep -c 'newbrief' -- plugins/assay/skills/author-brief/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at implementation; a small count — the guidance points at the front door without restating the field list. Zero hits today (2026-08-25 @ `657cab1`)
 ---
 
 # Brief 05 — The brief scaffolder as the authoring front door
@@ -136,34 +195,12 @@ facts:
    the field list there — that is the second-copy error class this stream is already closing.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -c 'newbrief' -- statusgen/` | exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: no brief generator exists. Inverts at implementation |
-| 2 | `git grep -n 'known subcommands' -- statusgen/main.go` | exit 0; the printed list names the existing subcommands and **no brief generator** — **DEREFERENCE**: the dispatcher seam is real and the new name genuinely has to be added to it |
-| 3 | `git grep -n -e 'never overwrites an existing file' -e 'only if absent' -- statusgen/init.go` | exit 0 — **DEREFERENCE**: the never-overwrite convention this brief inherits is real, not assumed |
-| 4 | `git grep -n 'tokenizeCommand' -- statusgen/verifyrows.go` | exit 0 — **DEREFERENCE**: the tokenizer to reuse ships today, so task step 7 writes no second one |
-| 5 | `go test ./statusgen/ -run 'NewBrief' -count=1` | exit 0 — the generator's tests pass |
-| 6 | `go test ./statusgen/ -run 'NewBriefRefuses' -count=1` | exit 0 — **positive control on the refusals**: a supplied gate value, an unanswered risk question in non-interactive mode, a nonexistent dependency, a failed fetch, and an untokenizable command each produce a refusal, not output |
-| 7 | `go test ./statusgen/ -run 'NewBriefInverseEdgeAtomic' -count=1` | exit 0 — the inverse edge is written into every named dependency, and a mid-write failure leaves no partial graph |
-| 8 | `go test ./statusgen/ -run 'NewBriefOutputLintsClean' -count=1` | exit 0 — a generated brief passes the lint, including the checks added by the three briefs this one depends on |
-| 9 | `git grep -c 'newbrief' -- plugins/assay/skills/author-brief/SKILL.md` | exit 0 at implementation; a small count — the guidance points at the front door without restating the field list. Zero hits today (2026-08-25 @ `657cab1`) |
 
 ## Evidence
 ### Non-implementer verifier run — VERIFY: PASS (9/9 rows) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `67abbac`
 
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`); statusgen go-test rows module-scoped from `statusgen/`. Frontmatter: `gate: model`, all risk `no`, `irreversible: no`. Rows 1/2/9 carried authoring-time expectations that invert at implementation; verified against merged main the inverted (implemented) state is the PASS.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | git grep -c newbrief -- statusgen/ | present at impl | exit 0 — main.go:3, newbrief.go:35, newbrief_test.go:1 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | git grep known-subcommands statusgen/main.go | dispatcher names newbrief | exit 0 — main.go:1250 lists init, newbrief, verifyrun, … | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | git grep never-overwrites/only-if-absent statusgen/init.go | never-overwrite convention real | exit 0 — init.go:95 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | git grep tokenizeCommand statusgen/verifyrows.go | tokenizer ships | exit 0 — verifyrows.go:131 def, :1226 use | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | go test ./ -run NewBrief -count=1 (statusgen) | exit 0 | exit 0, ok — 16 tests RUN | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | go test ./ -run NewBriefRefuses | exit 0; 5 refusals | exit 0, ok — 5 RUN (supplied-gate, unanswered-risk-noninteractive, nonexistent-dependency, untokenizable-verify-command, stamp-on-failed-fetch) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | go test ./ -run NewBriefInverseEdgeAtomic | exit 0; atomic inverse edge + rollback | exit 0, ok — 2 RUN (atomic, atomic-rollback) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | go test ./ -run NewBriefOutputLintsClean | exit 0; generated brief lints clean | exit 0, ok — 1 RUN | 2026-09-06 | opus-4.8[1m]-verifier |
-| 9 | git grep -c newbrief author-brief/SKILL.md | present at impl, small count | exit 0 — count 2 | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — gate = "human" iff anyYes else "model" @ statusgen/newbrief.go:208-215 — matches docs/brief-rules.md:359-361 ("if ANY risk is yes, gate must be human"); only all-four-no yields model. Correct.`
 `RISK-VALUE: DERIVED — wave = 0 (no deps) / max(dep waves)+1 @ statusgen/newbrief.go newBriefDeriveWave — matches docs/brief-rules.md:27 (wave 0 = no deps, wave N depends only on < N); N=max+1 keeps every dep in a wave ≤ N-1 < N. Correct. (Exit codes 0/1/2 @ newbrief.go:64-66 are reversible operational conventions, rank last.)`

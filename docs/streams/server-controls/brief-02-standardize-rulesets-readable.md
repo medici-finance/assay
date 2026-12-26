@@ -41,6 +41,38 @@ consumers:
   - "the role App's administration:read grant: out-of-scope (a permission-grant decision, human-made; kept as the interim only for a repo that cannot yet migrate)"
 version: 1
 id: 6b2e8d17-4a9c-4f3e-8b51-2c7a0e9d1f64
+files:
+    - docs/streams/server-controls/readable-standardization.md
+    - docs/streams/server-controls/README.md
+    - changelog/server-controls-02-readable-standardization.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: grep -rln 'rulesets' tools/desk/internal/deskkit/forge_github.go && test -f tools/desk/internal/deskkit/forge_github_reqchecks_test.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the runbook's claim "deskflip reads required checks from the rulesets API via the deskkit forge layer" is dereferenced against the actual source, not asserted from memory
+  - id: "2"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: gh api repos/medici-finance/assay/rulesets --jq '[.[]|select(.target=="branch")]|length'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    needs: [forge]
+    text: ≥ 1 — confirms `medici-finance/assay` is ruleset-based (the runbook's "readable exemplar" classification is true against live state; a repo returning 0 branch rulesets would be the classic case the runbook migrates)
+  - id: "3"
+    class: host
+    run: 'test -f docs/streams/server-controls/readable-standardization.md && grep -q ''administration: read'' docs/streams/server-controls/readable-standardization.md && grep -Eq -e ''add ruleset.*verify.*remove'' -e ''read-back'' docs/streams/server-controls/readable-standardization.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the runbook enumerates the interim grant and the safe migration order (presence of both)
+  - id: "4"
+    class: host
+    run: grep -Eiq -e 'both.*empty' -e 'every readable source' docs/streams/server-controls/readable-standardization.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the honest could-not-check boundary (#1020's real fix) is stated
 ---
 
 # Brief 02 — Standardize on rulesets, retire classic protection
@@ -90,12 +122,6 @@ facts:
 
 Classes: `check`, `+dereference`.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check +dereference | `grep -rln 'rulesets' tools/desk/internal/deskkit/forge_github.go && test -f tools/desk/internal/deskkit/forge_github_reqchecks_test.go` | exit 0 — the runbook's claim "deskflip reads required checks from the rulesets API via the deskkit forge layer" is dereferenced against the actual source, not asserted from memory |
-| 2 | check +dereference | `gh api repos/medici-finance/assay/rulesets --jq '[.[]\|select(.target=="branch")]\|length'` | ≥ 1 — confirms `medici-finance/assay` is ruleset-based (the runbook's "readable exemplar" classification is true against live state; a repo returning 0 branch rulesets would be the classic case the runbook migrates) |
-| 3 | check | `test -f docs/streams/server-controls/readable-standardization.md && grep -q 'administration: read' docs/streams/server-controls/readable-standardization.md && grep -Eq -e 'add ruleset.*verify.*remove' -e 'read-back' docs/streams/server-controls/readable-standardization.md` | exit 0 — the runbook enumerates the interim grant and the safe migration order (presence of both) |
-| 4 | check | `grep -Eiq -e 'both.*empty' -e 'every readable source' docs/streams/server-controls/readable-standardization.md` | exit 0 — the honest could-not-check boundary (#1020's real fix) is stated |
 
 ## Pre-mortem → detection map
 

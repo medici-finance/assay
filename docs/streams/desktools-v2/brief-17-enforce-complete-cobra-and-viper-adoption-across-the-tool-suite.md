@@ -37,6 +37,67 @@ consumers:
   - "docs/streams/desktools-v2/cli-migration.json and cli-contract.md: follow-up desktools-v2/17 (complete coverage and generated documentation)"
   - ".github/workflows/ci.yml and owning module test jobs: follow-up desktools-v2/17 (wire the actual completion gate through the existing workflow-change process)"
   - "all maintained command entrypoints: follow-up desktools-v2/15 (authors their bounded implementation owners; /17 does not port the suite itself)"
+files:
+    - tools/desk/internal/clicontract/
+    - docs/streams/desktools-v2/cli-migration.json
+    - docs/streams/desktools-v2/cli-contract.md
+    - docs/streams/desktools-v2/README.md
+    - .github/workflows/ci.yml
+    - changelog/cli-suite-conformance.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLIComplete$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIComplete " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIComplete PASS; exact discovered coverage, zero pending/unowned rows, every dependency satisfied by implementation/evidence rather than an authoring-only PR
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLIBinaries$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIBinaries " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIBinaries PASS; every registered command/case built and executed, nonempty per-tool Windows/POSIX case counts for option forms, paths, precedence and empty/unset values, zero credential/config reads or effects on help/version; no case deferred to /12
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLIConformanceMutations$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIConformanceMutations " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIConformanceMutations PASS; each planted omission, imports-only adoption, effectful help, custom parser and source-precedence regression is detected
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLICIGates$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLICIGates " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLICIGates PASS; the actual workflow and cross-module trigger registry include the checks; a staged-only patch fails this row
+  - id: "5"
+    class: host
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: inherited behavior floor preserved
+  - id: "6"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLINewCommandsUseFoundation$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLINewCommandsUseFoundation " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCLINewCommandsUseFoundation \('}
+    text: (added 2026-10-18) exit 0 with TestCLINewCommandsUseFoundation PASS; a planted new `tools/desk/cmd/<x>` main package routed `pending` without importing the shared adapter fails, a planted new standalone-module `main` on a raw `flag.FlagSet` fails, a planted new row marked `exempt` fails, and an exempt row with no retirement reason fails
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a planted new `tools/desk/cmd/<x>` main routed `pending` without the shared adapter, a planted standalone-module `main` on a raw `flag.FlagSet`, a planted new `exempt` row and an exempt row with no retirement reason each fail'
+  - id: F1
+    class: model
+    target: 'Does check 7 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 7: a planted new `tools/desk/cmd/<x>` main package routed `pending` without importing the shared adapter fails, a planted new standalone-module `main` on a raw `flag.FlagSet` fails, a planted new row marked `exempt` fails, and an exempt row with no retirement reason fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 17 — Enforce complete Cobra and Viper adoption across the tool suite
@@ -87,15 +148,6 @@ claims that they already exist.
 6. Update generated CLI references and the README with measured completion, not a promise. Keep package/module boundaries: statusgen still reaches forge reads through deskread; it does not import deskkit merely to share CLI plumbing.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIComplete$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIComplete " "$f"` | exit 0 with TestCLIComplete PASS; exact discovered coverage, zero pending/unowned rows, every dependency satisfied by implementation/evidence rather than an authoring-only PR |
-| 2 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIBinaries$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIBinaries " "$f"` | exit 0 with TestCLIBinaries PASS; every registered command/case built and executed, nonempty per-tool Windows/POSIX case counts for option forms, paths, precedence and empty/unset values, zero credential/config reads or effects on help/version; no case deferred to /12 |
-| 3 | check +mutation | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIConformanceMutations$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIConformanceMutations " "$f"` | exit 0 with TestCLIConformanceMutations PASS; each planted omission, imports-only adoption, effectful help, custom parser and source-precedence regression is detected |
-| 4 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLICIGates$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLICIGates " "$f"` | exit 0 with TestCLICIGates PASS; the actual workflow and cross-module trigger registry include the checks; a staged-only patch fails this row |
-| 5 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; inherited behavior floor preserved |
-| 6 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
-| 7 | check +mutation | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLINewCommandsUseFoundation$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLINewCommandsUseFoundation " "$f"` | (added 2026-10-18) exit 0 with TestCLINewCommandsUseFoundation PASS; a planted new `tools/desk/cmd/<x>` main package routed `pending` without importing the shared adapter fails, a planted new standalone-module `main` on a raw `flag.FlagSet` fails, a planted new row marked `exempt` fails, and an exempt row with no retirement reason fails |
 
 ## Pre-mortem
 

@@ -1,3 +1,7 @@
+---
+status: approved
+---
+
 # graph-execution — scoping document
 
 **Status:** approved — commissioned 2026-09-16; the approval is stamped by the merge of the

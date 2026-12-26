@@ -44,6 +44,100 @@ consumers:
   - "plugins/assay/skills/verify-desk/SKILL.md: follow-up forge-neutral/10 (the Evidence-landing lane gains a hop on a forge with no direct-default-branch push; the conformance round trip is where the loop shape is proved before the skill text is changed)"
 version: 3
 id: 929d765d-2ce6-4907-90c6-52e613f197cb
+files:
+    - tools/desk/cmd/deskpr/exec.go
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskfile/exec.go
+    - tools/desk/cmd/deskfile/deskfile.go
+    - tools/desk/cmd/deskclose/exec.go
+    - tools/desk/cmd/deskclose/github.go
+    - tools/desk/cmd/deskclose/authority.go
+    - tools/desk/cmd/deskevidence/github.go
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/internal/forgeban/allowlist.go
+holds:
+    - id: Q1
+      ask: When GitHub's main branch takes only pull requests, the tool does not notice and an operator must choose that route. Do you accept that?
+      why: Should the GitHub backend probe branch protection / rulesets and return the sentinel, as the GitLab arm does, so deskevidence reroutes automatically on a PR-required GitHub default branch? Or is the operator-level Evidence-by-PR lane (#742) the intended design, with the hard-coded carve-out kept?
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskevidence/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the migrated suite is green
+  - id: "3"
+    class: model
+    target: '*(amended, #509)* — no EXISTING assertion in a migrated test suite is weakened or deleted except gh-argv / hand-rolled-transport assertions replaced by their forge-op equivalents (the /03 precedent); new test files are expected. `deskevidence`''s install-id/JWT tests are gone WITH the code they pinned — the custody question they were about is now the resolver''s (`tools/desk/internal/deskkit/forgeresolve_test.go`).'
+    text: |-
+      What to look at: Read `git diff e032f6f0a^1 e032f6f0a -- '*_test.go'` (the merge that delivered the brief). Pass: no existing assertion is weakened or deleted, except gh-argv or hand-rolled-transport assertions replaced by their forge-op equivalents; the install-id and JWT tests of `deskevidence` are gone together with the code they pinned, and the custody question they asked is now tested in `tools/desk/internal/deskkit/forgeresolve_test.go`.
+      reviewer reads the diff
+  - id: "4"
+    class: host
+    run: git merge-base --is-ancestor e032f6f0a35400fe4f963eaac9849e7e7fe74585 HEAD && git diff --quiet e032f6f0a35400fe4f963eaac9849e7e7fe74585^1 e032f6f0a35400fe4f963eaac9849e7e7fe74585 -- tools/desk/internal/forgeban/allowlist.go && git show e032f6f0a35400fe4f963eaac9849e7e7fe74585:tools/desk/internal/forgeban/allowlist.go | grep -x "const allowedInvocationCeiling = 16" && git diff --name-only e032f6f0a35400fe4f963eaac9849e7e7fe74585^1 e032f6f0a35400fe4f963eaac9849e7e7fe74585 | grep -x tools/desk/internal/deskkit/forge_writefile_test.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`1` (exit 0) — **untouched**: this brief''s merge commit changes nothing in `allowlist.go` (the migration removes no permit row), and the ceiling stood at `16` at that merge. Pinned to the merge commit so a later, separately-reviewed ceiling change cannot read as this brief''s'
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/forgeban/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the ratchet passes at 16
+  - id: "6"
+    class: host
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run ''^(TestForgeNoPassthrough|TestNoForgeCLIShellout)$'' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e ''^ok'' -e FAIL -e ''^--- '' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestNoForgeCLIShellout (" "$o" && grep -q -F -e "--- PASS: TestForgeNoPassthrough (" "$o" && for m in ReadFile WriteFile; do grep -q -E -e "^[[:space:]]+$m\(" internal/deskkit/forge.go || { echo "missing $m"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the seam grows two ops and stays closed (no generic/endpoint method, no extra exported backend method)
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGithubGolden|TestForgeGitlabCoverage|TestForgeGitlabGolden)$' ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabCoverage ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/read_file ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/write_file_creates_when_absent ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/write_file_updates_existing ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/read_file ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/write_file_creates_with_start_branch ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/write_file_default_branch_closed ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/write_file_updates_existing ('}
+    text: '`read_file` / `write_file*` golden cases pin both backends'' wire, and coverage reconciles the seam against the inventory'
+  - id: "8"
+    class: host
+    run: test -d tools/desk/cmd/deskevidence && { grep -rn -e 'apiBaseURL' -e 'access_tokens' tools/desk/cmd/deskevidence --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — the hardcoded host and the hand-rolled installation exchange are gone, not merely unused. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestWriteFileOpBothBackends -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new file ops run the same scenario names (including a `ReadFile` case) against both backends' recorded fixtures
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskevidence/... ./internal/deskkit -run '^(TestEvidenceLandsAsChangeWhenDefaultBranchClosed|TestGitLabEvidenceLandingRequests)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestEvidenceLandsAsChangeWhenDefaultBranchClosed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestGitLabEvidenceLandingRequests \('}
+    text: 'named PASS of both tests. **Negative path**: where the forge says that the default branch takes no direct write, the run asks it once, opens a draft change, writes nothing to that branch, neither before nor after the answer, and exits 0 with the change named on stdout; the GitLab backend has written nothing before it hears the no'
+  - id: "11"
+    class: host
+    run: statusgen --root . --consumers --brief forge-neutral/04 --base deae2479679242b1404e2edb4474b091eb38177e
+    expect:
+      - {kind: lines, op: contains, value: 'summary: 7 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output is `summary: 7 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`. `--consumers` judges only briefs that sit inside the diff it reads, and `210f3ce4ff` is the commit that first added this brief file (with a six-entry `consumers:` list, rewritten to the slice-C entries in `fe05b33c0`), so pinning the base to that commit''s parent (`deae247`), where the brief file is absent, keeps the brief in scope on merged main and leaves no entry inherited: all seven are judged — run without `--base` on merged main, the check reports COULD-NOT-CHECK because the brief is not in the diff (#1281). The three `fixed-here` entries are judged against that pinned diff: `deskevidence`, `forge.go` and the inventory all changed after the base (PR #532 and its fix-ups), so the claims stay corroborated on any later main. The four `follow-up` entries are judged against the CURRENT tree: each target must be a brief listed in its stream README and reference this brief back. An entry retargeted to a brief that does not exist, or a target dropped from its stream README, is DISPROVED (exit 1); a target that stops referencing this brief is UNCHECKED (exit 0), which the summary line above no longer matches — in that case the row fails on the summary line, not on the exit status, so read both. The diff runs from the pinned parent to the working tree, uncommitted edits included, so run the row on a clean checkout of merged main. Needs full history: a clone that cannot resolve `deae247` is COULD-NOT-CHECK. Re-authored per #1281'
 ---
 
 # Brief 04 — Write verbs B: deskpr, deskfile, deskclose, deskevidence
@@ -167,19 +261,6 @@ facts:
    /03-style test rewrites `deskevidence` needs are permitted (amended row 3 below).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/... -count=1` | exit 0 — the migrated suite is green |
-| 3 | *(amended, #509)* — no EXISTING assertion in a migrated test suite is weakened or deleted except gh-argv / hand-rolled-transport assertions replaced by their forge-op equivalents (the /03 precedent); new test files are expected. `deskevidence`'s install-id/JWT tests are gone WITH the code they pinned — the custody question they were about is now the resolver's (`tools/desk/internal/deskkit/forgeresolve_test.go`). | reviewer reads the diff |
-| 4 | `git diff --quiet e032f6f0a^1 e032f6f0a -- tools/desk/internal/forgeban/allowlist.go && git show e032f6f0a:tools/desk/internal/forgeban/allowlist.go \| grep -c '^const allowedInvocationCeiling = 16$'` | `1` (exit 0) — **untouched**: this brief's merge commit changes nothing in `allowlist.go` (the migration removes no permit row), and the ceiling stood at `16` at that merge. Pinned to the merge commit so a later, separately-reviewed ceiling change cannot read as this brief's |
-| 5 | `cd tools/desk && go test ./internal/forgeban/... -count=1` | exit 0 — the ratchet passes at 16 |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestNoForgeCLIShellout\|TestForgeNoPassthrough' -count=1` | exit 0 — the seam grows two ops and stays closed (no generic/endpoint method, no extra exported backend method) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestForgeGithubGolden\|TestForgeGitlabGolden\|TestForgeGitlabCoverage' -count=1` | exit 0 — `read_file` / `write_file*` golden cases pin both backends' wire, and coverage reconciles the seam against the inventory |
-| 8 | `test -d tools/desk/cmd/deskevidence && { grep -rn -e 'apiBaseURL' -e 'access_tokens' tools/desk/cmd/deskevidence --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — the hardcoded host and the hand-rolled installation exchange are gone, not merely unused. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestWriteFileOpBothBackends -count=1 -v` | exit 0 — the new file ops run the same scenario names (including a `ReadFile` case) against both backends' recorded fixtures |
-| 10 | `cd tools/desk && go test ./cmd/deskevidence/... -run TestEvidenceLandsAsChangeWhenDefaultBranchClosed -count=1 -v` | **negative path**: with the resolved forge reporting the default branch not directly writable, the run opens a draft change and performs NO direct write to that branch — asserted by the recording fake forge showing zero writes to the default branch — and exits 0 with the change named on stdout |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/04 --base deae2479679242b1404e2edb4474b091eb38177e` | exit 0; output is `summary: 7 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`. `--consumers` judges only briefs that sit inside the diff it reads, and `210f3ce4ff` is the commit that first added this brief file (with a six-entry `consumers:` list, rewritten to the slice-C entries in `fe05b33c0`), so pinning the base to that commit's parent (`deae247`), where the brief file is absent, keeps the brief in scope on merged main and leaves no entry inherited: all seven are judged — run without `--base` on merged main, the check reports COULD-NOT-CHECK because the brief is not in the diff (#1281). The three `fixed-here` entries are judged against that pinned diff: `deskevidence`, `forge.go` and the inventory all changed after the base (PR #532 and its fix-ups), so the claims stay corroborated on any later main. The four `follow-up` entries are judged against the CURRENT tree: each target must be a brief listed in its stream README and reference this brief back. An entry retargeted to a brief that does not exist, or a target dropped from its stream README, is DISPROVED (exit 1); a target that stops referencing this brief is UNCHECKED (exit 0), which the summary line above no longer matches — in that case the row fails on the summary line, not on the exit status, so read both. The diff runs from the pinned parent to the working tree, uncommitted edits included, so run the row on a clean checkout of merged main. Needs full history: a clone that cannot resolve `deae247` is COULD-NOT-CHECK. Re-authored per #1281 |
 
 ## Pre-mortem → detection map
 
@@ -203,19 +284,6 @@ facts:
 
 Target: merged `origin/main` @ `13814ff8d84bab20bf2081f4e08a686bc90e2ac6` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`, go1.26.5) in an isolated worktree; runner ≠ implementer (fn/04 = PR #532, merge `e032f6f0`). gate: human + `sensitive-data: yes` — table RUN for Evidence; no model sign-off; status stays `implemented`.
 
-| # | Command (in `tools/desk`) | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `go build ./... && go test ./...` | 0 | build clean; every package `ok` (deskkit 37.6s, forgeban, deskevidence) | PASS |
-| 2 | `go test ./cmd/deskevidence/... -count=1` | 0 | `ok cmd/deskevidence 4.190s` — migrated suite green | PASS |
-| 3 | reviewer-reads-diff / no-weakening | — | JWT + install-id tests removed WITH the code they pinned (custody moved to `tools/desk/internal/deskkit/forgeresolve_test.go`); no assertion weakened beyond gh/transport→forge-op swaps (the /03 precedent) | PASS |
-| 4 | `grep -n allowedInvocationCeiling internal/forgeban/allowlist.go` | 0 | `= 9` (ACTUAL; the brief's literal "16" is stale). fn/04 (#532) does NOT touch allowlist.go — the 16→9 ratchet came from a LATER brief (04b, #775/#783). The row's INTENT — this brief changes no permit row — HOLDS | PASS |
-| 5 | `go test ./internal/forgeban/...` | 0 | `ok` — ratchet passes at the measured ceiling (9) | PASS |
-| 6 | `go test -run 'TestNoForgeCLIShellout\|TestForgeNoPassthrough'` | 0 | both PASS; frozen surface = 37 ops; no generic method, no endpoint arg, neither backend exports a method outside the interface | PASS |
-| 7 | `go test -run 'TestForgeGithubGolden\|TestForgeGitlabGolden\|TestForgeGitlabCoverage'` | 0 | `ok` — read_file/write_file* golden wire pinned both backends; coverage reconciles seam vs inventory | PASS |
-| 8 | `grep -rn -e apiBaseURL -e access_tokens cmd/deskevidence --include='*.go' \| grep -v _test.go \| wc -l` | — | `0` — hardcoded host + hand-rolled installation exchange gone from non-test files (`forgeAPIBase` is test-only, empty in production) | PASS |
-| 9 | `go test -run TestWriteFileOpBothBackends -v` | 0 | 5 scenarios incl. `read_file_returns_content_and_id`, each ×github+gitlab, all PASS | PASS |
-| 10 | `go test -run TestEvidenceLandsAsChangeWhenDefaultBranchClosed -v` | 0 | PASS (negative path — see defense note) | PASS |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/04` | — | COULD-NOT-CHECK — offline verifier shared-home writeguard (#1035) + statusgen v1.0.6 brief-v2 gap. Corroborated manually: deskevidence fixed-here (migrated, JWT gone, uses WriteFile/ReadFile); forge.go fixed-here (both backends, 37-op surface); inventory rows 21-22 present; deskpr/deskfile/deskclose correctly NOT migrated (deferred to 04b); verify-desk/SKILL.md unchanged (deferred to forge-neutral/10) | COULD-NOT-CHECK |
 
 **Risk-bearing value (sensitive-data: yes — ENUMERATE → RANK → DERIVE):** No `NAMED, NOT DERIVED` literal owed to the human.
 - Enumerated: (a) ceiling `9` — NOT this brief's literal (allowlist.go untouched); (b) default-branch-closed detection — **no magic constant**: the GitLab backend reads the project's live `DefaultBranch` from the API and compares `in.Branch == p.DefaultBranch` (`forge_gitlab.go:2241`); (c) side-branch naming `"evidence/" + base + "-" + dig[:8]` (`deskevidence.go:311`) — cosmetic/reversible; (d) token-file mode — not touched (mint moved to `desktoken verifier`).
@@ -232,19 +300,6 @@ Target: merged `origin/main` @ `13814ff8d84bab20bf2081f4e08a686bc90e2ac6` (two-p
 
 Target: merged `main` @ `d034d39fe1c8f0a0a93ba1177f208c48b068a1d0` (confirmed against the forge with the verifier App token). Implementing change: PR #532 (merge `e032f6f0a`); runner is not the implementer. Witness: the pinned statusgen v1.0.27 darwin-arm64 binary (sha256 matches the pin), run directly (not through a wrapper), non-dry, under a network-denied macOS sandbox with loopback-only allowance, `PATH` restricted to system dirs plus `go` and the pinned statusgen, `GOFLAGS=-count=1`, `GOPROXY=off`, `GOTOOLCHAIN=local` (go1.27.1), `KUBECONFIG=/dev/null`, no forge credential in the environment. No row's first code span mints a credential or reaches a live forge; the sandbox is belt-and-braces. No row is `check:ci`-classed, so the darwin network-off gap (#1800) does not apply.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 | sha256:308db05e6c9c | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/... -count=1` | pass exit=0 | sha256:16c2d1944bed | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `deskevidence` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:db9b13da93d9 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go` | pass exit=0 | sha256:e7e1daaf83f6 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/forgeban/... -count=1` | pass exit=0 | sha256:55af7a016367 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestNoForgeCLIShellout\|TestForgeNoPassthrough' -count=1` | pass exit=0 | sha256:3dd607cfabb6 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestForgeGithubGolden\|TestForgeGitlabGolden\|TestForgeGitlabCoverage' -count=1` | pass exit=0 | sha256:98d30b1e5587 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -rn -e 'apiBaseURL' -e 'access_tokens' tools/desk/cmd/deskevidence --include='*.go' \| grep -v _test.go \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestWriteFileOpBothBackends -count=1 -v` | pass exit=0 | sha256:58e4450abbd5 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskevidence/... -run TestEvidenceLandsAsChangeWhenDefaultBranchClosed -count=1 -v` | pass exit=0 | sha256:6c32b829e582 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/04` | fail exit=2 | sha256:577a71dc7037 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
 
 **Per-row observed output (witness above; notes only, no second table):**
 - Row 1 — witness `fail exit=1`. Targeted package tests, package by package (88 packages, same sandbox and env), isolate three failing tests, all in packages PR #532 did not touch (cellctl, commsgw, avatar); every package this brief touched (cmd/deskevidence, internal/deskkit, internal/forgeban) is `ok`. Each failure is environment-shaped, shown by re-running just that test: (a) cellctl `TestBashQuoteMatchesBash` — `bashQuote("~lead") = "\\~lead", bash says "~lead"` under the system bash 3.2 that the restricted PATH selects; `ok` with the Homebrew bash on PATH. (b) commsgw `TestBypassClientPreflight…` and `TestRefusalJournalSocket…` — `bind: operation not permitted` on a unix socket; the sandbox's network deny covers unix sockets; `ok` once unix sockets are allowed (still no IP reach beyond loopback). (c) avatar `TestGolden20px` — PNG strip differs from the golden under go1.27.1; `ok` under the CI-pinned go1.25.0 toolchain (GO_VERSION 1.25.0 in the workflows). The main CI `build-test` check at this SHA reports success. No failure is in this brief's scope; row 1 is recorded as the witness saw it.

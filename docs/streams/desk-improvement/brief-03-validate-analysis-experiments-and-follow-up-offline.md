@@ -20,6 +20,54 @@ domain: "complicated"
 outcome: "none"
 consumers: ["qualgen/deskquality/analysis.go: follow-up desk-improvement/03", "qualgen/deskquality/experiment.go: follow-up desk-improvement/03", "qualgen/deskquality/corpus.go: follow-up desk-improvement/03", "qualgen/deskquality/followup.go: follow-up desk-improvement/03", "qualgen/deskquality/experiment_test.go: follow-up desk-improvement/03", "qualgen/deskquality/testdata/experiments/: follow-up desk-improvement/03", "qualgen/desks.go: follow-up desk-improvement/03", "docs/desk-improvement.md: follow-up desk-improvement/03", "schemas/desk-validation-v1.json: follow-up desk-improvement/03"]
 gates: [{"on": "continuing-operations/02", "type": "build-dep", "reason": "Reuse the canonical operational subject or observation-obligation contract; do not invent another identity or follow-up ledger."}]
+files:
+    - schemas/desk-validation-v1.json
+    - qualgen/deskquality/analysis.go
+    - qualgen/deskquality/experiment.go
+    - qualgen/deskquality/corpus.go
+    - qualgen/deskquality/followup.go
+    - qualgen/deskquality/experiment_test.go
+    - qualgen/deskquality/testdata/experiments/
+    - qualgen/desks.go
+    - docs/desk-improvement.md
+    - changelog/desk-improvement-03.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestExperimentScope$'' > "${TMPDIR:-/tmp}/di-03-TestExperimentScope.out" && grep -F -- ''--- PASS: TestExperimentScope'' "${TMPDIR:-/tmp}/di-03-TestExperimentScope.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestExperimentAttempts$'' > "${TMPDIR:-/tmp}/di-03-TestExperimentAttempts.out" && grep -F -- ''--- PASS: TestExperimentAttempts'' "${TMPDIR:-/tmp}/di-03-TestExperimentAttempts.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestFollowupBinding$'' > "${TMPDIR:-/tmp}/di-03-TestFollowupBinding.out" && grep -F -- ''--- PASS: TestFollowupBinding'' "${TMPDIR:-/tmp}/di-03-TestFollowupBinding.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "4"
+    class: model
+    tags: [dereference]
+    target: check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites
+    text: |-
+      What to look at: Open the source and contract behind each output claim, upstream prerequisites included. Pass: for every claim the exact evidence, the supported scope and the unresolved limits are recorded; a file or test merely existing does not count as truth or deployment.
+      Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment
+    unmatched:
+      - Which claims must be checked is not listed by the row; the reviewer names them.
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief desk-improvement/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after implementation routing matches the actual diff; omitted consumers still require review
 ---
 
 # Brief 03 — Validate analysis experiments and follow-up offline
@@ -79,13 +127,6 @@ Canonical source/contract revisions → validated evidence/assessment projection
 
 Rows run from this repository root. Named tests must actually execute; future implementation supplies them. Independent review assesses label/permission/benefit claims beyond structural validity.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd qualgen && go test -v ./deskquality/... -run '^TestExperimentScope$' > "${TMPDIR:-/tmp}/di-03-TestExperimentScope.out" && grep -F -- '--- PASS: TestExperimentScope' "${TMPDIR:-/tmp}/di-03-TestExperimentScope.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 2 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestExperimentAttempts$' > "${TMPDIR:-/tmp}/di-03-TestExperimentAttempts.out" && grep -F -- '--- PASS: TestExperimentAttempts' "${TMPDIR:-/tmp}/di-03-TestExperimentAttempts.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 3 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestFollowupBinding$' > "${TMPDIR:-/tmp}/di-03-TestFollowupBinding.out" && grep -F -- '--- PASS: TestFollowupBinding' "${TMPDIR:-/tmp}/di-03-TestFollowupBinding.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 4 | gate:model +dereference | check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites | Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment |
-| 90 | check | `statusgen --root . --consumers --brief desk-improvement/03` | exit 0 after implementation routing matches the actual diff; omitted consumers still require review |
 
 ## Definition of done
 

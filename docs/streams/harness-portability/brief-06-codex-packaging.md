@@ -26,6 +26,97 @@ exec-tier-why: >-
   skew no single-file test sees.
 version: 1
 id: 9a19f81d-f0c4-414c-a6e3-2c14d402cc4c
+files:
+    - plugins/assay/.codex-plugin/plugin.json
+    - plugins/assay/skills/adopt/SKILL.md
+    - .github/workflows/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp06r1.out 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: includes the skew/coverage red tests (task 1)
+  - id: "2"
+    class: host
+    run: jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the manifest exists, parses, and carries the required fields (adjust path/fields to 01's measured schema in the same commit as the ruling, never silently)
+  - id: "3"
+    class: host
+    run: test "$(jq -r .version plugins/assay/.claude-plugin/plugin.json)" = "$(jq -r .version plugins/assay/.codex-plugin/plugin.json)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Version skew impossible:'
+  - id: 3a
+    class: host
+    tags: [mutation]
+    run: d=$(mktemp -d); m=plugins/assay/.codex-plugin/plugin.json; (cd tools/harnessgen && GOWORK=off go build -buildvcs=false -o "$d/hg" .) || exit 1; "$d/hg" codex --check --root . >/dev/null 2>&1; echo "clean=$?"; cp "$m" "$d/orig.json" && jq '.version="9.9.9"' "$d/orig.json" > "$m"; "$d/hg" codex --check --root . 2>&1; echo "skewed=$?"; cp "$d/orig.json" "$m"; "$d/hg" codex --check --root . >/dev/null 2>&1; echo "restored=$?"; rm -rf "$d"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: clean=0}
+      - {kind: stdout, op: regex, value: '(?m)^skewed=[1-9][0-9]*$'}
+      - {kind: stdout, op: regex, value: DRIFT\b.*plugins/assay/\.codex-plugin/plugin\.json}
+      - {kind: lines, op: contains, value: restored=0}
+    text: |-
+      **Mutation — skew detected**:
+      non-zero naming the manifest; after checkout, `--check` passes again
+  - id: "4"
+    class: host
+    run: (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "5"
+    class: host
+    run: 'mkdir -p /tmp/hp06-tree && cp -r plugins/assay /tmp/hp06-tree/ && mkdir /tmp/hp06-tree/assay/skills/probe-skill && printf -- ''---\nname: probe-skill\ndescription: probe\n---\n'' > /tmp/hp06-tree/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-tree/assay > /tmp/hp06r5.out 2>&1; echo $?; rm -rf /tmp/hp06-tree'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "2"}
+    text: |-
+      **Mutation — coverage closed**:
+      output names `probe-skill` — an unaccounted skill is a hard error, the coverage discipline held (built binary so the three-state exit `2` is observable; `go run` collapses non-zero to `1`)
+    unmatched:
+      - 'That the output names probe-skill: the command writes the output to a file and doesn''t look into it.'
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: d=$(mktemp -d); cp -r plugins/assay "$d/assay" && (cd tools/harnessgen && GOWORK=off go build -buildvcs=false -o "$d/hg" .) || exit 1; "$d/hg" codex --check --bundle "$d/assay" >/dev/null 2>&1; echo "clean=$?"; grep -vF worker-desk plugins/assay/references/codex.md > "$d/assay/references/codex.md"; "$d/hg" codex --check --bundle "$d/assay" 2>&1; echo "skewed=$?"; rm -rf "$d"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: clean=0}
+      - {kind: lines, op: contains, value: skewed=2}
+      - {kind: stdout, op: regex, value: '(?m)packaged skill "worker-desk" has no degradation cell'}
+    text: |-
+      **Mutation — binding consistency**:
+      exit `2` naming `worker-desk` — packaging-vs-binding skew is a build error
+  - id: "7"
+    class: host
+    run: grep -qiF 'codex' plugins/assay/skills/adopt/SKILL.md && grep -qF 'AGENTS-assay' plugins/assay/skills/adopt/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Adopt path present:
+      two independent greps ANDed (install scenario + fragment step both present)
+  - id: 7a
+    class: host
+    run: grep -qF 'AGENTS-assay-no-such-token' plugins/assay/skills/adopt/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      **Positive control for row 7** —
+      the probe reports absence for an absent token
+  - id: "8"
+    class: host
+    run: (cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Neighbour row** —
+      the 05 verb still passes beside the new one (shared generator plumbing)
+  - id: Q1
+    class: model
+    target: Does the research page give the install commands that work? Section 3.10 of docs/research/codex-harness-capabilities.md still names `/plugin marketplace add` and `/plugin install`, while docs/adopting-assay.md has the proven `codex plugin` commands. A good answer shows the page corrected. No skill was left out, so no source is missing there.
 ---
 
 # Brief 06 — Codex packaging
@@ -87,18 +178,6 @@ facts:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp06r1.out 2>&1; echo $?` | `0` — includes the skew/coverage red tests (task 1) |
-| 2 | `jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json; echo $?` | `0` — the manifest exists, parses, and carries the required fields (adjust path/fields to 01's measured schema in the same commit as the ruling, never silently) |
-| 3 | Version skew impossible: `test "$(jq -r .version plugins/assay/.claude-plugin/plugin.json)" = "$(jq -r .version plugins/assay/.codex-plugin/plugin.json)"; echo $?` | `0` |
-| 3a | **Mutation — skew detected**: `jq '.version="9.9.9"' plugins/assay/.codex-plugin/plugin.json > /tmp/hp06skew.json && cp /tmp/hp06skew.json plugins/assay/.codex-plugin/plugin.json && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) > /tmp/hp06r3a.out 2>&1; echo $?; git checkout -- plugins/assay/.codex-plugin/plugin.json` | non-zero naming the manifest; after checkout, `--check` passes again |
-| 4 | `(cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | `0` |
-| 5 | **Mutation — coverage closed**: `mkdir -p /tmp/hp06-tree && cp -r plugins/assay /tmp/hp06-tree/ && mkdir /tmp/hp06-tree/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp06-tree/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-tree/assay > /tmp/hp06r5.out 2>&1; echo $?; rm -rf /tmp/hp06-tree` | exit `2`, output names `probe-skill` — an unaccounted skill is a hard error, the coverage discipline held (built binary so the three-state exit `2` is observable; `go run` collapses non-zero to `1`) |
-| 6 | **Mutation — binding consistency**: `mkdir -p /tmp/hp06-bind && cp -r plugins/assay /tmp/hp06-bind/ && grep -vF 'worker-desk' plugins/assay/references/codex.md > /tmp/hp06-bind/assay/references/codex.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-bind/assay > /tmp/hp06r6.out 2>&1; echo $?; rm -rf /tmp/hp06-bind` | exit `2` naming `worker-desk` — packaging-vs-binding skew is a build error |
-| 7 | Adopt path present: `grep -qiF 'codex' plugins/assay/skills/adopt/SKILL.md && grep -qF 'AGENTS-assay' plugins/assay/skills/adopt/SKILL.md; echo $?` | `0` — two independent greps ANDed (install scenario + fragment step both present) |
-| 7a | **Positive control for row 7** — `grep -qF 'AGENTS-assay-no-such-token' plugins/assay/skills/adopt/SKILL.md; echo $?` | `1` — the probe reports absence for an absent token |
-| 8 | **Neighbour row** — `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | `0` — the 05 verb still passes beside the new one (shared generator plumbing) |
 
 ## Evidence
 
@@ -132,18 +211,6 @@ justify).
 
 Ran the Verify table against public medici-finance/assay merged main `553dc2ae530f00e861a14536af7cc884ab77ccf5` (two-protocol head confirmed), offline in an isolated worktree; all mutation controls restored, worktree left clean. Non-implementer. tools/harnessgen is its own Go module (no repo-root go.mod), so the literal `go run ./tools/harnessgen …` rows fail go.mod-not-found; the real properties were run module-aware via a built binary (non-blocking command-string note).
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | go test in tools/harnessgen | 0 | ok tools/harnessgen | PASS |
-| 2 | jq name+version+skills on plugins/assay/.codex-plugin/plugin.json | 0 | true (all present) | PASS |
-| 3 | version equality vs plugins/assay/.claude-plugin/plugin.json | 0 | both 1.0.7 — equal | PASS |
-| 3a | mutate manifest version to 9.9.9 → codex --check → revert | 1 | DRIFT (committed manifest differs); recheck after revert clean; tree clean | PASS |
-| 4 | harnessgen codex --check (module-aware) | 0 | clean — the manifest matches the metadata source | PASS |
-| 5 | built binary + planted undeclared skill | 2 | coverage rule failed — skill "probe-skill" on disk but in neither the packaged roster nor the excluded list | PASS |
-| 6 | built binary + removed a degradation cell | 2 | packaging↔binding skew — packaged skill "worker-desk" has no degradation cell in references/codex.md | PASS |
-| 7 | grep codex AND AGENTS-assay in plugins/assay/skills/adopt/SKILL.md | 1 | both greps 0 hits — the file is a 58-line thin pointer to docs/adopting-assay.md and carries neither token | FAIL |
-| 7a | positive control — grep an absent token | 1 | absent token reports absence | PASS |
-| 8 | harnessgen resident --check (module-aware) | 0 | clean — committed artifacts match the source | PASS |
 
 **Why FAIL — split-delivery gap.** The Codex packaging backend all landed and passes (rows 1–6, 8): the generated `.codex-plugin/plugin.json` with version bound equal to the `.claude-plugin` manifest, the coverage rule failing closed at exit 2, the binding-skew check at exit 2, and the resident verb intact. But Verify row 7's deliverable — the Codex install scenario + the AGENTS-assay fragment step in `plugins/assay/skills/adopt/SKILL.md`, which this brief's own `consumers` frontmatter marks `fixed-here` (distinct from `docs/adopting-assay.md`, scoped as `follow-up harness-portability/07`) — did not land in the public tree. `plugins/assay/skills/adopt/SKILL.md`'s git history carries only the open-core drop and a guardrails consolidation; the task-3 amendment is absent. `docs/adopting-assay.md` carries a Codex row but not the AGENTS-assay token, and the adopt SKILL the row targets has neither. Filed as #872 (bug, →worker). Brief stays at `implemented`; re-run row 7 after the adopt-skill amendment lands (or after Verify row 7 + the consumers frontmatter are retargeted, if the pointer-only design is intended — a spec call).
 
@@ -152,18 +219,6 @@ Ran the Verify table against public medici-finance/assay merged main `553dc2ae53
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR opened, no push, no status flip attempted. Second independent verify pass (prior: 2026-09-11).
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/harnessgen && go test ./...` | exit 0 | exit 0, ok | 2026-09-18 | sonnet-5-verifier |
-| 2 | `jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json` | exit 0 | exit 0, true | 2026-09-18 | sonnet-5-verifier |
-| 3 | version compare both manifests | exit 0 | exit 0, both 1.0.14 | 2026-09-18 | sonnet-5-verifier |
-| 3a | mutation: plant version skew, check, revert | exit 1 naming manifest, clean after | checked-failed as expected, then checked-clean after revert | 2026-09-18 | sonnet-5-verifier |
-| 4 | `harnessgen codex --check` | exit 0 | exit 0, clean — matches metadata source | 2026-09-18 | sonnet-5-verifier |
-| 5 | mutation: plant undeclared skill under --bundle | exit 2 naming it | checked-failed (could-not-check per tool's own contract) as expected, skill named | 2026-09-18 | sonnet-5-verifier |
-| 6 | mutation: strip a degradation cell under --bundle | exit 2 naming it | checked-failed as expected, cell named | 2026-09-18 | sonnet-5-verifier |
-| 7 | grep for Codex mentions + AGENTS-assay step in adopt/SKILL.md | exit 0 | **FAIL** — zero hits; file unchanged since 2026-09-11, 58 lines, no Codex install scenario or AGENTS-assay step | 2026-09-18 | sonnet-5-verifier |
-| 7a | control: grep an absent token | exit 1 | exit 1, correctly absent | 2026-09-18 | sonnet-5-verifier |
-| 8 | `harnessgen resident --check` | exit 0 | exit 0, clean — committed artifacts match source | 2026-09-18 | sonnet-5-verifier |
 
 Scope traceability: all rows map 1:1 to Verify rows; no invented scope.
 
@@ -180,18 +235,6 @@ is the first to observe row 7 PASS: the adopt-skill Codex install scenario + AGE
 fragment step landed on main (commit 1ef5edeac, PR-referenced #1357), closing the gap the
 2026-09-11 and 2026-09-18 passes held FAIL on (tracked at #872).
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp06r1.out 2>&1; echo $?` | 0 — includes skew/coverage red tests | PASS — exit 0 (ok github.com/medici-finance/assay/tools/harnessgen, includes the skew/coverage red tests) | 2026-09-24 | claude-opus-4-8-verifier |
-| 2 | `jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json; echo $?` | 0 — manifest parses, required fields present | PASS — exit 0 (jq printed true; manifest parses, required fields present) | 2026-09-24 | claude-opus-4-8-verifier |
-| 3 | `test "$(jq -r .version plugins/assay/.claude-plugin/plugin.json)" = "$(jq -r .version plugins/assay/.codex-plugin/plugin.json)"; echo $?` | 0 — versions equal | PASS — exit 0 (the .codex-plugin and .claude-plugin manifest versions compared equal) | 2026-09-24 | claude-opus-4-8-verifier |
-| 3a | `jq '.version="9.9.9"' plugins/assay/.codex-plugin/plugin.json > /tmp/hp06skew.json && cp /tmp/hp06skew.json plugins/assay/.codex-plugin/plugin.json && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) > /tmp/hp06r3a.out 2>&1; echo $?; git checkout -- plugins/assay/.codex-plugin/plugin.json` | non-zero naming the manifest; clean again after checkout | PASS — exit 1 (expected non-zero: "DRIFT — committed manifest plugins/assay/.codex-plugin/plugin.json differs from the metadata source"); after checkout row 4 re-runs clean; worktree clean | 2026-09-24 | claude-opus-4-8-verifier |
-| 4 | `(cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | 0 — manifest matches metadata source | PASS — exit 0 ("clean — plugins/assay/.codex-plugin/plugin.json matches the metadata source") | 2026-09-24 | claude-opus-4-8-verifier |
-| 5 | `mkdir -p /tmp/hp06-tree && cp -r plugins/assay /tmp/hp06-tree/ && mkdir /tmp/hp06-tree/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp06-tree/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-tree/assay > /tmp/hp06r5.out 2>&1; echo $?; rm -rf /tmp/hp06-tree` | exit 2, output names probe-skill | PASS — exit 2 as expected ("coverage rule failed … skill \"probe-skill\" is on disk but appears in neither the packaged roster nor the excluded list") | 2026-09-24 | claude-opus-4-8-verifier |
-| 6 | `mkdir -p /tmp/hp06-bind && cp -r plugins/assay /tmp/hp06-bind/ && grep -vF 'worker-desk' plugins/assay/references/codex.md > /tmp/hp06-bind/assay/references/codex.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-bind/assay > /tmp/hp06r6.out 2>&1; echo $?; rm -rf /tmp/hp06-bind` | exit 2 naming worker-desk | PASS — exit 2 as expected ("packaging↔binding skew … packaged skill \"worker-desk\" has no degradation cell in references/codex.md"; also names pr-shepherd, the-desk — the grep -vF stripped every line containing the substring) | 2026-09-24 | claude-opus-4-8-verifier |
-| 7 | `grep -qiF 'codex' plugins/assay/skills/adopt/SKILL.md && grep -qF 'AGENTS-assay' plugins/assay/skills/adopt/SKILL.md; echo $?` | 0 — install scenario + fragment step both present | PASS — exit 0 (both greps hit — the Codex install scenario and the AGENTS-assay fragment step are both present in plugins/assay/skills/adopt/SKILL.md). First pass to observe row 7 PASS: the gap closed on main | 2026-09-24 | claude-opus-4-8-verifier |
-| 7a | `grep -qF 'AGENTS-assay-no-such-token' plugins/assay/skills/adopt/SKILL.md; echo $?` | 1 — probe reports absence of an absent token | PASS — exit 1 as expected (the absent token is correctly reported absent) | 2026-09-24 | claude-opus-4-8-verifier |
-| 8 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | 0 — brief 05 verb still passes beside the new one | PASS — exit 0 ("clean — committed artifacts match the source"; the brief-05 verb still passes beside the new one) | 2026-09-24 | claude-opus-4-8-verifier |
 
 RISK-VALUE: DERIVED — the three-state exit gate exitClean = 0, exitDrift = 1, exitCouldNotCheck = 2 @ tools/harnessgen/main.go:22-24 is the top-ranked risk-bearing literal introduced by this item's diff; a wrong could-not-check value would let an unaccounted or binding-skewed skill ship silently. Derivation: it is the canonical three-valued instrument contract (0 = checked-clean, 1 = checked-failed/drift, 2 = could-not-check), each state a distinct process exit so a caller and CI can branch on which of the three occurred; the mutation rows observe all three live this pass — clean = 0 (rows 4, 8), drift = 1 (row 3a), could-not-check = 2 (rows 5, 6, built binary). Secondary: the manifest version = 1.0.27 @ plugins/assay/.codex-plugin/plugin.json:3 is NOT an independently-set constant — it is generation-derived and equality-bound to plugins/assay/.claude-plugin/plugin.json:5 (row 3), so it carries no independent-value risk. The exclusion list is empty (no exclusion to justify). Enumeration found no other introduced literal.
 
@@ -201,36 +244,12 @@ Row 7 now passes: the Codex install scenario landed in #1357, resolving the gap 
 Non-implementer verify on merged main 45d4f34a59de53b58e9516624609c014d4ff0ec8, which equals the forge's `commits/main`. No harness-portability or harnessgen path changed between that SHA and the landing main. The Linux machine witness below is the statusgen verifyrun record. It ran on a fresh copy of the tree in a network-off container (golang 1.25 bookworm, jq 1.6 mounted read-only). The dry-run and the writing run agree.
 
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp06r1.out 2>&1; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 2 | `jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json; echo $?` | pass exit=0 | sha256:542e6e399ba3 | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 3 | `test "$(jq -r .version plugins/assay/.claude-plugin/plugin.json)" = "$(jq -r .version plugins/assay/.codex-plugin/plugin.json)"; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 3a | `jq '.version="9.9.9"' plugins/assay/.codex-plugin/plugin.json > /tmp/hp06skew.json && cp /tmp/hp06skew.json plugins/assay/.codex-plugin/plugin.json && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) > /tmp/hp06r3a.out 2>&1; echo $?; git checkout -- plugins/assay/.codex-plugin/plugin.json` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 4 | `(cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | pass exit=0 | sha256:f556ad938565 | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 5 | `mkdir -p /tmp/hp06-tree && cp -r plugins/assay /tmp/hp06-tree/ && mkdir /tmp/hp06-tree/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp06-tree/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-tree/assay > /tmp/hp06r5.out 2>&1; echo $?; rm -rf /tmp/hp06-tree` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 6 | `mkdir -p /tmp/hp06-bind && cp -r plugins/assay /tmp/hp06-bind/ && grep -vF 'worker-desk' plugins/assay/references/codex.md > /tmp/hp06-bind/assay/references/codex.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-bind/assay > /tmp/hp06r6.out 2>&1; echo $?; rm -rf /tmp/hp06-bind` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 7 | `grep -qiF 'codex' plugins/assay/skills/adopt/SKILL.md && grep -qF 'AGENTS-assay' plugins/assay/skills/adopt/SKILL.md; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 7a | `grep -qF 'AGENTS-assay-no-such-token' plugins/assay/skills/adopt/SKILL.md; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
-| 8 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | pass exit=0 | sha256:3baad508f1f3 | 2026-09-30 | assay-verifier-app[bot] @ 45d4f34a59de (on-behalf-of human:ian) (git-config) |
 
 
 Every row ends with `echo $?` or a cleanup command, so the witness exit is always 0. What proves the printed code is the output hash. Decoded on the host: `0` + newline = 9a271f2a916b, `1` + newline = 4355a46b19d3, `2` + newline = 53c234e5e847. So rows 1, 3, 7 printed 0; rows 3a and 7a printed 1; rows 5 and 6 printed 2. Each is the Expect value.
 
 Verifier detail (harness-portability/06 — NON-implementer, merged main 45d4f34a59de, 2026-09-30). Every row was also run by hand on the host, with the rows' scratch prefix moved to a private temp dir:
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | row 1 command as written | 0 | printed 0; ok for the harnessgen package | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 2 | row 2 command as written | true, exit 0 | printed true, exit 0 | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 3 | row 3 command as written | 0 | printed 0; both manifests at version 1.0.30 | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 3a | row 3a command as written | 1, drift named | printed 1; DRIFT, the committed Codex manifest differs from the metadata source; tree clean after the restore | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 4 | row 4 command as written | 0 | printed 0; clean, the manifest matches the metadata source | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 5 | row 5 command as written | 2, names probe-skill | printed 2; could-not-check, coverage rule failed, skill probe-skill in neither the packaged roster nor the excluded list | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 6 | row 6 command as written | 2, names worker-desk | printed 2; packaging-binding skew, worker-desk has no degradation cell (the grep also strips the pr-shepherd and the-desk cells, so all three are named) | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 7 | row 7 command as written | 0 | printed 0; the adopt skill section 5 carries the Codex install arm with the AGENTS-assay fragment step | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 7a | row 7a command as written (positive control) | 1 | printed 1; the absent token is reported absent | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
-| 8 | row 8 command as written | 0 | printed 0; clean, committed artifacts match the source | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 45d4f34a59de |
 
 Risk-bearing values. Risk metadata is present, all four flags are `no`, and no risk-classed path is touched. Enumerated anyway:
 
@@ -247,18 +266,6 @@ VERIFY: PASS
 
 Runner is not the implementer. Own detached worktree at the merged head named above, which equals the forge's `commits/main` at run time. Offline envelope observed (`KUBECONFIG=/dev/null`). Every row was run by hand. Two disclosed deviations from the authored text, neither changing what a row measures: (a) in the hand run the rows' `/tmp/hp06*` scratch paths were redirected into a private scratch directory; (b) row 3a's mutation edits a tracked file, so it was run verbatim inside a scratch clone checked out at the same sha, not in the verifier worktree. Go commands ran under a throwaway HOME. Worktree clean after the pass.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp06r1.out 2>&1; echo $?` | `0`, includes the skew/coverage red tests | printed 0; "ok github.com/medici-finance/assay/tools/harnessgen". A separate `-v` pass shows 32 tests, all `--- PASS`, including TestCodexCheckDetectsVersionSkew, TestCodexCoverageCatchesUnaccountedSkill, TestCodexExcludedEmptyReasonIsParseError, TestCodexBindingSkewCaught | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json; echo $?` | `0` | printed true then 0; name "assay", version "1.0.32", skills "./skills/" | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `test "$(jq -r .version plugins/assay/.claude-plugin/plugin.json)" = "$(jq -r .version plugins/assay/.codex-plugin/plugin.json)"; echo $?` | `0` | printed 0; both manifests read 1.0.32 (a real value on each side, so the equality is not null-equals-null) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3a | `jq '.version="9.9.9"' plugins/assay/.codex-plugin/plugin.json > /tmp/hp06skew.json && cp /tmp/hp06skew.json plugins/assay/.codex-plugin/plugin.json && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) > /tmp/hp06r3a.out 2>&1; echo $?; git checkout -- plugins/assay/.codex-plugin/plugin.json` | non-zero naming the manifest; clean again after checkout | printed 1; "harnessgen codex --check: DRIFT — committed manifest ../../plugins/assay/.codex-plugin/plugin.json differs from the metadata source"; after the checkout the same check printed "clean" and exit 0, clone status clean (run in a scratch clone at the same sha) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `(cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | `0` | printed 0; "harnessgen codex --check: clean — ../../plugins/assay/.codex-plugin/plugin.json matches the metadata source" | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | `mkdir -p /tmp/hp06-tree && cp -r plugins/assay /tmp/hp06-tree/ && mkdir /tmp/hp06-tree/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp06-tree/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-tree/assay > /tmp/hp06r5.out 2>&1; echo $?; rm -rf /tmp/hp06-tree` | exit `2`, output names `probe-skill` | printed 2; "could-not-check: coverage rule failed … skill \"probe-skill\" is on disk but appears in neither the packaged roster nor the excluded list" | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | `mkdir -p /tmp/hp06-bind && cp -r plugins/assay /tmp/hp06-bind/ && grep -vF 'worker-desk' plugins/assay/references/codex.md > /tmp/hp06-bind/assay/references/codex.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-bind/assay > /tmp/hp06r6.out 2>&1; echo $?; rm -rf /tmp/hp06-bind` | exit `2` naming `worker-desk` | printed 2; "could-not-check: packaging↔binding skew … packaged skill \"worker-desk\" has no degradation cell" (pr-shepherd and the-desk are named too: the row's grep strips every line containing the substring) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | `grep -qiF 'codex' plugins/assay/skills/adopt/SKILL.md && grep -qF 'AGENTS-assay' plugins/assay/skills/adopt/SKILL.md; echo $?` | `0` | printed 0; the adopt skill's section 5 "Codex CLI — the second-harness install arm" carries the fragment step at line 98. History check: both tokens entered this file in commit 1ef5edeac (#1357), the change made for this brief | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7a | `grep -qF 'AGENTS-assay-no-such-token' plugins/assay/skills/adopt/SKILL.md; echo $?` | `1` | printed 1; the absent token is reported absent | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 8 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | `0` | printed 0; "harnessgen resident --check: clean — committed artifacts match the source" | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Result by hand: 10 of 10 rows pass (1, 2, 3, 3a, 4, 5, 6, 7, 7a, 8). No row failed and every row could be executed on this host.
 
@@ -307,18 +314,6 @@ Blocker check: the receipt's blocker_ref is the note "verified flip is a separat
 
 Hand run. Every row was run by hand on the darwin host inside the throwaway clone, under a throwaway HOME, with GOPROXY=off and -count=1. Disclosed deviation: the rows' `/tmp/hp06*` scratch paths were redirected into a private scratch directory under the verifier worktree. Row 3a's mutation edits a tracked file, so it ran in the clone.
 
-| # | Verify row discharged | Expect (from the brief text) | Observed (exit + key output line) | Date / runner |
-|---|---|---|---|---|
-| 1 | row 1, harnessgen go test | `0`, includes the skew and coverage red tests | printed 0; "ok github.com/medici-finance/assay/tools/harnessgen". A separate -v -run Codex pass shows ten TestCodex tests all PASS, among them TestCodexCheckDetectsVersionSkew, TestCodexCoverageCatchesUnaccountedSkill, TestCodexExcludedEmptyReasonIsParseError and TestCodexBindingSkewCaught | 2026-10-04 claude-opus-5-5-verifier |
-| 2 | row 2, jq required fields | `0` | printed true then 0; name "assay", version "1.0.32", skills "./skills/" | 2026-10-04 claude-opus-5-5-verifier |
-| 3 | row 3, version equality | `0` | printed 0; both manifests read 1.0.32, real values on both sides | 2026-10-04 claude-opus-5-5-verifier |
-| 3a | row 3a, planted skew mutation | non-zero naming the manifest; clean again after checkout | printed 1; "harnessgen codex --check: DRIFT — committed manifest ../../plugins/assay/.codex-plugin/plugin.json differs from the metadata source". After the checkout, row 4 printed clean and 0, and the clone status was clean | 2026-10-04 claude-opus-5-5-verifier |
-| 4 | row 4, codex --check | `0` | printed 0; "harnessgen codex --check: clean — ../../plugins/assay/.codex-plugin/plugin.json matches the metadata source". This includes the new cut-release skill (on the coverage roster at packaging.md line 38, with a degradation cell at codex.md line 49) | 2026-10-04 claude-opus-5-5-verifier |
-| 5 | row 5, coverage mutation (built binary) | exit `2`, names probe-skill | printed 2; "could-not-check: coverage rule failed … skill \"probe-skill\" is on disk but appears in neither the packaged roster nor the excluded list". Control: the same built binary on an unmutated copy of the bundle printed clean and 0, so the exit 2 comes from the planted skill | 2026-10-04 claude-opus-5-5-verifier |
-| 6 | row 6, binding mutation (built binary) | exit `2`, names worker-desk | printed 2; "could-not-check: packaging↔binding skew … packaged skill \"worker-desk\" has no degradation cell". It also names pr-shepherd and the-desk, because the row's grep removes every line containing the substring | 2026-10-04 claude-opus-5-5-verifier |
-| 7 | row 7, adopt skill greps | `0` | printed 0; both tokens present in the adopt skill | 2026-10-04 claude-opus-5-5-verifier |
-| 7a | row 7a, positive control | `1` | printed 1; the absent token is reported absent | 2026-10-04 claude-opus-5-5-verifier |
-| 8 | row 8, resident --check | `0` | printed 0; "harnessgen resident --check: clean — committed artifacts match the source" | 2026-10-04 claude-opus-5-5-verifier |
 
 Result by hand: 10 of 10 rows pass. None failed, none was left unrun, and none passes vacuously: row 1 has no -run filter, rows 5 and 6 have an unmutated control, and row 3 compares two real version strings.
 
@@ -330,18 +325,6 @@ verifyrun --check summary: `docs/streams/harness-portability/brief-06-codex-pack
 
 Witness table, copied byte-for-byte from the tool's output:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp06r1.out 2>&1; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 2 | `jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json; echo $?` | pass exit=0 | sha256:542e6e399ba3 | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 3 | `test "$(jq -r .version plugins/assay/.claude-plugin/plugin.json)" = "$(jq -r .version plugins/assay/.codex-plugin/plugin.json)"; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 3a | `jq '.version="9.9.9"' plugins/assay/.codex-plugin/plugin.json > /tmp/hp06skew.json && cp /tmp/hp06skew.json plugins/assay/.codex-plugin/plugin.json && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) > /tmp/hp06r3a.out 2>&1; echo $?; git checkout -- plugins/assay/.codex-plugin/plugin.json` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 4 | `(cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | pass exit=0 | sha256:f556ad938565 | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 5 | `mkdir -p /tmp/hp06-tree && cp -r plugins/assay /tmp/hp06-tree/ && mkdir /tmp/hp06-tree/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp06-tree/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-tree/assay > /tmp/hp06r5.out 2>&1; echo $?; rm -rf /tmp/hp06-tree` | pass exit=0 | sha256:53c234e5e847 | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 6 | `mkdir -p /tmp/hp06-bind && cp -r plugins/assay /tmp/hp06-bind/ && grep -vF 'worker-desk' plugins/assay/references/codex.md > /tmp/hp06-bind/assay/references/codex.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-bind/assay > /tmp/hp06r6.out 2>&1; echo $?; rm -rf /tmp/hp06-bind` | pass exit=0 | sha256:53c234e5e847 | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 7 | `grep -qiF 'codex' plugins/assay/skills/adopt/SKILL.md && grep -qF 'AGENTS-assay' plugins/assay/skills/adopt/SKILL.md; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 7a | `grep -qF 'AGENTS-assay-no-such-token' plugins/assay/skills/adopt/SKILL.md; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
-| 8 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | pass exit=0 | sha256:3baad508f1f3 | 2026-10-04 | assay-verifier-app[bot] @ bed1a31ba875 (on-behalf-of human:ian) (git-config) |
 
 Every row ends with `echo $?` or a cleanup command, so the witness exit is always 0. The proof of the printed code is the output hash. Decoded on the host: `0`+newline = 9a271f2a916b, `1`+newline = 4355a46b19d3, `2`+newline = 53c234e5e847. So rows 1, 3 and 7 printed 0; rows 3a and 7a printed 1; rows 5 and 6 printed 2. Each is the row's Expect value, and each hash is identical to the 2026-09-30 and 2026-10-02 witnesses.
 
@@ -364,18 +347,6 @@ All ten rows ran inside one closed admission bracket: host open-bracket, then th
 
 Every row ends in an echo of the exit code, so the Output hash is the proof of the printed code: sha256:9a271f2a916b is "0", 4355a46b19d3 is "1", 53c234e5e847 is "2", 542e6e399ba3 is "true" then "0" (decoded on the host). So rows 1, 3, 4, 7 and 8 printed 0; rows 3a and 7a printed 1; rows 5 and 6 printed 2. Each is the row's Expect. Row output files, read after the run (no acceptance credit of their own): row 1 "ok github.com/medici-finance/assay/tools/harnessgen"; row 3a "harnessgen codex --check: DRIFT — committed manifest ../../plugins/assay/.codex-plugin/plugin.json differs from the metadata source"; row 5 "skill \"probe-skill\" is on disk but appears in neither the packaged roster nor the excluded list"; row 6 names packaged skill "worker-desk" (plus pr-shepherd and the-desk, since the grep drops every line holding the substring). After row 3a the home was clean and row 4 printed 0.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp06r1.out 2>&1; echo $?` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `jq -er '.name and .version and .skills' plugins/assay/.codex-plugin/plugin.json; echo $?` | pass exit=0 sandbox=container-netns | sha256:542e6e399ba3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `test "$(jq -r .version plugins/assay/.claude-plugin/plugin.json)" = "$(jq -r .version plugins/assay/.codex-plugin/plugin.json)"; echo $?` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3a | `jq '.version="9.9.9"' plugins/assay/.codex-plugin/plugin.json > /tmp/hp06skew.json && cp /tmp/hp06skew.json plugins/assay/.codex-plugin/plugin.json && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) > /tmp/hp06r3a.out 2>&1; echo $?; git checkout -- plugins/assay/.codex-plugin/plugin.json` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | pass exit=0 sandbox=container-netns | sha256:f556ad938565 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `mkdir -p /tmp/hp06-tree && cp -r plugins/assay /tmp/hp06-tree/ && mkdir /tmp/hp06-tree/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp06-tree/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-tree/assay > /tmp/hp06r5.out 2>&1; echo $?; rm -rf /tmp/hp06-tree` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `mkdir -p /tmp/hp06-bind && cp -r plugins/assay /tmp/hp06-bind/ && grep -vF 'worker-desk' plugins/assay/references/codex.md > /tmp/hp06-bind/assay/references/codex.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hp06gen . && /tmp/hp06gen codex --check --bundle /tmp/hp06-bind/assay > /tmp/hp06r6.out 2>&1; echo $?; rm -rf /tmp/hp06-bind` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -qiF 'codex' plugins/assay/skills/adopt/SKILL.md && grep -qF 'AGENTS-assay' plugins/assay/skills/adopt/SKILL.md; echo $?` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7a | `grep -qF 'AGENTS-assay-no-such-token' plugins/assay/skills/adopt/SKILL.md; echo $?` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | pass exit=0 sandbox=container-netns | sha256:3baad508f1f3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5273 run=aff3f65bff1fdcd3fa0fcc95090c31d2aaaa0c4b5ff54061c87e042c33208c22 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/harness-portability/brief-06-codex-packaging.md model=claude-opus-5-5 tier=strong

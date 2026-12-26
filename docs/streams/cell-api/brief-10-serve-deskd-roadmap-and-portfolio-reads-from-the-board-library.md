@@ -32,6 +32,139 @@ consumers:
   - "a tree source that reads a cell's repository through the forge instead of a local directory: out-of-scope (this brief ships the directory source only; a cell with no configured directory stays could-not-check, and a forge-backed source is a separate brief once a deployment needs it)"
   - "the public service composition of cell-api/02: out-of-scope (it composes existing readers at its own planned path; the package this brief adds is written to be moved there unchanged, and that brief is not edited here)"
   - "clients of the roadmap and portfolio routes outside this repository: out-of-scope (the response keeps its envelope and adds typed rows where it returned null; a client that ignored the null keeps working)"
+files:
+    - deskd/internal/boardread/
+    - deskd/internal/serve/v1.go
+    - deskd/internal/serve/server.go
+    - deskd/internal/mcp/query.go
+    - deskd/internal/mcp/authz_test.go
+    - deskd/internal/contract/openapi.yaml
+    - deskd/internal/contract/client.go
+    - deskd/cockpit/src/client/v1.d.ts
+    - deskd/web/panes.go
+    - deskd/web/templates/roadmap.html
+    - deskd/internal/chat/binding.go
+    - deskd/cmd/deskd/main.go
+    - deskd/go.mod
+    - deskd/go.sum
+    - deskd/README.md
+    - deskd/testdata/boardread/
+    - changelog/deskd-board-reads.md
+checks:
+  - id: "1"
+    class: ci
+    env: tree
+    run: (cd deskd && GOWORK=off go build ./... && GOWORK=off go mod verify)
+    expect:
+      - {kind: stdout, op: contains, value: all modules verified}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "all modules verified". The service module builds from its own directory with the board library required and no `replace`
+  - id: "2"
+    class: ci
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadRows$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadRows " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Over two fixture trees the roadmap rows carry each stream's counts by lifecycle state and its Next-up rows, the portfolio rows carry the summed counts, the human-action count and each fixture stream's `tiering` value, last-record age is could-not-check, and with claims, last touch and delivery history unavailable the Next-up rows are marked an unfiltered superset, an affected awaiting row is marked not valid and kept, and the assessment lists the three missing facts
+  - id: "3"
+    class: ci
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardToolsRefuseForeign$" ./internal/mcp/ > "$check_output" && grep -F -- "--- PASS: TestBoardToolsRefuseForeign " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. The planned test dispatches `desk__roadmap` and then `desk__portfolio` with a cell the caller is not a loop of and requires a forbidden error from each with its handler never run; it also requires that neither name is in the `unscoped` allow-list of `TestEveryDataToolIsCellScoped`. If either tool is left at `ScopeNone`, the dispatch reaches the handler and the test fails
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadFiltersFirst$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadFiltersFirst " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. With the handler's scope check bypassed in the test, the mapping given cell A's repository set returns no row, count or stream name from cell B's tree; with the filter removed by the test hook the same assertion fails
+  - id: "5"
+    class: ci
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadUnknown$" ./internal/boardread/ ./internal/serve/ > "$check_output" && test "$(grep -c -F -- "--- PASS: TestBoardReadUnknown " "$check_output")" -eq 2)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the PASS line is printed once for each of the two packages, so a test present in only one fails the row. A cell with no configured directory, an unreadable directory and a partial view each answer could-not-check with a reason and never an empty list; a symbolic link inside a configured tree that points outside it is refused and the bytes behind it never appear in a row; a request between poll cycles does not trigger a load
+  - id: "6"
+    class: ci
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadImports$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadImports " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. The package imports the board library and the service's domain package and no other service package, launches no process and opens no network connection
+  - id: "7"
+    class: ci
+    tags: [neighbour]
+    env: tree
+    run: (cd deskd && GOWORK=off go test -count=1 ./...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every existing service test passes, including the authority test that keeps the human-answer and adopt tools absent, the route allow-list test and the generated-schema drift test
+  - id: "8"
+    class: host
+    tags: [flow, dereference]
+    env: host
+    run: '(cd deskd && GOWORK=off go build -o "${TMPDIR:-/tmp}/deskd-10" ./cmd/deskd) && (cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && DESKD_BIN="${TMPDIR:-/tmp}/deskd-10" DESKD_ROOT="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestRoadmapFlowRealTree$" ./cmd/deskd/ > "$check_output" && grep -F -- "--- PASS: TestRoadmapFlowRealTree " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'PASS line printed (a skipped test prints no PASS line and fails the row). The built service, started on loopback with this repository as the one configured root, answers the roadmap route with a row for the `cell-api` stream whose brief counts equal the counts in that stream''s own README table (flow row: flag, source, loader, mapping, route)'
+  - id: "9"
+    class: host
+    env: host
+    run: make deskd-image
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'or exit 2 with a line starting "deskd-image: could-not-check" where no container runtime is reachable. Under option 1 of the human decision the image builds from the service directory alone'
+  - id: "10"
+    class: model
+    tags: [dereference]
+    env: tree
+    run: grep -n -F -e "--roots" deskd/README.md && grep -n -F -e "roadmap" deskd/internal/contract/openapi.yaml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the reviewer then reads the matched sections: the README states the directory source, that a working tree is not the remote, and what stays could-not-check; the schema describes typed rows and no longer says "until wired"'
+  - id: "11"
+    class: host
+    env: tree
+    run: (cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-ca10" .) && "${TMPDIR:-/tmp}/sg-ca10" --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "LINT: PASS". If the run reports a problem on a brief this delivery did not touch, the row is could-not-check for that reason, never passed: record the problem lines and re-run where the tree lints clean, as the repository''s own lint check does'
+  - id: "12"
+    class: host
+    tags: [flow]
+    env: tree
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-ca10" --root . --consumers --brief cell-api/10 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts'
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadSurfacesDeny$" ./internal/serve/ ./web/ > "$check_output" && test "$(grep -c -F -- "--- PASS: TestBoardReadSurfacesDeny " "$check_output")" -eq 2)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the PASS line is printed once for each of the two packages. With trees configured for cells A and B and an authorizer wired that denies cell B's repository, `GET /v1/roadmap`, `GET /v1/portfolio`, the un-versioned roadmap route and the roadmap page each return cell A's rows and no row, count, stream name or error text from cell B's tree; a handler variant that hands the mapping every configured repository fails the same assertion
+  - id: "14"
+    class: ci
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestChatBindingNoBoardReads$" ./internal/chat/ > "$check_output" && grep -F -- "--- PASS: TestChatBindingNoBoardReads " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Neither `desk__roadmap` nor `desk__portfolio` is in the question-answering feature's allow-list, both are in its forbidden list, and a registry that advertises them cannot be bound
+  - id: "15"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: '(cd deskd && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadAdmission$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadAdmission " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. With trees configured for cells A and B, where B's tree holds a brief record declaring a reader requirement the service does not support, cell A's reads return its rows and cell B's answer could-not-check with the refusal reason and no row, count or stream name from B's tree, including a view B held from an earlier admitted cycle; an unreadable requirement record in B gives the same answer; the loader options the service builds carry a non-empty advertisement. With the advertisement removed by the test's hook, the same assertions fail
 ---
 
 # Brief 10 — Serve deskd roadmap and portfolio reads from the board library
@@ -274,23 +407,6 @@ carries rows where it carried null):
 Commands run from this repository root. The named tests are planned deliverables. Each row greps
 the exact PASS line, so a selector that matches nothing fails the row.
 
-| # | Class | Env | Command | Expect |
-|---|-------|-----|---------|--------|
-| 1 | check:ci | tree | `(cd deskd && GOWORK=off go build ./... && GOWORK=off go mod verify)` | exit 0; output contains "all modules verified". The service module builds from its own directory with the board library required and no `replace` |
-| 2 | check:ci | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadRows$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadRows " "$check_output")` | exit 0; PASS line printed. Over two fixture trees the roadmap rows carry each stream's counts by lifecycle state and its Next-up rows, the portfolio rows carry the summed counts, the human-action count and each fixture stream's `tiering` value, last-record age is could-not-check, and with claims, last touch and delivery history unavailable the Next-up rows are marked an unfiltered superset, an affected awaiting row is marked not valid and kept, and the assessment lists the three missing facts |
-| 3 | check:ci | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardToolsRefuseForeign$" ./internal/mcp/ > "$check_output" && grep -F -- "--- PASS: TestBoardToolsRefuseForeign " "$check_output")` | exit 0; PASS line printed. The planned test dispatches `desk__roadmap` and then `desk__portfolio` with a cell the caller is not a loop of and requires a forbidden error from each with its handler never run; it also requires that neither name is in the `unscoped` allow-list of `TestEveryDataToolIsCellScoped`. If either tool is left at `ScopeNone`, the dispatch reaches the handler and the test fails |
-| 4 | check:ci +mutation | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadFiltersFirst$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadFiltersFirst " "$check_output")` | exit 0; PASS line printed. With the handler's scope check bypassed in the test, the mapping given cell A's repository set returns no row, count or stream name from cell B's tree; with the filter removed by the test hook the same assertion fails |
-| 5 | check:ci | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadUnknown$" ./internal/boardread/ ./internal/serve/ > "$check_output" && test "$(grep -c -F -- "--- PASS: TestBoardReadUnknown " "$check_output")" -eq 2)` | exit 0; the PASS line is printed once for each of the two packages, so a test present in only one fails the row. A cell with no configured directory, an unreadable directory and a partial view each answer could-not-check with a reason and never an empty list; a symbolic link inside a configured tree that points outside it is refused and the bytes behind it never appear in a row; a request between poll cycles does not trigger a load |
-| 6 | check:ci | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadImports$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadImports " "$check_output")` | exit 0; PASS line printed. The package imports the board library and the service's domain package and no other service package, launches no process and opens no network connection |
-| 7 | check:ci +neighbour | tree | `(cd deskd && GOWORK=off go test -count=1 ./...)` | exit 0; every existing service test passes, including the authority test that keeps the human-answer and adopt tools absent, the route allow-list test and the generated-schema drift test |
-| 8 | check +flow +dereference | host | `(cd deskd && GOWORK=off go build -o "${TMPDIR:-/tmp}/deskd-10" ./cmd/deskd) && (cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && DESKD_BIN="${TMPDIR:-/tmp}/deskd-10" DESKD_ROOT="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestRoadmapFlowRealTree$" ./cmd/deskd/ > "$check_output" && grep -F -- "--- PASS: TestRoadmapFlowRealTree " "$check_output")` | exit 0; PASS line printed (a skipped test prints no PASS line and fails the row). The built service, started on loopback with this repository as the one configured root, answers the roadmap route with a row for the `cell-api` stream whose brief counts equal the counts in that stream's own README table (flow row: flag, source, loader, mapping, route) |
-| 9 | check | host | `make deskd-image` | exit 0, or exit 2 with a line starting "deskd-image: could-not-check" where no container runtime is reachable. Under option 1 of the human decision the image builds from the service directory alone |
-| 10 | gate:model +dereference | tree | `grep -n -F -e "--roots" deskd/README.md && grep -n -F -e "roadmap" deskd/internal/contract/openapi.yaml` | exit 0; the reviewer then reads the matched sections: the README states the directory source, that a working tree is not the remote, and what stays could-not-check; the schema describes typed rows and no longer says "until wired" |
-| 11 | check | tree | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-ca10" .) && "${TMPDIR:-/tmp}/sg-ca10" --root . --lint` | exit 0; output contains "LINT: PASS". If the run reports a problem on a brief this delivery did not touch, the row is could-not-check for that reason, never passed: record the problem lines and re-run where the tree lints clean, as the repository's own lint check does |
-| 12 | check +flow | tree | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-ca10" --root . --consumers --brief cell-api/10 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts |
-| 13 | check:ci +mutation | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadSurfacesDeny$" ./internal/serve/ ./web/ > "$check_output" && test "$(grep -c -F -- "--- PASS: TestBoardReadSurfacesDeny " "$check_output")" -eq 2)` | exit 0; the PASS line is printed once for each of the two packages. With trees configured for cells A and B and an authorizer wired that denies cell B's repository, `GET /v1/roadmap`, `GET /v1/portfolio`, the un-versioned roadmap route and the roadmap page each return cell A's rows and no row, count, stream name or error text from cell B's tree; a handler variant that hands the mapping every configured repository fails the same assertion |
-| 14 | check:ci | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestChatBindingNoBoardReads$" ./internal/chat/ > "$check_output" && grep -F -- "--- PASS: TestChatBindingNoBoardReads " "$check_output")` | exit 0; PASS line printed. Neither `desk__roadmap` nor `desk__portfolio` is in the question-answering feature's allow-list, both are in its forbidden list, and a registry that advertises them cannot be bound |
-| 15 | check:ci +mutation | tree | `(cd deskd && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardReadAdmission$" ./internal/boardread/ > "$check_output" && grep -F -- "--- PASS: TestBoardReadAdmission " "$check_output")` | exit 0; PASS line printed. With trees configured for cells A and B, where B's tree holds a brief record declaring a reader requirement the service does not support, cell A's reads return its rows and cell B's answer could-not-check with the refusal reason and no row, count or stream name from B's tree, including a view B held from an earlier admitted cycle; an unreadable requirement record in B gives the same answer; the loader options the service builds carry a non-empty advertisement. With the advertisement removed by the test's hook, the same assertions fail |
 
 | Failure mode of the work | Caught by |
 |---|---|

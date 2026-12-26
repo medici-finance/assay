@@ -20,6 +20,62 @@ domain: "complicated"
 outcome: "none"
 consumers: ["loopadmin/clients/desk/evidence.go: follow-up desk-improvement/08", "loopadmin/clients/desk/evidence_test.go: follow-up desk-improvement/08", "tools/desk/internal/loopengine/evidence.go: follow-up desk-improvement/08", "tools/desk/internal/loopengine/evidence_test.go: follow-up desk-improvement/08", "loopadmin/testdata/desk-evidence/: follow-up desk-improvement/08", "plugins/assay/references/desk-improvement.md: follow-up desk-improvement/08"]
 gates: [{"on": "graph-execution/27", "type": "build-dep", "reason": "Consume the implemented and independently checked canonical owner; a proposed schema or board label alone is insufficient."}, {"on": "brief-quality/07", "type": "build-dep", "reason": "Consume the implemented and independently checked canonical owner; a proposed schema or board label alone is insufficient."}]
+files:
+    - loopadmin/clients/desk/evidence.go
+    - loopadmin/clients/desk/evidence_test.go
+    - tools/desk/internal/loopengine/evidence.go
+    - tools/desk/internal/loopengine/evidence_test.go
+    - loopadmin/testdata/desk-evidence/
+    - plugins/assay/references/desk-improvement.md
+    - changelog/desk-improvement-08.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd loopadmin && go test -v ./clients/desk/... -run ''^TestDeskNativeEvidence$'' > "${TMPDIR:-/tmp}/di-08-TestDeskNativeEvidence.out" && grep -F -- ''--- PASS: TestDeskNativeEvidence'' "${TMPDIR:-/tmp}/di-08-TestDeskNativeEvidence.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: 'cd loopadmin && go test -v ./clients/desk/... -run ''^TestDeskEvidenceMissing$'' > "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceMissing.out" && grep -F -- ''--- PASS: TestDeskEvidenceMissing'' "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceMissing.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd loopadmin && go test -v ./clients/desk/... -run ''^TestDeskEvidenceRoles$'' > "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceRoles.out" && grep -F -- ''--- PASS: TestDeskEvidenceRoles'' "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceRoles.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/desk && go test -v ./internal/loopengine/... -run ''^TestRoleEvidenceReceipt$'' > "${TMPDIR:-/tmp}/di-role.out" && grep -F -- ''--- PASS: TestRoleEvidenceReceipt'' "${TMPDIR:-/tmp}/di-role.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleEvidenceReceipt \('}
+    text: Existing role result source→permitted receipt adapter actually runs; no successful process is counted as independent acceptance
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: an existing role result goes through the permitted receipt adapter, and no successful process is counted as independent acceptance'
+      - 'Mutation, not run by this command: the row carries the mutation tag but names no mutation'
+  - id: "5"
+    class: model
+    tags: [dereference]
+    target: check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites
+    text: |-
+      What to look at: Open the source and contract behind each output claim, upstream prerequisites included. Pass: for every claim the exact evidence, the supported scope and the unresolved limits are recorded; a file or test merely existing does not count as truth or deployment.
+      Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment
+    unmatched:
+      - Which claims must be checked is not listed by the row; the reviewer names them.
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief desk-improvement/08
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after implementation routing matches the actual diff; omitted consumers still require review
 ---
 
 # Brief 08 — Capture standing desk subjects and semantic outcomes
@@ -76,14 +132,6 @@ Canonical source/contract revisions → validated evidence/assessment projection
 
 Rows run from this repository root. Named tests must actually execute; future implementation supplies them. Independent review assesses label/permission/benefit claims beyond structural validity.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd loopadmin && go test -v ./clients/desk/... -run '^TestDeskNativeEvidence$' > "${TMPDIR:-/tmp}/di-08-TestDeskNativeEvidence.out" && grep -F -- '--- PASS: TestDeskNativeEvidence' "${TMPDIR:-/tmp}/di-08-TestDeskNativeEvidence.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 2 | check +mutation | `cd loopadmin && go test -v ./clients/desk/... -run '^TestDeskEvidenceMissing$' > "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceMissing.out" && grep -F -- '--- PASS: TestDeskEvidenceMissing' "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceMissing.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 3 | check +mutation | `cd loopadmin && go test -v ./clients/desk/... -run '^TestDeskEvidenceRoles$' > "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceRoles.out" && grep -F -- '--- PASS: TestDeskEvidenceRoles' "${TMPDIR:-/tmp}/di-08-TestDeskEvidenceRoles.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 4 | check +mutation | `cd tools/desk && go test -v ./internal/loopengine/... -run '^TestRoleEvidenceReceipt$' > "${TMPDIR:-/tmp}/di-role.out" && grep -F -- '--- PASS: TestRoleEvidenceReceipt' "${TMPDIR:-/tmp}/di-role.out"` | Existing role result source→permitted receipt adapter actually runs; no successful process is counted as independent acceptance |
-| 5 | gate:model +dereference | check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites | Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment |
-| 90 | check | `statusgen --root . --consumers --brief desk-improvement/08` | exit 0 after implementation routing matches the actual diff; omitted consumers still require review |
 
 ## Definition of done
 

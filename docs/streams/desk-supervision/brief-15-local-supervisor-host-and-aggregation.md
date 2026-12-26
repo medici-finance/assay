@@ -50,6 +50,87 @@ consumers:
   - "the deskd host that serves the aggregate over HTTP + respawns recycled house-cell desks (deskd, the console): out-of-scope (a private consumer; the public contract is cellctl's house path + the aggregate schema + the reference emitter)"
 version: 1
 id: b394892e-6e4b-48aa-94f0-1167f195cd86
+files:
+    - tools/cellctl/testdata/cellctl-shell-oracle.sh
+    - tools/cellctl/tests/house-cell.test.sh
+    - schemas/desksupervise-aggregate-v1.json
+    - tools/desk/cmd/desksupervise/aggregate.go
+    - tools/desk/cmd/desksupervise/aggregate_test.go
+    - tools/desk/cmd/desksupervise/testdata/cells/
+    - docs/desk-tools/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/cellctl && bash tests/house-cell.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^\s*PASS\b.*\bDESKD=1\b'}
+    text: 'output contains a `PASS` line for the new `DESKD=1` case (e.g. `PASS: DESKD=1 house cell requires + supervises a local deskd`) — the whole suite, incl. the existing `DESKD=0` case, stays green'
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise aggregate --json --cells-fixture cmd/desksupervise/testdata/cells | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["schema"], len(d["cells"]))'
+    expect:
+      - {kind: lines, op: contains, value: desksupervise-aggregate-v1 3}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `desksupervise-aggregate-v1 3`
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && ./desksupervise aggregate --json --cells-fixture cmd/desksupervise/testdata/cells | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["fleet"]["blind_cells"])'
+    expect:
+      - {kind: stdout, op: contains, value: example-cell-c}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `example-cell-c` (the unreadable cell is named blind, not dropped)
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && ./desksupervise aggregate --json --cells-fixture cmd/desksupervise/testdata/cells | python3 -c 'import json,sys; d=json.load(sys.stdin); c=[x for x in d["cells"] if x["cell"]=="example-cell-c"][0]; print(c["status"])'
+    expect:
+      - {kind: lines, op: contains, value: could-not-check}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `could-not-check`
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run 'Aggregate' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestAggregateJSONValidatesAgainstSchema -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAggregateJSONValidatesAgainstSchema'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestAggregateJSONValidatesAgainstSchema`'
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestFleetRollupMatchesPerCellSnapshots -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestFleetRollupMatchesPerCellSnapshots'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestFleetRollupMatchesPerCellSnapshots`'
+  - id: "8"
+    class: host
+    run: test -f schemas/desksupervise-aggregate-v1.json && python3 -c 'import json; s=json.load(open("schemas/desksupervise-aggregate-v1.json")); assert s["properties"]["fleet"]["properties"]["blind_cells"]; print("ok")'
+    expect:
+      - {kind: lines, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `ok`
+  - id: "9"
+    class: host
+    run: cd tools/cellctl && bash tests/house-cell.test.sh 2>&1 | grep -cF 'deskd up + supervising'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: output is `1` or more — a RUNTIME line from the `DESKD=1` case's `check_house` proves the deskd is up + supervising (observed output, not the `DESKD=0` `n/a — not required` line, and not a grep of a source comment)
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief desk-supervision/15
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
 ---
 
 # Brief 15 — Local supervisor host + multi-cell vitals aggregation
@@ -178,18 +259,6 @@ the operator's own credentials; it does not proceed on a timeout).
    ops-view / work-board separation.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/cellctl && bash tests/house-cell.test.sh` | exit 0; output contains a `PASS` line for the new `DESKD=1` case (e.g. `PASS: DESKD=1 house cell requires + supervises a local deskd`) — the whole suite, incl. the existing `DESKD=0` case, stays green |
-| 2 | check +flow | `cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise aggregate --json --cells-fixture cmd/desksupervise/testdata/cells \| python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["schema"], len(d["cells"]))'` | exit 0; output is `desksupervise-aggregate-v1 3` |
-| 3 | check +dereference | `cd tools/desk && ./desksupervise aggregate --json --cells-fixture cmd/desksupervise/testdata/cells \| python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["fleet"]["blind_cells"])'` | exit 0; output contains `example-cell-c` (the unreadable cell is named blind, not dropped) |
-| 4 | check +dereference | `cd tools/desk && ./desksupervise aggregate --json --cells-fixture cmd/desksupervise/testdata/cells \| python3 -c 'import json,sys; d=json.load(sys.stdin); c=[x for x in d["cells"] if x["cell"]=="example-cell-c"][0]; print(c["status"])'` | exit 0; output is `could-not-check` |
-| 5 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run 'Aggregate' -count=1` | exit 0; output contains `ok` |
-| 6 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestAggregateJSONValidatesAgainstSchema -v -count=1` | exit 0; output contains `--- PASS: TestAggregateJSONValidatesAgainstSchema` |
-| 7 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestFleetRollupMatchesPerCellSnapshots -v -count=1` | exit 0; output contains `--- PASS: TestFleetRollupMatchesPerCellSnapshots` |
-| 8 | check | `test -f schemas/desksupervise-aggregate-v1.json && python3 -c 'import json; s=json.load(open("schemas/desksupervise-aggregate-v1.json")); assert s["properties"]["fleet"]["properties"]["blind_cells"]; print("ok")'` | exit 0; output is `ok` |
-| 9 | check | `cd tools/cellctl && bash tests/house-cell.test.sh 2>&1 \| grep -cF 'deskd up + supervising'` | output is `1` or more — a RUNTIME line from the `DESKD=1` case's `check_house` proves the deskd is up + supervising (observed output, not the `DESKD=0` `n/a — not required` line, and not a grep of a source comment) |
-| 10 | check | `statusgen --root . --consumers --brief desk-supervision/15` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "an unreachable cell is silently dropped and the fleet looks all-green"
 → rows 3, 4 (blind cell named, not dropped); "the ops view leaks into / is confused with the

@@ -47,6 +47,75 @@ consumers:
   - "statusgen/55 (the converter): follow-up statusgen/55 (it calls this brief's validator on every spec it emits)"
   - "rendering the Verify table from check specs between generated markers, and running a check spec: out-of-scope (the spec defines both; implementing them is an unauthored follow-up)"
   - "statusgen --lint (the tree gate): out-of-scope (wiring `checks lint` into the tree gate is an unauthored follow-up once specs exist in the tree)"
+files:
+    - spec/check-spec-v1.md
+    - spec/README.md
+    - statusgen/checkspec.go
+    - statusgen/checkspec_test.go
+    - statusgen/checkspec-mutations.json
+    - statusgen/testdata/checkspec/
+    - statusgen/main.go
+    - changelog/statusgen-54-check-spec-v1.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: 'cd statusgen && go test . -run ''^TestCheckSpecDocExample$'' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r1.out" 2>&1 && grep -q -- ''--- PASS: TestCheckSpecDocExample'' "${TMPDIR:-/tmp}/sg54-r1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCheckSpecDocExample'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCheckSpecDocExample" — the test reads `spec/check-spec-v1.md` (planned), extracts the fenced `yaml` block under `## Worked example`, and the validator returns no problems for it; every field name in the spec''s field list is a yaml tag of the Go type and every yaml tag is in the field list; every rule id in the spec''s lint-rule list is one the validator can emit, and the reverse'
+  - id: "2"
+    class: ci
+    run: 'cd statusgen && go test . -run ''^TestCheckSpecValidCorpus$'' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r2.out" 2>&1 && grep -q -- ''--- PASS: TestCheckSpecValidCorpus'' "${TMPDIR:-/tmp}/sg54-r2.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCheckSpecValidCorpus'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCheckSpecValidCorpus" — each file under `testdata/checkspec/valid/` (one per lane) validates clean'
+  - id: "3"
+    class: ci
+    tags: [mutation, risk-bearing]
+    run: 'cd statusgen && go test . -run ''^TestCheckSpecLintRefusals$'' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r3.out" 2>&1 && grep -q -- ''--- PASS: TestCheckSpecLintRefusals'' "${TMPDIR:-/tmp}/sg54-r3.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCheckSpecLintRefusals'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCheckSpecLintRefusals" — each file under `testdata/checkspec/invalid/` is refused with exactly the rule id in its file name: scalar argv, `bash -c` without `shell: true`, `shell: true` without a shell argv, a free-text expectation, unanchored `go test -run`, credentials on lane offline, a `GH_TOKEN` env name, a PEM value in env, a prose-only offline check, an id that does not match its path, an unknown field, a wrong apiVersion, a guard with an empty reason, env setting `DELIVERY_HEAD`, an image absent from the lock, a `TODO(` value, a PEM value in argv, `lane: offline` with a `service` environment, `witness: ci` with a `host` environment, declared names on a `host` environment, a guard on a risk-bearing check, an unknown obligation word, a `compare_to` argv equal to `run.argv`, a lone `regex: ''.*''` matcher, an offline check with no `witness`, and a `lane: model` check with a `host` environment'
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg54-lint.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-clean && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-bad > "$d/bad.out" 2>&1; test $? -eq 1; } && grep -q '': credentials-lane: '' "$d/bad.out" && grep -q '': argv-array: '' "$d/bad.out" && grep -q '': lane-environment: '' "$d/bad.out" && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-nolock > "$d/nolock.out" 2>&1; test $? -eq 3; } && grep -q '': image-locked: could-not-check: '' "$d/nolock.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The verb exits 0 on the clean tree. It exits 1 on the bad tree, naming the `credentials-lane`, `argv-array` and `lane-environment` rules in `path: rule-id: message` lines. It exits 3 (could-not-check), never 0, on the tree with no lock file, and the could-not-check line names the `image-locked` rule, so the exit is not from some other unreadable input'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg54-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec checkspec-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: 1[2-4] caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out"'
+    expect:
+      - {kind: stdout, op: contains, value: '0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "0 NOT CAUGHT, 0 could-not-mutate" — the twelve Task 5 mutants are each caught (the positive control is reported on its own line, not in `Totals`)
+  - id: "6"
+    class: ci
+    run: 'grep -q ''](./check-spec-v1.md)'' spec/README.md && grep -q ''^apiVersion: assay.dev/check/v1$'' spec/check-spec-v1.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the spec index links the new spec, and the spec's worked example carries the exact apiVersion line
+  - id: "7"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/54 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the statusgen/55 entry and the two out-of-scope entries stay review judgments'
+  - id: "8"
+    class: ci
+    tags: [dereference, risk-bearing]
+    run: 'cd statusgen && go test . -run ''^TestCheckSpecRenderedRiskTag$'' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r8.out" 2>&1 && grep -q -- ''--- PASS: TestCheckSpecRenderedRiskTag'' "${TMPDIR:-/tmp}/sg54-r8.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCheckSpecRenderedRiskTag'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCheckSpecRenderedRiskTag" — the test renders the risk-bearing check from `testdata/checkspec/valid/` with `checkSpecRowCells`, builds a one-row Verify table from the four cells, and parses it with the same row parser the gate uses. With a risk map whose answers are all no, `failFirstRiskyIDs` and `unrunFindings` both select that row. The obligation words come back from the Class cell. The same steps on a check with `risk-bearing: false` and no tag word in its argv or matchers select nothing, so the test fails if the tag is rendered only in the Class cell or not at all'
 ---
 
 # Brief 54 — Define check-spec-v1 and the checks lint verb
@@ -194,16 +263,6 @@ Default if no answer: none — blocks until answered.
 6. Add the index row to `spec/README.md`. Write the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +dereference | `cd statusgen && go test . -run '^TestCheckSpecDocExample$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r1.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecDocExample' "${TMPDIR:-/tmp}/sg54-r1.out"` | exit 0; output contains "--- PASS: TestCheckSpecDocExample" — the test reads `spec/check-spec-v1.md` (planned), extracts the fenced `yaml` block under `## Worked example`, and the validator returns no problems for it; every field name in the spec's field list is a yaml tag of the Go type and every yaml tag is in the field list; every rule id in the spec's lint-rule list is one the validator can emit, and the reverse |
-| 2 | check:ci | `cd statusgen && go test . -run '^TestCheckSpecValidCorpus$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r2.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecValidCorpus' "${TMPDIR:-/tmp}/sg54-r2.out"` | exit 0; output contains "--- PASS: TestCheckSpecValidCorpus" — each file under `testdata/checkspec/valid/` (one per lane) validates clean |
-| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestCheckSpecLintRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r3.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecLintRefusals' "${TMPDIR:-/tmp}/sg54-r3.out"` | exit 0; output contains "--- PASS: TestCheckSpecLintRefusals" — each file under `testdata/checkspec/invalid/` is refused with exactly the rule id in its file name: scalar argv, `bash -c` without `shell: true`, `shell: true` without a shell argv, a free-text expectation, unanchored `go test -run`, credentials on lane offline, a `GH_TOKEN` env name, a PEM value in env, a prose-only offline check, an id that does not match its path, an unknown field, a wrong apiVersion, a guard with an empty reason, env setting `DELIVERY_HEAD`, an image absent from the lock, a `TODO(` value, a PEM value in argv, `lane: offline` with a `service` environment, `witness: ci` with a `host` environment, declared names on a `host` environment, a guard on a risk-bearing check, an unknown obligation word, a `compare_to` argv equal to `run.argv`, a lone `regex: '.*'` matcher, an offline check with no `witness`, and a `lane: model` check with a `host` environment |
-| 4 | check +flow | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-lint.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-clean && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-bad > "$d/bad.out" 2>&1; test $? -eq 1; } && grep -q ': credentials-lane: ' "$d/bad.out" && grep -q ': argv-array: ' "$d/bad.out" && grep -q ': lane-environment: ' "$d/bad.out" && { "$d/statusgen" checks lint --root statusgen/testdata/checkspec/tree-nolock > "$d/nolock.out" 2>&1; test $? -eq 3; } && grep -q ': image-locked: could-not-check: ' "$d/nolock.out"` | exit 0. The verb exits 0 on the clean tree. It exits 1 on the bad tree, naming the `credentials-lane`, `argv-array` and `lane-environment` rules in `path: rule-id: message` lines. It exits 3 (could-not-check), never 0, on the tree with no lock file, and the could-not-check line names the `image-locked` rule, so the exit is not from some other unreadable input |
-| 5 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec checkspec-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: 1[2-4] caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0; output contains "0 NOT CAUGHT, 0 could-not-mutate" — the twelve Task 5 mutants are each caught (the positive control is reported on its own line, not in `Totals`) |
-| 6 | check:ci | `grep -q '](./check-spec-v1.md)' spec/README.md && grep -q '^apiVersion: assay.dev/check/v1$' spec/check-spec-v1.md` | exit 0 — the spec index links the new spec, and the spec's worked example carries the exact apiVersion line |
-| 7 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/54 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the statusgen/55 entry and the two out-of-scope entries stay review judgments |
-| 8 | check:ci +dereference | `cd statusgen && go test . -run '^TestCheckSpecRenderedRiskTag$' -count=1 -v > "${TMPDIR:-/tmp}/sg54-r8.out" 2>&1 && grep -q -- '--- PASS: TestCheckSpecRenderedRiskTag' "${TMPDIR:-/tmp}/sg54-r8.out"` | exit 0; output contains "--- PASS: TestCheckSpecRenderedRiskTag" — the test renders the risk-bearing check from `testdata/checkspec/valid/` with `checkSpecRowCells`, builds a one-row Verify table from the four cells, and parses it with the same row parser the gate uses. With a risk map whose answers are all no, `failFirstRiskyIDs` and `unrunFindings` both select that row. The obligation words come back from the Class cell. The same steps on a check with `risk-bearing: false` and no tag word in its argv or matchers select nothing, so the test fails if the tag is rendered only in the Class cell or not at all |
 
 Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 

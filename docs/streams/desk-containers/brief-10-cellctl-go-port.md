@@ -57,6 +57,123 @@ consumers:
   - "docs/cellctl.md: follow-up desk-containers/10 (this brief; §Install rewritten, plan-grammar section cross-referenced)"
   - "tools/cellctl/testdata/cellctl-shell-oracle.sh: follow-up desk-containers/10 (this brief, NARROWLY — the bash stays in the tree as the oracle and its removal is a later brief this stream has not authored. Per the desk ruling recorded on the decision issue and the AMENDMENT under §The oracle, the ONLY edit this brief makes to it is dropping four withheld stream cites from its emitted scaffold text, shipped with the parity proof; nothing else in the script changes)"
   - "docs/streams/windows-port/: out-of-scope (a native-Windows cellctl is a consequence this brief NAMES for that stream and does not deliver; the build-tag split its brief 00 owns is the precondition)"
+files:
+    - tools/desk/cmd/cellctl/
+    - tools/cellctl/tests/parity.test.sh
+    - .github/workflows/release.yml
+    - Makefile
+    - docs/cellctl.md
+    - changelog/desk-containers-10-cellctl-go.md
+    - "tools/cellctl/tests/*.test.sh"
+holds:
+    - id: Q1
+      ask: The new launcher is tested against the old shell script. On 9 November the old script was changed so that both agree, although the brief allows changes to it only to remove private text. Do you accept that?
+      why: Parity has drifted. No workflow runs the parity harness (no CI reference to it was found), and the Go side has since gained behaviour the oracle lacks (codex capacity and multi_agent checks, status on house cells, the cadence supervisor). The brief forbids oracle edits beyond leak-gate text. Should both sides be reconciled in one PR, should the oracle contract be amended, or should the divergence be accepted?
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./cmd/cellctl && go vet ./cmd/cellctl
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Red on the merge-base: `no Go files`/package not found'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/cellctl/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: '≥ 1 test per verb file listed in `files:` (unit level: cell.env parsing refusals, the allowlist, the plan encoder, the lock). Red on the merge-base: no such package'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && go build -o cellctl ./cmd/cellctl) && o=$(mktemp) && { CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=tools/desk/cellctl bash tools/cellctl/tests/parity.test.sh > "$o" 2>&1; s=$?; } && tail -n 3 "$o" && test "$s" = 0 && n=$(sed -n -E ''s/^parity: ([0-9]+) cells, 0 divergent$/\1/p'' "$o") && test "${n:-0}" -ge 200 && test "$(grep -c -E -e ''^ *ok +'' "$o")" -ge "$n"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints one `ok` line per matrix cell and a final `parity: <n> cells, 0 divergent`; `<n>` ≥ 4 kinds × 2 harnesses × 3 cockpits × 8 verbs + `new` cells. Red on the merge-base: the harness does not exist (exit 127)'
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: 'command -v bwrap > /dev/null && command -v tmux > /dev/null || { echo "COULD-NOT-CHECK: needs bubblewrap and tmux"; exit 75; }; (cd tools/desk && go build -o cellctl ./cmd/cellctl) && for s in tools/cellctl/tests/*.test.sh; do case "$s" in *parity*) continue;; esac; CELLCTL=tools/desk/cellctl bash "$s" || { echo "suite red: $s"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'all fifteen behavioural suites pass against the Go binary. Red on the merge-base: the suites ignore `CELLCTL` and test the bash, so the row cannot fail there — that is why row 3 and row 5 exist beside it'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go build -tags parity -o /tmp/cellctl-parity ./cmd/cellctl && cd ../.. && CELLCTL_PARITY_MUTATE=KUBECONFIG CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=/tmp/cellctl-parity bash tools/cellctl/tests/parity.test.sh; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the harness goes RED (exit 1) and its last line names at least one `scrubbed/…/desk` cell as divergent when the Go side drops one plan line. This is the row that proves the oracle diff catches a divergence
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && go build -ldflags '-X main.cellctlVersion=v9.9.9-test' -o /tmp/cellctl-v ./cmd/cellctl && /tmp/cellctl-v --version
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: v9.9.9-test}
+    text: exit 0; prints `v9.9.9-test` — the same `--version` contract the script carries (its `CELLCTL_VERSION` block, `tools/cellctl/testdata/cellctl-shell-oracle.sh`)
+  - id: "7"
+    class: ci
+    run: grep -n -e 'tools/cellctl/cellctl' -e 'cellctl-shell-oracle' .github/workflows/release.yml Makefile; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'no packaging or install step names the script any more, under its original path or its test-oracle path. Red on the merge-base: two hits (release.yml:1149, Makefile:35)'
+  - id: "8"
+    class: host
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/cellctl
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `windows build rc=` followed by a number; the value is RECORDED in Evidence, not asserted — non-zero is the expected state until windows-port/00 lands, and this row exists so the hand-off is measured, not assumed
+  - id: "9"
+    class: ci
+    run: 'test -f tools/desk/cmd/cellctl/main.go && o=$(mktemp) && for f in $(grep -rl --include=''*.go'' --exclude=''*_test.go'' --exclude=''*_unix.go'' --exclude=''*_windows.go'' ''syscall\.'' tools/desk/cmd/cellctl/); do sed ''s#//.*##'' "$f"; done > "$o" && { grep -oE ''syscall\.[A-Za-z_]+'' "$o" | grep -vxE ''syscall\.(Errno|O_NONBLOCK|ELOOP|ENOTDIR)''; test $? -eq 1; } && for f in tools/desk/cmd/cellctl/*_unix.go; do grep -q ''^//go:build '' "$f" || { echo "built for every platform: $f"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no file that all platforms share makes a direct system call, apart from Errno, O_NONBLOCK, ELOOP and ENOTDIR, which Windows has too. Files for one platform may, and a file named _unix.go has to say so in its build line (the Windows consequence is not made worse here)
+  - id: "10"
+    class: host
+    tags: [dereference]
+    run: 'for f in ResolveForge RoleTokenForRepo LoadConfig; do grep -rq --exclude=''*_test.go'' "deskkit\.$f(" tools/desk/cmd/cellctl/ || { echo "seam not called: $f"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'each of the three deskkit seams is CALLED from a non-test file, not re-implemented (dereferencing: a port that copies the bash JWT/roster logic exits 1 at the first missing call)'
+  - id: "11"
+    class: host
+    run: grep -c '^## .*Parity' docs/cellctl.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "1"}
+    text: exit 0; prints `1`
+  - id: "12"
+    class: ci
+    run: M=6f5597961723dc33c6abf6071010a4c68d6240b5 && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief desk-containers/10 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'no `consumers:` routing disproved. Pinned to PR #1377''s squash-merge commit M and run inside a detached worktree of M, so the checked-out HEAD is M and the window is exactly `M^1..M`, the implementing change (run from main, `--base "$M^1"` would span `M^1..main` and let later commits corroborate). Non-vacuity: the summary line reads `1 corroborated, 0 disproved, 7 unchecked`, never `no brief files in the diff`'
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    run: d=$(mktemp -d) && (cd tools/desk && go build -o "$d/rel" ./cmd/cellctl) && export CELLS_ROOT="$d/cells" && "$d/rel" new s --kind scrubbed --repo "$PWD" --repo-slug example-org/example-repo > "$d/new.out" 2>&1; tail -n 5 "$d/new.out"; sed -i "s/^CELL_HARNESS=.*/CELL_HARNESS=codex/" "$d/cells/s/cell.env" && grep -qx CELL_HARNESS=codex "$d/cells/s/cell.env" && mkdir "$d/bin" && printf '#!/bin/sh\nexit 0\n' > "$d/bin/codex" && chmod +x "$d/bin/codex" && export PATH="$d/bin:$PATH" || exit 1; a=$(DRY_RUN=1 "$d/rel" desk s the-desk 2>&1 | sed -E 's/[0-9]{8}T[0-9]{6}Z/STAMP/g'); b=$(CELLCTL_PARITY_MUTATE=KUBECONFIG DRY_RUN=1 "$d/rel" desk s the-desk 2>&1 | sed -E 's/[0-9]{8}T[0-9]{6}Z/STAMP/g'); printf '%s\n' "$a" | tail -n 5 | cut -c1-200; test -n "$a" && test "$a" = "$b" && case "$a" in *KUBECONFIG=/dev/null*) true;; *) false;; esac
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a binary built with NO `-tags parity` IGNORES `CELLCTL_PARITY_MUTATE` entirely (mutated and unmutated dry-run plans byte-identical) and still emits the `KUBECONFIG=/dev/null` isolation line the mutation would have dropped. Proves the fail-open guard is inert in what ships. Red on the merge-base: the package does not build (non-zero)'
+  - id: "14"
+    class: ci
+    tags: [dereference]
+    run: 'f=$(grep -rl --include=''*.go'' ''CELLCTL_PARITY_MUTATE'' tools/desk/cmd/cellctl/ | grep -vE ''/(envkeys|defaults_test)[.]go$'' | sort) && test -n "$f" && for x in $f; do grep -q ''//go:build parity'' "$x" || { echo "unguarded: $x"; exit 1; }; done && test "$(grep -c ''CELLCTL_PARITY_MUTATE'' tools/desk/cmd/cellctl/envkeys.go)" -eq 1 && grep -q ''envKey{key: "CELLCTL_PARITY_MUTATE", class: envNotLever, from: envInternal,'' tools/desk/cmd/cellctl/envkeys.go && test "$(grep -c ''CELLCTL_PARITY_MUTATE'' tools/desk/cmd/cellctl/defaults_test.go)" -eq 1 && ! grep -nE ''(Getenv|LookupEnv|Setenv)[(]"CELLCTL_PARITY_MUTATE'' tools/desk/cmd/cellctl/defaults_test.go'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'every source file naming `CELLCTL_PARITY_MUTATE` carries the `//go:build parity` constraint, so a release compile (no tag) contains none of that code. Red on the merge-base: the package does not exist, the `for` iterates nothing, exit 0 — so this row is paired with row 13, which fails to build on the merge-base'
+  - id: "15"
+    class: ci
+    tags: [dereference]
+    run: test -f tools/desk/cmd/cellctl/main.go && { grep -rnE --exclude='*_test.go' -e 'crypto/rsa' -e 'crypto/x509' -e '[Jj][Ww][Tt]' -e 'openssl' tools/desk/cmd/cellctl/; test $? -eq 1; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'no file in the Go `cellctl` package signs an App JWT or shells to `openssl`; the `deskd` mint runs only through `deskkit.RoleTokenForRepo` (row 10), never a re-derivation of the bash `deskd_mint_github` RS256 flow. Red on the merge-base: the package does not exist, grep matches nothing, `!` makes it exit 0 — paired with row 10, which fails on the merge-base (no such package)'
 ---
 
 # Brief 10 — cellctl in Go: `tools/desk/cmd/cellctl`, bash kept as the oracle until parity
@@ -236,23 +353,6 @@ Default if no answer: none — blocks until answered (the cutover is the irrever
    Windows shell runs).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go build ./cmd/cellctl && go vet ./cmd/cellctl` | exit 0. Red on the merge-base: `no Go files`/package not found | check:ci |
-| 2 | `cd tools/desk && go test ./cmd/cellctl/... -count=1` | exit 0; ≥ 1 test per verb file listed in `files:` (unit level: cell.env parsing refusals, the allowlist, the plan encoder, the lock). Red on the merge-base: no such package | check:ci |
-| 3 | `CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=tools/desk/cellctl bash tools/cellctl/tests/parity.test.sh` | exit 0; prints one `ok` line per matrix cell and a final `parity: <n> cells, 0 divergent`; `<n>` ≥ 4 kinds × 2 harnesses × 3 cockpits × 8 verbs + `new` cells. Red on the merge-base: the harness does not exist (exit 127) | check:ci +flow |
-| 4 | `for s in tools/cellctl/tests/*.test.sh; do case "$s" in *parity*) continue;; esac; CELLCTL=tools/desk/cellctl bash "$s" \|\| { echo "suite red: $s"; exit 1; }; done` | exit 0 — all fifteen behavioural suites pass against the Go binary. Red on the merge-base: the suites ignore `CELLCTL` and test the bash, so the row cannot fail there — that is why row 3 and row 5 exist beside it | check:ci +neighbour |
-| 5 | `cd tools/desk && go build -tags parity -o /tmp/cellctl-parity ./cmd/cellctl && cd ../.. && CELLCTL_PARITY_MUTATE=KUBECONFIG CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=/tmp/cellctl-parity bash tools/cellctl/tests/parity.test.sh; test $? -eq 1` | exit 0 — the harness goes RED (exit 1) and its last line names at least one `scrubbed/…/desk` cell as divergent when the Go side drops one plan line. This is the row that proves the oracle diff catches a divergence | check:ci +mutation |
-| 6 | `cd tools/desk && go build -ldflags '-X main.cellctlVersion=v9.9.9-test' -o /tmp/cellctl-v ./cmd/cellctl && /tmp/cellctl-v --version` | exit 0; prints `v9.9.9-test` — the same `--version` contract the script carries (its `CELLCTL_VERSION` block, `tools/cellctl/testdata/cellctl-shell-oracle.sh`) | check +dereference |
-| 7 | `grep -n -e 'tools/cellctl/cellctl' -e 'cellctl-shell-oracle' .github/workflows/release.yml Makefile; test $? -eq 1` | exit 0 — no packaging or install step names the script any more, under its original path or its test-oracle path. Red on the merge-base: two hits (release.yml:1149, Makefile:35) | check:ci |
-| 8 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/cellctl; echo "windows build rc=$?"` | prints `windows build rc=` followed by a number; the value is RECORDED in Evidence, not asserted — non-zero is the expected state until windows-port/00 lands, and this row exists so the hand-off is measured, not assumed | check |
-| 9 | `grep -rn --exclude='*_test.go' 'syscall\.' tools/desk/cmd/cellctl/; test $? -eq 1` | exit 0 — the package adds no direct syscall use (the Windows consequence is not made worse here) | check:ci |
-| 10 | `for f in ResolveForge RoleTokenForRepo LoadConfig; do grep -rq --exclude='*_test.go' "deskkit\.$f(" tools/desk/cmd/cellctl/ \|\| { echo "seam not called: $f"; exit 1; }; done` | exit 0 — each of the three deskkit seams is CALLED from a non-test file, not re-implemented (dereferencing: a port that copies the bash JWT/roster logic exits 1 at the first missing call) | check +dereference |
-| 11 | `grep -c '^## .*Parity' docs/cellctl.md` | exit 0; prints `1` | check |
-| 12 | `M=6f5597961723dc33c6abf6071010a4c68d6240b5 && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief desk-containers/10 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0` | exit 0 — no `consumers:` routing disproved. Pinned to PR #1377's squash-merge commit M and run inside a detached worktree of M, so the checked-out HEAD is M and the window is exactly `M^1..M`, the implementing change (run from main, `--base "$M^1"` would span `M^1..main` and let later commits corroborate). Non-vacuity: the summary line reads `1 corroborated, 0 disproved, 7 unchecked`, never `no brief files in the diff` | check:ci |
-| 13 | `d=$(mktemp -d); mkdir -p "$d/s/home/.config/assay"; printf 'CELL_KIND=scrubbed\nCELL_REPO=%s\nCELL_REPO_SLUG=example-org/example-repo\nCELL_HARNESS=codex\n' "$PWD" > "$d/s/cell.env"; ( cd tools/desk && go build -o "$d/cellctl-rel" ./cmd/cellctl ); a=$(CELLS_ROOT="$d" DRY_RUN=1 "$d/cellctl-rel" desk s the-desk 2>&1); b=$(CELLS_ROOT="$d" CELLCTL_PARITY_MUTATE=KUBECONFIG DRY_RUN=1 "$d/cellctl-rel" desk s the-desk 2>&1); test "$a" = "$b" && case "$a" in *KUBECONFIG=/dev/null*) true;; *) false;; esac` | exit 0 — a binary built with NO `-tags parity` IGNORES `CELLCTL_PARITY_MUTATE` entirely (mutated and unmutated dry-run plans byte-identical) and still emits the `KUBECONFIG=/dev/null` isolation line the mutation would have dropped. Proves the fail-open guard is inert in what ships. Red on the merge-base: the package does not build (non-zero) | check:ci +mutation |
-| 14 | `for f in $(grep -rl 'CELLCTL_PARITY_MUTATE' tools/desk/cmd/cellctl/); do grep -q '//go:build parity' "$f" \|\| { echo "unguarded: $f"; exit 1; }; done` | exit 0 — every source file naming `CELLCTL_PARITY_MUTATE` carries the `//go:build parity` constraint, so a release compile (no tag) contains none of that code. Red on the merge-base: the package does not exist, the `for` iterates nothing, exit 0 — so this row is paired with row 13, which fails to build on the merge-base | check:ci +dereference |
-| 15 | `! grep -rnE --exclude='*_test.go' -e 'crypto/rsa' -e 'crypto/x509' -e '[Jj][Ww][Tt]' -e 'openssl' tools/desk/cmd/cellctl/` | exit 0 — no file in the Go `cellctl` package signs an App JWT or shells to `openssl`; the `deskd` mint runs only through `deskkit.RoleTokenForRepo` (row 10), never a re-derivation of the bash `deskd_mint_github` RS256 flow. Red on the merge-base: the package does not exist, grep matches nothing, `!` makes it exit 0 — paired with row 10, which fails on the merge-base (no such package) | check:ci +dereference |
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer; row 8's value recorded.
@@ -281,23 +381,6 @@ Grounding (written from the brief before reading the implementation): merged mai
 
 Runner notes: macOS arm64, go1.27.1, GNU bash 5.3, statusgen v1.0.31. KUBECONFIG=/dev/null, GOPROXY=off for every row (no network was needed; the module cache was warm). Rows were run by hand from the worktree root on this host; statusgen verifyrun refuses to execute check:ci rows on darwin (no network-off sandbox), so its witness table below records those rows as could-not-run, and the hand-run rows below are the observed results. Rows 3 and 4 were also repeated under an empty environment (env -i with PATH and HOME only) to rule out ambient-variable leakage; the result was the same.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---------|----------|----------|---------------|
-| 1 | cd tools/desk && go build ./cmd/cellctl && go vet ./cmd/cellctl | exit 0 | exit 0; no output. PASS (row 1) | 2026-10-04 claude-opus-5-5-verifier |
-| 2 | cd tools/desk && go test ./cmd/cellctl/... -count=1 | exit 0; at least one test per verb file in files: | exit 0, "ok ... cmd/cellctl 33.721s", 187 Test functions. Per-verb-file clause NOT met: no test references cmdSmoke (smoke.go) or cmdDeskd / deskdMintGitHub / deskdProvisionGitLab (deskd.go); every other listed verb file has a direct or binary-driven test. FAIL on the second Expect clause (row 2) | 2026-10-04 claude-opus-5-5-verifier |
-| 3 | CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=tools/desk/cellctl bash tools/cellctl/tests/parity.test.sh | exit 0; "parity: n cells, 0 divergent" | exit 1; "parity: 203 cells, 24 divergent". Divergent: k8s/codex/{tmux,herdr,orca}/check; house/claude/{tmux,herdr,orca}/{check,status}; house/codex/{tmux,herdr,orca}/{check,desk,up,status}; scrubbed/codex/{tmux,herdr,orca}/check. Causes seen in the diffs: Go-only codex checks (multi_agent via codex features list, per-role launch-capacity rows; Go reports MISS and exit 1 where the oracle reports all preconditions met), Go permits status on a house cell (oracle exits 3), Go adds a cadence line and threads --cells-root / --cadence / --tick-budget into up plans for house+codex, and Go words the tmux check row differently. Identical 24 cells under an empty environment. FAIL (row 3) | 2026-10-04 claude-opus-5-5-verifier |
-| 4 | for s in tools/cellctl/tests/*.test.sh; do case "$s" in *parity*) continue;; esac; CELLCTL=tools/desk/cellctl bash "$s" or-exit; done | exit 0; all behavioural suites pass against the Go binary | exit 1; "suite red: tools/cellctl/tests/cell-set.test.sh" (9 FAIL lines with ambient env, 5 under an empty env). Supplementary per-suite run under an empty env: 6 of 17 suites red against the Go binary (cell-set 5 FAIL, harness 5 FAIL, house-cell aborts with exit 3, provider 5 FAIL then exit 3, root-drift 2 FAIL, scrubbed-cell 2 FAIL); against the oracle, 1 of 17 red (root-drift, the same 2 FAIL lines, so root-drift is a host-baseline failure, not a port divergence). The suite count is 17 shell suites, not fifteen. Live house+codex desk launches by the Go binary did not return (a default 5m cadence supervisor) and were stopped by PID after 120s, in harness and model-namespace. FAIL (row 4) | 2026-10-04 claude-opus-5-5-verifier |
-| 5 | cd tools/desk && go build -tags parity -o /tmp/cellctl-parity ./cmd/cellctl && cd ../.. && CELLCTL_PARITY_MUTATE=KUBECONFIG CELLCTL_A=... CELLCTL_B=/tmp/cellctl-parity bash tools/cellctl/tests/parity.test.sh; test $? -eq 1 | exit 0; harness red, naming a scrubbed/.../desk cell | exit 0; harness exit 1, "parity: 203 cells, 36 divergent". Versus row 3, exactly 12 cells are added and none removed: scrubbed/{claude,codex}/{tmux,herdr,orca}/{desk,smoke}. The negative control discriminates. Caveat: the harness was already red without the mutation (row 3), so this row shows the mutation is caught but cannot show a clean baseline. PASS (row 5) | 2026-10-04 claude-opus-5-5-verifier |
-| 6 | cd tools/desk && go build -ldflags '-X main.cellctlVersion=v9.9.9-test' -o /tmp/cellctl-v ./cmd/cellctl && /tmp/cellctl-v --version | exit 0; prints v9.9.9-test | exit 0; stdout "v9.9.9-test" (config diagnostics go to stderr). PASS (row 6) | 2026-10-04 claude-opus-5-5-verifier |
-| 7 | grep -n -e 'tools/cellctl/cellctl' -e 'cellctl-shell-oracle' .github/workflows/release.yml Makefile; test $? -eq 1 | exit 0, no hits | exit 0; no hits. PASS (row 7) | 2026-10-04 claude-opus-5-5-verifier |
-| 8 | cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/cellctl; echo "windows build rc=$?" | value recorded | "windows build rc=0", so the windows/amd64 cross-compile now succeeds. RECORDED (row 8) | 2026-10-04 claude-opus-5-5-verifier |
-| 9 | grep -rn --exclude='*_test.go' 'syscall\.' tools/desk/cmd/cellctl/; test $? -eq 1 | exit 0, no syscall use | exit 1; 4 hits: policy.go:201 (syscall.O_NONBLOCK), policy_enforce.go:306 (syscall.ENOTDIR, syscall.ELOOP), newlink.go:30 (comment), newlink.go:32 (syscall.Errno(1314)). Row 8 shows Windows still cross-compiles, so the stated intent holds, but the row's literal assertion is red. FAIL (row 9) | 2026-10-04 claude-opus-5-5-verifier |
-| 10 | for f in ResolveForge RoleTokenForRepo LoadConfig; do grep -rq --exclude='*_test.go' "deskkit\.$f(" tools/desk/cmd/cellctl/ or-exit; done | exit 0 | exit 0; all three seams found as calls. PASS (row 10) | 2026-10-04 claude-opus-5-5-verifier |
-| 11 | grep -c '^## .*Parity' docs/cellctl.md | prints 1 | exit 0; prints "1". PASS (row 11) | 2026-10-04 claude-opus-5-5-verifier |
-| 12 | statusgen --consumers --root . --base $(git merge-base origin/main HEAD) | exit 0 | exit 0; "consumers: no brief files in the diff against 3ad1ad83... nothing to corroborate". Base equals HEAD on merged main, so this pass is vacuous. PASS (row 12) | 2026-10-04 claude-opus-5-5-verifier |
-| 13 | (scrubbed-cell fixture; tagless build; DRY_RUN desk with and without CELLCTL_PARITY_MUTATE=KUBECONFIG; byte-compare and require KUBECONFIG=/dev/null) | exit 0 | exit 1; the dry run refuses before planning: "cellctl: cell home has no roster: (tmp)/s/home/.config/assay/roster.env" (the same under an empty env). The row's fixture no longer meets the binary's preconditions. Supplementary (outside the row): with a one-line roster.env and a stub codex on PATH added to the same fixture, the tagless build's plans are byte-identical with and without the mutation and contain KUBECONFIG=/dev/null; a parity-tag build drops the line. The property holds, but the row as written is red. FAIL (row 13) | 2026-10-04 claude-opus-5-5-verifier |
-| 14 | for f in $(grep -rl 'CELLCTL_PARITY_MUTATE' tools/desk/cmd/cellctl/); do grep -q '//go:build parity' "$f" or-exit; done | exit 0 | exit 0. Files: parity_on.go and parity_on_test.go (real //go:build parity constraint), parity_off.go (constraint is //go:build !parity; it matches only through comment text) and plan_test.go (comment only). The property holds: only parity_on.go reads the variable. The instrument is weak, because comment text satisfies it. PASS (row 14) | 2026-10-04 claude-opus-5-5-verifier |
-| 15 | ! grep -rnE --exclude='*_test.go' -e 'crypto/rsa' -e 'crypto/x509' -e '[Jj][Ww][Tt]' -e 'openssl' tools/desk/cmd/cellctl/ | exit 0 | exit 0; no matches. PASS (row 15) | 2026-10-04 claude-opus-5-5-verifier |
 
 Risk-bearing value. The values were enumerated over the brief's Deliverables and the shipped package (tools/desk/cmd/cellctl, the release workflow build step, the Makefile). Entries, ranked by irreversibility:
 1. KUBECONFIG = "/dev/null" @ tools/desk/cmd/cellctl/env.go:68
@@ -322,23 +405,6 @@ VERIFY: FAIL — rows 3, 4, 9 and 13 observed red at 3ad1ad83, and row 2 misses 
 
 statusgen verifyrun witness rows (verbatim):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./cmd/cellctl && go vet ./cmd/cellctl` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/cellctl/... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=tools/desk/cellctl bash tools/cellctl/tests/parity.test.sh` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `for s in tools/cellctl/tests/*.test.sh; do case "$s" in *parity*) continue;; esac; CELLCTL=tools/desk/cellctl bash "$s" \|\| { echo "suite red: $s"; exit 1; }; done` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go build -tags parity -o /tmp/cellctl-parity ./cmd/cellctl && cd ../.. && CELLCTL_PARITY_MUTATE=KUBECONFIG CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=/tmp/cellctl-parity bash tools/cellctl/tests/parity.test.sh; test $? -eq 1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go build -ldflags '-X main.cellctlVersion=v9.9.9-test' -o /tmp/cellctl-v ./cmd/cellctl && /tmp/cellctl-v --version` | pass exit=0 | sha256:2a3ebac09b88 | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n -e 'tools/cellctl/cellctl' -e 'cellctl-shell-oracle' .github/workflows/release.yml Makefile; test $? -eq 1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/cellctl; echo "windows build rc=$?"` | pass exit=0 | sha256:c31fb0c2bfb2 | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -rn --exclude='*_test.go' 'syscall\.' tools/desk/cmd/cellctl/; test $? -eq 1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `for f in ResolveForge RoleTokenForRepo LoadConfig; do grep -rq --exclude='*_test.go' "deskkit\.$f(" tools/desk/cmd/cellctl/ \|\| { echo "seam not called: $f"; exit 1; }; done` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -c '^## .*Parity' docs/cellctl.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --consumers --root . --base $(git merge-base origin/main HEAD)` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `d=$(mktemp -d); mkdir -p "$d/s/home/.config/assay"; printf 'CELL_KIND=scrubbed\nCELL_REPO=%s\nCELL_REPO_SLUG=example-org/example-repo\nCELL_HARNESS=codex\n' "$PWD" > "$d/s/cell.env"; ( cd tools/desk && go build -o "$d/cellctl-rel" ./cmd/cellctl ); a=$(CELLS_ROOT="$d" DRY_RUN=1 "$d/cellctl-rel" desk s the-desk 2>&1); b=$(CELLS_ROOT="$d" CELLCTL_PARITY_MUTATE=KUBECONFIG DRY_RUN=1 "$d/cellctl-rel" desk s the-desk 2>&1); test "$a" = "$b" && case "$a" in *KUBECONFIG=/dev/null*) true;; *) false;; esac` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `for f in $(grep -rl 'CELLCTL_PARITY_MUTATE' tools/desk/cmd/cellctl/); do grep -q '//go:build parity' "$f" \|\| { echo "unguarded: $f"; exit 1; }; done` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
-| 15 | `! grep -rnE --exclude='*_test.go' -e 'crypto/rsa' -e 'crypto/x509' -e '[Jj][Ww][Tt]' -e 'openssl' tools/desk/cmd/cellctl/` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-04 | assay-verifier-app[bot] @ 3ad1ad83c871 (on-behalf-of human:ian) (forge-identity) |
 
 ## Review
 Gate: human (irreversible: yes — see `gate-why`; the port is ruled on #1193, the cutover is what

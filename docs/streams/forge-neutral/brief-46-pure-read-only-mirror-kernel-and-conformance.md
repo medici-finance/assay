@@ -40,6 +40,107 @@ consumers:
   - "changelog/forge-mirror-kernel.md: follow-up forge-neutral/46"
   - "workflow/store/, trusted mirror ingestion, coalescing and populated reader flow: follow-up forge-neutral/37"
   - "statusgen/: out-of-scope (no import, transport or eligibility change in this contribution)"
+files:
+    - forgeread/mirror/
+    - forgeread/README.md
+    - docs/contracts.md
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/forge-mirror-kernel.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorKernelAdmission$'' ./mirror/... > "$o" && grep -F -- ''--- PASS: TestMirrorKernelAdmission '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorKernelAdmission \('}
+    text: Allowed A reads its canary; missing, invalid, covered-but-different B and revoked A refuse with no rows/counts. Library refuses before zero Store reads, direct Store bypass refuses independently, and wrong returned scope refuses. Removing either production admission check fails its bypass control.
+    unmatched:
+      - 'Only inside the test, not in its output: each refusal with no rows or counts and no store reads.'
+      - 'Not run by this command: removing either admission check.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorKernelCoverage$'' ./mirror/... > "$o" && grep -E -- ''^ *--- PASS: TestMirrorKernelCoverage[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorKernelCoverage \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorKernelCoverage/transport \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorKernelCoverage/rate-limited \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorKernelCoverage/unknown \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorKernelCoverage/truncated \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorKernelCoverage/incomplete \('}
+    text: Complete-empty differs from never-read/partial/unavailable/stale. Failed/partial page observations keep prior rows and LastComplete; foreign records and temporal regression refuse. Permission loss signals required retention decision without choosing an action; each later non-complete failure keeps rows withheld until a fresh complete full inventory under the current matching admission, with LastComplete and LastInventory both strictly after the held snapshot’s LastAttempted. The recovery plan forces full inventory; incremental and not-modified results cannot clear the unavailable baseline. Removing the planner hold (`permission-hold-planner`), marking partial complete, advancing watermark or deleting unseen records fails the oracle.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the coverage states, the permission hold and the forced full recovery.'
+      - 'Not run by this command: removing the planner hold, marking partial complete, advancing the watermark, deleting unseen records.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorKernelScanPlanning$'' ./mirror/... > "$o" && grep -F -- ''--- PASS: TestMirrorKernelScanPlanning '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorKernelScanPlanning \('}
+    text: Explicit time/policy yields first/full and overlapping incremental plans, periodic repair and bounded backoff. Complete inventory absence means not-in-inventory, never closed; partial/incremental absence does nothing. Not-modified never promotes partial coverage. Remove overlap or infer closure from absence and the test fails.
+    unmatched:
+      - 'Only inside the test, not in its output: the plan kinds, and absence never read as closed.'
+      - 'Not run by this command: removing the overlap, or inferring closure from absence.'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorStoreConformance$'' ./mirror/... > "$o" && grep -E -- ''^ *--- PASS: TestMirrorStoreConformance[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorStoreConformance \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/permission-hold-transport \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/permission-hold-rate-limited \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/permission-hold-unknown \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/permission-hold-truncated \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/stale-completeness \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/equal-completeness \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/stale-inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/equal-inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/incremental \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/incremental-fresh-inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/marked-partial \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorStoreConformance/marked-partial-old-watermark \('}
+    text: 'Shared conformance exercises reference Store with caller checks bypassed: wrong admission and incomplete watermark advance refuse, authorized complete update succeeds, expected-version mismatch preserves old snapshot; direct Store updates cannot clear a permission-loss hold without a fresh complete full inventory under the current matching admission and LastComplete and LastInventory both strictly after the held snapshot’s LastAttempted. Crafted CompleteScan=true with non-complete coverage, incremental recovery and stale/replayed completeness refuse with the planner bypassed. Removing the independent Store hold (`permission-hold-store`) or making the reference Store permissive fails its bypass control. No SQL/restart acceptance is claimed.'
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the direct-store refusals and the recovery rule.'
+      - 'Not run by this command: removing the store''s own hold, or making the reference store permissive.'
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorKernelFlow$'' ./mirror/... > "$o" && grep -F -- ''--- PASS: TestMirrorKernelFlow '' "$o" && GOWORK=off go test -count=1 ./...)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorKernelFlow \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread/mirror\s'}
+    text: External package consumer applies synthetic observation then queries exact admitted scope through production API; canary and complete-empty controls pass, unknown/stale remain explicit, caller mutation cannot alter stored data. Existing root/OpenIssues suites pass.
+    unmatched:
+      - 'Only inside the test, not in its output: the canary, complete-empty, unknown and stale controls.'
+  - id: "6"
+    class: ci
+    tags: [mutation, dereference]
+    run: 'GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/mirror && (cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorKernelBoundaries$'' ./mirror/... > "$o" && grep -F -- ''--- PASS: TestMirrorKernelBoundaries '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: source checker prints 0 and the test emits its named PASS; actual source-only checker rejects os/syscall imports including raw/escaped/build-tagged plants. Implement TestMirrorKernelBoundaries in the module suite to reject HTTP/process/database dependencies, new module requirements and root imports of mirror. Missing package/check execution fails.
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/46 --delivery a07f6cc85ad145a5a5b634f2f2a046974f44cf44 --base 2a796ec43b59f4fa4bf97c5ebfedac869beffb00
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: The literal pins name the actual /46 mainline delivery and its first parent, fetched from main. Exit 0 corroborates the consumer declarations recorded at that immutable snapshot; unchecked exclusions remain reviewer obligations. This proves path routing, not newer Task/Verify semantics, independent acceptance or activation.
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 3 and 4 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Removing either production admission check fails its bypass control. Check 2: Removing the planner hold (`permission-hold-planner`), marking partial complete, advancing watermark or deleting unseen records fails the oracle. (entries permission-hold-planner, partial-complete, partial-watermark and partial-absence of forgeread/mirror/mutations.json; the first is caught by `TestMirrorPermissionHold`). Check 3: Remove overlap or infer closure from absence and the test fails. Check 4: Removing the independent Store hold (`permission-hold-store`) or making the reference Store permissive fails its bypass control. (entries permission-hold-store, store-admission and store-watermark of forgeread/mirror/mutations.json). A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 46 — Pure read-only mirror kernel and conformance
@@ -106,15 +207,6 @@ The concrete small API uses `RepositoryID`, `Scope`, `Admission`, `Observation`,
 
 Named tests below are deliverables, not claimed existing results. Exact PASS output is required; absent/skipped tests cannot pass. All fixtures are offline and synthetic.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelAdmission$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelAdmission ' "$o")` | Allowed A reads its canary; missing, invalid, covered-but-different B and revoked A refuse with no rows/counts. Library refuses before zero Store reads, direct Store bypass refuses independently, and wrong returned scope refuses. Removing either production admission check fails its bypass control. |
-| 2 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelCoverage$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelCoverage ' "$o")` | Complete-empty differs from never-read/partial/unavailable/stale. Failed/partial page observations keep prior rows and LastComplete; foreign records and temporal regression refuse. Permission loss signals required retention decision without choosing an action; each later non-complete failure keeps rows withheld until a fresh complete full inventory under the current matching admission, with LastComplete and LastInventory both strictly after the held snapshot’s LastAttempted. The recovery plan forces full inventory; incremental and not-modified results cannot clear the unavailable baseline. Removing the planner hold (`permission-hold-planner`), marking partial complete, advancing watermark or deleting unseen records fails the oracle. |
-| 3 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelScanPlanning$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelScanPlanning ' "$o")` | Explicit time/policy yields first/full and overlapping incremental plans, periodic repair and bounded backoff. Complete inventory absence means not-in-inventory, never closed; partial/incremental absence does nothing. Not-modified never promotes partial coverage. Remove overlap or infer closure from absence and the test fails. |
-| 4 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorStoreConformance$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorStoreConformance ' "$o")` | Shared conformance exercises reference Store with caller checks bypassed: wrong admission and incomplete watermark advance refuse, authorized complete update succeeds, expected-version mismatch preserves old snapshot; direct Store updates cannot clear a permission-loss hold without a fresh complete full inventory under the current matching admission and LastComplete and LastInventory both strictly after the held snapshot’s LastAttempted. Crafted CompleteScan=true with non-complete coverage, incremental recovery and stale/replayed completeness refuse with the planner bypassed. Removing the independent Store hold (`permission-hold-store`) or making the reference Store permissive fails its bypass control. No SQL/restart acceptance is claimed. |
-| 5 | check:ci +flow | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelFlow$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelFlow ' "$o" && GOWORK=off go test -count=1 ./...)` | External package consumer applies synthetic observation then queries exact admitted scope through production API; canary and complete-empty controls pass, unknown/stale remain explicit, caller mutation cannot alter stored data. Existing root/OpenIssues suites pass. |
-| 6 | check:ci +mutation +dereference | `GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/mirror && (cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelBoundaries$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelBoundaries ' "$o")` | Exit 0; source checker prints 0 and the test emits its named PASS; actual source-only checker rejects os/syscall imports including raw/escaped/build-tagged plants. Implement TestMirrorKernelBoundaries in the module suite to reject HTTP/process/database dependencies, new module requirements and root imports of mirror. Missing package/check execution fails. |
-| 7 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/46 --delivery a07f6cc85ad145a5a5b634f2f2a046974f44cf44 --base 2a796ec43b59f4fa4bf97c5ebfedac869beffb00` | The literal pins name the actual /46 mainline delivery and its first parent, fetched from main. Exit 0 corroborates the consumer declarations recorded at that immutable snapshot; unchecked exclusions remain reviewer obligations. This proves path routing, not newer Task/Verify semantics, independent acceptance or activation. |
 
 ## Evidence
 
@@ -124,23 +216,12 @@ Named tests below are deliverables, not claimed existing results. Exact PASS out
 
 Non-implementer verifier run against merged main `3a9ae0dec7fb7a9b5b889e64dab0d2412f908fea`, rows 1–6 (`check:ci`) executed in the release-pinned verify-runner image under `--network none` inside a closed admission bracket. Witness bytes as produced:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelAdmission$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelAdmission ' "$o")` | pass exit=0 sandbox=container-netns | sha256:2a3423f117c0 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelCoverage$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelCoverage ' "$o")` | pass exit=0 sandbox=container-netns | sha256:f3bc15921a31 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelScanPlanning$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelScanPlanning ' "$o")` | pass exit=0 sandbox=container-netns | sha256:89372f1cea3c | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorStoreConformance$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorStoreConformance ' "$o")` | pass exit=0 sandbox=container-netns | sha256:11c6540e25d7 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelFlow$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelFlow ' "$o" && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:0e6db43fdee9 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/mirror && (cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorKernelBoundaries$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorKernelBoundaries ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b4f25c4affd5 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:f5adc530563f3ac4ef06dbff6db23b96609d310fe9d6e583b49b785858ebf5ce
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#6909 run=d08899e82f9361e4f72027b369bcb43db334017d840156f155302d57abe24cdb source=3a9ae0dec7fb7a9b5b889e64dab0d2412f908fea brief=docs/streams/forge-neutral/brief-46-pure-read-only-mirror-kernel-and-conformance.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=d08899e82f9361e4f72027b369bcb43db334017d840156f155302d57abe24cdb source=3a9ae0dec7fb7a9b5b889e64dab0d2412f908fea tree=sha256:f5adc530563f3ac4ef06dbff6db23b96609d310fe9d6e583b49b785858ebf5ce witness=sha256:9adfecfe4f0d73e69c3b8774328a5729f13921a3aee59570a411030c4ac9387d opened=2026-11-18T15:19:42Z closed=2026-11-18T15:20:59Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7 | `statusgen --root . --consumers --brief forge-neutral/46 --delivery a07f6cc85ad145a5a5b634f2f2a046974f44cf44 --base 2a796ec43b59f4fa4bf97c5ebfedac869beffb00` | pass exit=0 | sha256:0f7eb3915c21 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6909 run=d08899e82f9361e4f72027b369bcb43db334017d840156f155302d57abe24cdb source=3a9ae0dec7fb7a9b5b889e64dab0d2412f908fea brief=docs/streams/forge-neutral/brief-46-pure-read-only-mirror-kernel-and-conformance.md model=claude-opus-5-5 tier=strong
 
 Row 7 (class `check`, not `check:ci`) ran on the host with installed statusgen v1.0.87, because it reads git history (delivery `a07f6cc85ad1`, the merge of #5368, and its first parent `2a796ec43b59`). Its primary output: 7 CORROBORATED, 0 disproved, 1 UNCHECKED (`statusgen/: out-of-scope`), with the standing PRODUCER-DELIVERY COULD-NOT-CHECK notice. The Expect cell leaves the unchecked exclusion to the reviewer. A host observation (`git diff --stat 2a796ec43b59..a07f6cc85ad1`) shows 15 changed files and no path under statusgen/.

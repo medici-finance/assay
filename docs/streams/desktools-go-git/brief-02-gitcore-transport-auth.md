@@ -29,6 +29,51 @@ why: >-
   be mechanical seam swaps. It also fixes the go-git version floor at the CVE fix line.
 version: 1
 id: f8f94893-c6ec-4e20-916a-ff31eb579350
+files:
+    - tools/desk/internal/gitcore/gitcore.go
+    - tools/desk/internal/gitcore/gitcore_test.go
+    - tools/desk/internal/gitcore/auth.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/streams/desktools-go-git/inventory.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./internal/gitcore/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./internal/gitcore/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: transport + auth + read-helper goldens pass
+  - id: "3"
+    class: host
+    run: cd tools/desk && go mod verify
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`all modules verified`'
+  - id: "4"
+    class: host
+    run: grep -cE -e 'go-git/v5 v5\.1[3-9]' -e 'go-git/v5 v5\.[2-9][0-9]' tools/desk/go.mod
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: 'count >= 1 (go-git pinned at or above the v5.13 CVE floor: v5.13-v5.19 or v5.20+)'
+  - id: "5"
+    class: host
+    run: grep -cE -e 'x-access-token' -e 'BasicAuth' tools/desk/internal/gitcore/auth.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "2"}
+    text: count >= 2 (in-process App-token BasicAuth builder present)
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/gitcore/ -run TokenNeverLeaves
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the token-containment test passes (token absent from returned URLs/strings/logs)
 ---
 
 # Brief 02 — gitcore + in-process transport/auth + go-git pin
@@ -86,25 +131,9 @@ facts:
 5. Tick the covered op families in `inventory.md`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/gitcore/` | exit 0 |
-| 2 | `cd tools/desk && go test ./internal/gitcore/` | exit 0; transport + auth + read-helper goldens pass |
-| 3 | `cd tools/desk && go mod verify` | exit 0; `all modules verified` |
-| 4 | `grep -cE -e 'go-git/v5 v5\.1[3-9]' -e 'go-git/v5 v5\.[2-9][0-9]' tools/desk/go.mod` | exit 0; count >= 1 (go-git pinned at or above the v5.13 CVE floor: v5.13-v5.19 or v5.20+) |
-| 5 | `grep -cE -e 'x-access-token' -e 'BasicAuth' tools/desk/internal/gitcore/auth.go` | exit 0; count >= 2 (in-process App-token BasicAuth builder present) |
-| 6 | `cd tools/desk && go test ./internal/gitcore/ -run TokenNeverLeaves` | exit 0; the token-containment test passes (token absent from returned URLs/strings/logs) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/gitcore/` | 0 | build and vet both clean, no diagnostics | 2026-09-11 | opus-5[1m] (Claude Opus 5, 1M context) verifier |
-| 2 | `cd tools/desk && go test ./internal/gitcore/` | 0 | `ok github.com/medici-finance/assay/tools/desk/internal/gitcore 2.125s` — 16 tests, all PASS; coverage spans the three families the brief requires: auth containment (TestTokenNeverLeaves), transport outcomes (TestFetchOutcomeMatchesServer, TestPushOutcomeMatchesLocal, TestListMatchesForEachRef, plus two push ref-update CAS/stale-old rejection cases and two fetch tag-payload round-trips), and read-helper goldens (TestGoldenResolveHead, TestGoldenDiffAfterChange, TestRefsMatchesForEachRef, TestFileAtMatchesCatFile, TestFilesMatchesLsTree, TestLogMatchesRevList, TestDiffNamesRenameMatchesGit, TestMergeBaseAndIsAncestor) | 2026-09-11 | opus-5[1m] (Claude Opus 5, 1M context) verifier |
-| 3 | `cd tools/desk && go mod verify` | 0 | `all modules verified` | 2026-09-11 | opus-5[1m] (Claude Opus 5, 1M context) verifier |
-| 4 | `grep -cE -e 'go-git/v5 v5\.1[3-9]' -e 'go-git/v5 v5\.[2-9][0-9]' tools/desk/go.mod` | 0 | count `1`. Read the actual number rather than trusting the pattern: the pin is `go-git/v5 v5.19.2`, above the v5.13 CVE floor. Resolved-version cross-check (a `>=` in go.mod does not by itself prove selection): `go list -m github.com/go-git/go-git/v5` reports `v5.19.2` and go.sum carries v5.19.2 only — the selected build is the pinned one | 2026-09-11 | opus-5[1m] (Claude Opus 5, 1M context) verifier |
-| 5 | `grep -cE -e 'x-access-token' -e 'BasicAuth' tools/desk/internal/gitcore/auth.go` | 0 | count `14` (>= 2 required). The literal username is a named constant assigned the value `x-access-token`, used as the `Username` field of the returned go-git HTTP `BasicAuth` value | 2026-09-11 | opus-5[1m] (Claude Opus 5, 1M context) verifier |
-| 6 | `cd tools/desk && go test ./internal/gitcore/ -run TokenNeverLeaves` | 0 | PASS. Read the test source rather than only its exit status: it makes six real containment assertions, not a smoke call. It asserts the fixture token is absent from four string renderings of the auth value (`.String()`, and `%v` / `%+v` / `%s` formatting), then drives two genuine transport failure paths against a nonexistent remote — Fetch and List — and asserts the token is absent from each returned error string. The fixture token is a throwaway literal deliberately not shaped like a real token prefix | 2026-09-11 | opus-5[1m] (Claude Opus 5, 1M context) verifier |
 
 All six Verify rows pass on merged main at short SHA `86c7d62c`. Deliverables confirmed present:
 `tools/desk/internal/gitcore/gitcore.go`, `tools/desk/internal/gitcore/auth.go`,
@@ -117,14 +146,6 @@ All six Verify rows pass on merged main at short SHA `86c7d62c`. Deliverables co
 
 A non-implementer re-verified the brief on current merged main, full SHA `3012e2bed680aa63ee9d378e99b199043f3d3f99`. That SHA was confirmed equal to the forge's `main` head at run time. The goal was to confirm that the 2026-09-11 PASS (taken at `86c7d62c`) still holds before the human sign-off is recorded. Toolchain: go1.27.1 darwin/arm64. Every row was run fresh (`-count=1`, no test cache). The execution witness was `statusgen verifyrun --dry-run` (statusgen v1.0.32, throwaway HOME). It reported `row 1..6: pass (exit=0)` at `3012e2bed680` and wrote nothing back to the brief.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/gitcore/` | exit 0 | exit 0. Build and vet printed no diagnostics (witness output hash sha256:e3b0c44298fc, the empty-output digest) | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./internal/gitcore/` | exit 0; transport + auth + read-helper goldens pass | exit 0: `ok github.com/medici-finance/assay/tools/desk/internal/gitcore 36.267s`. A verbose re-run gave 76 top-level PASS and 0 FAIL. All 12 brief-02 tests pass by name. Auth: TestTokenNeverLeaves. Transport: TestFetchOutcomeMatchesServer, TestPushOutcomeMatchesLocal, TestListMatchesForEachRef. Read-helper goldens: TestGoldenResolveHead, TestGoldenDiffAfterChange, TestRefsMatchesForEachRef, TestFileAtMatchesCatFile, TestFilesMatchesLsTree, TestLogMatchesRevList, TestDiffNamesRenameMatchesGit, TestMergeBaseAndIsAncestor | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go mod verify` | exit 0; `all modules verified` | exit 0: `all modules verified` | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `grep -cE -e 'go-git/v5 v5\.1[3-9]' -e 'go-git/v5 v5\.[2-9][0-9]' tools/desk/go.mod` | exit 0; count >= 1 | exit 0, count `1`. The matched line is `github.com/go-git/go-git/v5 v5.19.2`. The selected version is the same: `go list -m github.com/go-git/go-git/v5` gives `v5.19.2`, and go.sum carries v5.19.2 only | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | `grep -cE -e 'x-access-token' -e 'BasicAuth' tools/desk/internal/gitcore/auth.go` | exit 0; count >= 2 | exit 0, count `14`. The builder returns a go-git HTTP BasicAuth whose Username is the named constant equal to `x-access-token` and whose Password is the in-memory token | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | `cd tools/desk && go test ./internal/gitcore/ -run TokenNeverLeaves` | exit 0; token-containment test passes | exit 0: `--- PASS: TestTokenNeverLeaves (0.11s)`, `ok ... 0.229s`. The test source is byte-identical to the 2026-09-11 head, so the six containment assertions recorded then still apply | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 **Drift since 2026-09-11 (`86c7d62c` to `3012e2be`).**
 - The auth builder and its test are byte-identical between the two heads, and the go-git pin is still v5.19.2.
@@ -172,14 +193,6 @@ Ranking:
 
 **Execution witness** (`statusgen verifyrun`, real run, same SHA; the tool stamps the UTC date):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/gitcore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/gitcore/` | pass exit=0 | sha256:c6633e51de72 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go mod verify` | pass exit=0 | sha256:b4537ed75f53 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE -e 'go-git/v5 v5\.1[3-9]' -e 'go-git/v5 v5\.[2-9][0-9]' tools/desk/go.mod` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -cE -e 'x-access-token' -e 'BasicAuth' tools/desk/internal/gitcore/auth.go` | pass exit=0 | sha256:9a92adbc0cee | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/gitcore/ -run TokenNeverLeaves` | pass exit=0 | sha256:0f81e831b9c8 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
 
 ## Security substance checks
 

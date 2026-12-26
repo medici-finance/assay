@@ -44,6 +44,105 @@ version: 4
 id: 227c272b-dc4c-4528-9066-9e8db14d223d
 consumers:
 - 'workflow/internalreview: follow-up graph-execution/24'
+files:
+    - schemas/run-record-v1.json
+    - statusgen/runrecord.go
+    - statusgen/runrecord_test.go
+    - statusgen/replay.go
+    - statusgen/replay_test.go
+    - statusgen/experiment.go
+    - statusgen/testdata/graph-execution/replay/
+    - docs/streams/graph-execution/replay-01-report.md
+    - docs/lifecycle.md
+    - changelog/graph-execution-06-run-records-and-replay.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && go test -run 'TestRunRecord' ./... && go test -run 'TestReplay' ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && go run . experiment --all --records-dir /tmp/ge06-records > /dev/null && go run . runrecord validate --dir /tmp/ge06-records; echo rc=$?; ls /tmp/ge06-records
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` and 8 `.json` files listed — every emitted record validates against the committed schema, not against the writer''s own idea of it'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && go test -run 'TestReplayHoldoutDriftIsRed' -v ./...
+    expect:
+      - {kind: stdout, op: contains, value: holdout drift}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `holdout drift` — a revision that touches an untouched case reddens
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && go test -run 'TestReplayMethodFailIsRed' -v ./...
+    expect:
+      - {kind: stdout, op: contains, value: 'permitted_method: fail'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `permitted_method: fail` alongside `outcome: pass` — the two scores are independent and the method score alone reddens the row'
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: cd statusgen && go run . replay --regress --pattern $(basename -s -v2.yaml ../spec/workflow-patterns/*-v2.yaml) --from v1 --to v2 --markdown > /tmp/ge06-table.md; awk '/<!-- replay:table:begin -->/,/<!-- replay:table:end -->/' ../docs/streams/graph-execution/replay-01-report.md > /tmp/ge06-committed.md; diff /tmp/ge06-table.md /tmp/ge06-committed.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` — the committed regression table is byte-identical to a fresh run; a report claiming a pass the binary does not reproduce fails here (exactly one `*-v2.yaml` exists, per the Ground rules, so the glob resolves to one name)'
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: 'grep -c ''"reasoning"'' schemas/run-record-v1.json; grep -c ''additionalProperties": false'' schemas/run-record-v1.json'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: first count 0 (no free-text reasoning field), second ≥ 1 — the schema forbids the field class spec §2.5 rules out, rather than merely omitting it
+  - id: "7"
+    class: host
+    tags: [neighbour]
+    run: ls spec/workflow-patterns/*-v2.yaml && cd workflow && GOWORK=off go run ./cmd/assay-workflow patterns --lint --root ..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the v2 pattern file passes the 02 lint (`pattern-effect-exceeds-role`) independently of what the replay reports
+  - id: "8"
+    class: host
+    tags: [neighbour]
+    run: cd statusgen && go test -run 'TestExperiment' ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the 05 harness still passes with record emission added
+  - id: "9"
+    class: host
+    tags: [flow]
+    run: cd statusgen && go run . experiment --root testdata/graph-execution/replay --records-dir /tmp/ge06-one > /dev/null; go run . replay --record /tmp/ge06-one/*.json --root testdata/graph-execution/replay
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` — a record written by one run replays cleanly through the other subcommand: emit → validate → replay is one path, not three'
+  - id: "10"
+    class: host
+    tags: [dereference]
+    run: grep -n -i 'promot' docs/lifecycle.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 line and it states the revision lands as a reviewed pull request; a lifecycle doc that describes an automatic promotion fails the reviewer's reading
+  - id: "11"
+    class: ci
+    tags: [flow]
+    run: cd statusgen && go test -count=1 -v -run TestRunRecordInstanceReferencesRoundTrip ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named test PASS; instance, subject and optional assessment references survive emit/validate/replay
+  - id: "12"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestRunRecordInternalAttemptAccounting$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunRecordInternalAttemptAccounting " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; dropped failed attempt changes cost verdict; unbound role is rejected; a role binding supplied inside the record under validation is refused; mutation: omit failed internal attempts from the run record cost total — the named test must fail; second mutation: accept a role binding carried inside the record under validation — the named test must fail'
+  - id: F2
+    class: model
+    target: 'Does check 12 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 12: mutation: omit failed internal attempts from the run record cost total — the named test must fail; second mutation: accept a role binding carried inside the record under validation — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 06 — Run records and the replay/learning loop
@@ -96,20 +195,6 @@ Implement the named failure/flow case below in the declared test surface. This a
 6. **Report + docs.** `docs/streams/graph-execution/replay-01-report.md` (planned): the regression table as the binary prints it (between `<!-- replay:table:begin -->`/`<!-- replay:table:end -->` markers), which case motivated the revision, what changed, the two scores per case, and the honest limit that one revision over eight offline cases is a demonstration of the loop, not evidence that it improves real work. One paragraph in `docs/lifecycle.md`. `changelog/graph-execution-06-run-records-and-replay.md` (planned).
 
 ## Verify
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go test -run 'TestRunRecord' ./... && go test -run 'TestReplay' ./...` | exit 0 |
-| 2 | check:ci +dereference | `cd statusgen && go run . experiment --all --records-dir /tmp/ge06-records > /dev/null && go run . runrecord validate --dir /tmp/ge06-records; echo rc=$?; ls /tmp/ge06-records` | `rc=0` and 8 `.json` files listed — every emitted record validates against the committed schema, not against the writer's own idea of it |
-| 3 | check:ci +mutation | `cd statusgen && go test -run 'TestReplayHoldoutDriftIsRed' -v ./...` | exit 0; output contains `holdout drift` — a revision that touches an untouched case reddens |
-| 4 | check:ci +mutation | `cd statusgen && go test -run 'TestReplayMethodFailIsRed' -v ./...` | exit 0; output contains `permitted_method: fail` alongside `outcome: pass` — the two scores are independent and the method score alone reddens the row |
-| 5 | check +dereference | `cd statusgen && go run . replay --regress --pattern $(basename -s -v2.yaml ../spec/workflow-patterns/*-v2.yaml) --from v1 --to v2 --markdown > /tmp/ge06-table.md; awk '/<!-- replay:table:begin -->/,/<!-- replay:table:end -->/' ../docs/streams/graph-execution/replay-01-report.md > /tmp/ge06-committed.md; diff /tmp/ge06-table.md /tmp/ge06-committed.md; echo rc=$?` | `rc=0` — the committed regression table is byte-identical to a fresh run; a report claiming a pass the binary does not reproduce fails here (exactly one `*-v2.yaml` exists, per the Ground rules, so the glob resolves to one name) |
-| 6 | check +dereference | `grep -c '"reasoning"' schemas/run-record-v1.json; grep -c 'additionalProperties": false' schemas/run-record-v1.json` | first count 0 (no free-text reasoning field), second ≥ 1 — the schema forbids the field class spec §2.5 rules out, rather than merely omitting it |
-| 7 | check +neighbour | `cd statusgen && go run . patterns --lint` | exit 0 — the v2 pattern file passes the 02 lint (`pattern-effect-exceeds-role`) independently of what the replay reports |
-| 8 | check +neighbour | `cd statusgen && go test -run 'TestExperiment' ./...` | exit 0 — the 05 harness still passes with record emission added |
-| 9 | check +flow | `cd statusgen && go run . experiment --root testdata/graph-execution/replay --records-dir /tmp/ge06-one > /dev/null; go run . replay --record /tmp/ge06-one/*.json --root testdata/graph-execution/replay; echo rc=$?` | `rc=0` — a record written by one run replays cleanly through the other subcommand: emit → validate → replay is one path, not three |
-| 10 | check +dereference | `grep -n -i 'promot' docs/lifecycle.md` | ≥ 1 line and it states the revision lands as a reviewed pull request; a lifecycle doc that describes an automatic promotion fails the reviewer's reading |
-| 11 | check:ci +flow | `cd statusgen && go test -count=1 -v -run TestRunRecordInstanceReferencesRoundTrip ./...` | exit 0; named test PASS; instance, subject and optional assessment references survive emit/validate/replay |
-| 12 | check:ci +flow +mutation | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunRecordInternalAttemptAccounting$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunRecordInternalAttemptAccounting " "$routing_out")` | exit 0; named PASS; dropped failed attempt changes cost verdict; unbound role is rejected; a role binding supplied inside the record under validation is refused; mutation: omit failed internal attempts from the run record cost total — the named test must fail; second mutation: accept a role binding carried inside the record under validation — the named test must fail |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

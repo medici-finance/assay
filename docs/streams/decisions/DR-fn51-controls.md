@@ -27,3 +27,9 @@ and parent `2f2fa9f4bfc475463212e2d8ca2e754432b508c6`.
 The [scope decision](https://github.com/medici-finance/assay/issues/9188#issuecomment-7847345690)
 leaves the [original design](DR-fn51-adoption.md) in place for the existing
 reader. This record grants no adoption ruling, verification credit or release.
+
+## Change of 2026-12-26
+
+[A later decision](https://github.com/medici-finance/assay/issues/9188#issuecomment-8081562284) changes one point. The sign-off card of forge-neutral/51 asks
+about the four adoption rulings and the two complete runs, in place of a check by every reader,
+and the brief is finished only with the answer there. The conditions themselves stay.

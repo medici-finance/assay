@@ -36,6 +36,61 @@ consumers:
   - "statusgen/: out-of-scope (different stream/brief discovery semantics; reuse perfrec and investigate through statusgen/26, not an import of deskkit activation)"
   - "tools/desk/README.md: fixed-here (bounded discovery and measured costs)"
   - "docs/contracts.md: fixed-here (semantic owner)"
+files:
+    - tools/desk/internal/deskkit/activation.go
+    - tools/desk/internal/deskkit/activation_test.go
+    - tools/desk/internal/deskkit/activationindex.go
+    - tools/desk/internal/deskkit/activationindex_test.go
+    - tools/desk/internal/deskkit/rosterfixture_test.go
+    - tools/desk/internal/deskkit/activationstartup_test.go
+    - tools/desk/internal/deskkit/testdata/activation_mutations.py
+    - tools/desk/internal/arch/arch_test.go
+    - tools/desk/internal/arch/markers.txt
+    - tools/desk/cmd/deskboard/main.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/cmd/desktoken/main.go
+    - tools/desk/README.md
+    - docs/contracts.md
+    - changelog/activation-discovery.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestActivationSnapshotMatchesFreshDiscovery$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestActivationSnapshotMatchesFreshDiscovery '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; warm unchanged fixture avoids a second full enumeration; nested untracked/ignored additions, removals, dirty edits and duplicates match the reference; HEAD-only validation fails
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestActivationSnapshotIsNotAuthority$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestActivationSnapshotIsNotAuthority '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; changing config/provider requirements or root identity recomputes activation and inactive refuses through the direct lower API; cached boolean acceptance fails
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestActivationSnapshotCorruptionAndBounds$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestActivationSnapshotCorruptionAndBounds '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; corrupt or oversized indexes, concurrent writers and nested checkout changes preserve documented fallback and bounded storage; accepting a corrupt index fails
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCompiledStartupDiscoveryWorkload$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestCompiledStartupDiscoveryWorkload '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; compiled board/dispatch/token fixture runs retain behavior and report external cold/warm time plus scan counts; planted pre-timer full scan is visible
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief desktools-v2/60 --delivery 74f50d985cc1224c252a348c65d3639fe2a08aa2 --base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb > "$o" && cat "$o" && grep -Fx -- ''summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and exactly 9 corroborated, 0 disproved, 2 unchecked. The two out-of-scope judgments remain reviewer-owned. Unavailable is not a pass.
+  - id: F2
+    class: model
+    target: 'Do checks 3 and 4 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: accepting a corrupt index fails. Check 4: planted pre-timer full scan is visible. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 60 — Bound component activation discovery and reuse validated manifest snapshots
@@ -120,13 +175,6 @@ Named tests are planned deliverables. Each command requires its exact PASS line;
 selector is failure. Negative controls must exercise the production owner with the stated
 break planted, not a duplicate checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | exit 0; named PASS; warm unchanged fixture avoids a second full enumeration; nested untracked/ignored additions, removals, dirty edits and duplicates match the reference; HEAD-only validation fails |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | exit 0; named PASS; changing config/provider requirements or root identity recomputes activation and inactive refuses through the direct lower API; cached boolean acceptance fails |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | exit 0; named PASS; corrupt or oversized indexes, concurrent writers and nested checkout changes preserve documented fallback and bounded storage; accepting a corrupt index fails |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | exit 0; named PASS; compiled board/dispatch/token fixture runs retain behavior and report external cold/warm time plus scan counts; planted pre-timer full scan is visible |
-| 5 | check +dereference | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/60 --delivery 74f50d985cc1224c252a348c65d3639fe2a08aa2 --base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb > "$o" && cat "$o" && grep -Fx -- 'summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 9 corroborated, 0 disproved, 2 unchecked. The two out-of-scope judgments remain reviewer-owned. Unavailable is not a pass. |
 
 ## Pre-mortem and detection
 
@@ -176,24 +224,10 @@ The two earlier verifier runs on this brief are kept below as history; later run
 
 Verification-Table: delivery=74f50d985cc1224c252a348c65d3639fe2a08aa2 base=08d807836774857e8b735e1e4ef0563f6d553d01 original=08d807836774857e8b735e1e4ef0563f6d553d01
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:ddedb228a8f2 | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec+dirty (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3845 run=74b38ec930152fc8e963d53ee4fc341554f35573863d93fe4b889d77e7e49d4c source=3cea6aa621ec0364fb7a6cbd1196141829ba6c4c brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Independent verifier pass, 2026-10-21, at merged source 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (darwin/arm64, go1.27.2, statusgen v1.0.54). Admission (deskdispatch --check-verifier) returned exit 0 before any row ran. The delivery is merge 74f50d985cc1224c252a348c65d3639fe2a08aa2 (medici-finance/assay#3811) on the first-parent chain. Its base is the unique merge-base 08d807836774857e8b735e1e4ef0563f6d553d01, and the parsed Verify table there is byte-identical to the one at the source and at main's first parent. deskpathguard rederive reported 5 rows from base and 0 added by the author.
 
-| # | Result at the mandatory witness | Supplemental diagnostic (no acceptance credit) | Date | Runner |
-|---|---|---|---|---|
-| 1 | could-not-run: the check:ci row needs the unshare network-off sandbox, which is Linux-only, and this host is darwin | host run of the exact command: exit 0, named PASS line for TestActivationSnapshotMatchesFreshDiscovery (0.04s); mutants "membership shortcut" (HEAD-only equivalent) and "content bytes not hashed" both killed | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | could-not-run: the check:ci row needs the unshare network-off sandbox, which is Linux-only, and this host is darwin | host run of the exact command: exit 0, named PASS line for TestActivationSnapshotIsNotAuthority (0.01s); mutant "cached acceptance" (ComputeActivation with nil ext and trust forced true) killed | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | could-not-run: the check:ci row needs the unshare network-off sandbox, which is Linux-only, and this host is darwin | host run of the exact command: exit 0, named PASS line for TestActivationSnapshotCorruptionAndBounds (0.04s); mutant "corrupt index accepted" (checksum compare forced true) killed | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | could-not-run: the check:ci row needs the unshare network-off sandbox, which is Linux-only, and this host is darwin | host run of the exact command: exit 0, named PASS line for TestCompiledStartupDiscoveryWorkload (12.36s); mutant "pre-parser startup scan" (planted in deskboard main) killed | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | pass exit=0, but the captured output read 0 corroborated, 0 disproved, 11 unchecked: the Evidence-only working-tree edit made the brief selectable and supplied no implementation diff. Before that edit the same command exited 2 with COULD-NOT-CHECK (delivery not derivable) | with the explicit delivery 74f50d985cc1 and its first parent 8121208a6a4f: exit 0, 9 corroborated, 0 disproved, 2 unchecked (tools/desk/cmd/ and statusgen/ out-of-scope, both review judgments) | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 The mutation diagnostic is the brief's own production-owner mutation script (testdata activation_mutations.py). I ran it on an extracted copy of the source outside the admitted home: exit 0. All 10 discriminators passed their baseline on unmodified source, and all 12 planted mutants were killed. Log sha256: b7648b935d2429231430cfb4c72c52736805569a1559396745e0a46415c1b6c2. These diagnostics ran on the host, not inside the required network-off sandbox. They discharge no original row.
 
@@ -214,13 +248,6 @@ Verification-Attestation: medici-finance/assay#3925 run=a706b3ea71ce9147314396e7
 
 Subject: merged main 116a2f1494fca6c97209f10883861467f729216d (delivery merge 74f50d985cc1224c252a348c65d3639fe2a08aa2, PR #3811). Environment: rows 1-4 (check:ci) ran byte-for-byte in a local Linux container started with `docker run --network none` (only loopback and an inert tunl0 present; DNS lookup failed, so the network was down), image assay-verify:go1.27-py (image id sha256:9951b77a257f, linux/arm64, go1.27.2, git 2.47.3; local image with NO pinned repo digest, so this is not the qualified runner). The worktree and Go module cache were mounted read-only, with GOCACHE in container tmp, GOPROXY=off and GOTOOLCHAIN=local. Row 5 ran on the host: darwin/arm64, statusgen v1.0.54, KUBECONFIG=/dev/null. Original table re-derived with deskpathguard rederive: 5 rows, 0 author-added, all from-base.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | exit 0; named PASS | exit 0 in the network-none container (assay-verify:go1.27-py, no pinned digest); --- PASS: TestActivationSnapshotMatchesFreshDiscovery (0.01s) | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | exit 0; named PASS | exit 0 in the network-none container (assay-verify:go1.27-py, no pinned digest); --- PASS: TestActivationSnapshotIsNotAuthority (0.00s) | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | exit 0; named PASS | exit 0 in the network-none container (assay-verify:go1.27-py, no pinned digest); --- PASS: TestActivationSnapshotCorruptionAndBounds (0.05s) | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | exit 0; named PASS | exit 0 in the network-none container (assay-verify:go1.27-py, no pinned digest); --- PASS: TestCompiledStartupDiscoveryWorkload (18.25s) | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | exit 0; implementation diff corroborates declared routing | exit 2; could-not-check: "statusgen: --consumers: COULD-NOT-CHECK: assay:assay:desktools-v2:60 is not in the diff against 116a2f149..., and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery. No routing claim was corroborated and none was disproved." | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Supplemental diagnostic, no row credit: rows 1-4 were also run on the plain host (darwin, network not isolated). All four exited 0 with named PASS (0.05s, 0.02s, 0.09s, 26.81s). A host run does not qualify a check:ci row.
 
@@ -244,18 +271,9 @@ Rows 1-4 are check:ci rows. This host has no unshare network sandbox, so they we
 
 The home is a linked worktree, and git inside the container reported "fatal: not a git repository" for it. The tree digest came out empty (the sha256 of no input), so admission refused. This is the documented limit for linked worktrees in container mode. The refusal was not retried in another form, and no close step ran, because no witness existed to close. Rows 1-4 therefore have no admitted witness in this run.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | exit 0; named PASS | could-not-run: the container admission step refused before any row executed (the mounted linked worktree digested empty), so no network-off witness exists | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | exit 0; named PASS | could-not-run: the container admission step refused before any row executed (the mounted linked worktree digested empty), so no network-off witness exists | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | exit 0; named PASS | could-not-run: the container admission step refused before any row executed (the mounted linked worktree digested empty), so no network-off witness exists | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | exit 0; named PASS | could-not-run: the container admission step refused before any row executed (the mounted linked worktree digested empty), so no network-off witness exists | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Row 5 is a host row (check, not check:ci). Its witness is below, written by statusgen verifyrun --rows 5 on the unedited home.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | fail exit=2 | sha256:a22a2dbd0e7f | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4377 run=91a2a72c0bf68f61bb7eb987dcf4772fd15f86fbf4057c4d9d767ee92d668e5b source=61eb62a4a61bce0f2e0c69b98f1906de80400316 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Row 5 output (its sha256 prefix a22a2dbd0e7f matches the witness): "statusgen: --consumers: COULD-NOT-CHECK: assay:assay:desktools-v2:60 is not in the diff against 61eb62a4a61bce0f2e0c69b98f1906de80400316, and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery. No routing claim was corroborated and none was disproved." The exit 2 is the instrument reporting that it could not check, not a disproved routing claim. Row 5 as written stays could-not-check until its command names the delivery, which is the check-definition class already tracked in #1927.
@@ -293,12 +311,6 @@ Two preflight probes ran in the same image, network-off, before the bracket open
 
 The container step admitted the home (its tree digest equalled the one the host recorded at the open step), and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness file then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a5221e982c6c | 2026-10-28 | assay-verifier-app[bot] @ ee2b42102c5f (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e59ff0676a47 | 2026-10-28 | assay-verifier-app[bot] @ ee2b42102c5f (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:70cbe697e507 | 2026-10-28 | assay-verifier-app[bot] @ ee2b42102c5f (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:265cf588a5ac | 2026-10-28 | assay-verifier-app[bot] @ ee2b42102c5f (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:563d31b7929c73754403bfdfba20b60c82324f2842fcf655a828a13b04cabdfc
 Container-Image: sha256:a00e65af51fd8d6d7ddcfd71627486f08d70c7a9bd6bd136f944d1ff526957a0
 Verification-Attestation: medici-finance/assay#4734 run=5e391522616528c76fd9cac1bbd4569462eb8881e03ebff3b9f87476f76424f6 source=ee2b42102c5f57e7737379bc88dc5902f0624f83 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
@@ -306,9 +318,6 @@ Admission-Bracket: run=5e391522616528c76fd9cac1bbd4569462eb8881e03ebff3b9f87476f
 
 Row 5 is a host row (check, not check:ci). It ran on the unedited home with statusgen verifyrun --rows 5. The witness below is that run's own table and attestation line, unchanged. It was taken with --dry-run because the landing step appends this fragment to the brief, so the run itself writes nothing into the home. The command's output read "consumers corroboration — base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb..74f50d985cc1224c252a348c65d3639fe2a08aa2 (immutable delivered snapshot)" and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". The restored Verification-Table marker above lets the command as written find the delivery. The two unchecked entries are the out-of-scope claims for tools/desk/cmd/ and statusgen/. Review: the delivery diff 8121208a6a4f..74f50d985cc1 changes no path under either directory, so both claims hold as stated.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:ff7f01899d45 | 2026-10-28 | assay-verifier-app[bot] @ ee2b42102c5f (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4734 run=5e391522616528c76fd9cac1bbd4569462eb8881e03ebff3b9f87476f76424f6 source=ee2b42102c5f57e7737379bc88dc5902f0624f83 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -345,12 +354,6 @@ One preflight probe ran in the same image, network-off, before the bracket opene
 
 The container step admitted the home (its tree digest equalled the one the host recorded at the open step), and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness file then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a5221e982c6c | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:eb7a2a0d8f66 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:6828f81f90ae | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:86f524209e42 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a661369244ed8355ed5de43fd37a5f06b998c2d984bad8d9609bf6f80f234465
 Container-Image: sha256:29494cbeca300a29295a2eeed7398500675cb63c7911d660a08c899e8584d175
 Verification-Attestation: medici-finance/assay#4962 run=1d43904cf8a848cae7810f5584585d04d6b417eece07d1902c85bfa32e7d95fe source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
@@ -358,9 +361,6 @@ Admission-Bracket: run=1d43904cf8a848cae7810f5584585d04d6b417eece07d1902c85bfa32
 
 Row 5 is a host row (check, not check:ci). It ran on the home after the bracket closed and before any other Evidence edit, with statusgen verifyrun --rows 5, which wrote the table and attestation line below. The command's output read "consumers corroboration — base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb..74f50d985cc1224c252a348c65d3639fe2a08aa2 (immutable delivered snapshot)" and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". A separate capture of the same command on the unedited home just before exited 0 and hashed to the same sha256:a1f148981d7f prefix. The two unchecked entries are the out-of-scope claims for tools/desk/cmd/ and statusgen/. Review: the delivery diff 8121208a6a4f..74f50d985cc1 changes no path under either directory, so both claims hold as stated.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:a1f148981d7f | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4962 run=1d43904cf8a848cae7810f5584585d04d6b417eece07d1902c85bfa32e7d95fe source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -399,12 +399,6 @@ One preflight probe ran in the same image, network-off, before the bracket opene
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:27647695b5fc | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e59ff0676a47 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:ebb8cac93848 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:eb1377cc2003 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:93796457ee1c2fb9b349ec6bbef3bfdc96fa55c7877b4c2ac9082ed859095fb0
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5185 run=5aa2466e0ffb08e576b5b6748c5ec2a4213aced649dc97b3d45b48843530fabb source=1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
@@ -412,9 +406,6 @@ Admission-Bracket: run=5aa2466e0ffb08e576b5b6748c5ec2a4213aced649dc97b3d45b48843
 
 Row 5 is a host row (check, not check:ci). It ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 5 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). Its output read "consumers corroboration — base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb..74f50d985cc1224c252a348c65d3639fe2a08aa2 (immutable delivered snapshot)" and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". A separate hand capture of the same command on the home just before exited 0 and hashed to the same sha256:a70574ea4c8a prefix. The two unchecked entries are the out-of-scope claims for tools/desk/cmd/ and statusgen/. Review: the delivery diff 8121208a6a4f..74f50d985cc1 touches 13 paths and none is under either directory, so both claims hold as stated.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:a70574ea4c8a | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5185 run=5aa2466e0ffb08e576b5b6748c5ec2a4213aced649dc97b3d45b48843530fabb source=1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -460,13 +451,6 @@ All are reversible, and the item is marked irreversible: no. Ranked by what brea
 RISK-VALUE: DERIVED — manifestLimit = 1 << 20 @ tools/desk/internal/deskkit/activationindex.go:18 — the brief's declared fallback fixes "one slot and 1 MiB source/payload limits", and 1 << 20 bytes is exactly 1 MiB; every over-limit path falls back to fresh reference discovery, so the value bounds memory and cannot change an activation result.
 RISK-VALUE: DERIVED — manifestRevision = "activation-discovery/1" @ tools/desk/internal/deskkit/activationindex.go:17 — the derivation-revision tag the snapshot contract requires; it is hashed into every source digest and compared on decode, so a mismatch falls back to fresh discovery, and the slot is process-local.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:e86a30b1c98c | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5801 run=53005313c678eec3fb94c978976e0ada14428e9c672d103c8b6ca650d95c208d source=2e1ddcbd72c2dbe2674821bd7eac6c16c6189e0f brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: BLOCKED** — at merged source 2e1ddcbd72c2, row 5 passed on the host; rows 1-4 (check:ci) were not run because the pinned verify-runner v1.0.75 image's module cache lacks modules this source's tools/desk/go.mod now requires (medici-finance/assay#4683). No obligation failed. The gate is model, and all risk answers are no.
@@ -483,12 +467,6 @@ Rows 1-4 are check:ci rows. This host has no unshare network sandbox, so they ra
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:5db2c8e3b956 | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4c7e121da6a7 | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a62143b2c17b | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:be234febbd80 | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7f8c648af2bdaaec92804cfa0f7a6812cc044fea8bd251465c1fb8857e4d5c86
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -497,9 +475,6 @@ Admission-Bracket: run=cc9fc03d2c10b1792d0e34f59c2b732200737b4875d77ebfa871db720
 
 Row 5 is a host row (check, not check:ci). It ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 5 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). Its output read "consumers corroboration — base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb..74f50d985cc1224c252a348c65d3639fe2a08aa2 (immutable delivered snapshot)" and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". A separate hand capture of the same command on the home exited 0 and hashed to the same sha256:e86a30b1c98c prefix. The two unchecked entries are the out-of-scope claims for tools/desk/cmd/ and statusgen/. Review: the delivery diff 8121208a6a4f..74f50d985cc1 touches 13 paths and none is under either directory, so both claims hold as stated.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:e86a30b1c98c | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5937 run=cc9fc03d2c10b1792d0e34f59c2b732200737b4875d77ebfa871db7206517522 source=a3741ab4571829f9ff70f32ce800fabe0351f5b5 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -534,12 +509,6 @@ Rows 1-4 are check:ci rows. This host has no unshare network sandbox, so they ra
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:5db2c8e3b956 | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4c7e121da6a7 | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a62143b2c17b | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:8fd944c5ba6d | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:25e3722044ba1d021c97840158a052db5772d8480f65ff4c6c31f8efc00bd5b7
 Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -548,9 +517,6 @@ Admission-Bracket: run=b6af828f873fbba329e81d3ead6479b561d88d3049823ccce61acbdb0
 
 Row 5 is a host row (check, not check:ci). It ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 5 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). Its output read "consumers corroboration — base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb..74f50d985cc1224c252a348c65d3639fe2a08aa2 (immutable delivered snapshot)" and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". A separate hand capture of the same command on the home exited 0 and hashed to the same sha256:e86a30b1c98c prefix. The two unchecked entries are the out-of-scope claims for tools/desk/cmd/ and statusgen/. Review: the delivery diff 8121208a6a4f..74f50d985cc1 touches 13 paths and none is under either directory, so both claims hold as stated.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:e86a30b1c98c | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6359 run=b6af828f873fbba329e81d3ead6479b561d88d3049823ccce61acbdb079336d0 source=4b7942836f5d809de264179926543417401fdc06 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -586,21 +552,12 @@ Fail-first: no row is risk-bearing. The brief-wide risk block answers no to all 
 
 Row 5 is a host row (check, not check:ci). It ran first, on the unedited home, with statusgen verifyrun --rows 5, which wrote the table and attestation line below. Its output read "consumers corroboration — base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb..74f50d985cc1224c252a348c65d3639fe2a08aa2 (immutable delivered snapshot)" and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". A separate hand capture of the same command on the unedited home exited 0 and hashed to the same sha256:e86a30b1c98c prefix. The two unchecked entries are the out-of-scope claims for tools/desk/cmd/ and statusgen/. Review: the delivery diff 8121208a6a4f..74f50d985cc1 touches 13 paths and none is under either directory, so both claims hold as stated. An earlier row 5 run in this dispatch was discarded: it ran while the home carried this run's uncommitted Evidence heading, so statusgen judged the working-tree diff instead of the delivered snapshot (0 corroborated, 11 unchecked, non-accepting); its witness was removed from the home and the row re-run on the unedited home.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:e86a30b1c98c | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7184 run=b2baa917033dcd06ac1187f4d8f271a2f1f263aca99ddcc85fb0d24dd48c4331 source=44a02f3dc7ab850eec2143981f060769ca9b492c brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Rows 1-4 are check:ci rows. This host has no unshare network sandbox, so they ran after row 5 in the container admission bracket, selected with --rows 1,2,3,4: host open, container run, host close, with no edit to the home between the steps. The open step used --module-cache with a new empty directory outside the home; it downloaded the 14 listed module roots against their go.sum and recorded Module-Cache sha256:7f8fa9800956. The container ran the release-pinned runner image ghcr.io/medici-finance/verify-runner:v1.0.88@sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc; the v1.0.88 release's verify-runner-image.txt names that exact reference and its sha256 (4444de035a57) matches the release checksums. Inside it reported go1.27.4 linux/arm64, git 2.56.1 and statusgen v1.0.88, and it was started with the flags the open step printed: --network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. The home and its git directory were mounted read-only, the receipt read-only, and the Go build cache, HOME and TMPDIR lived on a tmpfs.
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:2e73709737b8 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4c7e121da6a7 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:85fda837fc1d | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:6322e3a720f0 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:8d93400cee830c70ba3a5266f21fea868ad09fed497b7ffc6015256eecfa1854
 Container-Image: sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -642,21 +599,12 @@ Fail-first: no row is risk-bearing. The brief-wide risk block answers no to all 
 
 Row 5 is a host row (check, not check:ci). It ran first, on the unedited home, with statusgen verifyrun --rows 5 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). Its output read "consumers corroboration — base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb..74f50d985cc1224c252a348c65d3639fe2a08aa2 (immutable delivered snapshot)" and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". A separate hand capture of the same command on the unedited home exited 0 and hashed to the same sha256:a7eb856982b7 prefix. The output prefix differs from earlier passes because this statusgen also prints a PRODUCER-DELIVERY could-not-check notice ahead of the corroboration list. The two unchecked entries are the out-of-scope claims for tools/desk/cmd/ and statusgen/. Review: the delivery diff 8121208a6a4f..74f50d985cc1 touches 13 paths and none is under either directory, so both claims hold as stated.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --root . --consumers --brief desktools-v2/60` | pass exit=0 | sha256:a7eb856982b7 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7702 run=90c932beebb1276c9ef0d1b9772293a4169f516e79558de1f96c65442adf1890 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Rows 1-4 are check:ci rows. This host has no unshare network sandbox, so they ran after row 5 in the container admission bracket, selected with --rows 1,2,3,4: host open, container run, host close, with no edit to the home between the steps. The open step used --module-cache with a new empty directory outside the home; it downloaded the 14 listed module roots against their go.sum and recorded Module-Cache sha256:7f8fa9800956. The container ran the release-pinned runner image by digest only, ghcr.io/medici-finance/verify-runner@sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a, with no platform override; the v1.0.94 release's verify-runner-image.txt names that exact digest and its sha256 (b84a53134653) matches the release checksums. A version probe in the same image (network-off, home not mounted, not a witness) reported statusgen v1.0.94, git 2.56.1 and go1.27.4 linux/arm64. The container was started with the flags the open step printed: --network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. The home and its git directory were mounted read-only, the receipt read-only, and the Go build cache, HOME and TMPDIR lived on a tmpfs.
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:5db2c8e3b956 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4c7e121da6a7 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a24e1f14645b | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:d1c27e886f36 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -700,21 +648,12 @@ Lint at this source reports 6 problems, all on other briefs (medici-finance/assa
 
 Row 5 is a host row (check, not check:ci). It ran first, on the unedited home, with statusgen verifyrun --rows 5 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). A separate capture of the same command exited 0 and printed "consumers corroboration — base 8121208a6a4f..74f50d985cc1 (immutable delivered snapshot)", nine CORROBORATED entries, UNCHECKED for tools/desk/cmd/ and statusgen/ (both out-of-scope, with the reasons the brief states), and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". That output matches the amended Expect, but the row cannot be credited until the amendment is approved.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/60 --delivery 74f50d985cc1224c252a348c65d3639fe2a08aa2 --base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb > "$o" && cat "$o" && grep -Fx -- 'summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:f0d435829db9 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8471 run=93590ae8a0a808d461d408171a948f09eace9673ca31b9c79652494be27a78ab source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Rows 1-4 are check:ci rows. This host has no unshare network sandbox, so they ran after row 5 in the container admission bracket, selected with --rows 1,2,3,4: host open, container run in the pinned verify-runner image with --network none, host close, with no edit to the home between the steps. The open step used --module-cache with a new empty directory outside the home; it downloaded the 14 listed module roots against their go.sum and recorded the Module-Cache digest below. The container ran with a writable tmpfs scratch mount for the Go build cache (medici-finance/assay#8422).
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:2e73709737b8 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4c7e121da6a7 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a62143b2c17b | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e0552d4b6a8f | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
 Tree-Digest: sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -750,12 +689,6 @@ Prior credit: the 2026-11-25 run credited rows 1-4 in a closed bracket. This run
 
 ### Re-verification, 2026-12-19, at merged source 1fa6514602d127f9acf4dd001a25ab3c4de98765
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:5db2c8e3b956 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4c7e121da6a7 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a24e1f14645b | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:0c4d2f14a850 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:96d3f72ec0316c65a0ce3c7e2bf113d4a6e7c4678b3711ca7a606ef6d1b0ed5e
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
@@ -774,9 +707,6 @@ Rows 1-4 are check:ci rows. This darwin host has no unshare network sandbox, so 
 
 Row 5 is a host row (check, not check:ci). It ran after the bracket closed, on the unedited home, in a shell with the declared verifier Git environment, using statusgen verifyrun --rows 5 --dry-run. That printed the table and attestation line below, reproduced unchanged; nothing was written to the home. A separate capture of the same command exited 0 and printed "consumers corroboration — base 8121208a6a4f..74f50d985cc1 (immutable delivered snapshot)", nine CORROBORATED entries, UNCHECKED for tools/desk/cmd/ and statusgen/ (both out-of-scope, with the reasons the brief states), and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". The capture's sha256 prefix is f0d435829db9, the same as the witness Output cell. That output matches the amended Expect, but the row cannot be credited until the amendment is approved.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/60 --delivery 74f50d985cc1224c252a348c65d3639fe2a08aa2 --base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb > "$o" && cat "$o" && grep -Fx -- 'summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:f0d435829db9 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#9352 run=40d06efd01b67eb722e97e8baa6af0a6a6e7bdbe046207ad9fa2767fde71a437 source=1fa6514602d127f9acf4dd001a25ab3c4de98765 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:

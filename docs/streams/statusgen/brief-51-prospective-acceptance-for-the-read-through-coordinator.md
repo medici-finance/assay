@@ -47,6 +47,89 @@ consumers:
   - "docs/protected-paths.md and docs/contracts.md: follow-up statusgen/51 (record format and closure invariant)"
   - "Acceptance route, flip, reconciliation, lint, coverage and board generation: follow-up statusgen/51 (exercise through the shared reader, no separate policy)"
   - "forge-neutral/51 table, adoption record, workflow release pins and verification Evidence: out-of-scope (separate reviewed changes and independent authority required)"
+files:
+    - statusgen/protectedclosure.go
+    - statusgen/acceptancetransition.go
+    - statusgen/acceptanceroutedefinition.go
+    - statusgen/verifyrun.go
+    - statusgen/failfirst.go
+    - statusgen/verifyclosure.go
+    - statusgen/acceptanceadoption.go
+    - statusgen/acceptanceadoption_test.go
+    - statusgen/adoption-mutations.json
+    - docs/protected-paths.md
+    - docs/contracts.md
+    - changelog/statusgen-coordinator-adoption.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run ''^TestAdoptHistory$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestAdoptHistory '' "$out")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAdoptHistory'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "--- PASS: TestAdoptHistory" for exact delivery, readable parent, unchanged ordinary baseline and honest historical classification'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run ''^TestAdoptAuthority$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestAdoptAuthority '' "$out")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAdoptAuthority'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "--- PASS: TestAdoptAuthority" for wrong origin, missing tree, invalid review, bot, edit and issue mismatch each refuse'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run ''^TestAdoptSequence$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestAdoptSequence '' "$out")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAdoptSequence'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "--- PASS: TestAdoptSequence" for only the complete ordered chain selects the exact definition, with skipped and drifting variants held'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run ''^TestAdoptControl$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestAdoptControl '' "$out")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAdoptControl'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "--- PASS: TestAdoptControl" for confirmed absence, lookup error and exit 2 remain distinct, and both declarations plus the audit are required at head'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run ''^TestAdoptWitness$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestAdoptWitness '' "$out")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAdoptWitness'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "--- PASS: TestAdoptWitness" for all twelve fresh pairs required, with one pair at a time omitted or rebound to another source, release or run'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run ''^TestAdoptReaders$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestAdoptReaders '' "$out")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAdoptReaders'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "--- PASS: TestAdoptReaders" for a complete run and a forged run reach every named reader with consistent credit and refusal respectively'
+  - id: "7"
+    class: ci
+    tags: [flow]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run ''^TestAdoptPreservation$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestAdoptPreservation '' "$out")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAdoptPreservation'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "--- PASS: TestAdoptPreservation" for append-only Evidence, authority withdrawal and ordinary legacy cases keep their historical results'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' EXIT && (cd tools/desk && GOWORK=off GOPROXY=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && GOPROXY=off "$d/muhar" -spec adoption-mutations.json -j 2 > "$d/out" 2>&1) && grep -F ''Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out"'
+    expect:
+      - {kind: stdout, op: contains, value: 'Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0, output contains "Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate" for bypassing the delivery check, independent review, predecessor digest, refusal classification, witness freshness and credit recheck'
+  - id: "9"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && test -f statusgen/acceptanceadoption.go && statusgen --root . --consumers --brief statusgen/51 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    text: post-merge exit 0, actual implementation routes corroborated, zero disproved. Record exact counts and every unchecked obligation. No credit for a refused audit.
 ---
 
 # Brief 51 — Qualify future evidence for the delivered read-through coordinator
@@ -122,33 +205,11 @@ The single point of failure is the plan that supplies both execution and credit.
 
 Run from the repository root with a warm offline Go cache. Tests use isolated Git history and stubbed forge responses. Every named case must actually pass. The mutation harness must catch all six changes against production code. For row 9 use the admitted runner with the actual implementation delivery and first parent in full Git history. First confirm the new resolver file is present in the checkout, then run the pinned consumer check. Record each step separately. Missing inputs, a missing test or a history lookup error supplies no substantive failure.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +dereference | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptHistory$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptHistory ' "$out")` | exit 0, output contains "--- PASS: TestAdoptHistory" for exact delivery, readable parent, unchanged ordinary baseline and honest historical classification |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptAuthority$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptAuthority ' "$out")` | exit 0, output contains "--- PASS: TestAdoptAuthority" for wrong origin, missing tree, invalid review, bot, edit and issue mismatch each refuse |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptSequence$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptSequence ' "$out")` | exit 0, output contains "--- PASS: TestAdoptSequence" for only the complete ordered chain selects the exact definition, with skipped and drifting variants held |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControl$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControl ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControl" for confirmed absence, lookup error and exit 2 remain distinct, and both declarations plus the audit are required at head |
-| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptWitness$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptWitness ' "$out")` | exit 0, output contains "--- PASS: TestAdoptWitness" for all twelve fresh pairs required, with one pair at a time omitted or rebound to another source, release or run |
-| 6 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptReaders$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptReaders ' "$out")` | exit 0, output contains "--- PASS: TestAdoptReaders" for a complete run and a forged run reach every named reader with consistent credit and refusal respectively |
-| 7 | check:ci +flow | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptPreservation$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptPreservation ' "$out")` | exit 0, output contains "--- PASS: TestAdoptPreservation" for append-only Evidence, authority withdrawal and ordinary legacy cases keep their historical results |
-| 8 | check +mutation | `d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && (cd tools/desk && GOWORK=off GOPROXY=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && GOPROXY=off "$d/muhar" -spec adoption-mutations.json -j 2 > "$d/out" 2>&1) && grep -F 'Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0, output contains "Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate" for bypassing the delivery check, independent review, predecessor digest, refusal classification, witness freshness and credit recheck |
-| 9 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && test -f statusgen/acceptanceadoption.go && statusgen --root . --consumers --brief statusgen/51 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | post-merge exit 0, actual implementation routes corroborated, zero disproved. Record exact counts and every unchecked obligation. No credit for a refused audit. |
 
 ## Evidence
 
 <!-- Reserved for independent verification after implementation. -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptHistory$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptHistory ' "$out")` | pass exit=0 sandbox=container-netns | sha256:689d5b4927e7 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptAuthority$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:b43cbd795b0b | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptSequence$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptSequence ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4ac24c0bd2c3 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000003.log |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControl$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControl ' "$out")` | pass exit=0 sandbox=container-netns | sha256:caa99746f640 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000004.log |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptWitness$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptWitness ' "$out")` | pass exit=0 sandbox=container-netns | sha256:3606f2d875af | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000005.log |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptReaders$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptReaders ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4775634db3c2 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000006.log |
-| 7 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptPreservation$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptPreservation ' "$out")` | pass exit=0 sandbox=container-netns | sha256:2ab01ee9e7c7 | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000007.log |
-| 8 | `d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && (cd tools/desk && GOWORK=off GOPROXY=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && GOPROXY=off "$d/muhar" -spec adoption-mutations.json -j 2 > "$d/out" 2>&1) && grep -F 'Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | pass exit=0 sandbox=container-netns | sha256:5baa9bebce9d | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000008.log |
-| 9 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && test -f statusgen/acceptanceadoption.go && statusgen --root . --consumers --brief statusgen/51 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:5bd181f6278e | 2026-12-18 | assay-verifier-app[bot] @ 5e66e739c452 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b1b77cfb7e09 red rc=1 · head=5e66e739c452 · delivering=5e3870445ef9 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000009.log |
 Tree-Digest: sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

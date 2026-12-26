@@ -32,6 +32,87 @@ consumers:
   - "plugins/assay/skills/ filing-budget wording (verify-desk, pr-review-desk, worker-desk, the-desk, intake-desk, pr-shepherd) and the generated Cursor mirror: follow-up desktools-v2/70"
   - "unbound `deskfile new` budget: out-of-scope (keeps today's per-session rate; moving it onto the per-role issue.file.rate knob is a separate deskcore/config adoption)"
   - "perfrec work references: out-of-scope (perf-v4 has no PR reference kind; this brief records PR refs in deskfile's audit line only)"
+files:
+    - tools/desk/cmd/deskfile/deskfile.go
+    - tools/desk/internal/deskkit/ratelimit.go
+    - tools/desk/internal/deskkit/audit.go
+    - tools/desk/internal/deskkit/audittoolkey.go
+    - tools/desk/internal/deskkit/trailer.go
+    - deskcore/config/knobs.go
+    - docs/contracts.md
+    - docs/proposals/non-ci-architecture/11-target-architecture.md
+    - "plugins/assay/skills/*/SKILL.md"
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfile/ -run '^TestBoundFiling$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; cases: bound filing with exhausted `new` budget succeeds; `--brief` alone refused; `--for-pr` alone refused when the PR has a brief and accepted when it has none; closed PR refused; brief not the PR''s brief refused; unreadable PR holds exit 6; `--force-file` with `--for-pr` refused; mutation: make the "is the PR''s brief" check always return true — the brief-mismatch case must fail'
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskfile/ -run '^TestBoundFilingCap$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; with `ASSAY_DESK_ISSUE_FILE_BOUND_PER_PR__WORKER=2` a third bound filing on the same PR by the same role is refused exit 4 with retry-after, a filing on a different PR still succeeds, and a different role is counted separately; the `Detail` prefix records the session-token role; passing `--raised-by` with another role, or setting the per-role override for another role, does not change the counted role or reset the count; an unresolvable session role holds exit 6 with nothing created
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskfile/ -run '^TestBoundFilingOffFixedCeiling$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; a bound filing is not refused by the fixed 20-per-hour repo-wide `deskfile` ceiling, and is refused (exit 4) by the PR-bound backstop `write.bound.repo_hour` at its default 60 per repository per hour, with the refusal naming that knob
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskfile/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the unbound budget's existing regressions (`TestBudget*`, `TestNewRateUnparseableFallsBackWithNotice`, `TestForceFileDoesNotResetTheRateCount`) still pass unchanged
+  - id: "5"
+    class: ci
+    run: cd deskcore && go test ./config/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new knob passes the table validator (default 0, per role)
+  - id: "6"
+    class: ci
+    run: grep -n 'issue.file.bound_per_pr' deskcore/config/knobs.go docs/contracts.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^deskcore/config/knobs\.go:[0-9]+:'}
+      - {kind: stdout, op: regex, value: '(?m)^docs/contracts\.md:[0-9]+:\|.*issue\.file\.bound_per_pr.*\bTestBoundFiling\b'}
+      - {kind: stdout, op: regex, value: '(?m)^docs/contracts\.md:[0-9]+:\|.*issue\.file\.bound_per_pr.*\bTestBoundFilingCap\b'}
+    text: both files match; the contract row names the knob and the bound-filing tests
+    unmatched:
+      - That the named tests exist and pass (other rows of the brief run them).
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no Cursor-mirror drift reported
+  - id: "8"
+    class: host
+    run: D=6cfa6de972413247c311588f8da27aba5fbd8c71 && B=49d6511daca94a978fff49c00bceea3a0d8af9e6 && statusgen --root . --consumers --brief desktools-v2/70 --delivery "$D" --base "$B"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n)*\z'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved'
+    unmatched:
+      - Whether the out-of-scope reasons hold (reviewer).
+      - That the pinned commit is the delivery of this brief (reviewer).
+  - id: "9"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM line names this brief
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: make the "is the PR''s brief" check always return true — the brief-mismatch case must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 70 — Exempt workflow-bound issue filings from the filing budget
@@ -137,17 +218,6 @@ existing refusal. Stop at implemented; an independent verifier records Evidence.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskfile/ -run '^TestBoundFiling$' -count=1 -v` | exit 0 and named PASS; cases: bound filing with exhausted `new` budget succeeds; `--brief` alone refused; `--for-pr` alone refused when the PR has a brief and accepted when it has none; closed PR refused; brief not the PR's brief refused; unreadable PR holds exit 6; `--force-file` with `--for-pr` refused; mutation: make the "is the PR's brief" check always return true — the brief-mismatch case must fail |
-| 2 | check:ci +flow | `cd tools/desk && go test ./cmd/deskfile/ -run '^TestBoundFilingCap$' -count=1 -v` | exit 0 and named PASS; with `ASSAY_DESK_ISSUE_FILE_BOUND_PER_PR__WORKER=2` a third bound filing on the same PR by the same role is refused exit 4 with retry-after, a filing on a different PR still succeeds, and a different role is counted separately; the `Detail` prefix records the session-token role; passing `--raised-by` with another role, or setting the per-role override for another role, does not change the counted role or reset the count; an unresolvable session role holds exit 6 with nothing created |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskfile/ -run '^TestBoundFilingOffFixedCeiling$' -count=1 -v` | exit 0 and named PASS; a bound filing is not refused by the fixed 20-per-hour repo-wide `deskfile` ceiling, and is refused (exit 4) by the PR-bound backstop `write.bound.repo_hour` at its default 60 per repository per hour, with the refusal naming that knob |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskfile/ -count=1` | exit 0; the unbound budget's existing regressions (`TestBudget*`, `TestNewRateUnparseableFallsBackWithNotice`, `TestForceFileDoesNotResetTheRateCount`) still pass unchanged |
-| 5 | check:ci | `cd deskcore && go test ./config/ -count=1` | exit 0; the new knob passes the table validator (default 0, per role) |
-| 6 | check:ci | `grep -n 'issue.file.bound_per_pr' deskcore/config/knobs.go docs/contracts.md` | both files match; the contract row names the knob and the bound-filing tests |
-| 7 | check:ci | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | exit 0; no Cursor-mirror drift reported |
-| 8 | check | `statusgen --root . --consumers --brief desktools-v2/70 --base $(git merge-base origin/main HEAD)` | pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| 9 | check | `statusgen --root . --lint` | exit 0; no PROBLEM line names this brief |
 
 Pre-mortem: an exemption that lets any filing through by naming any PR is caught by row 1
 (binding refusals); a cap keyed on head SHA or on session instead of PR and role, or a

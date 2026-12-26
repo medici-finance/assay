@@ -29,6 +29,36 @@ consumers:
   - "docs/verify-row-strength.md: follow-up statusgen/27 (this brief; change is owed at implementation)"
   - "changelog/notice-ratchet.md: follow-up statusgen/27 (this brief; change is owed at implementation)"
 decision-issue: 5854
+files:
+    - statusgen/difflint.go
+    - statusgen/difflint_test.go
+    - statusgen/noticeratchet.go
+    - statusgen/noticeratchet_test.go
+    - statusgen/main.go
+    - docs/verify-row-strength.md
+    - changelog/notice-ratchet.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestNoticeRatchet$" -count=1 -v > "${TMPDIR:-/tmp}/notice-27.log" 2>&1 && grep -F -e "--- PASS: TestNoticeRatchet " "${TMPDIR:-/tmp}/notice-27.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: unchanged legacy debt passes; an added and an edited brief each introduce a second defect and fail; unrelated-file changes pass; moved absolute roots do not inflate debt; historical summaries and missing siblings remain visible; unavailable base cannot print a clean comparison'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 27 — Reject newly introduced actionable lint notices on changed briefs
@@ -83,11 +113,6 @@ Hold the change; no sign-off is inferred.
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestNoticeRatchet$" -count=1 -v > "${TMPDIR:-/tmp}/notice-27.log" 2>&1 && grep -F -e "--- PASS: TestNoticeRatchet " "${TMPDIR:-/tmp}/notice-27.log"` | exit 0; output contains the named PASS line. Matrix: unchanged legacy debt passes; an added and an edited brief each introduce a second defect and fail; unrelated-file changes pass; moved absolute roots do not inflate debt; historical summaries and missing siblings remain visible; unavailable base cannot print a clean comparison | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 

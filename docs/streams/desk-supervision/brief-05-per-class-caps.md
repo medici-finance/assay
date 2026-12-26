@@ -31,6 +31,62 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md §The pool: follow-up desk-supervision/05 (the prose keeps the rule and points at the reservation as its enforcement, edited in the implementation PR)"
 version: 1
 id: 80ee2e96-602b-4831-a70e-c188b85f3944
+files:
+    - tools/desk/internal/deskkit/width.go
+    - tools/desk/internal/deskkit/widthstore.go
+    - tools/desk/cmd/deskroster/main.go
+    - tools/desk/cmd/fanoutloop/main.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Width|Reserve' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationCapsFreshWhenResumeWaits -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestPlanReservationCapsFreshWhenResumeWaits'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestPlanReservationCapsFreshWhenResumeWaits`'
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationNeverIdlesASlot -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestPlanReservationNeverIdlesASlot'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestPlanReservationNeverIdlesASlot`'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestReserveRefusedWhenItSwallowsWidth -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestReserveRefusedWhenItSwallowsWidth'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestReserveRefusedWhenItSwallowsWidth`'
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go build ./cmd/deskroster && ./deskroster width --help
+    expect:
+      - {kind: stdout, op: contains, value: --reserve}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `--reserve`
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOWORK=off go run ./cmd/fanoutloop plan --help
+    expect:
+      - {kind: stdout, op: contains, value: reservation}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `reservation`
+  - id: "7"
+    class: host
+    run: statusgen --root . --consumers --brief desk-supervision/05
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
 ---
 
 # Brief 05 — Per-class concurrency reservation
@@ -73,15 +129,6 @@ facts:
    refused with the maximum named; decay clears the reservation with the width.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Width\|Reserve' -count=1` | exit 0; output contains `ok` |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationCapsFreshWhenResumeWaits -v -count=1` | exit 0; output contains `--- PASS: TestPlanReservationCapsFreshWhenResumeWaits` |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationNeverIdlesASlot -v -count=1` | exit 0; output contains `--- PASS: TestPlanReservationNeverIdlesASlot` |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestReserveRefusedWhenItSwallowsWidth -v -count=1` | exit 0; output contains `--- PASS: TestReserveRefusedWhenItSwallowsWidth` |
-| 5 | `cd tools/desk && GOWORK=off go build ./cmd/deskroster && ./deskroster width --help` | exit 0; output contains `--reserve` |
-| 6 | `cd tools/desk && GOWORK=off go run ./cmd/fanoutloop plan --help` | exit 0; output contains `reservation` |
-| 7 | `statusgen --root . --consumers --brief desk-supervision/05` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "reservation idles slots on an empty resume queue" → row 3; "a
 coordinator reserves the whole width and the pool starves" → row 4; "the plan applies the
@@ -97,15 +144,6 @@ asserted output line. Review-only: the default of two.
 Run 2026-09-02 by assay-worker-app[bot] on the implementing branch (offline;
 `KUBECONFIG=/dev/null`).
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Width\|Reserve' -count=1` | 0 | `ok  github.com/medici-finance/assay/tools/desk/internal/deskkit` | 2026-09-02 | sonnet-5 worker |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationCapsFreshWhenResumeWaits -v -count=1` | 0 | `--- PASS: TestPlanReservationCapsFreshWhenResumeWaits` | 2026-09-02 | sonnet-5 worker |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationNeverIdlesASlot -v -count=1` | 0 | `--- PASS: TestPlanReservationNeverIdlesASlot` | 2026-09-02 | sonnet-5 worker |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestReserveRefusedWhenItSwallowsWidth -v -count=1` | 0 | `--- PASS: TestReserveRefusedWhenItSwallowsWidth` | 2026-09-02 | sonnet-5 worker |
-| 5 | `cd tools/desk && GOWORK=off go build ./cmd/deskroster && ./deskroster width --help` | 0 | output contains `-reserve string` (the `--reserve` spelling appears in the `--session` flag's own help text, `deskroster width --help \| grep -c -- --reserve` = 1) | 2026-09-02 | sonnet-5 worker |
-| 6 | `cd tools/desk && GOWORK=off go run ./cmd/fanoutloop plan --help` | 0 | output contains `reservation` (2 occurrences) | 2026-09-02 | sonnet-5 worker |
-| 7 | `statusgen --root . --consumers --brief desk-supervision/05` | see Notes | see Notes | 2026-09-02 | sonnet-5 worker |
 
 Notes on row 7, both runs: BEFORE the prior Evidence commit landed the brief file in the
 diff, `--consumers` reported `COULD-NOT-CHECK: desk-supervision/05 is not in the diff
@@ -142,15 +180,6 @@ evidence for clause 9, quoted in the PR body.
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no. Merged at c2863cd.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | GOWORK=off go test ./internal/deskkit/ -run 'Width\|Reserve' | 0 | ok deskkit — Width/Reserve suite incl. DefaultReserve/ReserveRefused/ResolvedReserve/FormatReserve PASS | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | go test ./cmd/fanoutloop/ -run TestPlanReservationCapsFreshWhenResumeWaits | 0 | PASS; ok fanoutloop | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | go test ./cmd/fanoutloop/ -run TestPlanReservationNeverIdlesASlot | 0 | PASS; ok fanoutloop | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | go test ./internal/deskkit/ -run TestReserveRefusedWhenItSwallowsWidth | 0 | PASS | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | go build ./cmd/deskroster && ./deskroster width --help | 0 | --reserve present (grep -c -- --reserve = 1) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 6 | go run ./cmd/fanoutloop plan --help | 0 | "reservation" appears 2x | 2026-09-04 | opus-4.8[1m]-verifier |
-| 7 | statusgen --consumers --brief desk-supervision/05 (implementing merge diff c2863cd^2) | 0 | 0 corroborated 0 disproved 5 unchecked; zero DISPROVED | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 7 rows satisfy their Expect (row 7 resolved on the item's actual merge diff, 0 DISPROVED).
 

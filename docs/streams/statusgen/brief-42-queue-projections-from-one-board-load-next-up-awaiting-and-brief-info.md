@@ -28,6 +28,103 @@ consumers:
   - "tools/desk callers that run these modes as subprocesses (deskboard, verifyloop): follow-up statusgen/43"
   - "the --next-up, --gate-scores and brief --json wire shapes read by shell and non-Go consumers: out-of-scope (unchanged; Verify rows 1 to 3 hold them byte-identical)"
   - "--eligibility, --graph, --launch, --bottleneck, --intake-debt and the metric modes: out-of-scope (not queue projections; each keeps its own mode and loader call)"
+files:
+    - statusgen/board/queue/
+    - statusgen/queue_adapter.go
+    - statusgen/nextup.go
+    - statusgen/dispatchqueue.go
+    - statusgen/awaiting_bucket.go
+    - statusgen/briefinfo.go
+    - statusgen/main.go
+    - statusgen/verifyqueue/queue.go
+    - statusgen/testdata/queue/
+    - statusgen/README.md
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/statusgen-queue-projections.md
+checks:
+  - id: "1"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestNextUpGolden$" . > "$check_output" && grep -F -- "--- PASS: TestNextUpGolden " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. `--next-up` output on the fixture equals the golden committed in Task step 1 byte for byte
+  - id: "2"
+    class: ci
+    run: (cd statusgen && GOWORK=off go test ./cli -run '^TestTheSharedQueueIsWhatWeAnswer$' -count=1 -v) && cd tools/desk && GOWORK=off go test ./cmd/verifyloop ./cmd/deskboard -run '^TestFlowQueue$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTheSharedQueueIsWhatWeAnswer \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/tools/desk/cmd/verifyloop\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/tools/desk/cmd/deskboard\s'}
+      - {kind: stdout, op: regex, value: '(?s)--- PASS: TestFlowQueue \(.*--- PASS: TestFlowQueue \('}
+    text: 'named PASS lines: what `--gate-scores` prints for the shared tree equals the shared golden file `gate-scores.golden.json` in tools/desk/cmd/verifyloop/testdata/flowqueue, and the two desk programs that read that file agree with it'
+  - id: "3"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBriefInfoGolden$" . > "$check_output" && grep -F -- "--- PASS: TestBriefInfoGolden " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. `brief <key> --json` output on the fixture equals the golden committed in Task step 1 byte for byte
+  - id: "4"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestQueueLibraryParity$" . > "$check_output" && grep -F -- "--- PASS: TestQueueLibraryParity " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. For each of the three projections the library result, encoded, equals the command output on the same fixture
+  - id: "5"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -race -count=1 -v -run "^TestQueueTwoRoots$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestQueueTwoRoots " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. One call over a two-root view returns the union of the two single-root results with each row's repo set; two calls with different options run at once under the race detector and neither sees the other's settings
+  - id: "6"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestQueueFactsUnknown$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestQueueFactsUnknown " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. With a facts port that cannot read claims, the Next-up document sets `claimsKnown` false with a reason and returns the unfiltered rows; with unreadable verify-outcome records an awaiting row is marked not valid, never dropped
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestQueuePurity$" . > "$check_output" && grep -F -- "--- PASS: TestQueuePurity " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. The structural check of statusgen/39, run over `statusgen/board/queue`, finds no package-level mutable variable, environment read or process launch, and the command package holds no second body of the moved functions; run over statusgen/39's planted fixture it still reports the plant
+  - id: "8"
+    class: ci
+    tags: [neighbour]
+    run: (cd statusgen && GOWORK=off go test -count=1 ./...) && (cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskboard/... ./cmd/verifyloop/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every existing statusgen test passes, and the two `tools/desk` tests that read the shared `--gate-scores` golden still pass
+  - id: "9"
+    class: host
+    tags: [flow]
+    run: (cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-42" .) && "${TMPDIR:-/tmp}/sg-42" --root . --gate-scores > "${TMPDIR:-/tmp}/gate-42.json" && grep -F -o '"queueVersion":1' "${TMPDIR:-/tmp}/gate-42.json" && "${TMPDIR:-/tmp}/sg-42" brief statusgen/42 --json --root . > "${TMPDIR:-/tmp}/brief-42.json" && grep -F -o '"key":"statusgen/42"' "${TMPDIR:-/tmp}/brief-42.json"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on this repository's own tree the awaiting queue prints versioned rows and the brief lookup resolves this brief (flow row through loader, library and adapter)
+  - id: "10"
+    class: model
+    tags: [dereference]
+    run: grep -n -F -e "board/queue" statusgen/README.md docs/library-first.md docs/contracts.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'at least one line from each of the three files. The reviewer then reads the matched sections: the README documents the three calls; `docs/contracts.md` names the moved owner path; neither claims a changed wire shape'
+  - id: "11"
+    class: host
+    run: '"${TMPDIR:-/tmp}/sg-42" --root . --lint'
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "LINT: PASS" (the binary built in row 9)'
+  - id: "12"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-42" --root . --consumers --brief statusgen/42 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts'
 ---
 
 # Brief 42 — Queue projections from one board load: next-up, awaiting and brief info
@@ -144,20 +241,6 @@ The JSON printed by the three flags is the existing shape, unchanged.
 Commands run from this repository root. The named tests are planned deliverables. Each row greps
 the exact PASS line, so a selector that matches nothing fails the row.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestNextUpGolden$" . > "$check_output" && grep -F -- "--- PASS: TestNextUpGolden " "$check_output")` | exit 0; PASS line printed. `--next-up` output on the fixture equals the golden committed in Task step 1 byte for byte |
-| 2 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestFlowQueue$" . > "$check_output" && grep -F -- "--- PASS: TestFlowQueue " "$check_output")` | exit 0; PASS line printed. `--gate-scores` output still equals the existing shared golden `testdata/flowqueue/gate-scores.golden.json` |
-| 3 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBriefInfoGolden$" . > "$check_output" && grep -F -- "--- PASS: TestBriefInfoGolden " "$check_output")` | exit 0; PASS line printed. `brief <key> --json` output on the fixture equals the golden committed in Task step 1 byte for byte |
-| 4 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestQueueLibraryParity$" . > "$check_output" && grep -F -- "--- PASS: TestQueueLibraryParity " "$check_output")` | exit 0; PASS line printed. For each of the three projections the library result, encoded, equals the command output on the same fixture |
-| 5 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -race -count=1 -v -run "^TestQueueTwoRoots$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestQueueTwoRoots " "$check_output")` | exit 0; PASS line printed. One call over a two-root view returns the union of the two single-root results with each row's repo set; two calls with different options run at once under the race detector and neither sees the other's settings |
-| 6 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestQueueFactsUnknown$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestQueueFactsUnknown " "$check_output")` | exit 0; PASS line printed. With a facts port that cannot read claims, the Next-up document sets `claimsKnown` false with a reason and returns the unfiltered rows; with unreadable verify-outcome records an awaiting row is marked not valid, never dropped |
-| 7 | check:ci +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestQueuePurity$" . > "$check_output" && grep -F -- "--- PASS: TestQueuePurity " "$check_output")` | exit 0; PASS line printed. The structural check of statusgen/39, run over `statusgen/board/queue`, finds no package-level mutable variable, environment read or process launch, and the command package holds no second body of the moved functions; run over statusgen/39's planted fixture it still reports the plant |
-| 8 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 ./...) && (cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskboard/... ./cmd/verifyloop/...)` | exit 0; every existing statusgen test passes, and the two `tools/desk` tests that read the shared `--gate-scores` golden still pass |
-| 9 | check +flow | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-42" .) && "${TMPDIR:-/tmp}/sg-42" --root . --gate-scores > "${TMPDIR:-/tmp}/gate-42.json" && grep -F -o '"queueVersion":1' "${TMPDIR:-/tmp}/gate-42.json" && "${TMPDIR:-/tmp}/sg-42" brief statusgen/42 --json --root . > "${TMPDIR:-/tmp}/brief-42.json" && grep -F -o '"key":"statusgen/42"' "${TMPDIR:-/tmp}/brief-42.json"` | exit 0; on this repository's own tree the awaiting queue prints versioned rows and the brief lookup resolves this brief (flow row through loader, library and adapter) |
-| 10 | gate:model +dereference | `grep -n -F -e "board/queue" statusgen/README.md docs/library-first.md docs/contracts.md` | exit 0; at least one line from each of the three files. The reviewer then reads the matched sections: the README documents the three calls; `docs/contracts.md` names the moved owner path; neither claims a changed wire shape |
-| 11 | check | `"${TMPDIR:-/tmp}/sg-42" --root . --lint` | exit 0; output contains "LINT: PASS" (the binary built in row 9) |
-| 12 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-42" --root . --consumers --brief statusgen/42 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts |
 
 | Failure mode of the work | Caught by |
 |---|---|

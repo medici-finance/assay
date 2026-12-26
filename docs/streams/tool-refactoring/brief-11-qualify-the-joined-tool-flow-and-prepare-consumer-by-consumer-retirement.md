@@ -37,6 +37,47 @@ consumers:
   - "docs/contracts.md: follow-up tool-refactoring/11 (this brief; source implementation is still owed)"
 gate-why: "Changes admission, process/environment isolation or conditional publication of adopter records. Human acceptance confirms that custody and lower-boundary refusals survive the migration; no live cutover is included."
 decision-trigger: start
+files:
+    - tools/desk/internal/deskkit/toolrefactor_flow_test.go
+    - statusgen/toolrefactor_flow_test.go
+    - docs/streams/tool-refactoring/qualification.md
+    - docs/streams/tool-refactoring/issue-routing.csv
+    - docs/library-first.md
+    - docs/contracts.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-11.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestToolRefactorJoinedFlow$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestToolRefactorJoinedFlow'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestToolRefactorJoinedFlow"; joined actual-adapter workflow'
+  - id: "2"
+    class: ci
+    tags: [flow, dereference]
+    run: cd statusgen && GOWORK=off go test -v . -run '^TestToolRefactorWireCompatibility$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestToolRefactorWireCompatibility'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestToolRefactorWireCompatibility"; cross-module witness/outcome compatibility'
+  - id: "3"
+    class: ci
+    tags: [mutation, neighbour]
+    run: cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestToolRefactorJoinedClassGuard$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestToolRefactorJoinedClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestToolRefactorJoinedClassGuard"; joined class plants and independent lower-boundary refusals'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: statusgen --root . --consumers --brief tool-refactoring/11 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 
 # Brief 11 — Qualify the joined tool flow and prepare consumer-by-consumer retirement
@@ -116,12 +157,6 @@ Row 4 runs only in a clean isolated checkout of the independently resolved imple
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestToolRefactorJoinedFlow$' -count=1` | exit 0; output contains "--- PASS: TestToolRefactorJoinedFlow"; joined actual-adapter workflow | check:ci +flow |
-| 2 | `cd statusgen && GOWORK=off go test -v . -run '^TestToolRefactorWireCompatibility$' -count=1` | exit 0; output contains "--- PASS: TestToolRefactorWireCompatibility"; cross-module witness/outcome compatibility | check:ci +flow +dereference |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestToolRefactorJoinedClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestToolRefactorJoinedClassGuard"; joined class plants and independent lower-boundary refusals | check:ci +mutation +neighbour |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/11 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done
 

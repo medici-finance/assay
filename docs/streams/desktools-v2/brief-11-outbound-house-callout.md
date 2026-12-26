@@ -52,6 +52,87 @@ consumers:
   - "every deployment's own callout executable and token map: out-of-scope (supplied by the deployment; nothing of the kind is added to this repository)"
 version: 2
 id: be893ed6-782f-4000-9675-c03ddff205b2
+files:
+    - tools/desk/internal/deskkit/outbound.go
+    - tools/desk/internal/deskkit/outboundcallout.go
+    - tools/desk/internal/deskkit/outboundcallout_test.go
+    - tools/desk/internal/deskkit/callout.go
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - tools/desk/internal/deskkit/testdata/outbound-callout/
+    - tools/desk/README.md
+    - changelog/feat-desktools-v2-11.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test -timeout 10m ./internal/deskkit/ -run TestOutboundCalloutConformance -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOutboundCalloutConformance'}
+    text: 'output contains the literal line `--- PASS: TestOutboundCalloutConformance` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0)'
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestCalloutAllowCannotClearCompiledBlock -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCalloutAllowCannotClearCompiledBlock'}
+    text: 'output contains `--- PASS: TestCalloutAllowCannotClearCompiledBlock` and the test asserts the stub recorded ZERO executions — only-widens proven structurally. Fail-first: with the consult step moved ahead of the compiled layer this is RED'
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestBrokenCalloutBlocks -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBrokenCalloutBlocks'}
+    text: 'output contains `--- PASS: TestBrokenCalloutBlocks` with one sub-test per failure in H4. Fail-first: with the error branch returning nil this is RED'
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRequiredCalloutAbsentRefusesPublicOnly -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRequiredCalloutAbsentRefusesPublicOnly'}
+    text: 'output contains `--- PASS: TestRequiredCalloutAbsentRefusesPublicOnly`'
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestOutboundCalloutEnvironmentCarriesNoToken -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOutboundCalloutEnvironmentCarriesNoToken'}
+    text: 'output contains `--- PASS: TestOutboundCalloutEnvironmentCarriesNoToken`'
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestCalloutReasonNeverReachesForgeOrAudit -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCalloutReasonNeverReachesForgeOrAudit'}
+    text: 'output contains `--- PASS: TestCalloutReasonNeverReachesForgeOrAudit` — the recording fake forge and the audit log are both searched for the stub''s reason string'
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskfile/ ./cmd/deskpr/ -run 'TestHouseCallout' -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHouseCalloutBlocksIssueFiling'}
+      - {kind: stdout, op: contains, value: '--- PASS: TestHouseCalloutBlocksPushOnCommitMessage'}
+    text: 'output contains `--- PASS: TestHouseCalloutBlocksIssueFiling` and `--- PASS: TestHouseCalloutBlocksPushOnCommitMessage` — the FLOW rows: the block is reached through two real verbs, not only through the function'
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRosterRecognisesOutboundCalloutKeys'}
+    text: 'output contains `--- PASS: TestRosterRecognisesOutboundCalloutKeys` — a roster carrying the three keys loads; without the parser change it refuses the whole roster'
+  - id: "10"
+    class: host
+    run: grep -c 'ASSAY_OUTBOUND_CALLOUT' tools/desk/README.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "3"}
+    text: count >= 3 (the three keys are documented)
+  - id: "11"
+    class: host
+    run: statusgen --consumers --brief desktools-v2/11 --delivery 8284cf0296c8860401b9e6574c7a7aaa328b0ed9 --base b7217d55004a68182290209f1c0f2dc8f35d711f --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: no routing claim in this brief is disproved by the diff
+  - id: F2
+    class: model
+    target: 'Do checks 3 and 4 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: Fail-first: with the consult step moved ahead of the compiled layer this is RED. Check 4: Fail-first: with the error branch returning nil this is RED. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 11 — a house callout for the outbound-write check
@@ -195,55 +276,16 @@ Default if no answer: none — blocks until answered.
 The new callout keys remain validated by the existing roster parser and fail-closed callout boundary. The bounded CLI owners authored by desktools-v2/15 bind only admissible sources through Viper; no blanket environment binding, config search or CLI flag may silently override these protected settings. Help/version must neither invoke the callout nor read its secret-bearing input. Record all consuming commands in cli-migration.json when /15 lands; this brief retains ownership of callout policy and does not fork the parser migration.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/deskkit/` | exit 0 |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/ -run TestOutboundCalloutConformance -v` | output contains the literal line `--- PASS: TestOutboundCalloutConformance` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutAllowCannotClearCompiledBlock -v` | output contains `--- PASS: TestCalloutAllowCannotClearCompiledBlock` and the test asserts the stub recorded ZERO executions — only-widens proven structurally. Fail-first: with the consult step moved ahead of the compiled layer this is RED |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestBrokenCalloutBlocks -v` | output contains `--- PASS: TestBrokenCalloutBlocks` with one sub-test per failure in H4. Fail-first: with the error branch returning nil this is RED |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRequiredCalloutAbsentRefusesPublicOnly -v` | output contains `--- PASS: TestRequiredCalloutAbsentRefusesPublicOnly` |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestOutboundCalloutEnvironmentCarriesNoToken -v` | output contains `--- PASS: TestOutboundCalloutEnvironmentCarriesNoToken` |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutReasonNeverReachesForgeOrAudit -v` | output contains `--- PASS: TestCalloutReasonNeverReachesForgeOrAudit` — the recording fake forge and the audit log are both searched for the stub's reason string |
-| 8 | `cd tools/desk && go test ./cmd/deskfile/ ./cmd/deskpr/ -run 'TestHouseCallout' -v` | output contains `--- PASS: TestHouseCalloutBlocksIssueFiling` and `--- PASS: TestHouseCalloutBlocksPushOnCommitMessage` — the FLOW rows: the block is reached through two real verbs, not only through the function |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v` | output contains `--- PASS: TestRosterRecognisesOutboundCalloutKeys` — a roster carrying the three keys loads; without the parser change it refuses the whole roster |
-| 10 | `grep -c 'ASSAY_OUTBOUND_CALLOUT' tools/desk/README.md` | exit 0; count >= 3 (the three keys are documented) |
-| 11 | `statusgen --consumers --root .` | exit 0; no routing claim in this brief is disproved by the diff |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/deskkit/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/ -run TestOutboundCalloutConformance -v` | pass exit=0 | sha256:6cd399f72855 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutAllowCannotClearCompiledBlock -v` | pass exit=0 | sha256:99995354145c | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestBrokenCalloutBlocks -v` | pass exit=0 | sha256:3c5e8e5a8f80 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRequiredCalloutAbsentRefusesPublicOnly -v` | pass exit=0 | sha256:a495ea9bfb45 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestOutboundCalloutEnvironmentCarriesNoToken -v` | pass exit=0 | sha256:88fcba86e612 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutReasonNeverReachesForgeOrAudit -v` | pass exit=0 | sha256:216437636925 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskfile/ ./cmd/deskpr/ -run 'TestHouseCallout' -v` | pass exit=0 | sha256:7177da306ca6 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v` | pass exit=0 | sha256:6ab5ba102c36 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c 'ASSAY_OUTBOUND_CALLOUT' tools/desk/README.md` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --consumers --root .` | pass exit=0 | sha256:d77e78fa27a9 | 2026-10-11 | assay-verifier-app[bot] @ a4bc0c0cfe06 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2529 run=833edec95be1d57610ce8fd0a5718b119bfd27a8f40ce399f13731094de7a7f1 source=a4bc0c0cfe0634bef4a4c52c1b7078f1b3f7fd3c brief=docs/streams/desktools-v2/brief-11-outbound-house-callout.md model=claude-opus-5-5 tier=any
 
 ### Verify pass — 2026-10-11, dispatched non-implementer verifier (verify-desk, assay-verifier-app[bot])
 
 Ran against merged main at a4bc0c0cfe0634bef4a4c52c1b7078f1b3f7fd3c (the delivering change is #2383, merge commit 8284cf0296c8; the human ruling is option 1 of #2375, recorded in DR-outbound-callout). Runner: darwin/arm64, go1.27.1, git 2.56.0, statusgen v1.0.37. Admission: `deskdispatch --check-verifier` exit 0 before any row and again after this edit. The Verify table carries no check:ci rows, so the Linux-only network-off sandbox did not apply; every row ran on the host. No storage-deferred Go cache lock flakes were seen in any run. Every row was run by hand first; the witness table above is the second, tool-driven run of the same eleven commands.
 
-| # | Command | Expected | Observed (exit + key output) | Date / runner |
-|---|---------|----------|------------------------------|---------------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/deskkit/` | exit 0 | exit 0, no output | 2026-10-11 assay-verifier-app[bot] |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/ -run TestOutboundCalloutConformance -v` | literal `--- PASS: TestOutboundCalloutConformance` | exit 0; `--- PASS: TestOutboundCalloutConformance (3.35s)` with sub-tests H1, H2, H3, H4 (7 sub-cases), H5 (roster / environment / environment survives a collapsed roster), H6, H7 (ref / commit / file) all PASS | 2026-10-11 assay-verifier-app[bot] |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutAllowCannotClearCompiledBlock -v` | PASS line; stub records zero executions; RED with consult moved ahead | exit 0; `--- PASS: TestCalloutAllowCannotClearCompiledBlock (0.00s)`. The test asserts the stub's run counter is 0 and the compiled withheld.identifier refusal; the counter is proven live by other tests that require it to rise. Fail-first, in a scratch copy outside the home: house step moved ahead of the compiled layer gave `--- FAIL` with "the callout was executed 1 times for a write the compiled layer had already refused" | 2026-10-11 assay-verifier-app[bot] |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestBrokenCalloutBlocks -v` | PASS line, one sub-test per H4 failure; RED with error branch returning nil | exit 0; `--- PASS: TestBrokenCalloutBlocks (2.85s)` with sub-tests missing_file, mode_0775, exit_3, sleeps_past_the_deadline, prints_nothing, prints_100_KiB, prints_maybe all PASS. Fail-first, scratch copy: the Run-error branch returning nil gave `--- FAIL` on missing_file, mode_0775, exit_3 and sleeps_past_the_deadline (the other three fail through their own branches, as designed) | 2026-10-11 assay-verifier-app[bot] |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRequiredCalloutAbsentRefusesPublicOnly -v` | PASS line | exit 0; `--- PASS: TestRequiredCalloutAbsentRefusesPublicOnly (0.07s)` (from_the_roster, from_the_environment, environment_survives_a_collapsed_roster). Extra mutation, scratch copy: dropping the private-target exemption gave `--- FAIL` on from_the_roster and from_the_environment | 2026-10-11 assay-verifier-app[bot] |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestOutboundCalloutEnvironmentCarriesNoToken -v` | PASS line | exit 0; `--- PASS: TestOutboundCalloutEnvironmentCarriesNoToken (0.06s)`. Extra mutation, scratch copy: passing a nil environment (inherit the caller's) gave `--- FAIL`, the dump showing the three invented token variables the test plants | 2026-10-11 assay-verifier-app[bot] |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutReasonNeverReachesForgeOrAudit -v` | PASS line; fake forge and audit log searched for the reason | exit 0; `--- PASS: TestCalloutReasonNeverReachesForgeOrAudit (0.68s)` with 10 sub-cases (well-formed block, colon, BLOCKED, upper-case ALLOW, deny, second-line words, terminal escape, non-zero exit, empty, oversized) all PASS | 2026-10-11 assay-verifier-app[bot] |
-| 8 | `cd tools/desk && go test ./cmd/deskfile/ ./cmd/deskpr/ -run 'TestHouseCallout' -v` | `--- PASS: TestHouseCalloutBlocksIssueFiling` and `--- PASS: TestHouseCalloutBlocksPushOnCommitMessage` | exit 0; `--- PASS: TestHouseCalloutBlocksIssueFiling (0.80s)` (deskfile) and `--- PASS: TestHouseCalloutBlocksPushOnCommitMessage (1.55s)` (deskpr; commit and file sub-tests); also `--- PASS: TestHouseCalloutOffVocabularyNeverLogged` | 2026-10-11 assay-verifier-app[bot] |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v` | PASS line | exit 0; `--- PASS: TestRosterRecognisesOutboundCalloutKeys (0.00s)`. Independently, the live roster echo printed all three keys (path unset, REQUIRED unset, timeout unset with 5s default) during admission | 2026-10-11 assay-verifier-app[bot] |
-| 10 | `grep -c 'ASSAY_OUTBOUND_CALLOUT' tools/desk/README.md` | exit 0; count >= 3 | exit 0; `6` (the three keys in the key table plus the install recipe) | 2026-10-11 assay-verifier-app[bot] |
-| 11 | `statusgen --consumers --root .` | exit 0; no routing claim disproved | exit 0; "no brief files in the diff against a4bc0c0cfe06 — nothing to corroborate". On a clean detached tree at merged main this row is vacuous. Supplemental run with the base set to the parent of the decision-record commit (so the brief file is in the diff): exit 0, 0 corroborated and 0 disproved; that diff left all five consumers entries untouched, so it carries no evidence either way. Checked by hand instead: outbound.go's OutboundCheck ends with the house step after the compiled verdict; rosterconfig.go adds the three keys to the known set and the startup echo; callout.go adds an Env field that only the new caller sets (the write-guard and untrusted-scan callers construct Callout without it); the README documents the stdin contract and an example using invented values; no deployment executable or token map was added (fixtures and README scanned, invented values only) | 2026-10-11 assay-verifier-app[bot] |
 
 **Risk-bearing value enumeration** (trigger: risk sensitive-data: yes). Literals introduced or named by the diff, ranked by what breaks if wrong; all are reversible by an edit and a release (irreversible: no), but a wrong value here leaks a deployment's withheld text or a credential before anyone can undo it, so the top three are derived.
 
@@ -268,19 +310,6 @@ The substance is the existing by-hand Evidence block above (Verify pass of 2026-
 
 Verification-Attestation: medici-finance/assay#3591 run=1c0ad25372163af3638976e01111aed6849778155760dab98af3ce57b50f0f07 source=4fa40dd33e06c69298b4c437d71e13acb3f90e9c brief=docs/streams/desktools-v2/brief-11-outbound-house-callout.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/ -run TestOutboundCalloutConformance -v` | pass exit=0 sandbox=container-netns | sha256:3e0deb5ec255 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutAllowCannotClearCompiledBlock -v` | pass exit=0 sandbox=container-netns | sha256:6c91f2e11980 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestBrokenCalloutBlocks -v` | pass exit=0 sandbox=container-netns | sha256:15b578fa6d00 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRequiredCalloutAbsentRefusesPublicOnly -v` | pass exit=0 sandbox=container-netns | sha256:58b1b1b3ad70 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestOutboundCalloutEnvironmentCarriesNoToken -v` | pass exit=0 sandbox=container-netns | sha256:0df4082c5433 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCalloutReasonNeverReachesForgeOrAudit -v` | pass exit=0 sandbox=container-netns | sha256:a7a1c75d2afe | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskfile/ ./cmd/deskpr/ -run 'TestHouseCallout' -v` | pass exit=0 sandbox=container-netns | sha256:7cf578fbc91a | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterRecognisesOutboundCalloutKeys -v` | pass exit=0 sandbox=container-netns | sha256:8290621b6b60 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c 'ASSAY_OUTBOUND_CALLOUT' tools/desk/README.md` | pass exit=0 sandbox=container-netns | sha256:06e9d52c1720 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:05ccf73ce950 | 2026-10-20 | assay-verifier-app[bot] @ 4fa40dd33e06 (on-behalf-of human:ian) (forge-identity) |
 
 **VERIFY: BLOCKED** — check-definition (medici-finance/assay#2802). Head commands are 11/11 exit 0 in the container witness at 4fa40dd33e06, on top of the 2026-10-11 by-hand substance, but risk-row fail-first acceptance is still open. The 2026-10-13 FAIL in medici-finance/assay#2824 found rows 1-9 and 11 non-discriminating at base, and this witness has no Base cells, so a simulated verified flip at this source reds `statusgen --lint` (LINT: FAIL, a no-Base-cell PROBLEM on each of rows 1-11). This item is also gate: human with sensitive-data: yes, so it stays routed to the maintainer sign-off on medici-finance/assay#2775 and is not flip-eligible.
 

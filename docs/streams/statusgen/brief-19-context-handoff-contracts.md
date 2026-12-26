@@ -29,6 +29,18 @@ consumers:
   - "plugins/assay/skills/author-spec, plugins/assay/skills/author-brief: follow-up statusgen/21"
   - "docs/proposals/non-ci-architecture/examples/architecture-change-v0.yaml: out-of-scope (proposal illustration, not a production schema; left unchanged)"
 id: ce32913b-bf75-409f-8781-6fe845260a68
+files:
+    - spec/context-handoff-v1.md
+    - schemas/context-handoff-v1.json
+    - schemas/amendment-manifest-v1.json
+    - statusgen/contexthandoff/
+    - statusgen/testdata/contexthandoff/
+    - docs/contracts.md
+    - changelog/statusgen-19-context-handoff-contracts.md
+checks:
+  - id: Q2
+    class: model
+    target: Is the limit for brief numbers stated in the spec, as milestone-support/04 also asks? The code takes 2 to 4 digits and an optional letter, while spec/brief-v1.md:26 says two digits. A good answer shows the rule there and one shared pattern. Every id in use fits.
 ---
 
 # Brief 19 — Context handoff contracts and synthetic fixtures
@@ -113,15 +125,6 @@ stable across field order and whitespace.
 
 The named tests are deliverables of this brief and do not exist at a435badbd.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffAmendWithoutPatchFails$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffAmendWithoutPatchFails " "$out")` | exit 0; named PASS; an "amend" obligation with no bound patch or follow-up reference is refused; mutation: accept an empty patch binding — the test must fail |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCoverageGapRequired$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCoverageGapRequired " "$out")` | exit 0; named PASS; a discovery receipt without coverage, or with an unavailable source silently omitted, is refused; mutation: default missing coverage to complete — the test must fail |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffDraftIsNotApproved$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffDraftIsNotApproved " "$out")` | exit 0; named PASS; a draft target cannot satisfy a check that requires an approved target, and approval without a recorded revision is refused; mutation: treat any target as approved — the test must fail |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCanonicalDigestStable$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCanonicalDigestStable " "$out")` | exit 0; named PASS; reordered fields give the same digest and a changed value gives a different one; mutation: hash the raw input bytes — the test must fail |
-| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffQualifiedIDsResolve$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffQualifiedIDsResolve " "$out")` | exit 0; named PASS; a four-segment `<cell>:<repo>:<stream>:<NN>` reference is accepted; the elisions `<repo>:<stream>:<NN>` and `<stream>:<NN>` are accepted and canonicalize to the same four-segment ID and the same digest as the full form; bare `#N`, path-only, brief-v1 `<stream>/<NN>` and other unqualified references are refused; mutation: accept a path as a brief identity, or keep an elided reference unexpanded in the canonical record — the test must fail |
-| 6 | check:ci +dereference +flow | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffSchemaFixtures$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffSchemaFixtures " "$out")` | exit 0; named PASS; each fixture goes through the production decoder and the JSON schema (spec → schema → package), both agree with the fixture's positive/negative label, and every schema record is named in the spec; mutation: drop a required field from the schema only — the test must fail |
-| 7 | check:ci +mutation | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./contexthandoff/) && test "$name" = contexthandoff && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./contexthandoff/) && test -z "$bad")` | exit 0; the package exists and imports no filesystem, process or network package; mutation: add an `os` import — the row must fail |
 
 ## Pre-mortem
 
@@ -139,15 +142,6 @@ Verification-Attestation: medici-finance/assay#2949 run=47d272e15641b7fddab4611c
 
 Fresh non-implementer run of all seven rows, verbatim, on a detached home at merged main 56132c5ffb27 (go1.27.2, git 2.56.0, offline), admitted by `deskdispatch --check-verifier` (rc 0). Delivered by medici-finance/assay#2763 (merge 13df71407); no later commit touches the package, schemas, spec or fixtures. Each Expect-cell mutation was applied to a separate archived copy, never the home; every one turned its row red. Full package suite and `go vet` pass.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffAmendWithoutPatchFails$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffAmendWithoutPatchFails " "$out")` | PASS | exit 0; `--- PASS: Test Context Handoff Amend Without Patch Fails (0.00s)`. Mutation (patch-binding check disabled, so an empty patch is accepted): exit 1, "decode empty patch: rule = "" want amend-unbound" | 2026-10-14 | assay-verifier-app[bot] @ 56132c5ffb27 (on-behalf-of human:ian) (git-config) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCoverageGapRequired$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCoverageGapRequired " "$out")` | PASS | exit 0; `--- PASS: Test Context Handoff Coverage Gap Required (0.00s)`. Mutation A (missing coverage defaults to complete): exit 1, "no coverage: rule = "" want coverage". Mutation B (included-but-unaccounted check removed): exit 1, "unavailable source silently omitted ... want coverage" | 2026-10-14 | assay-verifier-app[bot] @ 56132c5ffb27 (on-behalf-of human:ian) (git-config) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffDraftIsNotApproved$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffDraftIsNotApproved " "$out")` | PASS | exit 0; `--- PASS: Test Context Handoff Draft Is Not Approved (0.00s)`. Mutation (the require-approved check always returns nil): exit 1, "draft RequireApproved: rule = "" want not-approved" | 2026-10-14 | assay-verifier-app[bot] @ 56132c5ffb27 (on-behalf-of human:ian) (git-config) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCanonicalDigestStable$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCanonicalDigestStable " "$out")` | PASS | exit 0; `--- PASS: Test Context Handoff Canonical Digest Stable (0.00s)`. Mutation (the handoff digest hashes the raw input bytes): exit 1, "digest changed with field order and whitespace" | 2026-10-14 | assay-verifier-app[bot] @ 56132c5ffb27 (on-behalf-of human:ian) (git-config) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffQualifiedIDsResolve$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffQualifiedIDsResolve " "$out")` | PASS | exit 0; `--- PASS: Test Context Handoff Qualified IDs Resolve (0.00s)`. Mutation A (a path is accepted as a brief ID): exit 1, "... accepted ...; it is not a qualified brief ID". Mutation B (the decoder keeps the elided form): exit 1, "names gadgets:04, which has no impact record" | 2026-10-14 | assay-verifier-app[bot] @ 56132c5ffb27 (on-behalf-of human:ian) (git-config) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffSchemaFixtures$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffSchemaFixtures " "$out")` | PASS | exit 0; `--- PASS: Test Context Handoff Schema Fixtures (0.06s)`. Mutation ("intent" dropped from the target's schema required list only): exit 1, "schema accepts a fixture both layers must refuse ... (schema drift)" | 2026-10-14 | assay-verifier-app[bot] @ 56132c5ffb27 (on-behalf-of human:ian) (git-config) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./contexthandoff/) && test "$name" = contexthandoff && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./contexthandoff/) && test -z "$bad")` | PASS | exit 0; the imports are bytes, crypto/sha256, encoding/hex, encoding/json, fmt, io, regexp, sort, strconv, strings and unicode/utf8. Mutation (an `os` import added): exit 1, bad=os | 2026-10-14 | assay-verifier-app[bot] @ 56132c5ffb27 (on-behalf-of human:ian) (git-config) |
 
 Risk enumeration (trigger not fired: risk metadata present, all no, reversible): revisionRe, digestRe, nameRe, timestampRe, schemeRe, idSegmentRe, idNumberRe, issueRefRe, HandoffSchema, ManifestSchema. Digest and revision shapes rank first because recorded digests outlive a code change.
 
@@ -161,15 +155,6 @@ Container execution witness, 2026-10-19, under the driver's 2026-10-19 interim-r
 
 Verification-Attestation: medici-finance/assay#3494 run=ced3c60168b4c27a466c71eeefa9908ce7683d49a1a309bdfbafad4fda0ff418 source=4b15482af5c6c71b9312ca7df0f23b219de3f840 brief=docs/streams/statusgen/brief-19-context-handoff-contracts.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffAmendWithoutPatchFails$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffAmendWithoutPatchFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:d960a6903590 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCoverageGapRequired$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCoverageGapRequired " "$out")` | pass exit=0 sandbox=container-netns | sha256:e41a75e96928 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffDraftIsNotApproved$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffDraftIsNotApproved " "$out")` | pass exit=0 sandbox=container-netns | sha256:ff5f135921e4 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCanonicalDigestStable$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCanonicalDigestStable " "$out")` | pass exit=0 sandbox=container-netns | sha256:85ac25386432 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffQualifiedIDsResolve$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffQualifiedIDsResolve " "$out")` | pass exit=0 sandbox=container-netns | sha256:370d3e55098f | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffSchemaFixtures$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffSchemaFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:5d866f9e3bfd | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./contexthandoff/) && test "$name" = contexthandoff && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./contexthandoff/) && test -z "$bad")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
 
 The substance is the by-hand non-implementer run recorded above (2026-10-14, source 56132c5ffb27b5c614a9be2111121c525a7afb50: 7/7 rows pass, every Expect-cell mutation caught); this witness re-executes the same seven commands at the later source.
 
@@ -181,15 +166,6 @@ Container execution witness, 2026-10-20, under the driver's 2026-10-19 interim-r
 
 Verification-Attestation: medici-finance/assay#3648 run=14ca283a9faba278c38d348ab990393e1ce48a025227803e6d0bb6c633c3d1d7 source=742839555dcd1731139b15a295cf78cdbad9dc91 brief=docs/streams/statusgen/brief-19-context-handoff-contracts.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffAmendWithoutPatchFails$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffAmendWithoutPatchFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:d960a6903590 | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCoverageGapRequired$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCoverageGapRequired " "$out")` | pass exit=0 sandbox=container-netns | sha256:e41a75e96928 | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffDraftIsNotApproved$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffDraftIsNotApproved " "$out")` | pass exit=0 sandbox=container-netns | sha256:ff5f135921e4 | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffCanonicalDigestStable$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffCanonicalDigestStable " "$out")` | pass exit=0 sandbox=container-netns | sha256:85ac25386432 | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffQualifiedIDsResolve$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffQualifiedIDsResolve " "$out")` | pass exit=0 sandbox=container-netns | sha256:370d3e55098f | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextHandoffSchemaFixtures$" ./contexthandoff/ > "$out" && grep -F -- "--- PASS: TestContextHandoffSchemaFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:2b454af76929 | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./contexthandoff/) && test "$name" = contexthandoff && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./contexthandoff/) && test -z "$bad")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
 
 The substance is the by-hand non-implementer run recorded above (2026-10-14, source 56132c5ffb27b5c614a9be2111121c525a7afb50: 7/7 rows pass, every Expect-cell mutation caught); this witness re-executes the same seven commands at the current source.
 
@@ -199,3 +175,15 @@ The substance is the by-hand non-implementer run recorded above (2026-10-14, sou
 
 Gate: model (all four risk answers no). The reviewer checks the record set against doc 12 and
 confirms no field carries private content or counts.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The context receipts that this check tests were dropped. The check asked: A change of the target design without its patch is refused. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 2:** The context receipts that this check tests were dropped. The check asked: A gap in what was read must be written down. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 3:** The context receipts that this check tests were dropped. The check asked: A draft doesn't count as approved. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 4:** The context receipts that this check tests were dropped. The check asked: The same record always gives the same fingerprint. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 5:** The context receipts that this check tests were dropped. The check asked: Long and short names of a brief mean the same brief. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 6:** The context receipts that this check tests were dropped. The check asked: The program and the written format accept and refuse the same examples. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 7:** The package of the context receipts, which this check looks at, was dropped with them. The check asked: The package exists and imports nothing that reads files, starts programs or uses the network. The driver decided on 25 December that the context receipts stay out and that the pass counts as proof of the delivery.

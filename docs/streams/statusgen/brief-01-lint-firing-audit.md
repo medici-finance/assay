@@ -22,6 +22,35 @@ why: >-
   lint surface only ever grows.
 version: 1
 id: 3c93f9b4-af9b-4de7-a41d-f93c3fa530e5
+files:
+    - statusgen/main.go
+    - statusgen/lintaudit.go
+    - statusgen/lintaudit_test.go
+    - docs/streams/statusgen/README.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -run LintAudit -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`TestLintAudit*` covers the per-rule tally + COLD-flag detection'
+  - id: "2"
+    class: host
+    run: cd statusgen && GOWORK=off go test . && go vet .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: host
+    run: statusgen --root . --lint-audit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints a `rule \| firings \| gates-a-test?` table sorted ascending
+  - id: "4"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the audit subcommand does not perturb ordinary lint)
 ---
 
 # Brief 01 — 30-day statusgen check-firing audit
@@ -71,12 +100,6 @@ facts:
    COLD (0-firing, un-tested) rules are retirement candidates, retirement stays a human call.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd statusgen && GOWORK=off go test . -run LintAudit -v` | exit 0; `TestLintAudit*` covers the per-rule tally + COLD-flag detection |
-| 2 | `cd statusgen && GOWORK=off go test . && go vet .` | exit 0 |
-| 3 | `statusgen --root . --lint-audit` | exit 0; prints a `rule \| firings \| gates-a-test?` table sorted ascending |
-| 4 | `statusgen --root . --lint; echo $?` | 0 (the audit subcommand does not perturb ordinary lint) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -85,12 +108,6 @@ facts:
 
 Runner ≠ implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). `gate: model`, `risk {regulatory: no, customer: no, irreversible: no, sensitive-data: no}`. Module root is `statusgen/` (holds go.mod, no repo-root module); the `./statusgen/` package paths ran as their equivalent from inside the module dir, and `statusgen` ran as a locally-built binary (not on PATH).
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `go test ./ -run LintAudit -v` (in statusgen/) | 0 | PASS TestLintAuditTalliesPerRuleAndFlagsCold, PASS TestLintAuditEmptyWindowReportsNoSamples; ok statusgen 0.363s | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `go test ./ && go vet ./` (in statusgen/) | 0 | go test ok (24.09s); go vet clean | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `statusgen --root . --lint-audit` | 0 | header "lint-audit: 11 sampled commits over 30 days"; 90 rows ascending; 0-firing rows flagged "COLD — retirement candidate" first; gates-a-test column populated | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `statusgen --root . --lint; echo $?` | 0 | ordinary lint runs, "LINT: PASS"; the audit subcommand does not perturb ordinary lint | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 4 rows pass; nothing could-not-check (no cluster row; the lint-audit is a read-only advisory reporter).
 

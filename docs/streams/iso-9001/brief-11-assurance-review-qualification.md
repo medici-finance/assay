@@ -35,6 +35,34 @@ consumers:
 - 'spec: out-of-scope (qualification consumes the approved contracts)'
 version: 2
 id: 57bfe550-f444-44d6-bc93-4f31cd8cbae3
+files:
+    - statusgen/projectreview_qualification_test.go
+    - statusgen/testdata/projectreview/qualification/
+    - docs/assurance-review-qualification.md
+    - docs/streams/iso-9001/qualification-report.md
+    - changelog/iso-9001-11-assurance-review-qualification.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceQualCorpus$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named TestAssuranceQualCorpus executes, with no [no tests to run]; A1–A12 enumerated and exercised by production paths; a dropped case fails the independent expected-population check
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceUnsupported$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssuranceUnsupported executes, with no [no tests to run]; A10: fabricated citations and missing organizational acts stay unsupported despite plausible summaries'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceProviderChange$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssuranceProviderChange executes, with no [no tests to run]; A11–A12: results preserve baseline/assisted identity and do not inherit qualification after provider change'
 ---
 
 # Brief 11 — Qualify project assurance preparation on an offline corpus
@@ -100,11 +128,6 @@ Frozen expected corpus + actual production review paths → reproducible boundar
 
 These commands are future implementation obligations. No execution evidence is asserted by authoring. The named test must exist and execute; a zero-test exit is not evidence.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +dereference | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceQualCorpus$" .` | exit 0; named TestAssuranceQualCorpus executes, with no [no tests to run]; A1–A12 enumerated and exercised by production paths; a dropped case fails the independent expected-population check |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceUnsupported$" .` | exit 0; named TestAssuranceUnsupported executes, with no [no tests to run]; A10: fabricated citations and missing organizational acts stay unsupported despite plausible summaries |
-| 3 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceProviderChange$" .` | exit 0; named TestAssuranceProviderChange executes, with no [no tests to run]; A11–A12: results preserve baseline/assisted identity and do not inherit qualification after provider change |
 
 ## Pre-mortem and detection
 

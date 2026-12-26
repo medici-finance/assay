@@ -41,6 +41,35 @@ consumers:
   - "Acceptance route, witness audit, adjudication, flip, reconciliation, lint, coverage and board: follow-up statusgen/53 (exercise through shared reader)"
   - "docs/protected-paths.md, docs/contracts.md and docs/witness-readers.md: follow-up statusgen/53 (contract and reader inventory)"
   - "Real control manifest, adoption record, forge-neutral/51, independent Evidence, release pins and deployment: out-of-scope (separate reviews, approvals and activation)"
+files:
+    - statusgen/acceptanceadoption.go
+    - statusgen/acceptancecontrols.go
+    - statusgen/acceptancecontrols_test.go
+    - statusgen/acceptancecontrols_e2e_test.go
+    - statusgen/controlpairs.go
+    - statusgen/controlpairs_test.go
+    - statusgen/adoption-controls-mutations.json
+    - statusgen/protectedclosure.go
+    - statusgen/acceptancetransition.go
+    - statusgen/acceptanceroutedefinition.go
+    - statusgen/containerbracket.go
+    - statusgen/verifyrun.go
+    - statusgen/failfirst.go
+    - statusgen/verifyclosure.go
+    - statusgen/witnessgate.go
+    - docs/protected-paths.md
+    - docs/contracts.md
+    - docs/witness-readers.md
+    - changelog/statusgen-adoption-controls.md
+checks:
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && test "$(git cat-file -t "$ASSAY_DELIVERY_SHA:statusgen/acceptancecontrols.go")" = blob && statusgen --root . --consumers --brief statusgen/53 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+    text: post-merge exit 0, actual implementation readers corroborated and zero disproved. Record all unchecked consumers individually. A refused audit supplies no pass.
 ---
 
 # Brief 53 — Require independent controls for the read-through coordinator
@@ -103,35 +132,11 @@ This decision covers implementation scope only. It grants no acceptance, merge, 
 
 Use a warm offline Go cache, synthetic histories and synthetic authority only. Each named test must run and report its own PASS line. Exercise production planning and credit readers. No actual coordinator verification belongs to these tests. For the implementation delivery use the admitted full-history coordinates. Missing tools, fixtures, prerequisites or binding data cannot prove a substantive failure.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +dereference +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsDefinition$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsDefinition ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsDefinition" for exact twelve-row definition, section byte boundaries and five historical edits, plus unrelated delivery, path, blob, revert and malformed history refusals |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsAuthority$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsAuthority ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsAuthority" for four ordered human decisions and exact reviews, with each removed, edited, duplicated, reordered, withdrawn, stale and bound to an incorrect image in turn |
-| 3 | check:ci +dereference +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsManifest$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsManifest ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsManifest" for all eighteen variants on seven exact preimages, independently dropping and duplicating each variant and rejecting any extra source change |
-| 4 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsSignals$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsSignals ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsSignals" for each clean side and matching defect signal, with swapped logs, a surviving mutation, unrelated failure, tool failure, replay and truncation each withheld |
-| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsSpecialCases$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsSpecialCases ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsSpecialCases" for race sites and ordinary behavior, all five authority variants, all four decoder variants and their negative siblings tested separately |
-| 6 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsParent$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsParent ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsParent" for only row 10 uses exit 42, with missing head declaration, unreadable parent, failed audit and exit 2 separately refused and eleven bases still unproven |
-| 7 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsRuns$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsRuns ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsRuns" for two complete independently sealed runs qualify, while one missing pair in either run, same model, both weak, mixed source, replay or stale binding withholds credit |
-| 8 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsReaders$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsReaders ' "$out")` | exit 0, output contains "--- PASS: TestAdoptControlsReaders" for complete synthetic proof and direct forged inputs reach every reader in Task 6, no historical credit, ordinary, v1 and cross-repository verdicts unchanged |
-| 9 | check +mutation | `d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && (cd tools/desk && GOWORK=off GOPROXY=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && GOPROXY=off "$d/muhar" -spec adoption-controls-mutations.json -j 2 > "$d/out" 2>&1) && grep -F 'Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0, output contains "Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate" for production bypasses of history, fourth approval, variant completeness, log matching, row 10 audit, distinct models, historical separation and credit recheck |
-| 10 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && test -f statusgen/acceptancecontrols.go && statusgen --root . --consumers --brief statusgen/53 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | post-merge exit 0, actual implementation readers corroborated and zero disproved. Record all unchecked consumers individually. A refused audit supplies no pass. |
 
 ## Evidence
 
 <!-- Reserved for independent verification after implementation. -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsDefinition$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsDefinition ' "$out")` | pass exit=0 sandbox=container-netns | sha256:418b2a3e1035 | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsAuthority$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:1c6153886517 | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsManifest$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsManifest ' "$out")` | pass exit=0 sandbox=container-netns | sha256:f6e131f0765a | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsSignals$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsSignals ' "$out")` | pass exit=0 sandbox=container-netns | sha256:eab6627c29e9 | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsSpecialCases$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsSpecialCases ' "$out")` | pass exit=0 sandbox=container-netns | sha256:0f08ca9ca16e | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsParent$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsParent ' "$out")` | pass exit=0 sandbox=container-netns | sha256:f0b400966fd8 | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 7 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsRuns$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsRuns ' "$out")` | pass exit=0 sandbox=container-netns | sha256:11aa472bf46b | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestAdoptControlsReaders$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestAdoptControlsReaders ' "$out")` | pass exit=0 sandbox=container-netns | sha256:d92535f36529 | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 9 | `d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && (cd tools/desk && GOWORK=off GOPROXY=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && GOPROXY=off "$d/muhar" -spec adoption-controls-mutations.json -j 2 > "$d/out" 2>&1) && grep -F 'Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | pass exit=0 sandbox=container-netns | sha256:15fc362999cc | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && test -f statusgen/acceptancecontrols.go && statusgen --root . --consumers --brief statusgen/53 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:cf5dab220e61 | 2026-12-19 | assay-verifier-app[bot] @ c13fcf2f8172 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9bc5dca4b348 red rc=1 · head=c13fcf2f8172 · delivering=e1162e4647a8 |
 Tree-Digest: sha256:ffc05ef3eed9e6173a41c938b572c5e53a17d67c80650df599f5e17f09b0f242
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
@@ -172,3 +177,17 @@ This brief is gate: human with customer risk, so this PASS is a model stamp only
 ## Review
 
 Gate: human. Independent correctness and security review are required. The implementation decision grants none of the four adoption rulings. This brief cannot satisfy the coordinator's separate acceptance gate.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: The twelve checks and the history of the brief are exactly the ones the driver approved. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 2:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: All four of the driver's decisions must be there, in order and unchanged. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 3:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: Each of the eighteen planted faults must be there once, and nothing else may be changed. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 4:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: Each fault must be caught for the right reason. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 5:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: Special cases are tried one by one. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 6:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: Only check 10 is compared with the version before the work. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 7:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: Two complete runs by different models are needed. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 8:** The program for the conditions of forge-neutral/51 is gone, and the owner is asked on that brief's card. The check asked: Every program that reads the result comes to the same answer. The driver decided on 25 December that the question goes on the card instead, and that the eight checks of statusgen/53 count as proof of the delivery.
+- **Check 9:** The program for the conditions of forge-neutral/51 was dropped, and the sign-off card asks about them instead. The check planted eight faults in that program and wanted each one caught. The driver decided on 26 December 2026 that the pass counts as proof of the delivery.

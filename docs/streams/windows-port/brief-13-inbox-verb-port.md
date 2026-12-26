@@ -51,6 +51,87 @@ consumers:
   - "plugins/assay/commands/inbox.md, plugins/assay/skills/ask-decision/SKILL.md (name the verb for table/walk; the script as fallback and as the current renderer for html/flow): follow-up windows-port/13 (this brief)"
 version: 2
 id: 9f77c761-e720-401f-b96c-f3dbf45001df
+files:
+    - tools/desk/cmd/deskinbox/main.go
+    - tools/desk/cmd/deskinbox/forge.go
+    - tools/desk/cmd/deskinbox/repos.go
+    - tools/desk/cmd/deskinbox/query.go
+    - tools/desk/cmd/deskinbox/table.go
+    - tools/desk/cmd/deskinbox/detail.go
+    - tools/desk/cmd/deskinbox/format.go
+    - tools/desk/cmd/deskinbox/walk.go
+    - tools/desk/cmd/deskinbox/summary.go
+    - tools/desk/cmd/deskinbox/format_parity_test.go
+    - tools/desk/cmd/deskinbox/query_test.go
+    - tools/desk/cmd/deskinbox/table_test.go
+    - tools/desk/cmd/deskinbox/repos_test.go
+    - tools/desk/cmd/deskinbox/main_test.go
+    - tools/desk/cmd/deskinbox/testdata/spec.md
+    - plugins/assay/commands/inbox.md
+    - plugins/assay/skills/ask-decision/SKILL.md
+    - changelog/windows-port-13-deskinbox.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go vet ./cmd/deskinbox/ && go test -count=1 ./cmd/deskinbox/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && go test -count=1 -run 'TestParityWalk' -v ./cmd/deskinbox/ | grep -c -- '--- PASS'
+    expect:
+      - {kind: stdout, op: contains, value: '>= 1'}
+    text: |-
+      **Parity walk**:
+      (needs `jq` on the runner; could-not-check with reason otherwise)
+  - id: "3"
+    class: host
+    run: d=tools/desk/cmd/deskinbox; grep -l -e '"os/exec"' -e '"make"' -e '"jq"' $d/main.go $d/forge.go $d/repos.go $d/query.go $d/table.go $d/detail.go $d/format.go $d/walk.go $d/summary.go; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — no shell-outs in this brief's own shipping files
+      none of the nine files imports `os/exec` or names a `"make"`/`"jq"` literal. A match prints the offending file and fails the row; so does a missing file (grep's error status is not 1). Scope is this brief's files only: `flow.go`'s statusgen/deskboard exec belongs to windows-port/15 and is scoped by that brief's Verify row 5. Re-scoped per #1833
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskinbox/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Windows build:'
+  - id: "5"
+    class: host
+    run: grep -c 'deskinbox' plugins/assay/commands/inbox.md plugins/assay/skills/ask-decision/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: |-
+      Command + skill re-pointed for table/walk:
+      `>= 1` each; `cd tools/skillslint && go test -count=1 ./...` exit 0
+  - id: "6"
+    class: host
+    tags: [flow, risk-bearing]
+    run: 'a=$(deskinbox walk --item 1 medici-finance/assay) && b=$(bash plugins/assay/scripts/assay-inbox.sh --walk --no-screen --item 1 medici-finance/assay) && grep -qx ''Verification'' <<<"$a" && diff <(sed ''s/^deskinbox: /assay-inbox: /'' <<<"$a") <(printf ''%s\n'' "$b") && echo PARITY'
+    expect:
+      - {kind: lines, op: contains, value: PARITY}
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Flow — live walk parity with the oracle**:
+      exit 0 and output is `PARITY` — both tools exit 0 on the same instant, the verb printed a five-part block, and that block (Header/Context/Options/Reply shape/Verification, plus the trailing item-count line with only the tool-name prefix normalised) is byte-identical to the oracle's; `diff` prints any divergence and fails the row. The oracle runs `--no-screen` because the verb does not screen, so a screened oracle numbers a different queue and appends a screen tail line. Needs a live minted token for the verb and a gh identity for the oracle: without them the verb exits 6 (unverifiable) and the row FAILS on that exit, never passes — record that as could-not-check with the reason
+  - id: "7"
+    class: host
+    run: 't=$(mktemp -d) && trap ''rm -rf "$t"'' EXIT && git clone -q --shared --no-checkout . "$t" && git -C "$t" checkout -q --detach b3fe2a1c7900 && o=$(statusgen --root "$t" --consumers --brief windows-port/13 --base b3fe2a1c7900^) && grep -E ''^summary: [1-9][0-9]* corroborated, 0 disproved,'' <<<"$o" && echo CORROBORATED'
+    expect:
+      - {kind: lines, op: contains, value: CORROBORATED}
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Consumers routing corroborated:
+      exit 0 and output is `CORROBORATED`. The gate judges this brief's `consumers:` claims against the diff that made them: the implementing squash commit b3fe2a1c7900 (#1507) against its parent, checked out in a throwaway shared clone. On merged main this brief is in no diff, so the gate would have nothing to judge. `CORROBORATED` prints only when the gate judged this brief and its summary line reads one or more corroborated and 0 disproved; a DISPROVED claim (`exit 1`) or a could-not-check (`exit 2`) fails the row. A checkout without that commit (a shallow clone) is could-not-check with that reason, not a fail. The UNCHECKED residue at that commit is the reviewer's call (brief-rule 9): the `deskinbox/**` entry, whose windows-port/15 follow-up does not reference back, and the unchanged `assay-inbox.sh` oracle entry
+  - id: "8"
+    class: ci
+    run: statusgen --root . --lint
+    text: |-
+      Board lint:
+      `0` PROBLEMs
 ---
 
 # Brief 13 — assay-inbox.sh → `deskinbox` (table + walk; the shared engine)
@@ -87,16 +168,6 @@ single-point-of-failure: the jq-program-extraction parity test (format_parity_te
 4. Changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go vet ./cmd/deskinbox/ && go test -count=1 ./cmd/deskinbox/` | exit 0 | `check` |
-| 2 | **Parity walk**: `cd tools/desk && go test -count=1 -run 'TestParityWalk' -v ./cmd/deskinbox/ \| grep -c -- '--- PASS'` | `>= 1` (needs `jq` on the runner; could-not-check with reason otherwise) | `check +dereference` |
-| 3 | `d=tools/desk/cmd/deskinbox; grep -l -e '"os/exec"' -e '"make"' -e '"jq"' $d/main.go $d/forge.go $d/repos.go $d/query.go $d/table.go $d/detail.go $d/format.go $d/walk.go $d/summary.go; test $? -eq 1` — no shell-outs in this brief's own shipping files | exit 0 — none of the nine files imports `os/exec` or names a `"make"`/`"jq"` literal. A match prints the offending file and fails the row; so does a missing file (grep's error status is not 1). Scope is this brief's files only: `flow.go`'s statusgen/deskboard exec belongs to windows-port/15 and is scoped by that brief's Verify row 5. Re-scoped per #1833 | `check` |
-| 4 | Windows build: `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskinbox/` | exit 0 | `check` |
-| 5 | Command + skill re-pointed for table/walk: `grep -c 'deskinbox' plugins/assay/commands/inbox.md plugins/assay/skills/ask-decision/SKILL.md` | `>= 1` each; `cd tools/skillslint && go test -count=1 ./...` exit 0 | `check` |
-| 6 | **Flow — live walk parity with the oracle**: `a=$(deskinbox walk --item 1 medici-finance/assay) && b=$(bash plugins/assay/scripts/assay-inbox.sh --walk --no-screen --item 1 medici-finance/assay) && grep -qx 'Verification' <<<"$a" && diff <(sed 's/^deskinbox: /assay-inbox: /' <<<"$a") <(printf '%s\n' "$b") && echo PARITY` | exit 0 and output is `PARITY` — both tools exit 0 on the same instant, the verb printed a five-part block, and that block (Header/Context/Options/Reply shape/Verification, plus the trailing item-count line with only the tool-name prefix normalised) is byte-identical to the oracle's; `diff` prints any divergence and fails the row. The oracle runs `--no-screen` because the verb does not screen, so a screened oracle numbers a different queue and appends a screen tail line. Needs a live minted token for the verb and a gh identity for the oracle: without them the verb exits 6 (unverifiable) and the row FAILS on that exit, never passes — record that as could-not-check with the reason | `check +flow` |
-| 7 | Consumers routing corroborated: `t=$(mktemp -d) && trap 'rm -rf "$t"' EXIT && git clone -q --shared --no-checkout . "$t" && git -C "$t" checkout -q --detach b3fe2a1c7900 && o=$(statusgen --root "$t" --consumers --brief windows-port/13 --base b3fe2a1c7900^) && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved,' <<<"$o" && echo CORROBORATED` | exit 0 and output is `CORROBORATED`. The gate judges this brief's `consumers:` claims against the diff that made them: the implementing squash commit b3fe2a1c7900 (#1507) against its parent, checked out in a throwaway shared clone. On merged main this brief is in no diff, so the gate would have nothing to judge. `CORROBORATED` prints only when the gate judged this brief and its summary line reads one or more corroborated and 0 disproved; a DISPROVED claim (`exit 1`) or a could-not-check (`exit 2`) fails the row. A checkout without that commit (a shallow clone) is could-not-check with that reason, not a fail. The UNCHECKED residue at that commit is the reviewer's call (brief-rule 9): the `deskinbox/**` entry, whose windows-port/15 follow-up does not reference back, and the unchanged `assay-inbox.sh` oracle entry | `check` |
-| 8 | Board lint: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -106,16 +177,6 @@ single-point-of-failure: the jq-program-extraction parity test (format_parity_te
 
 Runner is not the implementer. Isolated detached worktree off `origin/main` at the merged head (HEAD == origin/main == `39866201ce48acdce1f9b14d1cae38eb2b7eff38`), offline envelope (`KUBECONFIG=/dev/null`), read-only. `gate: model`, all four risk answers `no`. Rows 1-5 pass offline; row 6 needs a live minted App token (offline-barred); row 7's consumers run on the fully merged tree corroborates nothing; row 8's `check:ci` hermetic witness is could-not-run on darwin (needs Linux `unshare --net`), the direct non-hermetic run passed.
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | `cd tools/desk && go vet ./cmd/deskinbox/ && go test -count=1 ./cmd/deskinbox/` | exit 0 | PASS — exit 0; `ok github.com/medici-finance/assay/tools/desk/cmd/deskinbox 0.758s` | 2026-09-23 | claude-opus-4-8-verifier |
-| 2 | `cd tools/desk && go test -count=1 -run 'TestParityWalk' -v ./cmd/deskinbox/ \| grep -c -- '--- PASS'` | >= 1 (needs jq) | PASS — exit 0, count = 5; jq-1.8.2 present; TestParityWalk + 4 subtests all `--- PASS`, 0 SKIP (typical, no-headings fallback, blind detail, recommended-reorder) | 2026-09-23 | claude-opus-4-8-verifier |
-| 3 | `! grep -rl -e 'exec\.Command' -e '"make"' -e '"jq"' tools/desk/cmd/deskinbox/*.go \| grep -qv _test.go` | exit 0 (no shipping-file match) | PASS — exit 0; the only match is the test file `format_parity_test.go` (allowed); no shipping file shells out | 2026-09-23 | claude-opus-4-8-verifier |
-| 4 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskinbox/` | exit 0 | PASS — exit 0; Windows amd64 build succeeded | 2026-09-23 | claude-opus-4-8-verifier |
-| 5 | grep -c 'deskinbox' plugins/assay/commands/inbox.md plugins/assay/skills/ask-decision/SKILL.md; cd tools/skillslint && go test -count=1 ./... | >= 1 each; skillslint exit 0 | PASS — inbox.md = 11, ask-decision SKILL.md = 5 (both >= 1); skillslint exit 0: `ok github.com/medici-finance/assay/tools/skillslint 1.523s` | 2026-09-23 | claude-opus-4-8-verifier |
-| 6 | deskinbox walk --item 1 medici-finance/assay; echo rc=$? | rc=0 and the five-part block matches the oracle (`bash plugins/assay/scripts/assay-inbox.sh --walk --item 1 medici-finance/assay`) on the same instant; needs a live minted token — could-not-check with reason otherwise | COULD-NOT-CHECK — needs a live minted App token and a live GitHub read; the offline envelope (KUBECONFIG=/dev/null, no live infra) forbids the probe. verifyrun's exit=0 reflects only the trailing echo, not parity. The five-part format-builder output is proven byte-for-byte offline by row 2 (TestParityWalk against the oracle's own extracted jq program); the un-checked residue is the live gh->builder wiring, covered structurally by rows 1/2/4 plus query/table/main unit tests against a fake Forge | 2026-09-23 | claude-opus-4-8-verifier |
-| 7 | statusgen --root . --consumers windows-port/13; echo $? | exit 0 | COULD-NOT-CHECK — merged tree; run at merged HEAD gives an empty diff so nothing is corroborated. Re-run at 39866201: exit 0, `consumers: no brief files in the diff against 39866201ce48... — nothing to corroborate` (nothing corroborated, nothing disproved) | 2026-09-23 | claude-opus-4-8-verifier |
-| 8 | statusgen --root . --lint | 0 PROBLEMs | COULD-NOT-CHECK — hermetic witness owed (darwin); the check:ci hermetic network-off witness could-not-run on darwin (verifyrun row 8: needs Linux `unshare --net`), re-executed network-off by CI on a Linux runner. Direct non-hermetic run (supporting only): exit 0, 0 PROBLEM lines, `LINT: PASS` (NOTICEs only, none naming windows-port/13) | 2026-09-23 | claude-opus-4-8-verifier |
 
 RISK-VALUE (kit §4 — enumerate → rank → derive). This is a byte-for-byte PARITY port: the brief's contract (exec-tier-why) is that the Go builder reproduce the oracle's output exactly, so the authoritative source for every literal is the oracle's own line, and TestParityWalk enforces equality by extracting the oracle's real jq program. Enumeration over the diff scope (tools/desk/cmd/deskinbox shipping files) found only display/ordering literals; none is irreversible or a money/auth/settlement value.
 
@@ -134,16 +195,6 @@ Row 6 needs a live minted token and a live forge read; its parity content is pro
 
 Runner is not the implementer. Isolated detached worktree at merged main `b227b40768db08a0a91046899bc1877cf3c6d1ec` (HEAD == origin/main == the forge's main), `KUBECONFIG=/dev/null`, host darwin. Execution witness below is `statusgen verifyrun` v1.0.27 (non-dry). Re-run of the 2026-09-23 BLOCKED pass (held rows 6, 7, 8): since then the brief and every shipping `deskinbox` file except `forge.go` are byte-identical (the `forge.go` delta is the deskkit credential-routing change of #1587, a one-line seam rename); the two skill surfaces changed under attention-budget/15 (#1689, the screen). This pass ran row 6 live with a minted read token instead of holding it.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go vet ./cmd/deskinbox/ && go test -count=1 ./cmd/deskinbox/` | pass exit=0 | sha256:0beb8cea3135 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -count=1 -run 'TestParityWalk' -v ./cmd/deskinbox/ \| grep -c -- '--- PASS'` | pass exit=0 | sha256:f0b5c2c2211c | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 3 | `! grep -rl -e 'exec\.Command' -e '"make"' -e '"jq"' tools/desk/cmd/deskinbox/*.go \| grep -qv _test.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskinbox/` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -c 'deskinbox' plugins/assay/commands/inbox.md plugins/assay/skills/ask-decision/SKILL.md` | pass exit=0 | sha256:680b1617cf1a | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 6 | `deskinbox walk --item 1 medici-finance/assay; echo rc=$?` | pass exit=0 | sha256:983af9c7d089 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --consumers windows-port/13; echo $?` | pass exit=0 | sha256:37de28eccd46 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
 
 Per-row key output (runner claude-opus-5-5-verifier, 2026-09-27; the witness table's Result for rows 6 and 7 is exit-status only):
 
@@ -177,30 +228,9 @@ VERIFY: FAIL — row 6 (live parity: Context's desk-note author and, on some ite
 
 Runner is not the implementer. The worktree is detached at merged main `2adf73c2a791bad8d37be1c7ffe9792731506d5b`, which was HEAD, origin/main and the forge's main when these rows ran. It sits one STATUS.md-only regen commit after `b5e53a6a2dbc`, the merge of #1887. Environment: `KUBECONFIG=/dev/null`, host darwin/arm64, go1.27.1, jq-1.8.2. `statusgen` and `deskinbox` were built from this merged main's source and put first on PATH. The only network use was row 6's read-only forge reads: the verb used the verifier role's read token and the oracle used an existing read-only gh credential. Nothing was written to the forge.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && go vet ./cmd/deskinbox/ && go test -count=1 ./cmd/deskinbox/` | exit 0 | Row 1: PASS. exit 0; `ok github.com/medici-finance/assay/tools/desk/cmd/deskinbox 6.521s` | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test -count=1 -run 'TestParityWalk' -v ./cmd/deskinbox/ \| grep -c -- '--- PASS'` | >= 1 (needs jq) | Row 2: PASS. exit 0, count = 7 (jq-1.8.2 present). TestParityWalk and all 6 subtests `--- PASS`, 0 SKIP, 0 FAIL: typical, desk-App note before a non-desk App comment (both wire shapes), desk-App note latest with gh login label, no-headings fallback, blind detail, recommended reorder | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `d=tools/desk/cmd/deskinbox; grep -l -e '"os/exec"' -e '"make"' -e '"jq"' $d/main.go $d/forge.go $d/repos.go $d/query.go $d/table.go $d/detail.go $d/format.go $d/walk.go $d/summary.go; test $? -eq 1` | exit 0, no file printed | Row 3: PASS. exit 0; grep printed nothing, so none of the nine shipping files imports os/exec or names a make/jq literal, and none is missing | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskinbox/` | exit 0 | Row 4: PASS. exit 0; artifact is `PE32+ executable (console) x86-64, for MS Windows`. It was cross-compiled on darwin; running the binary natively on Windows is the Windows-leg job of windows-port/14 | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | `grep -c 'deskinbox' plugins/assay/commands/inbox.md plugins/assay/skills/ask-decision/SKILL.md` then `cd tools/skillslint && go test -count=1 ./...` | >= 1 each; skillslint exit 0 | Row 5: PASS. ask-decision SKILL.md = 10, inbox.md = 37 (both >= 1); skillslint exit 0, `ok github.com/medici-finance/assay/tools/skillslint 2.545s` | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | `a=$(deskinbox walk --item 1 medici-finance/assay) && b=$(bash plugins/assay/scripts/assay-inbox.sh --walk --no-screen --item 1 medici-finance/assay) && grep -qx 'Verification' <<<"$a" && diff <(sed 's/^deskinbox: /assay-inbox: /' <<<"$a") <(printf '%s\n' "$b") && echo PARITY` | exit 0, output `PARITY` | Row 6: PASS. exit 0, output `PARITY` (run under bash as authored; `deskinbox` on PATH is the merged-main build under the verifier role, and the oracle reads with an existing gh read credential). diff printed nothing. The verb's trailing line reads `deskinbox: 82 item(s) across 1 repo(s)`. Supporting sweep over the same row: the same diff over items 1 to 20 gave 20 byte-identical, 0 differing, and both tools exited 0 on every item. The last run had 8 of 20 differing | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | `t=$(mktemp -d) && trap 'rm -rf "$t"' EXIT && git clone -q --shared --no-checkout . "$t" && git -C "$t" checkout -q --detach b3fe2a1c7900 && o=$(statusgen --root "$t" --consumers --brief windows-port/13 --base b3fe2a1c7900^) && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved,' <<<"$o" && echo CORROBORATED` | exit 0, output `CORROBORATED` | Row 7: PASS. exit 0; `summary: 1 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` then `CORROBORATED`. The corroborated entry is the inbox.md / ask-decision SKILL.md claim. The two unchecked entries are the deskinbox glob (its windows-port/15 follow-up does not reference back) and the unchanged oracle script, exactly the residue the Expect column hands to the reviewer | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 8 | `(cd statusgen && go build -o ../.vbin/statusgen .) && PATH="$PWD/.vbin:$PATH" statusgen --root "$(git rev-parse --show-toplevel)" --lint` | 0 PROBLEMs | Row 8: PASS. exit 0, 0 PROBLEM lines, `LINT: PASS`. The NOTICEs naming this brief are advisory: a one-way consumers note (windows-port/15 does not reference back) and ordering-gate prose notes | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 8b | `(cd statusgen && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o ../.vbin/statusgen-linux .) && docker run --rm --network none -v "$PWD":/work -w /work alpine:3.21 /work/.vbin/statusgen-linux --root /work --lint` | 0 PROBLEMs, network off | Row 8, network-off form in a local Linux container: PASS. exit 0, 0 PROBLEM lines, `LINT: PASS`. The image has no git, so the done-gate for missing witnesses ran degraded (it printed a NOTICE that origin/main could not be resolved). The darwin run above has git and also found 0 PROBLEMs. This supports row 8 only; it is not the verifyrun hermetic witness | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Execution witness below: `statusgen verifyrun --dry-run`, built from this merged main's source, run on a clean tree. The table is exactly as emitted.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go vet ./cmd/deskinbox/ && go test -count=1 ./cmd/deskinbox/` | pass exit=0 | sha256:91587450a3d5 | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -count=1 -run 'TestParityWalk' -v ./cmd/deskinbox/ \| grep -c -- '--- PASS'` | pass exit=0 | sha256:10159baf262b | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `d=tools/desk/cmd/deskinbox; grep -l -e '"os/exec"' -e '"make"' -e '"jq"' $d/main.go $d/forge.go $d/repos.go $d/query.go $d/table.go $d/detail.go $d/format.go $d/walk.go $d/summary.go; test $? -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskinbox/` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -c 'deskinbox' plugins/assay/commands/inbox.md plugins/assay/skills/ask-decision/SKILL.md` | pass exit=0 | sha256:10ebd0e57c74 | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `a=$(deskinbox walk --item 1 medici-finance/assay) && b=$(bash plugins/assay/scripts/assay-inbox.sh --walk --no-screen --item 1 medici-finance/assay) && grep -qx 'Verification' <<<"$a" && diff <(sed 's/^deskinbox: /assay-inbox: /' <<<"$a") <(printf '%s\n' "$b") && echo PARITY` | pass exit=0 | sha256:e944104f9aca | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `t=$(mktemp -d) && trap 'rm -rf "$t"' EXIT && git clone -q --shared --no-checkout . "$t" && git -C "$t" checkout -q --detach b3fe2a1c7900 && o=$(statusgen --root "$t" --consumers --brief windows-port/13 --base b3fe2a1c7900^) && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved,' <<<"$o" && echo CORROBORATED` | pass exit=0 | sha256:beb6fe86eee8 | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-30 | assay-verifier-app[bot] @ 2adf73c2a791 (on-behalf-of human:ian) (forge-identity) |
 
 **Scope traceability.** Hand rows 1 to 8 each discharge the Verify row with the same number. Row 8b and the item 1 to 20 sweep in row 6 are supporting runs of rows 8 and 6. No verified work falls outside the Verify table.
 

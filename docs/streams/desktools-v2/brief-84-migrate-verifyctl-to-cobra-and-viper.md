@@ -41,6 +41,68 @@ gate-why: >-
   Human sign-off confirms the key sources, the repository allowlist and the refusals are
   unchanged, and that no key appears in argv, help or errors.
 decision-trigger: "spec"
+files:
+    - verifyctl/cmd/verifyctl
+    - verifyctl/cmd/verifyctl/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-84.json
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/cli-verifyctl.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLIInventory$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIInventory " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIInventory PASS; the row is routed to this brief with no duplicate route
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run ''^TestCLIHelpOffline$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: root and nested help and version run under absent and malformed config with zero cluster, network or key-file reads
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run ''^TestCLIConfigFlow$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run ''^TestCLILegacyForms$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the arguments in `verifyctl/deploy/tenant` and `verifyctl/deploy/app` parse unchanged, and an unknown flag or verb exits 2 before any effect
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run ''^TestCLIAdmissionBoundary$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIAdmissionBoundary " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: refused inputs stay refused through Cobra and with the parser bypassed
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-84.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N the spec''s mutation count; plants: help after a key-file read, the single-dash form dropped, the repository allowlist refusal removed; the command compares muhar''s last line itself, because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "7"
+    class: host
+    run: cd verifyctl && go test -count=1 ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every existing test in the module still passes
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/84 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the owned row is migrated and its contract tests pass
 ---
 
 # Brief 84 — Migrate verifyctl to Cobra and Viper
@@ -101,16 +163,6 @@ and files are deliverables, not claims that they already exist.
 6. Declare the four tests in the package, using the fixture cases in cli-contract.md. Flip the registry row to migrated only after they pass.
 
 ## Verify (implementation completion; not run by this authoring change)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIInventory " "$f")" -eq 1` | exit 0; TestCLIInventory PASS; the row is routed to this brief with no duplicate route |
-| 2 | check +flow | `f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; root and nested help and version run under absent and malformed config with zero cluster, network or key-file reads |
-| 3 | check +flow | `f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; every precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value |
-| 4 | check +flow | `f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; the arguments in `verifyctl/deploy/tenant` and `verifyctl/deploy/app` parse unchanged, and an unknown flag or verb exits 2 before any effect |
-| 5 | check +flow | `f=$(mktemp) && cd verifyctl && go test -count=1 -v ./cmd/verifyctl -run '^TestCLIAdmissionBoundary$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIAdmissionBoundary " "$f")" -eq 1` | exit 0; refused inputs stay refused through Cobra and with the parser bypassed |
-| 6 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-84.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0; the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N the spec's mutation count; plants: help after a key-file read, the single-dash form dropped, the repository allowlist refusal removed; the command compares muhar's last line itself, because muhar exits 0 when a mutation survives or cannot be applied |
-| 7 | check | `cd verifyctl && go test -count=1 ./...` | exit 0; every existing test in the module still passes |
-| 8 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/84 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; the owned row is migrated and its contract tests pass |
 
 ## Pre-mortem
 

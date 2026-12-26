@@ -23,6 +23,39 @@ why: >-
   rising over time.
 version: 1
 id: 8b86c40d-4687-4c5c-b80a-69d4fc4000e4
+files:
+    - statusgen/issues.go
+    - statusgen/issues_test.go
+checks:
+  - id: "1"
+    class: host
+    run: statusgen --root . --issues --self-improvement
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints self-healed vs human-touched counts + rate
+  - id: "2"
+    class: host
+    run: statusgen --root . --issues --self-improvement | grep -iE -e 'self-healed' -e 'human-touched' -e 'merge.*not.*touch'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥1 — segments + the merge-gate caveat render
+  - id: "3"
+    class: host
+    run: statusgen --root . --issues --self-improvement --json | jq -e '.selfHealed,.humanTouched,.selfImprovementRate,.humanTouchedByType'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: JSON carries the cut
+  - id: "4"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -run SelfImprovement -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the classifier tests (self-healed, human-touched-by-type, and the merge-is-not-a-touch rule) run and pass
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 03 — Self-improvement metric (self-healed vs human-touched)
@@ -77,25 +110,11 @@ facts:
    agent-fixed issue that a human merged counts as self-healed).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `statusgen --root . --issues --self-improvement` | exit 0; prints self-healed vs human-touched counts + rate |
-| 2 | `statusgen --root . --issues --self-improvement \| grep -iE -e 'self-healed' -e 'human-touched' -e 'merge.*not.*touch'` | ≥1 — segments + the merge-gate caveat render |
-| 3 | `statusgen --root . --issues --self-improvement --json \| jq -e '.selfHealed,.humanTouched,.selfImprovementRate,.humanTouchedByType'` | exit 0 — JSON carries the cut |
-| 4 | `cd statusgen && GOWORK=off go test . -run SelfImprovement -count=1` | exit 0 — the classifier tests (self-healed, human-touched-by-type, and the merge-is-not-a-touch rule) run and pass |
-| 5 | `statusgen --root . --lint` | exit 0 |
 
 ## Evidence
 <!-- filled by a non-implementer at verify time -->
 Verified against merged main at SHA `4fdfde1fb3f1843ce58f021fb709e282b236a718`.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `statusgen --root . --issues --self-improvement` | exit 0; self-healed vs human-touched counts + rate | exit 0. Printed: Resolved=1013, self-healed=44, human-touched=835, rate=0.05, unclassified=134, by-type breakdown (raised 581 / steered-by-comment 359 / decided 134 / reopened-or-manual-close 360 / fixed-by-human 56), plus the merge-gate caveat banner. Zero could-not-check entries. | 2026-09-15 | sonnet-5-verifier |
-| 2 | `... \| grep -iE -e 'self-healed' -e 'human-touched' -e 'merge.*not.*touch'` | ≥1 match | exit 0, 5 matching lines — both segment headers and "THE STANDING HUMAN MERGE GATE IS NOT A TOUCH" caveat rendered | 2026-09-15 | sonnet-5-verifier |
-| 3 | `... --json \| jq -e '.selfHealed,.humanTouched,.selfImprovementRate,.humanTouchedByType'` | exit 0, JSON carries the cut | exit 0. Returned 44, 835, "0.05", and humanTouchedByType (raised 581, steeredByComment 359, decided 134, reopened 360, fixedByHuman 56) | 2026-09-15 | sonnet-5-verifier |
-| 4 | `cd statusgen && GOWORK=off go test . -run SelfImprovement -count=1` | exit 0, classifier tests pass | exit 0. All 16 TestSelfImprovement* tests PASS in 0.261s, including TestSelfImprovementMergeIsNotATouch | 2026-09-15 | sonnet-5-verifier |
-| 5 | `statusgen --root . --lint` | exit 0 | exit 0, LINT: PASS, 0 PROBLEM-level findings | 2026-09-15 | sonnet-5-verifier |
 
 **Risk-bearing-value analysis.** Classification rule literals are at `statusgen/selfimprovement.go`
 lines 106, 135-144, 146-151, 154, 382-388, 437-443. The merge-gate exclusion is structural: the

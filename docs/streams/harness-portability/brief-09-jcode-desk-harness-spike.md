@@ -33,6 +33,36 @@ exec-tier-why: >-
   ruling (HP/03) binds to.
 version: 1
 id: 308bd174-e7e2-40af-9079-eee2d2fd6f54
+files:
+    - docs/research/jcode-desk-harness-capabilities.md
+    - freshness.yaml
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/research/jcode-desk-harness-capabilities.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the matrix file exists (planned deliverable)
+  - id: "2"
+    class: host
+    run: grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one non-trivial per-primitive verdict recorded (separate `-e` patterns; a `\|` alternation inside `-E` is a literal pipe)
+  - id: "3"
+    class: host
+    target: (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it
+    text: every numeric claim cites its measurement command + output, not a vendor number
+  - id: "4"
+    class: host
+    target: (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs
+    text: both questions answered with evidence, not left as TODOs
+  - id: "5"
+    class: host
+    run: grep -q 'jcode-desk-harness-capabilities' freshness.yaml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the empirical file is registered so it is re-measured before it rots
 ---
 
 # Brief 09 — jcode desk-harness spike
@@ -74,25 +104,11 @@ facts:
 7. Write the go/no-go read: parity gaps that block desk-driving, whether the density win is real, and whether exec-tier enforcement + the discrete-meld justify a migration brief. Register the file in `freshness.yaml`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | exit 0 — the matrix file exists (planned deliverable) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | exit 0 — at least one non-trivial per-primitive verdict recorded (separate `-e` patterns; a `\|` alternation inside `-E` is a literal pipe) |
-| 3 | (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it | every numeric claim cites its measurement command + output, not a vendor number |
-| 4 | (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs | both questions answered with evidence, not left as TODOs |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | exit 0 — the empirical file is registered so it is re-measured before it rots |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer at implementation time -->
 jcode desk-harness capability spike. Diff = one research/design doc (prose, reversible) + a 4-line freshness registration + README board-row flip. Verified in-tree at the source repo; no sibling repos referenced.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | 0 | present | 2026-08-24 | opus-4.8[1m]-verifier |
-| 2 | grep -qiE absent/workaround in the capability matrix | 0 | P6=absent, P2/P3=workaround recorded | 2026-08-24 | opus-4.8[1m]-verifier |
-| 3 | dereference: measured figures backed by named re-runnable command; no vendor number asserted as finding | — | §6 quarantines the vendor table (labelled, source+caveat), asserts NO number as a finding, supplies named re-runnable PSS/RSS/boot commands; our-workload numbers explicitly `BLOCKED (needs live jcode)` — intent met, live half BLOCKED by declared offline envelope | 2026-08-24 | opus-4.8[1m]-verifier |
-| 4 | dereference: exec-tier probe (§4) + prose-vs-discrete split (§5) recorded as explicit verdicts | — | §4 documentary lean "per-session-only" + probe design + verdict rule; §5 full named intake-desk discrete/LLM split table; both answered with evidence, no TODOs | 2026-08-24 | opus-4.8[1m]-verifier |
-| 5 | `grep -q jcode-desk-harness-capabilities freshness.yaml` | 0 | entry present, YAML parses | 2026-08-24 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — freshness config literals: `max-age-days = 45` (matches sibling empirical-doc entry HP/10 at 45d; reversible), `last-reviewed = "2026-08-24"` (matches authored + HEAD commit date), `path = docs/research/jcode-desk-harness-capabilities.md` (matches the file row 1 confirms). The doc's §6 density table is vendor figures explicitly NOT asserted as findings — **RISK-VALUE: N/A** (no measured literal introduced; nothing binds). Top irreversibility = the staleness window (lowest-consequence, reversible). No irreversible literal in this diff.
 
@@ -101,13 +117,6 @@ jcode desk-harness capability spike. Diff = one research/design doc (prose, reve
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR opened, no push, no status flip attempted.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | exit 0 | **FAIL — exit 1**, file absent everywhere on merged main (confirmed via git history too — never added in this repo) | 2026-09-18 | sonnet-5-verifier |
-| 2 | grep absent/workaround in the capability matrix | exit 0 | **FAIL** — target file doesn't exist, grep cannot evaluate | 2026-09-18 | sonnet-5-verifier |
-| 3 | dereference: measured RAM/boot figures backed by named commands | verdicts present | **could-not-check** — no doc to dereference | 2026-09-18 | sonnet-5-verifier |
-| 4 | dereference: exec-tier probe + prose-vs-discrete split recorded | verdicts present | **could-not-check** — same reason | 2026-09-18 | sonnet-5-verifier |
-| 5 | `grep -q jcode-desk-harness-capabilities freshness.yaml` | exit 0 | **FAIL** — no match, no jcode entry in freshness.yaml on this repo | 2026-09-18 | sonnet-5-verifier |
 
 Scope traceability: all 5 rows map 1:1 to Verify rows; no invented scope.
 
@@ -121,13 +130,6 @@ VERIFY: FAIL — held at implemented (matches what the README already shows, and
 
 Runner is not the implementer. Own detached temp worktree off origin/main at the merged head. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR, no push, no status flip. Execution witness below written by `statusgen verifyrun` (non-dry).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | fail exit=1 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | fail exit=2 | sha256:1f4f1773d4ca | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it` | fail exit=2 | sha256:4117c376c8f5 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs` | fail exit=2 | sha256:5d664ea9d853 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | fail exit=1 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
 
 Per-row key output (real, observed at the SHA above):
 
@@ -155,13 +157,6 @@ VERIFY: FAIL — rows 1, 2, 5 checked-failed; rows 3, 4 could-not-check (no doc 
 
 Runner is not the implementer. Own detached temp worktree off origin/main at the merged head. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR, no push, no status flip. Every row was run by hand; the execution witness was run with `--dry-run`, so nothing was written to the brief.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / Runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | exit 0 — the matrix file exists | **PASS — exit 0.** File present, 331 lines, added by commit d73d7c996 (#1814, merged 2026-09-28) | 2026-10-02 assay-verifier-app[bot] |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | exit 0 — at least one non-trivial per-primitive verdict | **PASS — exit 0.** Section 3 tally: `absent` 1 (P6 isolation), `workaround` 2 (P2, P3), `present` 3 (P1, P4, P5) | 2026-10-02 assay-verifier-app[bot] |
-| 3 | (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted | every numeric claim cites its measurement command + output, not a vendor number | **FAIL — checked by reading the doc.** The doc contains no measured figure and quotes no command output. Section 6 states the our-workload numbers are "BLOCKED (needs live jcode)" and gives the measurement protocol as commands to run later. Every RAM/boot number present (27.8 MB, 167.1 MB, 386.6 MB, 14.0 ms, and the derived "~2.3x") is a vendor self-benchmark, labelled as such — which is the thing the Expect cell excludes | 2026-10-02 assay-verifier-app[bot] |
-| 4 | (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs | both questions answered with evidence, not left as TODOs | **PASS, with a caveat — checked by reading the doc.** Section 5 gives a full named discrete / LLM-judgment split for intake-desk (13 loop steps). Section 4 gives the exec-tier answer as "NO / per-session-only", evidenced from the public docs (no per-child model field on the spawn call), plus a probe design and a verdict rule. Caveat: that answer is a documentary lean; the doc marks the live exec-tier verdict BLOCKED | 2026-10-02 assay-verifier-app[bot] |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | exit 0 — the empirical file is registered | **PASS — exit 0.** Entry at lines 46-49 of the freshness registry: last-reviewed "2026-08-24", max-age-days 45, upstreams empty; added by the same commit d73d7c996 | 2026-10-02 assay-verifier-app[bot] |
 
 Rows passed: 4 of 5 (rows 1, 2, 4, 5 checked-clean; row 3 checked-failed). No row was left unexecuted: rows 1, 2, 5 are shell commands run at the SHA above, rows 3 and 4 are prose rows dereferenced by reading the doc in full.
 
@@ -200,25 +195,11 @@ Runner is not the implementer. Own detached temp worktree off origin/main at the
 
 The deliverable has not changed since the 2026-10-02 run: the last commit touching the capability-matrix doc or the freshness registry is d73d7c996 (#1814, 2026-09-28).
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | exit 0 — the matrix file exists | **PASS — exit 0.** File present, 331 lines | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | exit 0 — at least one non-trivial per-primitive verdict | **PASS — exit 0.** 12 matching lines; section 3 tally: absent 1 (P6 isolation), workaround 2 (P2, P3), present 3 (P1, P4, P5) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it | every numeric claim cites its measurement command + output, not a vendor number | **FAIL — checked by reading the doc in full.** No measured figure and no quoted command output anywhere in it. Section 6 marks the our-workload numbers "BLOCKED (needs live jcode)" and gives the protocol as commands still to run. Every RAM/boot number present (27.8 MB, 167.1 MB, 386.6 MB, 14.0 ms, 3436.9 ms) is a labelled vendor self-benchmark, and the derived "~2.3x" in sections 6 and 7 is computed from those vendor numbers: exactly what the Expect cell excludes | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs | both questions answered with evidence, not left as TODOs | **PASS, with a caveat — checked by reading the doc in full.** Section 5 names the discrete / LLM-judgment split for intake-desk across 13 loop steps and states the split in prose. Section 4 answers exec-tier as "NO / per-session-only", evidenced from the public docs (no per-child model field on the swarm-spawn call), with a probe design and a verdict rule. No TODO marker in either section. Caveat: the exec-tier answer is documentary; the doc itself marks the live verdict BLOCKED | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | exit 0 — the empirical file is registered | **PASS — exit 0.** Entry at lines 46-49 of the freshness registry: last-reviewed "2026-08-24", max-age-days 45, upstreams empty | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Rows passed: 4 of 5 (rows 1, 2, 4, 5 checked-clean; row 3 checked-failed). Rows 1, 2, 5 are shell commands run at the SHA above; rows 3 and 4 are prose rows dereferenced by reading the doc.
 
 **Execution witness** (`statusgen verifyrun`, tool v1.0.37, non-dry, at 63bd67f01a01): 3 of 5, exit 1. The witness exits for rows 3 and 4 are a parse artefact: each Command cell is prose and the witness runs it as shell. The hand result above is the observation for those two rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it` | fail exit=2 | sha256:4117c376c8f5 | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs` | fail exit=2 | sha256:5d664ea9d853 | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2603 run=211d6d97eb237f70e0f004d498294d846c4a60201aa4132564a5f34e4b887e5b source=63bd67f01a01d007d3e63f18977d4265294013ea brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=any
 
 **Findings.**
@@ -246,13 +227,6 @@ Grounding, written from the brief before reading the deliverable: the merged wor
 
 Delivering change: medici-finance/assay PR #1814, squash commit d73d7c99664590effae24d60d6260f48854a3dce (2026-09-28). Neither the doc nor the freshness registry has changed since that commit (empty diff from it to the SHA above for both paths).
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | exit 0 — the matrix file exists | **PASS — exit 0.** File present, 331 lines | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | exit 0 — at least one non-trivial per-primitive verdict | **PASS — exit 0.** 12 matching lines (grep -ciE count); section 3 tally reads absent 1 (P6 isolation), workaround 2 (P2 MCP, P3 rules injection), present 3 (P1, P4, P5) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 3 | (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it | every numeric claim cites its measurement command + output, not a vendor number | **FAIL — checked by reading all 331 lines.** The doc holds no measured RAM or boot figure and quotes no command output. Section 6 gives the measurement protocol as commands still to run and marks the our-workload numbers "BLOCKED (needs live jcode)". Every RAM/boot number present (27.8 MB, 167.1 MB, 386.6 MB, 117.0 MB, 2300.6 MB, 14.0 ms, 3436.9 ms and the rest of the section 6 table) is a labelled vendor self-benchmark, and the "~2.3x" claim in sections 6 and 7 is arithmetic on those vendor numbers (386.6 / 167.1 = 2.31). The Expect cell excludes vendor numbers, so the row is not met | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 4 | (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs | both questions answered with evidence, not left as TODOs | **PASS, with a caveat — checked by reading the doc.** Section 4 answers exec-tier as "NO / per-session-only", evidenced from public docs (model chosen per session or per provider profile; no per-child model field on the swarm-spawn call), plus a four-step probe design and a verdict rule. Section 5 names the split for intake-desk across 13 loop steps (discrete: preflight, board reads, scan-to-PR carrier, close-on-merge state machine, monitor, label filters, roster lookup; LLM judgment: routing test, triage exits, decision authoring, idea-to-brief scoping). A grep for TODO, TBD or FIXME in the doc exits 1 (no match). Caveat: the exec-tier answer is documentary; the doc marks the live verdict BLOCKED | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | exit 0 — the empirical file is registered | **PASS — exit 0.** Entry at lines 46-49 of the freshness registry: last-reviewed "2026-08-24", max-age-days 45, upstreams empty | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
 
 Rows passed: 4 of 5 (rows 1, 2, 4, 5 checked-clean; row 3 checked-failed). Rows 1, 2 and 5 are shell commands run at the SHA above; rows 3 and 4 are prose rows dereferenced by reading the doc in full.
 
@@ -284,13 +258,6 @@ Runner is not the implementer. Own detached temporary worktree off origin/main a
 
 Delivering change: medici-finance/assay PR #1814, squash commit d73d7c99664590effae24d60d6260f48854a3dce. Neither the doc nor the freshness registry has changed since that commit (`git diff --stat` from it to the SHA above for both paths is empty; `git log` on both paths names d73d7c996 as the newest commit).
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | exit 0 — the matrix file exists | **PASS — exit 0.** File present, 331 lines | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | exit 0 — at least one non-trivial per-primitive verdict | **PASS — exit 0.** 12 matching lines by grep -ciE count; the section 3 tally reads absent 1 (P6 isolation), workaround 2 (P2 MCP, P3 rules injection), present 3 (P1, P4, P5) | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it | every numeric claim cites its measurement command + output, not a vendor number | **FAIL — checked by reading all 331 lines.** The doc has no measured RAM or boot figure and quotes no command output. Section 6 gives the protocol as commands still to run and marks the our-workload numbers "BLOCKED (needs live jcode)". Every RAM/boot number present (27.8 MB, 167.1 MB, 386.6 MB, 117.0 MB, 2300.6 MB, 14.0 ms, 3436.9 ms and the rest of the section 6 table) is a labelled vendor self-benchmark, and the "~2.3x" claim in sections 6 and 7 is arithmetic on those vendor numbers (386.6 / 167.1 = 2.31). The Expect cell rules out vendor numbers, so the row is not met | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs | both questions answered with evidence, not left as TODOs | **PASS, with a caveat — checked by reading the doc.** Section 4 answers exec-tier as "NO / per-session-only", evidenced from public docs (model chosen per session or per provider profile; no per-child model field documented on the swarm-spawn call), plus a four-step probe design and a verdict rule. Section 5 names the intake-desk split across 13 loop steps (discrete: preflight, board reads, scan-to-PR carrier, close-on-merge state machine, monitor, label filters, roster lookup; LLM judgment: routing test, triage exits, decision authoring, idea-to-brief scoping). `grep -niE 'TODO\|TBD\|FIXME'` on the doc exits 1 (no match). Caveat: the exec-tier answer is documentary, and the doc marks the live verdict BLOCKED | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | exit 0 — the empirical file is registered | **PASS — exit 0.** Entry at lines 46-49 of the freshness registry: last-reviewed "2026-08-24", max-age-days 45, upstreams empty | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Rows passed: 4 of 5 (rows 1, 2, 4, 5 checked-clean; row 3 checked-failed). Rows 1, 2 and 5 are shell commands run at the SHA above. Rows 3 and 4 are prose rows, checked by reading the whole doc.
 
@@ -335,21 +302,10 @@ Delivered code since the prior pass: `git diff --stat 1f0b54e745d8..HEAD -- docs
 
 **Execution witness.** Written by `statusgen verifyrun --brief docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md` (non-dry, exit 1) at the SHA above; the table and its attestation line are the tool's own output, copied unedited. `statusgen verifyrun --check` on the written table reported 3 pass, 2 fail, 0 could-not-run/missing of 5 Verify rows. Rows 3 and 4 record exit 2 because their Command cells are prose that a shell cannot parse; that is not a regression and not the row's verdict. The verdicts for rows 3 and 4 are in the hand table that follows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it` | fail exit=2 | sha256:4117c376c8f5 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs` | fail exit=2 | sha256:5d664ea9d853 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4016 run=13b70d495f120b4c55953e7f2daabc822e563e7c7040a45865d7f412d5c5bbf0 source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=strong
 
 **Hand results for the prose rows** (checked by reading the whole doc, 331 lines, at the SHA above):
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 3 | (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it | every numeric claim cites its measurement command + output, not a vendor number | **FAIL.** The doc has no measured RAM or boot figure and quotes no command output. Section 6 gives the our-workload protocol as a command block still to run and marks those numbers "BLOCKED (needs live jcode)". Every RAM/boot number in the doc (27.8 MB, 167.1 MB, 386.6 MB, 117.0 MB, 2300.6 MB, 14.0 ms, 3436.9 ms and the rest of the section 6 table) is a labelled vendor self-benchmark, and the "~2.3x" claim is arithmetic on those vendor numbers. The Expect cell rules out vendor numbers | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2b1b23cd78bebc8634c564327eca4 (model verifier) (on-behalf-of human:ian) |
-| 4 | (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs | both questions answered with evidence, not left as TODOs | **PASS, with a caveat.** Section 4 answers exec-tier as "NO / per-session-only" from public docs (model chosen per session or per provider profile; no per-child model field documented on the swarm-spawn call), with a four-step probe design and a verdict rule. Section 5 names the intake-desk split across 13 loop steps, discrete versus LLM judgment. A case-insensitive grep for TODO, TBD or FIXME in the doc exits 1 (no match). Caveat: the exec-tier answer is documentary, and the doc marks the live verdict BLOCKED | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2b1b23cd78bebc8634c564327eca4 (model verifier) (on-behalf-of human:ian) |
 
 Rows passed: 4 of 5 (rows 1, 2, 5 checked-clean by the witness; row 4 checked-clean by reading; row 3 checked-failed by reading).
 
@@ -389,13 +345,6 @@ Delivered code since the prior pass: `git diff --stat 05dc9fbc88f2..HEAD -- docs
 
 **Execution witness.** Written by `statusgen verifyrun --root <home> --brief docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md` (non-dry, exit 1, no forge token in its environment) at the SHA above; the table and its attestation line are the tool's own output, unedited. `statusgen verifyrun --check` on the brief reported 3 pass, 2 fail, 0 could-not-run/missing of 5 Verify rows. Rows 3 and 4 record exit 2 because their Command cells are prose a shell cannot parse; that exit is not the row's verdict. Their verdicts are in the hand table after the witness.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 7b0fa99b57c3 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 7b0fa99b57c3 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it` | fail exit=2 | sha256:4117c376c8f5 | 2026-10-30 | assay-verifier-app[bot] @ 7b0fa99b57c3 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs` | fail exit=2 | sha256:5d664ea9d853 | 2026-10-30 | assay-verifier-app[bot] @ 7b0fa99b57c3 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 7b0fa99b57c3 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4931 run=62a0239eec4a7c995877aaf902c53a26baf44f9f341df841a54b0dc79cd5052e source=7b0fa99b57c3866c6d12d1cb2cebe0247e12ff09 brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=strong
 
 **Hand results for the prose rows** (checked by reading the whole doc, 331 lines, at the SHA above):
@@ -433,24 +382,10 @@ Delivered code since the prior pass: `git diff --stat 7b0fa99b57c3..HEAD` over t
 
 **Execution witness.** Written by `statusgen verifyrun --root <home> --brief docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md --timeout 2m` (non-dry, exit 1) at the SHA above; the table and its attestation line are the tool's own output, unedited. Rows 3 and 4 record exit 2 because their Command cells are prose a shell cannot parse.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it` | fail exit=2 | sha256:4117c376c8f5 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs` | fail exit=2 | sha256:5d664ea9d853 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5067 run=8afa749db4a8c3ecd83bef2cfa915a1f5a366b14591bcb6cc8a15439909734d2 source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=strong
 
 **Results per row.** Rows 3 and 4 were checked by reading the whole doc (331 lines) at the SHA above. Row 4's reading earns no witness credit: `statusgen verifyrun --check` reported "3 pass, 2 fail, 0 could-not-run/missing (of 5 Verify rows); 0 author-added with no acceptance credit", exit 1.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | exit 0, file exists | exit 0; witness pass, 331 lines | 2026-10-30 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | exit 0, a non-trivial per-primitive verdict | exit 0; witness pass. Section 3 tally: absent 1 (P6), workaround 2 (P2, P3) | 2026-10-30 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | (dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it | every numeric claim cites its measurement command + output, not a vendor number | FAIL by reading; witness exit 2. No measured RAM or boot figure and no quoted command output. Section 6 gives the our-workload protocol as a command block and marks those numbers "BLOCKED (needs live jcode)". Every RAM/boot number (27.8 MB, 167.1 MB, 386.6 MB, 14.0 ms, 3436.9 ms and the rest of the section 6 table) is a labelled vendor self-benchmark; the ~2.3x and ~14x claims are arithmetic on those figures. The Expect cell rules out vendor numbers | 2026-10-30 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | (dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs | both questions answered with evidence, not left as TODOs | Satisfied by reading, with a caveat; witness exit 2, so --check counts it as failed. Section 4 answers exec-tier as "NO / per-session-only" from public docs, with a probe design and verdict rule. Section 5 splits 13 intake-desk loop steps into discrete versus LLM judgment and names the split. A case-insensitive grep for TODO, TBD or FIXME exits 1 (no match). Caveat: the exec-tier answer is documentary and the doc marks its live verdict BLOCKED | 2026-10-30 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | exit 0, file registered | exit 0; witness pass. Entry at line 46 of the registry | 2026-10-30 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Rows passed per the check: 3 of 5 (rows 1, 2, 5). Row 3 fails on the merits. Row 4 is satisfied by reading only.
 
@@ -484,13 +419,6 @@ Verify table unchanged since delivery: the Verify section hashes identically at 
 
 **Execution witness.** Written by `statusgen verifyrun --root <home> --brief docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md --fail-first --delivering-commit d73d7c99664590effae24d60d6260f48854a3dce --timeout 2m` (non-dry, exit 1) at the SHA above; the table and its attestation line are the tool's own output, unedited. Fail-first: the tool printed "no risk-bearing row in this table; every row is recorded not-selected at base" (base = parent 81f55a95073d of the delivering commit), so no base result exists for any row; that is not a red base. Rows 3 and 4 record exit 2 because their Command cells are prose a shell cannot parse. `statusgen verifyrun --check` on the brief: 3 pass, 2 fail, 0 could-not-run/missing (of 5 Verify rows), exit 1.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 3 | `(dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it` | fail exit=2 | sha256:4117c376c8f5 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 4 | `(dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs` | fail exit=2 | sha256:5d664ea9d853 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
 Verification-Attestation: medici-finance/assay#8482 run=0fd9897a9b4853b0b00082fee1ec072b653d3268f09eb46a0cc7a9227f704d90 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main

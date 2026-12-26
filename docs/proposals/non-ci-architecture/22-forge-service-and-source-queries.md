@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Write-through forge service and source queries
 
 **Status:** draft amendment to the future architecture, 14 October 2026. The authoring

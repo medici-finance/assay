@@ -51,6 +51,146 @@ consumers:
   - "close-verify and the autoflip contradiction check (closeVerifyHeldRefusal, verifyPassHeldContradiction): out-of-scope (the ruling scopes this brief to the verified flip; moving them onto the reader is deferred to an unauthored follow-up once this reader merges)"
   - "desk-tools/65 (typed row disposition written by the verifier tooling): out-of-scope (it would have changed what the writer records; it had its own decision, #9609, and was withdrawn on 2026-12-22)"
 id: 4ab809b9-d177-4545-b32c-6a50ff6ef699
+files:
+    - statusgen/verifyflip.go
+    - statusgen/verifyissues.go
+    - statusgen/heldscope.go
+    - statusgen/runnercell.go
+    - statusgen/reconcilefold.go
+    - statusgen/briefinfo.go
+    - statusgen/flipreader.go
+    - statusgen/flipreader_test.go
+    - statusgen/flipcorpus_test.go
+    - statusgen/flipreader-mutations.json
+    - statusgen/testdata/flipcorpus/
+    - tools/desk/cmd/deskevidence/outcomeflip.go
+    - tools/desk/cmd/deskevidence/main.go
+    - docs/witness-readers.md
+    - changelog/statusgen-49-run-scoped-flip-reader.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestFlipCorpus|TestFlipCorpusReasons)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFlipCorpus \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFlipCorpusReasons \('}
+    text: 'named PASS — every `want: flip` case flips, including desktools-v2/23, /72, /44, forge-gitlab/13, desktools-v2/13, desk-tools/38 and harness-portability/17; for those the corpus marks with `full_refusal`, the latest run is read as a pass by its runner at its commit, and only what the corpus doesn''t hold stands against them'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestFlipCorpusRefuse$'' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r2.out" 2>&1 && grep -E ''^--- PASS: TestFlipCorpusRefuse \('' "${TMPDIR:-/tmp}/sg49-r2.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestFlipCorpusRefuse'}
+      - {kind: exit, op: ==, value: "0"}
+    waits: The new tests don't compare the reason for each wrong example yet.
+    text: 'exit 0; output contains "--- PASS: TestFlipCorpusRefuse" — every `want: refuse` case refuses with its named class, including #5429''s earlier-run row and each #5530 near-miss'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestFlipCorpus|TestFlipCorpusReasons)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFlipCorpus \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFlipCorpusReasons \('}
+    text: named PASS — each per-group planted wording is decided as its case says (positive control); there is at least one in each of the four groups, some that flip and some that are refused, and a refused one is refused for its named reason
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestCheckVerifiedAgrees)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestCheckVerifiedAgrees \('}
+    text: named PASS — `brief --check-verified` and `verifyflip` give the same answer on every corpus case (#6767), and there are at least 20 that pass and 40 that don't
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: 'cd statusgen && go test . -run ''^TestFlipOutcomeOrder$'' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r5.out" 2>&1 && grep -E ''^--- PASS: TestFlipOutcomeOrder \('' "${TMPDIR:-/tmp}/sg49-r5.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestFlipOutcomeOrder'}
+      - {kind: exit, op: ==, value: "0"}
+    waits: The new program looks at the later runs too, so one case of this check has another answer now.
+    text: 'exit 0; output contains "--- PASS: TestFlipOutcomeOrder" — a brief with an older blocked record and a credited PASS reaches verified in one paired landing; a disagreeing record at the credited source refuses'
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && GOWORK=off go test ./cmd/deskevidence/ -run ''^TestPairedFlipOrder$'' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r6.out" 2>&1 && grep -E ''^--- PASS: TestPairedFlipOrder \('' "${TMPDIR:-/tmp}/sg49-r6.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestPairedFlipOrder'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestPairedFlipOrder" — the writer accepts the verified record inside the paired landing and refuses it outside'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestRunnerGrammarWriters$'' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r7.out" 2>&1 && grep -E ''^--- PASS: TestRunnerGrammarWriters \('' "${TMPDIR:-/tmp}/sg49-r7.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRunnerGrammarWriters'}
+      - {kind: exit, op: ==, value: "0"}
+    waits: The examples for the written form of an account have to be made anew for the new program.
+    text: 'exit 0; output contains "--- PASS: TestRunnerGrammarWriters" — every form the writers emit parses, and a qualifier no writer emits refuses'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg49-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec flipreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out" && ! grep -qE ''^Totals: [0-4] caught'' "$d/out" && sed -nE ''s/^Totals: ([0-9]+) caught, .*/caught \1/p'' "$d/out"'
+    expect:
+      - {kind: stdout, op: contains, value: '0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "5"}
+    waits: The old evidence tables have a new reader, and this check's faults have to be planted anew for it.
+    text: 'exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 5, the count taken from muhar''s `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the five Task 5 mutants; the positive control is reported on its own line, not in `Totals`); the command itself exits non-zero on a `Totals` count below 5'
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: |-
+      python3 -I - <<'P'
+      import glob,json,os,re,subprocess,sys
+      def heading(line):
+          m=re.fullmatch(r'(#+)(?:\s+(.*))?',line.strip())
+          return m[2] or '' if m and len(m[1])==2 else None
+      def section(text,name):
+          lines=text.replace('\r\n','\n').split('\n')
+          if lines[0].strip()=='---':
+              for i in range(1,len(lines)):
+                  if lines[i].strip()=='---':
+                      lines=lines[i+1:]
+                      break
+          at=None
+          for i,line in enumerate(lines):
+              h=heading(line)
+              if h is None: continue
+              if at is not None: return '\n'.join(lines[at:i])
+              if h==name or name=='Verify' and (h.startswith(name) or h.lower()==name.lower()): at=i+1
+          return None if at is None else '\n'.join(lines[at:])
+      def read(p):
+          s=open(p,'rb').read().decode('utf-8','surrogateescape')
+          return re.sub(r'\{human-stamp:([0-9A-Za-z_]+)\}',r'human:\1',s)
+      same=differ=absent=0
+      for case in sorted(glob.glob('statusgen/testdata/flipcorpus/*/case.json')):
+          c=json.load(open(case,encoding='utf-8')); d=os.path.dirname(case); at=c['commit']
+          if not re.fullmatch('[0-9a-f]{40}',at): sys.exit(d+': no full commit')
+          if subprocess.run(['git','cat-file','-e',at+'^{commit}'],stderr=subprocess.DEVNULL).returncode:
+              absent+=1; print('ABSENT',os.path.basename(d),at[:12]); continue
+          g=subprocess.run(['git','show',at+':'+c['path']],capture_output=True)
+          text=g.stdout.decode('utf-8','surrogateescape')
+          bad=[n for n in ('Verify','Evidence') if g.returncode or section(text,n)!=read(d+'/'+n.lower()+'.md')]
+          if bad: differ+=1; print('DIFFERS',os.path.basename(d),*bad)
+          else: same+=1
+      print('same=%d differ=%d absent=%d'%(same,differ,absent))
+      if differ or same+absent!=32: sys.exit(1)
+      if absent: print('COULD-NOT-CHECK: fetch the tags corpus/flipcorpus/*'); sys.exit(75)
+      P
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: lines, op: contains, value: same=32 differ=0 absent=0}
+    text: 'all 32 examples: `verify.md` and `evidence.md` equal the Verify and Evidence sections of `case.json`''s brief at `case.json`''s commit, read with git. It needs the full history with the tags `corpus/flipcorpus/*`, so it isn''t for the build server; where a commit is missing it ends with 75, which is no pass'
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/49 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments'
 ---
 
 # Brief 49 — Read the latest Verify run as data at the verified flip, with a two-direction regression corpus
@@ -164,32 +304,11 @@ Default if no answer: none — blocks until answered
 7. Write `## Human decision` (decision-trigger: spec) before implementing Tasks 3-4. Name the exact admitted Runner forms and the ordering rule as options, with this brief's choice as the default.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go test . -run '^TestFlipCorpusAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r1.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusAdmit \(' "${TMPDIR:-/tmp}/sg49-r1.out"` | exit 0; output contains "--- PASS: TestFlipCorpusAdmit" — every `want: flip` case flips, including desktools-v2/23, /72, /44, forge-gitlab/13, desktools-v2/13, desk-tools/38 and harness-portability/17 |
-| 2 | check:ci +mutation | `cd statusgen && go test . -run '^TestFlipCorpusRefuse$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r2.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusRefuse \(' "${TMPDIR:-/tmp}/sg49-r2.out"` | exit 0; output contains "--- PASS: TestFlipCorpusRefuse" — every `want: refuse` case refuses with its named class, including #5429's earlier-run row and each #5530 near-miss |
-| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestFlipCorpusPlants$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r3.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusPlants \(' "${TMPDIR:-/tmp}/sg49-r3.out"` | exit 0; output contains "--- PASS: TestFlipCorpusPlants" — each per-group planted wording is decided as its case says (positive control) |
-| 4 | check:ci +neighbour | `cd statusgen && go test . -run '^TestCheckVerifiedAgrees$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r4.out" 2>&1 && grep -E '^--- PASS: TestCheckVerifiedAgrees \(' "${TMPDIR:-/tmp}/sg49-r4.out"` | exit 0; output contains "--- PASS: TestCheckVerifiedAgrees" — `brief --check-verified` and verifyflip give the same answer on every corpus case (#6767) |
-| 5 | check:ci +flow | `cd statusgen && go test . -run '^TestFlipOutcomeOrder$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r5.out" 2>&1 && grep -E '^--- PASS: TestFlipOutcomeOrder \(' "${TMPDIR:-/tmp}/sg49-r5.out"` | exit 0; output contains "--- PASS: TestFlipOutcomeOrder" — a brief with an older blocked record and a credited PASS reaches verified in one paired landing; a disagreeing record at the credited source refuses |
-| 6 | check:ci +flow | `cd tools/desk && GOWORK=off go test ./cmd/deskevidence/ -run '^TestPairedFlipOrder$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r6.out" 2>&1 && grep -E '^--- PASS: TestPairedFlipOrder \(' "${TMPDIR:-/tmp}/sg49-r6.out"` | exit 0; output contains "--- PASS: TestPairedFlipOrder" — the writer accepts the verified record inside the paired landing and refuses it outside |
-| 7 | check:ci +mutation | `cd statusgen && go test . -run '^TestRunnerGrammarWriters$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r7.out" 2>&1 && grep -E '^--- PASS: TestRunnerGrammarWriters \(' "${TMPDIR:-/tmp}/sg49-r7.out"` | exit 0; output contains "--- PASS: TestRunnerGrammarWriters" — every form the writers emit parses, and a qualifier no writer emits refuses |
-| 8 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec flipreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-4] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 5, the count taken from muhar's `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the five Task 5 mutants; the positive control is reported on its own line, not in `Totals`); the command itself exits non-zero on a `Totals` count below 5 |
-| 9 | check +dereference | `cd statusgen && go test . -run '^TestFlipCorpusSources$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r9.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusSources \(' "${TMPDIR:-/tmp}/sg49-r9.out"` | exit 0; output contains "--- PASS: TestFlipCorpusSources" — each fixture's `evidence.md` equals the Evidence section of `case.json`'s brief at `case.json`'s commit, read with git (needs full history, so not check:ci) |
-| 10 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/49 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test . -run '^TestFlipCorpusAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r1.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusAdmit \(' "${TMPDIR:-/tmp}/sg49-r1.out"` | pass exit=0 sandbox=container-netns | sha256:9cc82a868c80 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test . -run '^TestFlipCorpusRefuse$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r2.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusRefuse \(' "${TMPDIR:-/tmp}/sg49-r2.out"` | pass exit=0 sandbox=container-netns | sha256:3c75a3074713 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test . -run '^TestFlipCorpusPlants$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r3.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusPlants \(' "${TMPDIR:-/tmp}/sg49-r3.out"` | pass exit=0 sandbox=container-netns | sha256:f717985a9668 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run '^TestCheckVerifiedAgrees$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r4.out" 2>&1 && grep -E '^--- PASS: TestCheckVerifiedAgrees \(' "${TMPDIR:-/tmp}/sg49-r4.out"` | pass exit=0 sandbox=container-netns | sha256:057e885b8c5d | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && go test . -run '^TestFlipOutcomeOrder$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r5.out" 2>&1 && grep -E '^--- PASS: TestFlipOutcomeOrder \(' "${TMPDIR:-/tmp}/sg49-r5.out"` | pass exit=0 sandbox=container-netns | sha256:9ab8a4c176b7 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOWORK=off go test ./cmd/deskevidence/ -run '^TestPairedFlipOrder$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r6.out" 2>&1 && grep -E '^--- PASS: TestPairedFlipOrder \(' "${TMPDIR:-/tmp}/sg49-r6.out"` | pass exit=0 sandbox=container-netns | sha256:6f654d456064 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test . -run '^TestRunnerGrammarWriters$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r7.out" 2>&1 && grep -E '^--- PASS: TestRunnerGrammarWriters \(' "${TMPDIR:-/tmp}/sg49-r7.out"` | pass exit=0 sandbox=container-netns | sha256:7450e877cfb6 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:6c13ff9305e71ba7254990655c0099bff219c1e97dd3e2da68a7942b0ebb09b4
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
@@ -198,11 +317,6 @@ Admission-Bracket: run=1104e111707918c6e01938cb5555ddb7047099c8be591a6e689e569a4
 
 Ran by: non-implementer verifier on merged main
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 8 | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec flipreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-4] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | pass exit=0 | sha256:e808c14dc4f9 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=796b690b4e6c |
-| 9 | `cd statusgen && go test . -run '^TestFlipCorpusSources$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r9.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusSources \(' "${TMPDIR:-/tmp}/sg49-r9.out"` | pass exit=0 | sha256:c2c09beecf48 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=796b690b4e6c |
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/49 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:3d0b1b6c12bb | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=796b690b4e6c |
 Verification-Attestation: medici-finance/assay#9148 run=1104e111707918c6e01938cb5555ddb7047099c8be591a6e689e569a435536bf source=796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307 brief=docs/streams/statusgen/brief-49-run-scoped-flip-reader.md model=claude-opus-5-5 tier=strong
 
 Verifier notes, 2026-12-18, claude-opus-5-5 at strong tier, admitted by deskdispatch --check-verifier (run 1104e111707918c6e01938cb5555ddb7047099c8be591a6e689e569a435536bf, source 796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307, attestation record medici-finance/assay#9148). The delivering change is PR #8979, merge commit 0ff7235b71923c06f13ec45ca98eebd14cd7675d (first parent 7c931a651060349f33baab342723744c531a4018), read from the forge. Rows 1 to 7 (check:ci) ran in the rule-45 container bracket on the pinned verify-runner v1.0.104 image (sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5), network none, with `--rows 1,2,3,4,5,6,7`; the bracket digest reports verdict=match. Rows 8 to 10 (check) ran on the darwin host with `--rows 8,9,10 --fail-first --delivering-commit 0ff7235b71923c06f13ec45ca98eebd14cd7675d --timeout 30m`; no row is risk-bearing, so no base run happened, and the delivering commit supplied the delivery coordinates row 10 reads. `statusgen verifyrun --check` on this brief reports 10 pass, 0 fail of 10 Verify rows.

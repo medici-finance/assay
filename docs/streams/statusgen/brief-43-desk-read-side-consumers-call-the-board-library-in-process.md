@@ -28,6 +28,110 @@ consumers:
   - "tools/desk/cmd/deskevidence, deskpreflight, deskdispatch, deskreconcile, scanloop and deskinbox subprocess calls: out-of-scope (they run lint, gate, corroboration or metric modes, none of which is a board or queue read; each stays a command call until its own mode has a library form)"
   - "parsers that edit text in place or read a git revision (tools/desk/internal/deskkit/briefstable.go, tools/desk/cmd/deskevidence, tools/desk/cmd/deskpathguard, tools/desk/cmd/deskpushguard, tools/desk/internal/loopengine/reconcile.go): out-of-scope (they need a parser function on bytes, owned by the brief-document unit of the shared-policy consolidation plan)"
   - "plugins/assay/scripts and other shell readers of the statusgen command: out-of-scope (the command and its wire shapes are unchanged and remain the supported seam for non-Go readers)"
+files:
+    - tools/desk/cmd/deskboard/nextup.go
+    - tools/desk/cmd/deskboard/dispatch.go
+    - tools/desk/cmd/deskboard/roots.go
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/cmd/deskboard/stalled.go
+    - tools/desk/cmd/deskboard/throughput.go
+    - tools/desk/cmd/verifyloop/plan.go
+    - tools/desk/cmd/verifyloop/briefscan.go
+    - tools/desk/cmd/verifyloop/frontmatter.go
+    - tools/desk/cmd/verifyloop/verifyrows.go
+    - tools/desk/cmd/issueboard/board.go
+    - tools/desk/internal/arch/
+    - tools/desk/testdata/board-exec-plant/
+    - changelog/desk-board-library-readers.md
+checks:
+  - id: "1"
+    class: ci
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestFlowQueue$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestFlowQueue " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. deskboard's awaiting view over the shared fixture still equals the shared `--gate-scores` golden, now read through the library
+  - id: "2"
+    class: ci
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPlanFromBoardView$" ./cmd/verifyloop/ > "$check_output" && grep -F -- "--- PASS: TestPlanFromBoardView " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. On a fixture tree `verifyloop plan` produces the same plan as the committed pre-change expectation, with gate, risk, exec tier, implementer, blocked-until, Verify row identifiers and Evidence-empty read from the board view
+  - id: "3"
+    class: ci
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardUnreadableRoot$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestBoardUnreadableRoot " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. With one of two roots unreadable, `awaiting` and `dispatch` report could-not-check for that root with exit code 6 and never print it as an empty queue
+  - id: "4"
+    class: ci
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestIssueRowsFromView$" ./cmd/issueboard/ > "$check_output" && grep -F -- "--- PASS: TestIssueRowsFromView " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Placeholder and intake rows on a fixture tree equal the committed pre-change expectation
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestNoBoardExec$" ./internal/arch/ > "$check_output" && grep -F -- "--- PASS: TestNoBoardExec " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Every call in `tools/desk` that starts the statusgen binary is on the allow-list, and no allow-listed call is in `deskboard`, `verifyloop` or `issueboard`
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestNoBoardExecFlagsPlant$" ./internal/arch/ > "$check_output" && grep -F -- "--- PASS: TestNoBoardExecFlagsPlant " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Run over `testdata/board-exec-plant/` (one planted `--gate-scores` subprocess call outside the allow-list), the guard reports that call
+  - id: "7"
+    class: ci
+    run: test -z "$(grep -rl --include='*.go' -e 'func parseStreamTable' -e 'func parseFrontmatter' -e 'func parseRisk' tools/desk/cmd/verifyloop tools/desk/cmd/issueboard)" && test -z "$(grep -rl --include='*.go' --exclude='*_test.go' --exclude=verifyrows.go --exclude=verdictrun.go --exclude=pending.go -e 'parseVerifyRowsIn(' -e 'parseVerifyRows(' tools/desk/cmd/verifyloop)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and no file name printed: no copied stream-table or frontmatter parser is defined anywhere in either package, and no file of verifyloop other than the parser itself, the verdict runner and the pending-Evidence reader calls the Verify-row parser, so the plan scan reads Verify row identifiers from the view'
+  - id: "8"
+    class: ci
+    tags: [neighbour]
+    run: '(cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskboard/... ./cmd/verifyloop/... ./cmd/issueboard/... ./internal/arch/...) && (cd statusgen && GOWORK=off go test ./wiring -run ''^(TestEvaluationExternalConsumer|TestReaderSDKExternalConsumer)$'' -count=1 -v) && echo "tools/desk in the manifest: $(grep -c tools/desk statusgen/go.mod)"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'tools/desk in the manifest: 0'}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReaderSDKExternalConsumer \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestEvaluationExternalConsumer \('}
+    text: every existing test of the three consumers and the architecture rules passes, an outside consumer builds against the published packages statusgen/evaluation and forgeread, and statusgen's manifest names nothing under `tools/desk`
+  - id: "9"
+    class: host
+    tags: [flow, dereference]
+    run: (cd tools/desk && GOWORK=off go build -o "${TMPDIR:-/tmp}/deskboard-43" ./cmd/deskboard) && pin_root=$(mktemp -d) && mkdir -p "$pin_root/docs/streams" && printf 'statusgen v0.0.0-pin-43 %s\n' 0000000000000000000000000000000000000000000000000000000000000000 > "$pin_root/.assay-versions" && STATUSGEN_BIN="${TMPDIR:-/tmp}/no-such-statusgen-43" DESK_ROOTS="medici-finance/assay=$(pwd),example-org/pin-root=$pin_root" "${TMPDIR:-/tmp}/deskboard-43" awaiting --json > "${TMPDIR:-/tmp}/awaiting-43.json" && grep -F -o '"queueVersion":1' "${TMPDIR:-/tmp}/awaiting-43.json"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'with this repository and a second root that carries only a statusgen pin configured, and `STATUSGEN_BIN` naming a file that does not exist, `deskboard awaiting` still prints versioned awaiting rows, which it could not do if it started the binary. The pin root is there because this repository carries no `.assay-versions` and the pin check stays a gate (row 13); the output reports skew, since the pinned tag is not the linked module version (flow row: root resolution, admission, pin check, loader, queue projection, deskboard rendering; it dereferences the claim that no subprocess is used)'
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: (cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-43" .) && test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-43" --root . --consumers --brief statusgen/43 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts'
+  - id: "11"
+    class: ci
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestDeskCapsPreflight$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestDeskCapsPreflight " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'PASS line printed. The existing test, unedited in its assertions: `dispatch` refuses with exit 5 and writes no output for a root that declares an unsupported requirement, and `resolveRootsOnce` still refuses a configured root that declares one'
+  - id: "12"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardCapsRefusedFirst$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestBoardCapsRefusedFirst " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'PASS line printed. With two configured roots, one declaring a requirement deskboard does not support, `awaiting` and `dispatch` each exit 5, print no row, and never call the board loader (a test hook counts loads: zero); with that root''s requirement record unreadable, each exits 6. With the admission call removed by the test''s hook, the same assertions fail'
+  - id: "13"
+    class: host
+    tags: [flow]
+    run: nopin_root=$(mktemp -d) && mkdir -p "$nopin_root/docs/streams" && { STATUSGEN_BIN="${TMPDIR:-/tmp}/no-such-statusgen-43" DESK_ROOTS="example-org/no-pin=$nopin_root" "${TMPDIR:-/tmp}/deskboard-43" awaiting --json > /dev/null 2> "${TMPDIR:-/tmp}/awaiting-43-nopin.err"; rc=$?; } ; test "$rc" -eq 6 && grep -F -o 'carry a readable' "${TMPDIR:-/tmp}/awaiting-43-nopin.err"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'using the binary built in row 9: with the one configured root carrying no `.assay-versions`, `deskboard awaiting` still answers could-not-check (exit 6) naming the missing pin file, as it does today, even though no statusgen binary is started'
 ---
 
 # Brief 43 — Desk read-side consumers call the board library in-process
@@ -157,21 +261,6 @@ design-fit:
 Commands run from this repository root. The named tests are planned deliverables. Each row greps
 the exact PASS line, so a selector that matches nothing fails the row.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestFlowQueue$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestFlowQueue " "$check_output")` | exit 0; PASS line printed. deskboard's awaiting view over the shared fixture still equals the shared `--gate-scores` golden, now read through the library |
-| 2 | check:ci | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPlanFromBoardView$" ./cmd/verifyloop/ > "$check_output" && grep -F -- "--- PASS: TestPlanFromBoardView " "$check_output")` | exit 0; PASS line printed. On a fixture tree `verifyloop plan` produces the same plan as the committed pre-change expectation, with gate, risk, exec tier, implementer, blocked-until, Verify row identifiers and Evidence-empty read from the board view |
-| 3 | check:ci | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardUnreadableRoot$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestBoardUnreadableRoot " "$check_output")` | exit 0; PASS line printed. With one of two roots unreadable, `awaiting` and `dispatch` report could-not-check for that root with exit code 6 and never print it as an empty queue |
-| 4 | check:ci | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestIssueRowsFromView$" ./cmd/issueboard/ > "$check_output" && grep -F -- "--- PASS: TestIssueRowsFromView " "$check_output")` | exit 0; PASS line printed. Placeholder and intake rows on a fixture tree equal the committed pre-change expectation |
-| 5 | check:ci +mutation | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestNoBoardExec$" ./internal/arch/ > "$check_output" && grep -F -- "--- PASS: TestNoBoardExec " "$check_output")` | exit 0; PASS line printed. Every call in `tools/desk` that starts the statusgen binary is on the allow-list, and no allow-listed call is in `deskboard`, `verifyloop` or `issueboard` |
-| 6 | check:ci +mutation | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestNoBoardExecFlagsPlant$" ./internal/arch/ > "$check_output" && grep -F -- "--- PASS: TestNoBoardExecFlagsPlant " "$check_output")` | exit 0; PASS line printed. Run over `testdata/board-exec-plant/` (one planted `--gate-scores` subprocess call outside the allow-list), the guard reports that call |
-| 7 | check:ci | `test -z "$(grep -rl --include='*.go' -e 'func parseStreamTable' -e 'func parseFrontmatter' -e 'func parseRisk' tools/desk/cmd/verifyloop tools/desk/cmd/issueboard)" && test -z "$(grep -rl --include='*.go' --exclude='*_test.go' --exclude=verifyrows.go --exclude=verdictrun.go --exclude=pending.go -e 'parseVerifyRowsIn(' -e 'parseVerifyRows(' tools/desk/cmd/verifyloop)"` | exit 0 and no file name printed: no copied stream-table or frontmatter parser is defined anywhere in either package, and no file of verifyloop other than the parser itself, the verdict runner and the pending-Evidence reader calls the Verify-row parser, so the plan scan reads Verify row identifiers from the view |
-| 8 | check:ci +neighbour | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskboard/... ./cmd/verifyloop/... ./cmd/issueboard/... ./internal/arch/...) && (cd statusgen && GOWORK=off go test -count=1 -run "^TestEvaluationExternalConsumer" .)` | exit 0; every existing test of the three consumers and the architecture rules passes, and statusgen's manifest still names nothing under `tools/desk` |
-| 9 | check +flow +dereference | `(cd tools/desk && GOWORK=off go build -o "${TMPDIR:-/tmp}/deskboard-43" ./cmd/deskboard) && pin_root=$(mktemp -d) && mkdir -p "$pin_root/docs/streams" && printf 'statusgen v0.0.0-pin-43 %s\n' 0000000000000000000000000000000000000000000000000000000000000000 > "$pin_root/.assay-versions" && STATUSGEN_BIN="${TMPDIR:-/tmp}/no-such-statusgen-43" DESK_ROOTS="medici-finance/assay=$(pwd),example-org/pin-root=$pin_root" "${TMPDIR:-/tmp}/deskboard-43" awaiting --json > "${TMPDIR:-/tmp}/awaiting-43.json" && grep -F -o '"queueVersion":1' "${TMPDIR:-/tmp}/awaiting-43.json"` | exit 0; with this repository and a second root that carries only a statusgen pin configured, and `STATUSGEN_BIN` naming a file that does not exist, `deskboard awaiting` still prints versioned awaiting rows, which it could not do if it started the binary. The pin root is there because this repository carries no `.assay-versions` and the pin check stays a gate (row 13); the output reports skew, since the pinned tag is not the linked module version (flow row: root resolution, admission, pin check, loader, queue projection, deskboard rendering; it dereferences the claim that no subprocess is used) |
-| 10 | check +flow | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-43" .) && test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-43" --root . --consumers --brief statusgen/43 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts |
-| 11 | check:ci | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestDeskCapsPreflight$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestDeskCapsPreflight " "$check_output")` | exit 0; PASS line printed. The existing test, unedited in its assertions: `dispatch` refuses with exit 5 and writes no output for a root that declares an unsupported requirement, and `resolveRootsOnce` still refuses a configured root that declares one |
-| 12 | check:ci +mutation | `(cd tools/desk && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardCapsRefusedFirst$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestBoardCapsRefusedFirst " "$check_output")` | exit 0; PASS line printed. With two configured roots, one declaring a requirement deskboard does not support, `awaiting` and `dispatch` each exit 5, print no row, and never call the board loader (a test hook counts loads: zero); with that root's requirement record unreadable, each exits 6. With the admission call removed by the test's hook, the same assertions fail |
-| 13 | check +flow | `nopin_root=$(mktemp -d) && mkdir -p "$nopin_root/docs/streams" && { STATUSGEN_BIN="${TMPDIR:-/tmp}/no-such-statusgen-43" DESK_ROOTS="example-org/no-pin=$nopin_root" "${TMPDIR:-/tmp}/deskboard-43" awaiting --json > /dev/null 2> "${TMPDIR:-/tmp}/awaiting-43-nopin.err"; rc=$?; } ; test "$rc" -eq 6 && grep -F -o 'carry a readable' "${TMPDIR:-/tmp}/awaiting-43-nopin.err"` | exit 0, using the binary built in row 9: with the one configured root carrying no `.assay-versions`, `deskboard awaiting` still answers could-not-check (exit 6) naming the missing pin file, as it does today, even though no statusgen binary is started |
 
 | Failure mode of the work | Caught by |
 |---|---|

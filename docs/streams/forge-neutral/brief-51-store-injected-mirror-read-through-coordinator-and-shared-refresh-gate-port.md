@@ -43,6 +43,190 @@ consumers:
   - "forgeread/service/, forgeread/client/: follow-up forge-neutral/39 (wire contract stays separate)"
   - "tools/desk/internal/forgeservice/: follow-up forge-neutral/40 (authentication, remote serving and executor custody stay separate)"
   - "statusgen/: out-of-scope (no subpackage import, evaluator change or caller cutover)"
+files:
+    - forgeread/mirror/query.go
+    - forgeread/mirror/kernel_test.go
+    - forgeread/refresh/types.go
+    - forgeread/refresh/gate.go
+    - forgeread/refresh/coordinator.go
+    - forgeread/refresh/coordinator_test.go
+    - forgeread/refresh/boundary_test.go
+    - forgeread/README.md
+    - docs/contracts.md
+    - changelog/mirror-read-through-coordinator.md
+    - tools/forge-import-check/check_env_imports.go
+    - tools/forge-import-check/check_env_imports_test.go
+    - tools/desk/internal/regression/mirrorimports_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+holds:
+    - id: Q1
+      ask: 'Are your conditions of 18 December met: your four separate adoption rulings, eighteen comparisons with and without a planted fault, check 10 compared with the version before the work, all twelve checks passing, and two full runs by different models, one of them strong? The evidence shows none complete.'
+      why: At the base, rows 1 to 9 and 11 fail because the refresh package does not exist yet
+      state: could-not-check
+      on-card: true
+      typed: true
+      ruling: https://github.com/medici-finance/assay/issues/9188#issuecomment-7851134914
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshJoinedFlow$'' ./refresh/... > "$out" && grep -E -- ''^ *--- PASS: TestRefreshJoinedFlow[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshJoinedFlow \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshJoinedFlow/false \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshJoinedFlow/true \('}
+    text: named PASS; actual kernel/coordinator sequence fills cold scope and reuses fresh nonempty/complete-empty answers with no extra source call. Mutate coordinator to return source success without applying/requerying; the test fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: no extra source call for a fresh answer.'
+      - 'Not run by this command: returning source success without applying and re-querying.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshSharedGate$'' ./refresh/... > "$out" && grep -F -- ''--- PASS: TestRefreshSharedGate '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshSharedGate \('}
+    text: named PASS; two separate coordinator instances, 50 equivalent callers synchronized at the source boundary and one shared fake gate/store produce one scripted source inventory; compatible projections join it. Mutate production gate use to a per-coordinator coalescer; observed source count exceeds one. Fixture contract evidence only, no cross-process claim.
+    unmatched:
+      - 'Only inside the test, not in its output: fifty callers, one source inventory.'
+      - 'Not run by this command: a per-coordinator coalescer in place of the gate.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshFailureBackoff$'' ./refresh/... > "$out" && grep -E -- ''^ *--- PASS: TestRefreshFailureBackoff[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshFailureBackoff \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFailureBackoff/false \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFailureBackoff/true \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFailureBackoff/mixed-demand \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFailureBackoff/single-retry-authority \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFailureBackoff/requirement-isolation \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFailureBackoff/strong-owner-base-waiter \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFailureBackoff/permission-recovery \('}
+    text: named PASS; transport failure and partial nil-error leave prior watermark/rows and explicit unfulfilled coverage; a second coordinator makes zero attempts inside shared cooldown, then one retry at expiry. Mixed base/required-review waiters retain one fill and shared requirement-qualified cooldown, without sliding expiry or poisoning weaker demand. A sufficient recovery alone clears relevant failure. Mutate nil error into fulfilled or keep cooldown locally; the named test fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the shared cooldown, one retry at expiry, prior rows kept.'
+      - 'Not run by this command: reading a nil error as fulfilled, or a local cooldown.'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshScopeEpochs$'' ./refresh/... > "$out" && grep -E -- ''^ *--- PASS: TestRefreshScopeEpochs[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshScopeEpochs \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshScopeEpochs/access \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshScopeEpochs/config \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshScopeEpochs/policy-class \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshScopeEpochs/policy-epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshScopeEpochs/admission \('}
+    text: named PASS; separate admissions/access/config/policy epochs never share unauthorized rows or failures. Compatible projections still share base fill. Revocation during a fill refuses publication/return. Mutate the production key or skip final authorization; the canary/isolation assertion fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: no rows or failures shared across epochs.'
+      - 'Not run by this command: changing the key, or skipping the final authorization.'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshFairBudgets$'' ./refresh/... > "$out" && grep -E -- ''^ *--- PASS: TestRefreshFairBudgets[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshFairBudgets \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFairBudgets/whole-read-deadline \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFairBudgets/window-budget \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshFairBudgets/bounded-failures \('}
+    text: named PASS; finite fixture limits bound queue/fills/wait/attempts/failure retention; saturated A is rejected, eligible B completes under the stated fairness rule, and A's quota refusal never poisons B or creates a source-failure entry. Mutate per-caller accounting to one global denial; B's positive control fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the bounds, and a refusal of A never poisoning B.'
+      - 'Not run by this command: one global denial in place of per-caller accounting.'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshWaiterCancel$'' ./refresh/... > "$out" && grep -F -- ''--- PASS: TestRefreshWaiterCancel '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshWaiterCancel \('}
+    text: named PASS; cancel one waiter while another receives the shared result; waiter accounting releases and all work terminates by its finite owner deadline. Mutate shared lifetime to the first waiter's context; the surviving caller fails.
+    unmatched:
+      - 'Only inside the test, not in its output: the surviving waiter gets the result.'
+      - 'Not run by this command: tying the shared lifetime to the first waiter.'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshGateFence$'' ./refresh/... > "$out" && grep -E -- ''^ *--- PASS: TestRefreshGateFence[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshGateFence \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshGateFence/missing \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshGateFence/takeover \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshGateFence/query-outcome/late-waiter-recovery \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshGateFence/query-outcome/generation \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshGateFence/query-outcome/version \('}
+    text: named PASS; missing/unreachable gate causes held/unavailable and zero Source calls, with no local fallback. Fixture takeover rejects stale owner's Apply/completion even with unchanged snapshot version; unknown completion re-queries rather than replaying blindly. Mutate production bypass of gate ownership or fallback; named test fails. Late same-fill waiters cannot poison recovered generation/version; independent generation and actual snapshot-version controls refuse stale outcomes. Real SQL atomicity is explicitly not credited.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: held with zero source calls and no local fallback; a stale owner refused.'
+      - 'Not run by this command: bypassing gate ownership, or a fallback.'
+  - id: "8"
+    class: ci
+    tags: [dereference, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshBoundary$'' ./refresh/... > "$out" && grep -F -- ''--- PASS: TestRefreshBoundary '' "$out" && GOWORK=off go test -count=1 ./...)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshBoundary \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread/refresh\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread/mirror\s'}
+    text: named PASS and module suite PASS; actual production dependency closure has no HTTP, SQL, process, credential or external-module access, and row12 independently reuses the shared environment-import checker for direct decoded os/syscall imports; root imports no subpackage and pure mirror never imports refresh. A planted forbidden import is rejected; useful injected gate/source controls remain. Rows 2 and 7 independently reject a process-local production gate/fallback.
+    unmatched:
+      - 'Only inside the test, not in its output: the dependency closure without network, SQL, process or credential access.'
+      - 'Not run by this command: a planted forbidden import is inside the test.'
+  - id: "9"
+    class: ci
+    run: cd forgeread && GOWORK=off go test -race -count=1 ./refresh/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all named coordinator cases pass under race; no owned work/blocked waiter leaks at teardown.
+  - id: "10"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/51 --delivery 8d7308e4f8db3c042f29898113694f7a79264511 --base 2f2fa9f4bfc475463212e2d8ca2e754432b508c6
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge on the implementing branch: exit 0; actual fixed-here edits corroborate, deferred routing proves no producer use, and unchecked remains unchecked. Before post-merge verification, bind this row to the independently established immutable mainline delivery and its first parent with --delivery and --base. A branch-relative check on merged main is never a pass. Authoring claims no implementation delivery.'
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+  - id: "11"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshReleaseAuthority$'' ./refresh/... > "$out" && grep -E -- ''^ *--- PASS: TestRefreshReleaseAuthority[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshReleaseAuthority \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/fresh-caller \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/fresh-admission \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/fresh-epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/joined \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/completion \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/after-leave/admission \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/after-leave/caller \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/after-leave/epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/after-leave/deadline \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/after-leave/freshness \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshReleaseAuthority/hit-observer/freshness \('}
+    text: named PASS; deterministic Store.Read revokes caller, repository admission or access epoch after the initial check. Fresh, joined and completion returns expose zero rows. Gate Leave then independently revokes admission/caller/epoch or expires the deadline; final release still returns zero rows. Observer/Leave callbacks that advance trusted time past MaxAge cannot remain fulfilled; canonical pure evaluation validates/ages detached snapshots without I/O or authorization. Mutate post-I/O release checks independently and the named controls fail.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: zero rows after each revocation or expiry.'
+      - 'Not run by this command: the post-I/O release checks removed one by one.'
+  - id: "12"
+    class: ci
+    tags: [dereference, mutation]
+    run: GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/refresh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "0"}
+    text: exit 0; output is 0; the existing closed-target checker scans refresh. Existing mirror/events and arbitrary-target refusals remain; compiler-valid raw/escaped forbidden imports planted independently in refresh are rejected by the actual always-on checker fixture suite. No arbitrary target or environment access is admitted.
 ---
 
 # Brief 51 — Store-injected mirror read-through coordinator and shared refresh gate port
@@ -180,38 +364,11 @@ Tests set up fresh reference store and fake gate per case, seed only synthetic r
 
 Named tests exercise the delivered coordinator and kernel through explicit synthetic Source/gate/reference-store fixtures. No PostgreSQL, provider, custody or activation pass follows. Missing packages/tests or required fixtures fail; no skip-to-PASS. The existing cross-module trigger/staleness instruments currently skip on their absent legacy tools.yml fixture; that gap is recorded on issue5390, never credited as passing coverage.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshJoinedFlow$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshJoinedFlow ' "$out")` | named PASS; actual kernel/coordinator sequence fills cold scope and reuses fresh nonempty/complete-empty answers with no extra source call. Mutate coordinator to return source success without applying/requerying; the test fails. |
-| 2 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshSharedGate$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshSharedGate ' "$out")` | named PASS; two separate coordinator instances, 50 equivalent callers synchronized at the source boundary and one shared fake gate/store produce one scripted source inventory; compatible projections join it. Mutate production gate use to a per-coordinator coalescer; observed source count exceeds one. Fixture contract evidence only, no cross-process claim. |
-| 3 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshFailureBackoff$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshFailureBackoff ' "$out")` | named PASS; transport failure and partial nil-error leave prior watermark/rows and explicit unfulfilled coverage; a second coordinator makes zero attempts inside shared cooldown, then one retry at expiry. Mixed base/required-review waiters retain one fill and shared requirement-qualified cooldown, without sliding expiry or poisoning weaker demand. A sufficient recovery alone clears relevant failure. Mutate nil error into fulfilled or keep cooldown locally; the named test fails. |
-| 4 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshScopeEpochs$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshScopeEpochs ' "$out")` | named PASS; separate admissions/access/config/policy epochs never share unauthorized rows or failures. Compatible projections still share base fill. Revocation during a fill refuses publication/return. Mutate the production key or skip final authorization; the canary/isolation assertion fails. |
-| 5 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshFairBudgets$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshFairBudgets ' "$out")` | named PASS; finite fixture limits bound queue/fills/wait/attempts/failure retention; saturated A is rejected, eligible B completes under the stated fairness rule, and A's quota refusal never poisons B or creates a source-failure entry. Mutate per-caller accounting to one global denial; B's positive control fails. |
-| 6 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshWaiterCancel$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshWaiterCancel ' "$out")` | named PASS; cancel one waiter while another receives the shared result; waiter accounting releases and all work terminates by its finite owner deadline. Mutate shared lifetime to the first waiter's context; the surviving caller fails. |
-| 7 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshGateFence$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshGateFence ' "$out")` | named PASS; missing/unreachable gate causes held/unavailable and zero Source calls, with no local fallback. Fixture takeover rejects stale owner's Apply/completion even with unchanged snapshot version; unknown completion re-queries rather than replaying blindly. Mutate production bypass of gate ownership or fallback; named test fails. Late same-fill waiters cannot poison recovered generation/version; independent generation and actual snapshot-version controls refuse stale outcomes. Real SQL atomicity is explicitly not credited. |
-| 8 | check:ci +dereference +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshBoundary$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshBoundary ' "$out" && GOWORK=off go test -count=1 ./...)` | named PASS and module suite PASS; actual production dependency closure has no HTTP, SQL, process, credential or external-module access, and row12 independently reuses the shared environment-import checker for direct decoded os/syscall imports; root imports no subpackage and pure mirror never imports refresh. A planted forbidden import is rejected; useful injected gate/source controls remain. Rows 2 and 7 independently reject a process-local production gate/fallback. |
-| 9 | check:ci | `cd forgeread && GOWORK=off go test -race -count=1 ./refresh/...` | exit 0; all named coordinator cases pass under race; no owned work/blocked waiter leaks at teardown. |
-| 10 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/51 --delivery 8d7308e4f8db3c042f29898113694f7a79264511 --base 2f2fa9f4bfc475463212e2d8ca2e754432b508c6` | Pre-merge on the implementing branch: exit 0; actual fixed-here edits corroborate, deferred routing proves no producer use, and unchecked remains unchecked. Before post-merge verification, bind this row to the independently established immutable mainline delivery and its first parent with --delivery and --base. A branch-relative check on merged main is never a pass. Authoring claims no implementation delivery. |
-| 11 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshReleaseAuthority$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshReleaseAuthority ' "$out")` | named PASS; deterministic Store.Read revokes caller, repository admission or access epoch after the initial check. Fresh, joined and completion returns expose zero rows. Gate Leave then independently revokes admission/caller/epoch or expires the deadline; final release still returns zero rows. Observer/Leave callbacks that advance trusted time past MaxAge cannot remain fulfilled; canonical pure evaluation validates/ages detached snapshots without I/O or authorization. Mutate post-I/O release checks independently and the named controls fail. |
-| 12 | check:ci +dereference +mutation | `GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/refresh` | exit 0; output is 0; the existing closed-target checker scans refresh. Existing mirror/events and arbitrary-target refusals remain; compiler-valid raw/escaped forbidden imports planted independently in refresh are rejected by the actual always-on checker fixture suite. No arbitrary target or environment access is admitted. |
 
 ## Evidence
 
 <!-- Independent verifier records command, exit, named result, exact subject/environment and date. No prospective runtime PASS is authored here. -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshJoinedFlow$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshJoinedFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:47a38b2fcbf9 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000001.log |
-| 2 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshSharedGate$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshSharedGate ' "$out")` | pass exit=0 sandbox=container-netns | sha256:dafc0b7ec197 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000002.log |
-| 3 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshFailureBackoff$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshFailureBackoff ' "$out")` | pass exit=0 sandbox=container-netns | sha256:51db40dddd68 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000003.log |
-| 4 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshScopeEpochs$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshScopeEpochs ' "$out")` | pass exit=0 sandbox=container-netns | sha256:edc771435ffa | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000004.log |
-| 5 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshFairBudgets$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshFairBudgets ' "$out")` | pass exit=0 sandbox=container-netns | sha256:fd05d5ac747a | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000005.log |
-| 6 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshWaiterCancel$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshWaiterCancel ' "$out")` | pass exit=0 sandbox=container-netns | sha256:aa111de50a54 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000006.log |
-| 7 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshGateFence$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshGateFence ' "$out")` | pass exit=0 sandbox=container-netns | sha256:ac3d8a2c5989 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000007.log |
-| 8 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshBoundary$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshBoundary ' "$out" && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:60f958f98371 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000008.log |
-| 9 | `cd forgeread && GOWORK=off go test -race -count=1 ./refresh/...` | pass exit=0 sandbox=container-netns | sha256:e36a28dcee30 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:db1ebb0995790a992c4eed30a12f28279a7d79e3a0cf2e5ea5a46bd222919e85 log=row-000009.log |
-| 11 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshReleaseAuthority$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshReleaseAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e8ea5c4e66a5 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:a5f305738d542cb0a2d2030ba8358ca1ed9f4f1925eac7867a1c9642f17d4fac log=row-000010.log |
-| 12 | `GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/refresh` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=379852bcad72 · delivering=8d7308e4f8db output=sha256:fa6c2c8366700865cb9ea7371e4ca18de438665437d3d4602e42dcedc206e6f1 log=row-000011.log |
 Tree-Digest: sha256:edebca9fff7917c484cbed034161c9d8ea1081921cd32bd7a3bc27fc7165e107
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -224,19 +381,9 @@ The witness block above is the closed container-netns admission bracket, landed 
 
 Rows 1 to 9, 11 and 12 pass at head and are red at the base (rc=1), so each one discriminates the delivery. At the base, rows 1 to 9 and 11 fail because the refresh package does not exist yet, and row 12 fails because the base checker refuses the refresh target ("could-not-check: expected forgeread/mirror or forgeread/events", exit status 2). Row 10 was kept out of the container run by its `--rows 1,2,3,4,5,6,7,8,9,11,12` selection. It is recorded below as could-not-run.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 10 | `statusgen --root . --consumers --brief forge-neutral/51 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Bind to the mainline delivery and its first parent with --delivery and --base before post-merge verification; a branch-relative check on merged main is never a pass | could-not-run (check-definition). The authored command is branch-relative, and on merged main its merge-base equals HEAD; the row's own Expect says such a run is never a pass and asks for a --delivery/--base binding, which the row does not carry yet. That rebinding is a Verify-row amendment for the brief's owner. It is also a check:ci row: the darwin host has no network sandbox, and the container lane carries no git metadata for the merge-base. | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Supplemental observations below get no acceptance credit. They were run by hand on the host or on a scratch copy of the source outside the checkout, and they discharge no Verify row.
 
-| Probe | Command | Observed | Date | Runner |
-|-------|---------|----------|------|--------|
-| probe-A (row 10 diagnosis) | statusgen --root . --consumers --brief forge-neutral/51 --delivery 8d7308e4f8db3c042f29898113694f7a79264511 --base 2f2fa9f4bfc475463212e2d8ca2e754432b508c6 | exit 0. "summary: 8 corroborated, 0 disproved, 1 unchecked" (statusgen/ out-of-scope, unchecked). It also printed "PRODUCER-DELIVERY: COULD-NOT-CHECK". The delivered snapshot routes workflow/store/ and deskkit follow-ups to forge-neutral/37 | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (claude-opus-5-5) (on-behalf-of human:ian) |
-| probe-B (mutation, kernel backoff) | Remove the clause that pins Refresh.FailureBackoff to zero from Limits.valid; run the row 1 to 8 and 11 tests | Only TestRefreshFailureBackoff fails (exit 1); the other eight pass. Restored: all nine pass | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (claude-opus-5-5) (on-behalf-of human:ian) |
-| probe-C (mutation, caller re-authorization at release) | Delete the caller Authorize call at the release boundary | TestRefreshGateFence and TestRefreshReleaseAuthority fail (exit 1); the others pass. Restored: all pass | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (claude-opus-5-5) (on-behalf-of human:ian) |
-| probe-D (mutation, admission re-authorization at release) | Delete the admission authorize call at the release boundary | TestRefreshReleaseAuthority fails (exit 1); the others pass. Restored: all pass | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (claude-opus-5-5) (on-behalf-of human:ian) |
-| probe-E (row 12 plant) | Add a refresh file importing os, then the same file with the import path written as an escape sequence; run the row 12 checker on forgeread/refresh | Both exit 1 with "forbidden import os". Removed: exit 0. An arbitrary target (forgeread/adapters) is refused with could-not-check | 2026-11-18 | assay-verifier-app[bot] @ 379852bcad72 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Risk-bearing literals in the delivered refresh port and the code it extends. They are ranked by how hard a wrong value is to undo. None of them moves money, a credential or data outside the process. The worst failure is a released snapshot the caller may no longer read, or two retry authorities that disagree.
 
@@ -262,19 +409,6 @@ This run replaces the 2026-11-18 witness above for every row it covers. The deli
 
 The witness block below is the closed container-netns admission bracket, landed byte for byte. `statusgen verifyrun --bracket-digest` on the witness file reported `verdict=match` (bracket line 18, header line 1, span-lines tree-digest:1, container-image:1, attestation:1). Runner image verify-runner v1.0.96, pinned by digest sha256:5cc2c4576396 (native arm64), statusgen v1.0.96 on the host and in the image, network none, read-only root, all capabilities dropped, rows run as the host uid, module cache sha256:7f8fa9800956 mounted read-only with GOPROXY=off and GOTOOLCHAIN=local, KUBECONFIG=/dev/null. Fail-first ran with --delivering-commit 8d7308e4f8db and the exported admitted history pack. Rows 1 to 9, 11 and 12 are red at the base (rc=1) and green at head, so each one discriminates the delivery.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshJoinedFlow$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshJoinedFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:47a38b2fcbf9 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 2 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshSharedGate$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshSharedGate ' "$out")` | pass exit=0 sandbox=container-netns | sha256:dafc0b7ec197 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 3 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshFailureBackoff$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshFailureBackoff ' "$out")` | pass exit=0 sandbox=container-netns | sha256:51db40dddd68 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 4 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshScopeEpochs$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshScopeEpochs ' "$out")` | pass exit=0 sandbox=container-netns | sha256:edc771435ffa | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 5 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshFairBudgets$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshFairBudgets ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a2cb5d338af9 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 6 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshWaiterCancel$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshWaiterCancel ' "$out")` | pass exit=0 sandbox=container-netns | sha256:aa111de50a54 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 7 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshGateFence$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshGateFence ' "$out")` | pass exit=0 sandbox=container-netns | sha256:ac3d8a2c5989 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 8 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshBoundary$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshBoundary ' "$out" && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:d37eac6b4bed | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 9 | `cd forgeread && GOWORK=off go test -race -count=1 ./refresh/...` | pass exit=0 sandbox=container-netns | sha256:8a8d8964c4ab | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 11 | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshReleaseAuthority$' ./refresh/... > "$out" && grep -F -- '--- PASS: TestRefreshReleaseAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e8ea5c4e66a5 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
-| 12 | `GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/refresh` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=2f2fa9f4bfc4 red rc=1 · head=20054f129fd1 · delivering=8d7308e4f8db |
 Tree-Digest: sha256:fb34bb549a5d6107b4a13f8081d648d31302043727416bcb4907ab2a2831ecc1
 Container-Image: sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -283,15 +417,9 @@ Admission-Bracket: run=5e1eaa8e0d5d6e44b62dbf11f317af5cb8c3e6b1895c8b4e6816db3eb
 
 Row 10 was kept out of the container run by its `--rows` selection and tried on the host first. Both lanes leave it unrun, so it stays held.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 10 | `statusgen --root . --consumers --brief forge-neutral/51 --delivery 8d7308e4f8db3c042f29898113694f7a79264511 --base 2f2fa9f4bfc475463212e2d8ca2e754432b508c6` | Every delivered consumer route is corroborated against the immutable delivered snapshot; none is disproved | could-not-run (lane capability). Host verifyrun refused before execution: "check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses unshare --net, a Linux facility, and this host is darwin" (output sha256:e3b0c44298fc, empty). The container-netns lane cannot take the row either. Head rows there run on the read-only source mount, which carries no git metadata, and the admitted history pack serves only the fail-first baseline checkout. A consumers check that reads the delivery and base commits therefore has no git history to read at head. This is the open gap in #6998 (with the darwin half in #1800). The amended command itself is now well formed: see probe-F | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 The supplemental observation below gets no acceptance credit. It ran by hand on the host from the verifier's source checkout, after the bracket closed, and it discharges no Verify row.
 
-| Probe | Command | Observed | Date | Runner |
-|-------|---------|----------|------|--------|
-| probe-F (row 10, amended command, host network-off by hand) | The row 10 command under a macOS sandbox profile that denies outbound IP traffic | exit 0. "summary: 8 corroborated, 0 disproved, 1 unchecked". The unchecked entry is statusgen/, declared out-of-scope, and the brief's Verify Expect leaves it to the reviewer. Corroborated: the refresh coordinator and gate port, the mirror query and kernel test, the README, contract and changelog entries, the import checker and CI reader, and the follow-up routes to forge-neutral/37, /39 and /40. It also printed "PRODUCER-DELIVERY: COULD-NOT-CHECK", which concerns producer identity, not declared consumer routes. The checkout stayed clean | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 The 2026-11-18 mutation and plant probes (B to E) were not repeated. The Warm addition leaves the backoff pin, the release-boundary authorization calls and the import checker unchanged, and rows 3, 7, 11 and 12, which those probes exercised, pass again in the bracket above.
 

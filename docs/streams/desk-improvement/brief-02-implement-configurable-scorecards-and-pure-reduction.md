@@ -19,6 +19,78 @@ exec-tier-why: "Cross-record correctness, independent evidence and module/author
 domain: "complicated"
 outcome: "none"
 consumers: ["qualgen/deskquality/reduce.go: follow-up desk-improvement/02", "qualgen/deskquality/profiles.go: follow-up desk-improvement/02", "qualgen/deskquality/render.go: follow-up desk-improvement/02", "qualgen/deskquality/reduce_test.go: follow-up desk-improvement/02", "qualgen/deskquality/benchmark_test.go: follow-up desk-improvement/02", "qualgen/deskquality/testdata/replay/: follow-up desk-improvement/02", "qualgen/desks.go: follow-up desk-improvement/02", "qualgen/desks_test.go: follow-up desk-improvement/02", "qualgen/main.go: follow-up desk-improvement/02", "qualgen/README.md: follow-up desk-improvement/02"]
+files:
+    - qualgen/deskquality/reduce.go
+    - qualgen/deskquality/profiles.go
+    - qualgen/deskquality/render.go
+    - qualgen/deskquality/reduce_test.go
+    - qualgen/deskquality/benchmark_test.go
+    - qualgen/deskquality/testdata/replay/
+    - qualgen/desks.go
+    - qualgen/desks_test.go
+    - qualgen/main.go
+    - qualgen/README.md
+    - changelog/desk-improvement-02.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestCardCoverage$'' > "${TMPDIR:-/tmp}/di-02-TestCardCoverage.out" && grep -F -- ''--- PASS: TestCardCoverage'' "${TMPDIR:-/tmp}/di-02-TestCardCoverage.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestCohortReplay$'' > "${TMPDIR:-/tmp}/di-02-TestCohortReplay.out" && grep -F -- ''--- PASS: TestCohortReplay'' "${TMPDIR:-/tmp}/di-02-TestCohortReplay.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestNoAuthority$'' > "${TMPDIR:-/tmp}/di-02-TestNoAuthority.out" && grep -F -- ''--- PASS: TestNoAuthority'' "${TMPDIR:-/tmp}/di-02-TestNoAuthority.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd qualgen && go test -run '^$' -bench 'BenchmarkDeskCards' -benchmem ./deskquality
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?mi)^BenchmarkDeskCards(?:\S*[^0-9])?(?:10k|10000|10_000)(?:-[0-9]+)?\s+[0-9]+\s'}
+      - {kind: stdout, op: regex, value: '(?mi)^BenchmarkDeskCards(?:\S*[^0-9])?(?:100k|100000|100_000)(?:-[0-9]+)?\s+[0-9]+\s'}
+      - {kind: stdout, op: contains, value: allocs/op}
+    text: Both 10k and 100k benchmarks execute; record hardware/build and investigate worse-than-indexed-plus-sort scaling
+    unmatched:
+      - Hardware and build are recorded in Evidence.
+      - Scaling worse than an indexed join plus a sort is investigated; the row sets no number, so the reviewer reads the two results.
+      - 'Mutation, not run by this command: the row carries the mutation tag but names no mutation'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v . -run ''^TestDesksCLI$'' > "${TMPDIR:-/tmp}/di-cli.out" && grep -F -- ''--- PASS: TestDesksCLI'' "${TMPDIR:-/tmp}/di-cli.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDesksCLI \('}
+    text: CLI actually exercises duplicate/censored source→both renderers and incomplete-report exit behavior
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the real CLI takes a duplicate and a censored source to both renderers and gives the documented exit for an incomplete report'
+      - 'Mutation, not run by this command: the row carries the mutation tag but names no mutation'
+  - id: "6"
+    class: model
+    tags: [dereference]
+    target: check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites
+    text: |-
+      What to look at: Open the source and contract behind each of these claims: (1) the profiles and the reduction against the contracts of desk-improvement/01 (Task 1); (2) the duplicate, conflict, late, deletion and version rules and the hand-calculated fixtures (Task 2), recomputed by the reviewer; (3) the JSON and Markdown outputs, the two publication profiles and the three exit codes (Task 3); (4) the recorded 10k and 100k scaling figures (Task 4); (5) the upstream contract files of desk-improvement/01 at the revision used; (6) everything else Tasks 1 to 4 ask, among it that invalid input never replaces an earlier complete artifact and that nothing imports network, scheduler or effects, and any other claim the delivered files or the change description make. The reviewer is not the implementer. Pass: for every item the exact evidence (file, line, revision), the supported scope and the unresolved limits are recorded; an item without a record fails the check; a file or test merely existing does not count as truth or deployment.
+      Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief desk-improvement/02
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after implementation routing matches the actual diff; omitted consumers still require review
 ---
 
 # Brief 02 — Implement configurable scorecards and pure reduction
@@ -79,15 +151,6 @@ Canonical source/contract revisions → validated evidence/assessment projection
 
 Rows run from this repository root. Named tests must actually execute; future implementation supplies them. Independent review assesses label/permission/benefit claims beyond structural validity.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd qualgen && go test -v ./deskquality/... -run '^TestCardCoverage$' > "${TMPDIR:-/tmp}/di-02-TestCardCoverage.out" && grep -F -- '--- PASS: TestCardCoverage' "${TMPDIR:-/tmp}/di-02-TestCardCoverage.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 2 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestCohortReplay$' > "${TMPDIR:-/tmp}/di-02-TestCohortReplay.out" && grep -F -- '--- PASS: TestCohortReplay' "${TMPDIR:-/tmp}/di-02-TestCohortReplay.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 3 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestNoAuthority$' > "${TMPDIR:-/tmp}/di-02-TestNoAuthority.out" && grep -F -- '--- PASS: TestNoAuthority' "${TMPDIR:-/tmp}/di-02-TestNoAuthority.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 4 | check +mutation | `cd qualgen && go test -run '^$' -bench 'BenchmarkDeskCards' -benchmem ./deskquality` | Both 10k and 100k benchmarks execute; record hardware/build and investigate worse-than-indexed-plus-sort scaling |
-| 5 | check +mutation | `cd qualgen && go test -v . -run '^TestDesksCLI$' > "${TMPDIR:-/tmp}/di-cli.out" && grep -F -- '--- PASS: TestDesksCLI' "${TMPDIR:-/tmp}/di-cli.out"` | CLI actually exercises duplicate/censored source→both renderers and incomplete-report exit behavior |
-| 6 | gate:model +dereference | check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites | Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment |
-| 90 | check | `statusgen --root . --consumers --brief desk-improvement/02` | exit 0 after implementation routing matches the actual diff; omitted consumers still require review |
 
 ## Definition of done
 

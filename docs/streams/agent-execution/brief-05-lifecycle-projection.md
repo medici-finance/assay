@@ -19,6 +19,59 @@ outcome: "none"
 consumers: ["loopadmin/supervisor: follow-up agent-execution/05 (this brief; flips to fixed-here when the implementation edits the path)", "tools/desk/internal/cellop: follow-up agent-execution/05 (this brief; flips to fixed-here when the implementation edits the path)", "tools/desk/cmd/cellctl: follow-up agent-execution/05 (this brief; flips to fixed-here when the implementation edits the path)", "R7 Cell API and cockpit: out-of-scope (consume this snapshot under their existing ingress and mounted-route qualification; no alternate endpoint here)"]
 version: 3
 id: "a4787a6a-d6e4-452b-ae9f-b275a91a97d4"
+files:
+    - loopadmin/runner/lifecycle.go
+    - loopadmin/runner/lifecycle_test.go
+    - loopadmin/supervisor/
+    - tools/desk/internal/cellop/
+    - tools/desk/cmd/cellctl/
+    - schemas/loop-admin-lifecycle-v1.json
+    - docs/cellctl-machine-seam.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference, risk-bearing]
+    run: '(cd tools/desk && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionLifecycleStatusFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionLifecycleStatusFlow " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; supervisor facts reach machine and human status without conflating process exit, effect outcome and acceptance; mutation: map a live environment with a failed child to successful work — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionLifecycleReadOnlyAndScope$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionLifecycleReadOnlyAndScope " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; status/reattach creates no launch, preserves pauses and refuses cross-cell or secret-bearing output; mutation: start a missing session while serving status — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionLifecycleUnknownAndCompatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionLifecycleUnknownAndCompatibility " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; old or incomplete snapshots stay explicitly unknown/unsupported rather than idle or accepted; mutation: default unavailable acceptance to success — the named test must fail'
+  - id: "4"
+    class: ci
+    run: statusgen --consumers --brief agent-execution/05 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/cellctl/... -run ''^TestDeskInstanceProjection$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceProjection '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceProjection \('}
+    text: 'Named test executes (zero matching tests is not a pass); Supervisor-to-machine/human status shows two workers/three reviewers and a draining predecessor without hiding a paused peer or unknown occupancy. Mutation: group members into one role row or turn unknown into zero makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the supervisor-to-machine and human status shows two workers, three reviewers and a draining predecessor without hiding a paused peer or unknown occupancy'
+      - 'Mutation, not run by this command: group members into one role row, or turn unknown into zero; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: group members into one role row or turn unknown into zero makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: map a live environment with a failed child to successful work — the named test must fail. Check 2: mutation: start a missing session while serving status — the named test must fail. Check 3: mutation: default unavailable acceptance to success — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 05 — Expose preparation, execution, recovery and acceptance separately
@@ -72,13 +125,6 @@ A pinned caller/invocation, profile and externally validated ownership enter. Ty
 
 These named tests, fixtures and mutations are deliverables of this brief; they have not been run at authoring time. Each row must exercise the production path and fail under its named mutation, rather than merely checking a file exists. Reports use the resulting evidence; independent review owns design adequacy. The consumer row runs on the delivery branch against its pre-merge base; post-merge verification uses that retained branch/base, not an empty main-to-main diff.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd tools/desk && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionLifecycleStatusFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionLifecycleStatusFlow " "$execution_out")` | exit 0; named PASS; supervisor facts reach machine and human status without conflating process exit, effect outcome and acceptance; mutation: map a live environment with a failed child to successful work — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionLifecycleReadOnlyAndScope$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionLifecycleReadOnlyAndScope " "$execution_out")` | exit 0; named PASS; status/reattach creates no launch, preserves pauses and refuses cross-cell or secret-bearing output; mutation: start a missing session while serving status — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionLifecycleUnknownAndCompatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionLifecycleUnknownAndCompatibility " "$execution_out")` | exit 0; named PASS; old or incomplete snapshots stay explicitly unknown/unsupported rather than idle or accepted; mutation: default unavailable acceptance to success — the named test must fail |
-| 4 | check:ci | `statusgen --consumers --brief agent-execution/05 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/cellctl/... -run '^TestDeskInstanceProjection$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceProjection ' "$o")` | Named test executes (zero matching tests is not a pass); Supervisor-to-machine/human status shows two workers/three reviewers and a draining predecessor without hiding a paused peer or unknown occupancy. Mutation: group members into one role row or turn unknown into zero makes the test fail. |
 
 ## Pre-mortem and dispatch checks
 

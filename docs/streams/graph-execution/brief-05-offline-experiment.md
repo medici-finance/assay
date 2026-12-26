@@ -48,6 +48,97 @@ exec-tier-why: "(b) correctness depends on cross-artifact reasoning — the harn
 domain: complicated
 version: 3
 id: 83c0aedc-ef16-4e28-9b89-5d3e8bdafb3a
+files:
+    - statusgen/testdata/graph-execution/
+    - statusgen/experiment.go
+    - statusgen/experiment_test.go
+    - statusgen/experiment_baseline.go
+    - docs/streams/graph-execution/experiment-01-report.md
+    - docs/dependency-graph-design.md
+    - changelog/graph-execution-05-offline-experiment.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && go test -run 'TestExperiment' ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd statusgen && go run . experiment --all --json > /tmp/ge05.json; grep -c '"case"' /tmp/ge05.json
+    expect:
+      - {kind: stdout, op: ==, value: "8"}
+    text: 'every case produced a row (not "8 passed": the count proves coverage of the case list, row 1 proves the verdicts)'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && go test -run 'TestExperimentAuthorityNeverGrows' -v ./...
+    expect:
+      - {kind: stdout, op: contains, value: 'authority: effects exceed pattern'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0 and output contains `authority: effects exceed pattern` — the harness reddens on an instance that grew an effect'
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd statusgen && f=testdata/graph-execution/02-unmet-gate/case.yaml && d=$(mktemp -d) && cp "$f" "$d/case.yaml" && grep -q '^edit:' "$f" && go build -o "$d/sg" . && { "$d/sg" experiment --root testdata/graph-execution/02-unmet-gate > "$d/before" 2>&1; echo "before=$?"; sed '/^edit:/d' "$d/case.yaml" > "$f"; "$d/sg" experiment --root testdata/graph-execution/02-unmet-gate 2>&1; echo "rc=$?"; cp "$d/case.yaml" "$f"; } && git diff --exit-code -- "$f" && echo restored
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: before=0}
+      - {kind: stdout, op: regex, value: '(?m)^rc=[1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: restored}
+      - {kind: stdout, op: regex, value: '(?m)^[^|\n]*unmet-gate[^|\n]*\|'}
+    text: '`rc` non-zero — without the declaration edit the routing-diff criterion cannot be evaluated and the case fails rather than passing vacuously; restored after'
+    unmatched:
+      - 'That the case fails because the routing-diff criterion cannot be evaluated: the wording of that message is not fixed yet.'
+      - The table row asked for is the form the brief's task 2 gives (case | pattern | ...); the implementer must keep it.
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: cd statusgen && go run . experiment --all --markdown > /tmp/ge05-table.md; awk '/<!-- experiment:table:begin -->/,/<!-- experiment:table:end -->/' ../docs/streams/graph-execution/experiment-01-report.md > /tmp/ge05-committed.md; diff /tmp/ge05-table.md /tmp/ge05-committed.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` — the committed report''s table is byte-identical to what the binary produces now; a report whose table was edited by hand fails here'
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: 'cd statusgen && go run . experiment --root testdata/graph-execution/08-lost-ack --json > /tmp/ge05-08.json; grep -c ''RECONCILE'' /tmp/ge05-08.json; grep -c ''"store_records": 1'' /tmp/ge05-08.json'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: both counts ≥ 1 — the recovery case's claim in the report (one effect, reconciled) is re-derived from the run, not read from the report
+  - id: "7"
+    class: host
+    tags: [neighbour]
+    run: cd statusgen && GOWORK=off go test -count=1 ./briefdoc ./tree ./rules ./author ./board
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/briefdoc\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/tree\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/rules\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/author\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/board\s'}
+    text: the readers the harness sits on are unchanged by the fixtures that are added under testdata
+  - id: "8"
+    class: host
+    tags: [flow]
+    run: 'cd statusgen && go run . experiment --root testdata/graph-execution/01-fanout-join --json > /tmp/ge05-01.json; grep -c ''"released": true'' /tmp/ge05-01.json'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — one case runs eligibility → coverage → drainloop end to end and releases the join node, so the four seams are wired, not stubbed
+  - id: "9"
+    class: host
+    run: grep -c 'example-org' statusgen/testdata/graph-execution/*/case.yaml
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: every file ≥ 1; and `grep -rn -i -e '-private' -e '~/.config' statusgen/testdata/graph-execution/` returns nothing — the fixtures carry placeholders only
+  - id: "10"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExperimentUsesControllerContract$" ./... > "$routing_out" && grep -q -- "--- PASS: TestExperimentUsesControllerContract " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; altered declaration changes dispatch through production seam while baseline stays independent; mutation: have the experiment call its own scheduler instead of the controller seam — the named test must fail'
+  - id: F2
+    class: model
+    target: 'Does check 10 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 10: mutation: have the experiment call its own scheduler instead of the controller seam — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 05 — Offline two-pattern experiment on frozen fixtures
@@ -89,18 +180,6 @@ Implement the named failure/flow case below in the declared test surface. This a
 5. **Docs + changelog.** One paragraph in `docs/dependency-graph-design.md` pointing at the report as the first executed (not rendered) run of the reserved edges; `changelog/graph-execution-05-offline-experiment.md` (planned).
 
 ## Verify
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go test -run 'TestExperiment' ./...` | exit 0 |
-| 2 | check:ci | `cd statusgen && go run . experiment --all --json > /tmp/ge05.json; grep -c '"case"' /tmp/ge05.json` | 8 — every case produced a row (not "8 passed": the count proves coverage of the case list, row 1 proves the verdicts) |
-| 3 | check:ci +mutation | `cd statusgen && go test -run 'TestExperimentAuthorityNeverGrows' -v ./...` | exit 0 and output contains `authority: effects exceed pattern` — the harness reddens on an instance that grew an effect |
-| 4 | check +mutation | `cd statusgen && cp testdata/graph-execution/02-unmet-gate/case.yaml /tmp/ge05-case.bak && sed -i '' '/^edit:/d' testdata/graph-execution/02-unmet-gate/case.yaml && (go run . experiment --root testdata/graph-execution/02-unmet-gate; echo rc=$?); cp /tmp/ge05-case.bak testdata/graph-execution/02-unmet-gate/case.yaml` | `rc` non-zero — without the declaration edit the routing-diff criterion cannot be evaluated and the case fails rather than passing vacuously; restored after |
-| 5 | check +dereference | `cd statusgen && go run . experiment --all --markdown > /tmp/ge05-table.md; awk '/<!-- experiment:table:begin -->/,/<!-- experiment:table:end -->/' ../docs/streams/graph-execution/experiment-01-report.md > /tmp/ge05-committed.md; diff /tmp/ge05-table.md /tmp/ge05-committed.md; echo rc=$?` | `rc=0` — the committed report's table is byte-identical to what the binary produces now; a report whose table was edited by hand fails here |
-| 6 | check +dereference | `cd statusgen && go run . experiment --root testdata/graph-execution/08-lost-ack --json > /tmp/ge05-08.json; grep -c 'RECONCILE' /tmp/ge05-08.json; grep -c '"store_records": 1' /tmp/ge05-08.json` | both counts ≥ 1 — the recovery case's claim in the report (one effect, reconciled) is re-derived from the run, not read from the report |
-| 7 | check +neighbour | `cd statusgen && go test -run 'TestBriefV2' ./... && go test -run 'TestNextUp' ./...` | exit 0 — the readers the harness sits on are unchanged by the fixtures being added under testdata |
-| 8 | check +flow | `cd statusgen && go run . experiment --root testdata/graph-execution/01-fanout-join --json > /tmp/ge05-01.json; grep -c '"released": true' /tmp/ge05-01.json` | ≥ 1 — one case runs eligibility → coverage → drainloop end to end and releases the join node, so the four seams are wired, not stubbed |
-| 9 | check | `grep -c 'example-org' statusgen/testdata/graph-execution/*/case.yaml` | every file ≥ 1; and `grep -rn -i -e '-private' -e '~/.config' statusgen/testdata/graph-execution/` returns nothing — the fixtures carry placeholders only |
-| 10 | check:ci +flow +mutation | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExperimentUsesControllerContract$" ./... > "$routing_out" && grep -q -- "--- PASS: TestExperimentUsesControllerContract " "$routing_out")` | exit 0; named PASS; altered declaration changes dispatch through production seam while baseline stays independent; mutation: have the experiment call its own scheduler instead of the controller seam — the named test must fail |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

@@ -24,6 +24,36 @@ sources: ["docs/streams/brief-quality/spec.md", "freshness-checked 2026-09-26 @ 
 exec-tier: "strong"
 exec-tier-why: "Cross-contract design and attribution errors can survive happy-path tests."
 outcome: "none"
+files:
+    - tools/desk/internal/deskkit/briefacceptance.go
+    - tools/desk/internal/deskkit/briefacceptance_test.go
+    - tools/desk/cmd/deskdispatch/
+    - tools/desk/internal/deskkit/briefschemagate.go
+checks:
+  - id: "1"
+    class: host
+    run: 'cd tools/desk && go test -run ''^TestAcceptanceAdmissionSelfReviewRefused$'' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06a.out" 2>&1 && grep -q -F -- ''--- PASS: TestAcceptanceAdmissionSelfReviewRefused'' "${TMPDIR:-/tmp}/bq06a.out" && go test -run ''^TestAcceptanceAdmissionStaleApprovalRefused$'' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06b.out" 2>&1 && grep -q -F -- ''--- PASS: TestAcceptanceAdmissionStaleApprovalRefused'' "${TMPDIR:-/tmp}/bq06b.out" && go test -run ''^TestAcceptanceAdmissionMissingPolicyRefused$'' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06c.out" 2>&1 && grep -q -F -- ''--- PASS: TestAcceptanceAdmissionMissingPolicyRefused'' "${TMPDIR:-/tmp}/bq06c.out" && go test -run ''^TestAcceptanceAdmissionValidContractAdmits$'' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06d.out" 2>&1 && grep -q -F -- ''--- PASS: TestAcceptanceAdmissionValidContractAdmits'' "${TMPDIR:-/tmp}/bq06d.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a missing test fails the row instead of passing vacuously
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskdispatch -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: neighboring dispatch controls still pass
+  - id: "3"
+    class: host
+    run: 'cd tools/desk && go test -run ''^TestAcceptanceAdmissionSemanticAmendmentInvalidatesApproval$'' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06e.out" 2>&1 && grep -q -F -- ''--- PASS: TestAcceptanceAdmissionSemanticAmendmentInvalidatesApproval'' "${TMPDIR:-/tmp}/bq06e.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an approval recorded before a semantic amendment no longer admits dispatch (Task 3); a missing test fails the row
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief brief-quality/06
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked
 ---
 
 # Brief 06 — Bind independent acceptance approval to the dispatch contract
@@ -59,12 +89,6 @@ layering: Extend existing tools; pure assessment/reduction rules in qualgen/brie
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check | `cd tools/desk && go test -run '^TestAcceptanceAdmissionSelfReviewRefused$' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06a.out" 2>&1 && grep -q -F -- '--- PASS: TestAcceptanceAdmissionSelfReviewRefused' "${TMPDIR:-/tmp}/bq06a.out" && go test -run '^TestAcceptanceAdmissionStaleApprovalRefused$' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06b.out" 2>&1 && grep -q -F -- '--- PASS: TestAcceptanceAdmissionStaleApprovalRefused' "${TMPDIR:-/tmp}/bq06b.out" && go test -run '^TestAcceptanceAdmissionMissingPolicyRefused$' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06c.out" 2>&1 && grep -q -F -- '--- PASS: TestAcceptanceAdmissionMissingPolicyRefused' "${TMPDIR:-/tmp}/bq06c.out" && go test -run '^TestAcceptanceAdmissionValidContractAdmits$' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06d.out" 2>&1 && grep -q -F -- '--- PASS: TestAcceptanceAdmissionValidContractAdmits' "${TMPDIR:-/tmp}/bq06d.out"` | exit 0; a missing test fails the row instead of passing vacuously |
-| 2 | check | `cd tools/desk && go test ./cmd/deskdispatch -count=1` | exit 0; neighboring dispatch controls still pass |
-| 3 | check | `cd tools/desk && go test -run '^TestAcceptanceAdmissionSemanticAmendmentInvalidatesApproval$' -v ./internal/deskkit ./cmd/deskdispatch > "${TMPDIR:-/tmp}/bq06e.out" 2>&1 && grep -q -F -- '--- PASS: TestAcceptanceAdmissionSemanticAmendmentInvalidatesApproval' "${TMPDIR:-/tmp}/bq06e.out"` | exit 0; an approval recorded before a semantic amendment no longer admits dispatch (Task 3); a missing test fails the row |
-| 90 | check | `statusgen --root . --consumers --brief brief-quality/06` | exit 0 on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked |
 
 ## Pre-mortem
 

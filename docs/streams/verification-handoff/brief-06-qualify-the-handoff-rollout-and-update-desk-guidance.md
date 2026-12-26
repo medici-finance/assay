@@ -34,6 +34,34 @@ consumers:
   - "docs/verification-handoff.md: follow-up verification-handoff/06 (this delivery; existing owner or planned extension)"
   - "statusgen/testdata/verification-handoff/06-mutations.json: follow-up verification-handoff/06 (this delivery; existing owner or planned extension)"
   - "changelog/verification-handoff-06.md: follow-up verification-handoff/06 (this delivery; existing owner or planned extension)"
+files:
+    - tools/desk/internal/handofftest/
+    - statusgen/testdata/verification-handoff/
+    - tools/desk/README.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - docs/verification-handoff.md
+    - statusgen/testdata/verification-handoff/06-mutations.json
+    - changelog/verification-handoff-06.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestHandoffEndToEnd$'' ./internal/handofftest/... > "$handoff_out" && grep -q -- ''--- PASS: TestHandoffEndToEnd '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; production adapters complete the scoped repair and independent recheck once; already-delivered support becomes qualification work; stopping after a routing comment, dropping outcome custody or skipping inbox discovery fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation, risk-bearing]
+    run: '(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestHandoffMixedVersions$'' ./internal/handofftest/... > "$handoff_out" && grep -q -- ''--- PASS: TestHandoffMixedVersions '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; old/new operation pairs refuse missing required support before writes, legacy observations stay visible, rollback loses no handoff; claiming installation from source-only tests or enabling live default fails.
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: stopping after a routing comment, dropping outcome custody or skipping inbox discovery fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 06 — Qualify the handoff rollout and update desk guidance
@@ -144,10 +172,6 @@ DoD: deliver the production behavior, regression and fault-injection coverage na
 
 These named tests and mutation manifests are FUTURE DELIVERABLES, not authoring-time evidence. Each exercises the actual entrypoint/adapter, with the wrong-but-plausible mutation named in Expect. Implement executable mutation commands in the declared manifest and record fail-first/red/green observations. The named PASS assertion prevents an absent test selector from passing.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffEndToEnd$' ./internal/handofftest/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffEndToEnd ' "$handoff_out")` | exit 0 and named PASS; production adapters complete the scoped repair and independent recheck once; already-delivered support becomes qualification work; stopping after a routing comment, dropping outcome custody or skipping inbox discovery fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffMixedVersions$' ./internal/handofftest/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffMixedVersions ' "$handoff_out")` | exit 0 and named PASS; old/new operation pairs refuse missing required support before writes, legacy observations stay visible, rollback loses no handoff; claiming installation from source-only tests or enabling live default fails. |
 
 ## Evidence
 

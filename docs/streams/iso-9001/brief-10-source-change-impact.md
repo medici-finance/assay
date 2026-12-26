@@ -36,6 +36,37 @@ consumers:
 - 'docs/evidence-bundle.md: follow-up iso-9001/10'
 version: 2
 id: bb775839-aa6d-4957-a872-3ae70dfef0ff
+files:
+    - statusgen/projectimpact.go
+    - statusgen/projectimpact_test.go
+    - statusgen/testdata/projectimpact/
+    - statusgen/main.go
+    - spec/project-obligations-v1.md
+    - spec/project-assurance-review-v1.md
+    - docs/evidence-bundle.md
+    - changelog/iso-9001-10-source-change-impact.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceSelectiveImpact$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssuranceSelectiveImpact executes, with no [no tests to run]; A6: two affected project mappings hold, unrelated mapping and historical packet bytes unchanged'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceImpactReplay$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssuranceImpactReplay executes, with no [no tests to run]; A7: duplicate source events keep one identity; late and wrong-subject approvals cannot clear new holds'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceUnknownImpact$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named TestAssuranceUnknownImpact executes, with no [no tests to run]; unreadable source links and unknown reverse references return could-not-check, never a clean empty set
 ---
 
 # Brief 10 — Reassess affected project reviews after source changes
@@ -103,11 +134,6 @@ Explicit source/profile change + existing mapping graph → scoped impact record
 
 These commands are future implementation obligations. No execution evidence is asserted by authoring. The named test must exist and execute; a zero-test exit is not evidence.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +dereference | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceSelectiveImpact$" .` | exit 0; named TestAssuranceSelectiveImpact executes, with no [no tests to run]; A6: two affected project mappings hold, unrelated mapping and historical packet bytes unchanged |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceImpactReplay$" .` | exit 0; named TestAssuranceImpactReplay executes, with no [no tests to run]; A7: duplicate source events keep one identity; late and wrong-subject approvals cannot clear new holds |
-| 3 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceUnknownImpact$" .` | exit 0; named TestAssuranceUnknownImpact executes, with no [no tests to run]; unreadable source links and unknown reverse references return could-not-check, never a clean empty set |
 
 ## Pre-mortem and detection
 

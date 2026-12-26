@@ -25,6 +25,57 @@ outcome: none
 consumers:
   - "docs/adopting-assay.md: follow-up desk-containers/39 (migration steps)"
   - "docs/cellctl.md: follow-up desk-containers/39 (link from §cell.env to the migration steps)"
+files:
+    - docs/adopting-assay.md
+    - docs/cellctl.md
+    - changelog/retire-per-desk-env.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    env: tree
+    run: grep -F 'CELL_DEV_ENV_FILE' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "2"
+    class: ci
+    env: tree
+    run: grep -F 'cellctl devenv set' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host
+    run: statusgen --root . --lint --acceptance-forge
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [forge]
+    text: 'exit 0; output contains "LINT: PASS"; the migration doc, the cellctl doc and the briefs lint together.'
+  - id: "4"
+    class: host
+    env: tree
+    run: statusgen --consumers --brief desk-containers/39 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+    unmatched:
+      - The tool prints UNCHECKED for every entry the branch leaves word for word, so the change must reword at least one entry with a path (for example to `fixed-here`), or this fails; a branch that does not touch the brief file gets exit 2.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
+  - id: "5"
+    class: model
+    env: tree
+    target: Review of the migration steps on a scratch cell description
+    text: |-
+      What to look at: Follow the migration steps on a scratch cell description. Pass: no per-desk dev values are left and `cellctl check` passes; its output is recorded.
+      An adopter following them ends with no per-desk dev values and a passing `cellctl check`.
 ---
 
 # Brief 39 — Adopters retire per-desk .env files
@@ -60,13 +111,6 @@ Every Verify row below passes.
 
 ## Verify
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +dereference | tree | `grep -F 'CELL_DEV_ENV_FILE' docs/adopting-assay.md` | At least one match. |
-| 2 | check:ci | tree | `grep -F 'cellctl devenv set' docs/adopting-assay.md` | At least one match. |
-| 3 | check +flow | host | `statusgen --root . --lint --acceptance-forge` | exit 0; output contains "LINT: PASS"; the migration doc, the cellctl doc and the briefs lint together. |
-| 4 | check | tree | `statusgen --consumers --brief desk-containers/39 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
-| 5 | gate:model | tree | Review of the migration steps on a scratch cell description | An adopter following them ends with no per-desk dev values and a passing `cellctl check`. |
 
 ## Evidence
 

@@ -19,6 +19,41 @@ exec-tier-why: "Cross-profile evidence, algorithm and authority judgments requir
 domain: "complicated"
 outcome: "none"
 consumers: ["tools/desk/internal/reviewprofile/architecture.go: follow-up review-profiles/03", "tools/desk/internal/reviewprofile/architecture_test.go: follow-up review-profiles/03", "tools/desk/cmd/deskdispatch/references/architecture-review.md: follow-up review-profiles/03", "tools/desk/internal/arch/arch_test.go: follow-up review-profiles/03", "docs/contracts.md: follow-up review-profiles/03"]
+files:
+    - tools/desk/internal/reviewprofile/architecture.go
+    - tools/desk/internal/reviewprofile/architecture_test.go
+    - tools/desk/cmd/deskdispatch/references/architecture-review.md
+    - tools/desk/internal/arch/arch_test.go
+    - docs/contracts.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestArchitectureProfile$'' ./internal/reviewprofile > "$o" && grep -F -- ''--- PASS: TestArchitectureProfile '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestArchitectureProfile \('}
+    text: Explains movement, preserves valid transitional boundaries, detects rival authority, and refuses to promote proposed target prose into a blocking rule.
+    unmatched:
+      - 'Only inside the test, not in its output: movement explained, rival authority found, target prose never blocking.'
+      - 'Only inside the test: valid transitional boundaries are kept.'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/arch\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/deskkit\s'}
+    text: Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass.
+    unmatched:
+      - 'That no existing test was weakened or removed to pass: the reviewer reads the diff of the test files.'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief review-profiles/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the brief's routing claims are corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 03 — Extend design-fit with the architecture profile
@@ -70,11 +105,6 @@ Versioned, scoped inputs and exact source revisions → explained assessment wit
 
 The named tests below are implementation deliverables, not claims that they exist today. Each must contain positive, negative and flow assertions described in Task; an empty test selection is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestArchitectureProfile$' ./internal/reviewprofile > "$o" && grep -F -- '--- PASS: TestArchitectureProfile ' "$o")` | Explains movement, preserves valid transitional boundaries, detects rival authority, and refuses to promote proposed target prose into a blocking rule. |
-| 2 | check:ci | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief review-profiles/03` | exit 0; the brief's routing claims are corroborated against the implementation diff, including each changed consumer. |
 
 ## Definition of done
 

@@ -14,6 +14,7 @@ accepted:
   - "Rows that read repository history stay on today's manual route."
   - "The verify desk re-runs the already-witnessed items once, at one main revision."
   - "The command-text input parser stays until a measurement shows it adds nothing."
+status: draft
 ---
 
 **Withdrawn on 25 December 2026.** This record is superseded and no longer in force. The driver was asked whether a

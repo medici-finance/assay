@@ -1,3 +1,7 @@
+---
+status: routed
+---
+
 # Performance and architecture assessment profiles
 
 **Status:** routed

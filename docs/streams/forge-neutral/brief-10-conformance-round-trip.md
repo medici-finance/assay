@@ -45,6 +45,83 @@ consumers:
   - "docs/streams/forge-gitlab/pilot-report.md: out-of-scope (a dated record of a different run; superseded by reference, never edited)"
 version: 1
 id: 9b8b8e1b-28ac-4966-97ce-c3469a00d6d3
+files:
+    - docs/streams/forge-neutral/conformance-report.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-shepherd/SKILL.md
+    - docs/adopting-assay-gitlab.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c '^[|] ' docs/streams/forge-neutral/conformance-report.md
+    expect:
+      - {kind: stdout, op: '>=', value: "20"}
+    text: ≥ 20 — the four tables (substrate, round trip, negative path, boundary) are present as tables
+  - id: "2"
+    class: host
+    run: 'awk ''/^##+ /{s=$0; sub(/^#+ /,"",s)} s ~ /^1\. The round trip/ && /^\| *R[0-9]/{r++; if(/NOT YET RUN/)n++} /curl/{print "hit in " (s==""?"introduction":s) ", line " NR ": " $0} END{print "round-trip rows: " r+0; print "round-trip rows not run: " n+0}'' docs/streams/forge-neutral/conformance-report.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^round-trip rows: [1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: 'round-trip rows not run: 0'}
+      - {kind: stdout, op: excludes, value: hit in 1. The round trip}
+      - {kind: stdout, op: excludes, value: hit in The round trip in one read}
+    text: the only occurrences are in the baseline citation and the boundary table; **any occurrence describing a step of the round trip itself is a FAIL** — read as a list, not a count
+    unmatched:
+      - 'Read the hits as a list: each one must be the baseline citation, the boundary table, or the report''s copy of this Verify row; none may describe a step of the round trip.'
+  - id: "3"
+    class: host
+    run: grep -c 'COULD-NOT-CHECK' docs/streams/forge-neutral/conformance-report.md
+    expect:
+      - {kind: stdout, op: '>=', value: "0"}
+    text: ≥ 0 — a run with no could-not-check rows is possible but must be argued; the row exists so the count is stated rather than assumed
+  - id: "4"
+    class: human
+    target: the round-trip table's `Mechanism` column
+    text: |-
+      What to look at: Read the `Mechanism` column of the round-trip table in `docs/streams/forge-neutral/conformance-report.md`. Pass: every row names a desk verb and an exit code, except R7 and R12, whose actor must be the human owner and whose artifact is the merge commit; every row naming an endpoint instead appears in the deviations section. A row still `NOT YET RUN` does not pass, and no other row may lack a verb.
+      every row names a desk verb and an exit code; a row naming an endpoint instead is a deviation and must appear in the deviations section
+  - id: "5"
+    class: human
+    target: the negative-path table
+    text: |-
+      What to look at: Read the negative-path table in `docs/streams/forge-neutral/conformance-report.md` beside Task 2. Pass: each enumerated refusal (default-branch write, merge, ready flip without an at-head verdict, comment by an unbound identity, unserved operation) has a row with its exit-code class and message; a refusal that succeeded is recorded FAILED. Rows still `NOT YET RUN` do not pass.
+      every enumerated refusal has a row with its exit-code class and the refusal message; a refusal that succeeded is recorded FAILED, never omitted
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — run inside a clone of the pilot tracking root, on the merged default branch (manual: the verifier names the deployment)
+      including the Evidence-actor check, which after `forge-neutral/07` must report the row BACKED rather than could-not-check
+  - id: "7"
+    class: human
+    target: the brief's Evidence row on the pilot deployment, read on the merged default branch
+    text: |-
+      What to look at: On the pilot's merged default branch read the brief's Evidence row and its commit. Pass: the commit is by the verifier role identity, and the witness `Runner` names the same identity with source `forge identity`.
+      committed by the verifier role identity, and the witness `Runner` names that same identity with source `forge identity` — the D-9 disagreement is gone
+  - id: "8"
+    class: human
+    target: '`git ls-remote origin`'
+    text: |-
+      What to look at: Run `git ls-remote <pilot remote> '<claim namespace>/*'` after the round trip. Pass: the remote answers (it lists its default branch), the claim ref recorded in step R1 of the report is absent, and the report shows it was released through the verb.
+      filtered to the claim namespace, run against the pilot deployment after the round trip (manual: the verifier names the remote and the namespace forge-neutral/05 chose)
+      the claim for the round-tripped brief is absent — released through the verb, not left behind
+  - id: "9"
+    class: human
+    target: the leak gate's verdict on the round trip's change
+    text: |-
+      What to look at: Read the leak gate's verdict on the round trip's change. Pass: it is present and readable; or, where the deployment's tier cannot express the blocking form, the pipeline-side job ran and its result is cited.
+      present and readable; if the deployment's tier cannot express the blocking form, the pipeline-side job ran and its result is cited
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief forge-neutral/10
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
 ---
 
 # Brief 10 — Conformance round trip
@@ -124,18 +201,6 @@ facts:
    prose changes after the shape is known rather than before.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `grep -c '^[\|] ' docs/streams/forge-neutral/conformance-report.md` | ≥ 20 — the four tables (substrate, round trip, negative path, boundary) are present as tables |
-| 2 | `grep -c 'curl' docs/streams/forge-neutral/conformance-report.md` | the only occurrences are in the baseline citation and the boundary table; **any occurrence describing a step of the round trip itself is a FAIL** — read as a list, not a count |
-| 3 | `grep -c 'COULD-NOT-CHECK' docs/streams/forge-neutral/conformance-report.md` | ≥ 0 — a run with no could-not-check rows is possible but must be argued; the row exists so the count is stated rather than assumed |
-| 4 | the round-trip table's `Mechanism` column | every row names a desk verb and an exit code; a row naming an endpoint instead is a deviation and must appear in the deviations section |
-| 5 | the negative-path table | every enumerated refusal has a row with its exit-code class and the refusal message; a refusal that succeeded is recorded FAILED, never omitted |
-| 6 | `statusgen --root . --lint` — run inside a clone of the pilot tracking root, on the merged default branch (manual: the verifier names the deployment) | `LINT: PASS`, exit 0 — including the Evidence-actor check, which after `forge-neutral/07` must report the row BACKED rather than could-not-check |
-| 7 | the brief's Evidence row on the pilot deployment, read on the merged default branch | committed by the verifier role identity, and the witness `Runner` names that same identity with source `forge identity` — the D-9 disagreement is gone |
-| 8 | `git ls-remote origin` filtered to the claim namespace, run against the pilot deployment after the round trip (manual: the verifier names the remote and the namespace forge-neutral/05 chose) | the claim for the round-tripped brief is absent — released through the verb, not left behind |
-| 9 | the leak gate's verdict on the round trip's change | present and readable; if the deployment's tier cannot express the blocking form, the pipeline-side job ran and its result is cited |
-| 10 | `statusgen --root . --consumers --brief forge-neutral/10` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
 
 ## Pre-mortem → detection map
 

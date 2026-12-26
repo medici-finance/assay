@@ -33,6 +33,83 @@ consumers:
   - "tools/desk/cmd/deskwt (workspace cleanup on terminal items): out-of-scope (deskwt prune already removes fully-merged, clean worktrees on its own interval; reconciliation releases the claim and stops the run, it never deletes a worktree)"
 version: 1
 id: d7105cce-5ba1-40bf-bc43-2b66665654a5
+files:
+    - tools/desk/internal/loopengine/reconcile.go
+    - tools/desk/internal/loopengine/reconcile_test.go
+    - tools/desk/cmd/desksupervise/main.go
+    - tools/desk/cmd/desksupervise/testdata/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/loopengine/ -run 'Eligib|Reconcile' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/pr-merged.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    expect:
+      - {kind: stdout, op: contains, value: INELIGIBLE(pr-merged)}
+      - {kind: stdout, op: contains, value: action=STOP+RELEASE}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `INELIGIBLE(pr-merged)` and `action=STOP+RELEASE`
+  - id: "3"
+    class: host
+    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/pr-closed.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    expect:
+      - {kind: stdout, op: contains, value: INELIGIBLE(pr-closed)}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `INELIGIBLE(pr-closed)`
+  - id: "4"
+    class: host
+    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/brief-flipped.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    expect:
+      - {kind: stdout, op: contains, value: INELIGIBLE(board-row-}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `INELIGIBLE(board-row-`
+  - id: "5"
+    class: host
+    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/needs-decision.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    expect:
+      - {kind: stdout, op: contains, value: INELIGIBLE(needs-decision)}
+      - {kind: stdout, op: contains, value: action=STOP}
+      - {kind: stdout, op: excludes, value: RELEASE}
+      - {kind: exit, op: ==, value: "0"}
+    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+    text: exit 0; output contains `INELIGIBLE(needs-decision)` and `action=STOP`; output does not contain `RELEASE`
+  - id: "6"
+    class: host
+    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/forge-unreachable.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: BLIND(pr)}
+      - {kind: stdout, op: contains, value: rc=6}
+      - {kind: stdout, op: excludes, value: INELIGIBLE}
+    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. `STOP`, which the row forbids too, is missing from the condition. That is put right in the next pull request.
+    text: output contains `BLIND(pr)` and `rc=6`; output does not contain `INELIGIBLE` and does not contain `STOP`
+  - id: "7"
+    class: host
+    tags: [risk-bearing]
+    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/alive-worker.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    expect:
+      - {kind: stdout, op: contains, value: ALIVE}
+      - {kind: stdout, op: excludes, value: INELIGIBLE}
+      - {kind: exit, op: ==, value: "0"}
+    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+    text: 'exit 0; output contains `ALIVE`; output does not contain `INELIGIBLE` (positive control: an eligible live run is untouched)'
+  - id: "8"
+    class: host
+    run: grep -c 'desksupervise' plugins/assay/skills/worker-desk/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: output is `1` or more
+  - id: "9"
+    class: host
+    run: statusgen --root . --consumers --brief desk-supervision/03
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
 ---
 
 # Brief 03 — Eligibility reconciliation
@@ -87,17 +164,6 @@ facts:
 4. Worker-desk skill: one sentence under the invariants noting the mechanical backstop.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/loopengine/ -run 'Eligib\|Reconcile' -count=1` | exit 0; output contains `ok` |
-| 2 | `cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/pr-merged.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json` | exit 0; output contains `INELIGIBLE(pr-merged)` and `action=STOP+RELEASE` |
-| 3 | `cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/pr-closed.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json` | exit 0; output contains `INELIGIBLE(pr-closed)` |
-| 4 | `cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/brief-flipped.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json` | exit 0; output contains `INELIGIBLE(board-row-` |
-| 5 | `cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/needs-decision.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json` | exit 0; output contains `INELIGIBLE(needs-decision)` and `action=STOP`; output does not contain `RELEASE` |
-| 6 | `cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/forge-unreachable.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json; echo rc=$?` | output contains `BLIND(pr)` and `rc=6`; output does not contain `INELIGIBLE` and does not contain `STOP` |
-| 7 | `cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/alive-worker.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json` | exit 0; output contains `ALIVE`; output does not contain `INELIGIBLE` (positive control: an eligible live run is untouched) |
-| 8 | `grep -c 'desksupervise' plugins/assay/skills/worker-desk/SKILL.md` | output is `1` or more |
-| 9 | `statusgen --root . --consumers --brief desk-supervision/03` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "stops a live run because the forge blinked" → row 6; "releases a
 claim on a human-held PR so a fresh worker re-dispatches into a needs-decision" → row 5;
@@ -113,17 +179,6 @@ happy path regresses" → row 7. Review-only: the exact label set that counts as
 
 Pin: `medici-finance/assay` main `86c7d62c8081189147baf37424b602f907b139aa` (git rev-parse == gh api commits/main). Fresh clone. `gate: model`, `risk {all no}`, `irreversible: no`.
 
-| # | Result |
-|---|---|
-| 1 | PASS — `ok`, 15/15 subtests green |
-| 2 | PASS — `INELIGIBLE(pr-merged)` + `action=STOP+RELEASE` both present |
-| 3 | PASS — `INELIGIBLE(pr-closed)` present |
-| 4 | PASS — `INELIGIBLE(board-row-implemented)` matches `INELIGIBLE(board-row-` |
-| 5 | PASS — `INELIGIBLE(needs-decision)`, `action=STOP`, `RELEASE` absent |
-| 6 | PASS — `BLIND(pr)` present, `rc=6`, neither `INELIGIBLE` nor `STOP` appear |
-| 7 | PASS — `ALIVE` present, `INELIGIBLE` absent |
-| 8 | PASS — grep count 3; substantive mention describing the mechanical backstop |
-| 9 | COULD-NOT-CHECK — same tool-wide gap as apps-installer/01 (`#822`): the `<stream>/<NN>` id form errors `no brief-v1 file`; the colon form runs but reports could-not-check on a fully-merged main with no open diff. Not an implementation defect. |
 
 **Substance checks (traced code, not just names):**
 1. Read order genuinely cheapest-first with short-circuit (claim → board row → PR), confirmed in `reconcile.go` and by `TestReconcile_ClaimCheckedFirst`/`TestReconcile_BoardCheckedBeforePR`.

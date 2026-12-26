@@ -41,6 +41,51 @@ consumers:
   - "statusgen/rowobservation-mutations.json: follow-up tool-refactoring/04 (this brief; source implementation is still owed)"
 gate-why: "Changes admission, process/environment isolation or conditional publication of adopter records. Human acceptance confirms that custody and lower-boundary refusals survive the migration; no live cutover is included."
 decision-trigger: start
+files:
+    - statusgen/verifyrun.go
+    - statusgen/failfirst.go
+    - statusgen/failfirst_ancestry.go
+    - statusgen/verifyincontainer.go
+    - statusgen/containerbracket.go
+    - statusgen/rowobservation.go
+    - statusgen/rowobservation_test.go
+    - statusgen/rowobservation-mutations.json
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-04.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && GOWORK=off go test -v . -run '^TestRowObservationMatrix$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRowObservationMatrix'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestRowObservationMatrix"; base/head and pipeline observation matrix'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: cd statusgen && GOWORK=off go test -v . -run '^TestRowObservationClassGuard$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRowObservationClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestRowObservationClassGuard"; spurious pass and credential inheritance plants'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd statusgen && GOWORK=off go test -v . -run '^TestRowObservationFlow$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRowObservationFlow'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestRowObservationFlow"; tracking criteria to delivery history to bracket flow'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: statusgen --root . --consumers --brief tool-refactoring/04 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 
 # Brief 04 — Produce bounded row observations with base and head provenance
@@ -121,12 +166,6 @@ Row 4 runs only in a clean isolated checkout of the independently resolved imple
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go test -v . -run '^TestRowObservationMatrix$' -count=1` | exit 0; output contains "--- PASS: TestRowObservationMatrix"; base/head and pipeline observation matrix | check:ci +dereference |
-| 2 | `cd statusgen && GOWORK=off go test -v . -run '^TestRowObservationClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestRowObservationClassGuard"; spurious pass and credential inheritance plants | check:ci +mutation +neighbour |
-| 3 | `cd statusgen && GOWORK=off go test -v . -run '^TestRowObservationFlow$' -count=1` | exit 0; output contains "--- PASS: TestRowObservationFlow"; tracking criteria to delivery history to bracket flow | check:ci +flow |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/04 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done
 

@@ -42,6 +42,32 @@ consumers:
   - "statusgen/README.md: fixed-here (report verb section)"
   - "tools/desk/README.md: fixed-here (report rendering section)"
   - "docs/streams/milestone-support/brief-14-qualify-the-two-binary-rollout-and-prepare-release-adoption.md: follow-up milestone-support/14 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - plugins/assay/skills/trace-path-to-live/SKILL.md
+    - plugins/assay/skills/trace-path-to-live/references/
+    - plugins/assay/skills/author-spec/SKILL.md
+    - plugins/assay/skills/author-brief/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/references/milestone-authoring.md
+    - statusgen/testdata/milestone-support/13/
+    - tools/desk/cmd/deskboard/
+    - changelog/milestone-support-13.md
+    - statusgen/testdata/milestone-support/13-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneReportReaders$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneReportReaders '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; production reader fixture supplies consistent identity/graph/history facts for the report; dropping a prerequisite or source-coverage field fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneReportContract$'' ./cmd/deskboard/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneReportContract '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; cross-consumer projection distinguishes done work from accepted outcome and retains historical scope/missing readings; fixture mutation exposes an inconsistent report.
 ---
 
 # Brief 13 — Trace and report a selected milestone through canonical readers
@@ -103,10 +129,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneReportReaders$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneReportReaders ' "$milestone_verify_out")` | exit 0 and named PASS; production reader fixture supplies consistent identity/graph/history facts for the report; dropping a prerequisite or source-coverage field fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneReportContract$' ./cmd/deskboard/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneReportContract ' "$milestone_verify_out")` | exit 0 and named PASS; cross-consumer projection distinguishes done work from accepted outcome and retains historical scope/missing readings; fixture mutation exposes an inconsistent report. |
 
 ## Pre-mortem and dispatch check
 

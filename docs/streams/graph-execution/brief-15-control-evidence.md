@@ -34,6 +34,47 @@ consumers:
 - 'docs/streams/iso-9001: out-of-scope (existing 03/04 own effectiveness and authorizer implementation)'
 version: 2
 id: 1699cd1a-941a-4d9a-920c-67ef5d1411d8
+files:
+    - spec/control-assurance-v1.md
+    - schemas/control-profile-v1.json
+    - schemas/control-execution-v1.json
+    - statusgen/controlassurance.go
+    - statusgen/controlassurance_test.go
+    - statusgen/testdata/controlassurance/
+    - docs/evidence-bundle.md
+    - docs/records-and-retention.md
+    - changelog/graph-execution-15-control-evidence.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestControlAssurance" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestControlAssurance, with no [no tests to run] for its owning package
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestControlAssuranceMissingPopulation" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestControlAssuranceMissingPopulation, with no [no tests to run] for its owning package
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestControlAssuranceExportVerify" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestControlAssuranceExportVerify, with no [no tests to run] for its owning package
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestControlProofExport$" . > "$out" && grep -F -- "--- PASS: TestControlProofExport " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; export/read preserves declared and corroborated proof, unknown/denied provenance and refuses inflated assurance; mutation: export role attribution as independent approval'
+  - id: F2
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: mutation: export role attribution as independent approval. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 15 — Control profiles and complete scoped evidence exports
@@ -88,12 +129,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestControlAssurance" ./...` | exit 0; output includes PASS for TestControlAssurance, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestControlAssuranceMissingPopulation" ./...` | exit 0; output includes PASS for TestControlAssuranceMissingPopulation, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestControlAssuranceExportVerify" ./...` | exit 0; output includes PASS for TestControlAssuranceExportVerify, with no [no tests to run] for its owning package |
-| 4 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestControlProofExport$" . > "$out" && grep -F -- "--- PASS: TestControlProofExport " "$out")` | exit 0; named PASS; export/read preserves declared and corroborated proof, unknown/denied provenance and refuses inflated assurance; mutation: export role attribution as independent approval |
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
 

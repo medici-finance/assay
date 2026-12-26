@@ -27,6 +27,83 @@ sources: ["authoring dispatch (Ian, 2026-08-07): say honestly how a Codex-target
 consumers: ["docs/adopting-assay.md: fixed-here (Codex adoption path)", "plugins/assay/PARITY.md + RELEASE-NOTES.md: fixed-here (bundle version bump recording the second harness)", "freshness.yaml: fixed-here (references/codex.md + references/claude-code.md + the capability matrix registered)", "the publication review: out-of-scope (whether/when the Codex-ready bundle reaches the public copy is the publication manifest's call)"]
 version: 1
 id: 63fadf7d-3fb5-4592-a139-49a36abcdc5c
+files:
+    - docs/adopting-assay.md
+    - docs/codex-smoke-protocol.md
+    - freshness.yaml
+    - plugins/assay/PARITY.md
+    - plugins/assay/RELEASE-NOTES.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/codex-smoke-protocol.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: s=$(grep -cE '^#### Step [0-9]+' docs/codex-smoke-protocol.md); e=$(grep -cE '^Expect:' docs/codex-smoke-protocol.md); echo "$s $e"; test "$s" -ge 7 -a "$s" -eq "$e"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Every step has an Expect:
+      at least the seven minimum steps, and step-count equals Expect-count (a step without an Expect breaks the equality)
+  - id: "3"
+    class: host
+    run: rm -f /tmp/hp07r3.out; grep -qF 'references/codex.md' freshness.yaml || { echo "NOT REGISTERED codex.md"; exit 1; }; grep -qF 'references/claude-code.md' freshness.yaml || { echo "NOT REGISTERED claude-code.md"; exit 1; }; (cd tools/freshness && GOWORK=off go run . --root ../..) > /tmp/hp07r3.out 2>&1; grep -cE -e '^FRESH +plugins/assay/references/codex\.md' -e '^FRESH +plugins/assay/references/claude-code\.md' /tmp/hp07r3.out
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: 'both binding files registered and EACH reports its own `FRESH` line (the tool''s overall exit code is not load-bearing here: an unrelated stale artifact elsewhere in the repo reddens the whole run regardless of these two files, so this row checks each file''s own line, matching the shape used on brief-01 row 4 / brief-02 row 1). **Guarded against a stale-file false pass**: the prior `grep -qF ... && grep -qF ... && go run ...` form silently skipped the `go run` when either registration grep failed and fell through to grepping whatever `/tmp/hp07r3.out` already held from an earlier invocation. This form deletes the file first and fails fast naming the missing registration when either grep misses, so there is nothing stale left to read (control: same planted-stale-file setup now exits `1` with the `NOT REGISTERED` message instead of a false `2`)'
+  - id: 3a
+    class: host
+    run: (cd tools/freshness && GOWORK=off go run . --as-of 2027-06-01 --root ../..) > /tmp/hp07r3a.out 2>&1; grep -cE -e '^STALE +plugins/assay/references/codex\.md' -e '^STALE +plugins/assay/references/claude-code\.md' /tmp/hp07r3a.out
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: |-
+      **Mutation — the leash can fail**:
+      force-aged past the 45-day leash, BOTH binding files' own lines specifically flip to `STALE`, proving row 3's `FRESH` match is a real check and not a no-op (`freshness` prints one line per registered artifact whether FRESH or STALE, so a bare `grep -c 'references/'` path-token count is invariant under force-aging and never discriminates — matching the shape used on brief-01 row 4a; the exit code is NOT load-bearing, may already be non-zero unforced from an unrelated repo-wide stale artifact)
+  - id: "4"
+    class: host
+    run: grep -qiF 'codex' docs/adopting-assay.md && grep -qF 'multi_agent' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the adoption path exists and carries the config step (two independent greps ANDed)
+  - id: 4a
+    class: host
+    run: '! grep -qF multi_agent_no_such_flag docs/adopting-assay.md && grep -qF multi_agent docs/adopting-assay.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**Positive control for row 4** —'
+  - id: "5"
+    class: host
+    tags: [risk-bearing]
+    run: cur=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml | tr -dc '0-9.'); test -n "$cur" && test "$(printf '%s\n%s\n' "$cur" 0.3.0 | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "0.3.0"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Bundle version records the second harness — read from the authoritative bundle-version source, not the plugin manifest:
+      bundle-version ≥ `0.3.0`, the version that records Assay's second first-class harness (RELEASE-NOTES `## v0.3.0` + PARITY.md). **Re-baselined (stale-artifact):** the prior form read `.version` from the plugin manifest — plugin.json in the plugins/assay/.claude-plugin directory — and compared it to live `origin/main`. In the public tree that field tracks the Claude-Code plugin-manifest / umbrella release (now `1.0.0`, moved by umbrella re-pins), NOT the bundle content version; and comparing to the moving `origin/main` ref can never discriminate on merged main (working tree `==` `origin/main`). The authoritative bundle version lives in `plugins/assay/SOURCES.yaml` (`bundle-version: "0.3.0"`, matching the RELEASE-NOTES/PARITY heading). This form reads that source and asserts it is at least the second-harness version, so it stays discriminating (a regression to `0.2.0` exits `1`) without a moving anchor
+  - id: "6"
+    class: host
+    run: V=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml | tr -dc '0-9.'); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md | grep -qiF 'codex'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      The CURRENT bundle-content version's own RELEASE-NOTES section names the second harness:
+      scoped to the section headed by the CURRENT version, not a whole-file grep for the version string: brief-02's own bump-and-record entry already puts that version string somewhere in the file without naming Codex, so an unscoped grep would pass on 02's entry alone. **Re-baselined (stale-artifact, `medici-finance/assay#964`):** the prior form read `.version` from `plugins/assay/.claude-plugin/plugin.json` — the umbrella/plugin-manifest version (`1.0.7`), stamped at every umbrella release and unrelated to bundle content — while `RELEASE-NOTES.md`'s headings use the bundle-content version scheme (`## v0.3.0` etc). That mismatch meant row 6 found no matching heading and failed as literally written, on merged main, with nothing wrong in the release notes themselves. This is the exact same class row 5 was already re-baselined for; row 6 now reads the same authoritative source (`SOURCES.yaml`'s `bundle-version`) that row 5 uses, so both rows key off one version scheme
+  - id: 7a
+    class: host
+    tags: [risk-bearing]
+    run: 'f=$(ls docs/codex-smoke-runs/*.md | head -1) && s=$(grep -cE ''^#### Step [0-9]+'' docs/codex-smoke-protocol.md) && awk -v want="$s" ''function end(){ if (step) { if (!res) {print "NO RESULT step " step; bad=1} if (res=="FAIL" && !iss) {print "FAIL WITHOUT ISSUE step " step; bad=1} } } /^[#[:space:]]*Step [0-9]+:/{end(); step=$0; steps++; res=""; iss=0; next} /^[[:space:]]*Result: (PASS|FAIL|BLOCKED)[^|]*$/{res=$2; n++} /#[0-9]+/{iss=1} END{end(); print "protocol=" want " results=" n+0 " steps=" steps+0; exit (bad || n!=want || steps!=want || !n)}'' "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^protocol=([0-9]+) results=[1-9][0-9]* steps=[1-9][0-9]*$'}
+      - {kind: stdout, op: excludes, value: NO RESULT}
+      - {kind: stdout, op: excludes, value: WITHOUT ISSUE}
+    text: The first Codex run log has one PASS, FAIL or BLOCKED result for every protocol step, and every FAIL step cites an issue number.
+  - id: 7b
+    class: human
+    tags: [risk-bearing]
+    target: A person confirms the log records a real Codex session on the named version, not text made from the protocol.
 ---
 
 # Brief 07 — Adoption docs, freshness leashes, live smoke
@@ -107,17 +184,6 @@ facts:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/codex-smoke-protocol.md; echo $?` | `0` |
-| 2 | Every step has an Expect: `s=$(grep -cE '^#### Step [0-9]+' docs/codex-smoke-protocol.md); e=$(grep -cE '^Expect:' docs/codex-smoke-protocol.md); echo "$s $e"; test "$s" -ge 7 -a "$s" -eq "$e"; echo $?` | `0` — at least the seven minimum steps, and step-count equals Expect-count (a step without an Expect breaks the equality) |
-| 3 | `rm -f /tmp/hp07r3.out; grep -qF 'references/codex.md' freshness.yaml \|\| { echo "NOT REGISTERED codex.md"; exit 1; }; grep -qF 'references/claude-code.md' freshness.yaml \|\| { echo "NOT REGISTERED claude-code.md"; exit 1; }; (cd tools/freshness && GOWORK=off go run . --root ../..) > /tmp/hp07r3.out 2>&1; grep -cE -e '^FRESH +plugins/assay/references/codex\.md' -e '^FRESH +plugins/assay/references/claude-code\.md' /tmp/hp07r3.out` | `2` — both binding files registered and EACH reports its own `FRESH` line (the tool's overall exit code is not load-bearing here: an unrelated stale artifact elsewhere in the repo reddens the whole run regardless of these two files, so this row checks each file's own line, matching the shape used on brief-01 row 4 / brief-02 row 1). **Guarded against a stale-file false pass**: the prior `grep -qF ... && grep -qF ... && go run ...` form silently skipped the `go run` when either registration grep failed and fell through to grepping whatever `/tmp/hp07r3.out` already held from an earlier invocation. This form deletes the file first and fails fast naming the missing registration when either grep misses, so there is nothing stale left to read (control: same planted-stale-file setup now exits `1` with the `NOT REGISTERED` message instead of a false `2`) |
-| 3a | **Mutation — the leash can fail**: `(cd tools/freshness && GOWORK=off go run . --as-of 2027-06-01 --root ../..) > /tmp/hp07r3a.out 2>&1; grep -cE -e '^STALE +plugins/assay/references/codex\.md' -e '^STALE +plugins/assay/references/claude-code\.md' /tmp/hp07r3a.out` | `2` — force-aged past the 45-day leash, BOTH binding files' own lines specifically flip to `STALE`, proving row 3's `FRESH` match is a real check and not a no-op (`freshness` prints one line per registered artifact whether FRESH or STALE, so a bare `grep -c 'references/'` path-token count is invariant under force-aging and never discriminates — matching the shape used on brief-01 row 4a; the exit code is NOT load-bearing, may already be non-zero unforced from an unrelated repo-wide stale artifact) |
-| 4 | `grep -qiF 'codex' docs/adopting-assay.md && grep -qF 'multi_agent' docs/adopting-assay.md; echo $?` | `0` — the adoption path exists and carries the config step (two independent greps ANDed) |
-| 4a | **Positive control for row 4** — `grep -qF 'multi_agent_no_such_flag' docs/adopting-assay.md; echo $?` | `1` |
-| 5 | Bundle version records the second harness — read from the authoritative bundle-version source, not the plugin manifest: `cur=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml \| tr -dc '0-9.'); test -n "$cur" && test "$(printf '%s\n%s\n' "$cur" 0.3.0 \| sort -V \| head -1)" = "0.3.0"; echo $?` | `0` — bundle-version ≥ `0.3.0`, the version that records Assay's second first-class harness (RELEASE-NOTES `## v0.3.0` + PARITY.md). **Re-baselined (stale-artifact):** the prior form read `.version` from the plugin manifest — plugin.json in the plugins/assay/.claude-plugin directory — and compared it to live `origin/main`. In the public tree that field tracks the Claude-Code plugin-manifest / umbrella release (now `1.0.0`, moved by umbrella re-pins), NOT the bundle content version; and comparing to the moving `origin/main` ref can never discriminate on merged main (working tree `==` `origin/main`). The authoritative bundle version lives in `plugins/assay/SOURCES.yaml` (`bundle-version: "0.3.0"`, matching the RELEASE-NOTES/PARITY heading). This form reads that source and asserts it is at least the second-harness version, so it stays discriminating (a regression to `0.2.0` exits `1`) without a moving anchor |
-| 6 | The CURRENT bundle-content version's own RELEASE-NOTES section names the second harness: `V=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml \| tr -dc '0-9.'); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md \| grep -qiF 'codex'; echo $?` | `0` — scoped to the section headed by the CURRENT version, not a whole-file grep for the version string: brief-02's own bump-and-record entry already puts that version string somewhere in the file without naming Codex, so an unscoped grep would pass on 02's entry alone. **Re-baselined (stale-artifact, `medici-finance/assay#964`):** the prior form read `.version` from `plugins/assay/.claude-plugin/plugin.json` — the umbrella/plugin-manifest version (`1.0.7`), stamped at every umbrella release and unrelated to bundle content — while `RELEASE-NOTES.md`'s headings use the bundle-content version scheme (`## v0.3.0` etc). That mismatch meant row 6 found no matching heading and failed as literally written, on merged main, with nothing wrong in the release notes themselves. This is the exact same class row 5 was already re-baselined for; row 6 now reads the same authoritative source (`SOURCES.yaml`'s `bundle-version`) that row 5 uses, so both rows key off one version scheme |
-| 7 | **BLOCKED (needs live Codex + Ian)** — the first run log exists and is complete: `ls docs/codex-smoke-runs/ && f=$(ls docs/codex-smoke-runs/ \| head -1) && grep -cE -e '^[[:space:]]*Result: PASS' -e '^[[:space:]]*Result: FAIL' -e '^[[:space:]]*Result: BLOCKED' "docs/codex-smoke-runs/$f"` | count equals the protocol's step count (separate `-e` patterns), every step carries a Result, and FAIL steps cite a filed issue number. **Re-baselined (stale-artifact):** the run-log skeleton in `docs/codex-smoke-protocol.md` writes each step's verdict as an INDENTED `  Result: …` line inside the step block, so the prior col-0 anchor `^Result:` matched zero lines and would have falsely FAILed even a complete run log; the anchor is now `^[[:space:]]*Result:` to match the skeleton's indentation (a filled 7-step log then counts `7`, equal to the protocol step count). Until the environment exists this row is BLOCKED — it is the stream's acceptance row and is never greened from the protocol text alone |
 
 ## Evidence
 
@@ -127,26 +193,11 @@ facts:
      and who ran it. BLOCKED until the live environment exists.
      "verified" requires a non-implementer. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 6 (fail-first, pre-fix) | `V=$(jq -r .version plugins/assay/.claude-plugin/plugin.json); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md \| grep -qiF 'codex'; echo $?` | `0` expected | `1` (FAIL — `V=1.0.7`, no matching `## v1.0.7` heading exists) | 2026-09-12 | worker-desk, re-baseline for `medici-finance/assay#964` |
-| 6 (re-baselined, post-fix) | `V=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml \| tr -dc '0-9.'); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md \| grep -qiF 'codex'; echo $?` | `0` | `V=0.3.0`, exit `0` | 2026-09-12 | worker-desk, re-baseline for `medici-finance/assay#964` |
 
 ### Non-implementer verifier run — 2026-09-12 sonnet-5-verifier (verify-desk dispatch), FIRST verify pass — **VERIFY: FAIL**
 
 Runner ≠ implementer. Own temp worktree off origin/main (includes merged PR medici-finance/assay#937), `KUBECONFIG=/dev/null`. This brief's Evidence table was completely empty before this pass.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | `test -f docs/codex-smoke-protocol.md; echo $?` | `0` | exit 0 | 2026-09-12 sonnet-5-verifier |
-| 2 | step/Expect count-match grep | `0` | printed `7 7`, exit 0 | 2026-09-12 sonnet-5-verifier |
-| 3 | freshness registration + FRESH-line grep | `2` | printed 2 (tool's own overall exit status 1 is from an unrelated pre-existing stale artifact elsewhere in the repo, not load-bearing per the row's own text) | 2026-09-12 sonnet-5-verifier |
-| 3a | mutation control, force-aged STALE-line grep | `2` | printed 2 — both binding files flip to STALE when force-aged, proving row 3 is a real check | 2026-09-12 sonnet-5-verifier |
-| 4 | codex+multi_agent grep in adopting-assay.md | `0` | exit 0 | 2026-09-12 sonnet-5-verifier |
-| 4a | positive control, nonsense flag grep | `1` | exit 1 | 2026-09-12 sonnet-5-verifier |
-| 5 | bundle-version >= 0.3.0 from SOURCES.yaml | `0` | cur=0.3.0, exit 0 | 2026-09-12 sonnet-5-verifier |
-| 6 | RELEASE-NOTES section (keyed by plugin.json's .version) names codex | `0` | **FAIL — exit 1.** plugin.json .version = 1.0.7 (umbrella stamp); RELEASE-NOTES headings use the bundle-content version scheme (## v0.3.0 etc, matching SOURCES.yaml). The awk never finds a matching heading. Real, previously-undetected defect — same class row 5 was already re-baselined for, left unfixed on row 6. Filed as `medici-finance/assay#964` | 2026-09-12 sonnet-5-verifier |
-| 7 | run-log completeness in docs/codex-smoke-runs/ | count = protocol step count, every step has Result, FAIL cites issue | ls -> one file (2026-09-12-codex-0.154.0.md); grep -c -> 7, matching the protocol's 7 steps. Full read confirms: steps 1,2,3,4,6,7 PASS, step 5 BLOCKED (not FAIL) citing filed issue #939; no step is FAIL so the "FAIL cites issue" clause is vacuously satisfied. Findings referenced (#938, #939) independently confirmed OPEN via gh api. PR #937 confirmed merged by human:<name> at 2026-09-12T22:04:43Z via gh api. Row 7 is now structurally satisfied (was previously BLOCKED, needs live Codex + Ian) | 2026-09-12 sonnet-5-verifier |
 
 `RISK-VALUE: NAMED, NOT DERIVED` — max-age-days = 45 @ freshness.yaml:44 and :49 — matches the pre-existing 45-day leash already used for sibling harness-capability docs in the same file, so it is consistency-with-precedent rather than a first-principles derivation; reversible documentation-staleness alarm, ranks last, no further derivation attempted. The live smoke run (row 7, finding #939) found the codex.md binding file already materially stale well inside this 45-day window — evidence the threshold's looseness is a real, if reversible, gap worth a human glance, not that the number itself needs re-derivation.
 
@@ -256,17 +307,6 @@ Live re-run of this new form: not executed by this session — the live run need
 environment Ian provides or sanctions (frontmatter `gate: human`); this entry records the
 protocol + Context re-baseline only, ready for that run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/codex-smoke-protocol.md; echo $?` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 2 | `s=$(grep -cE '^#### Step [0-9]+' docs/codex-smoke-protocol.md); e=$(grep -cE '^Expect:' docs/codex-smoke-protocol.md); echo "$s $e"; test "$s" -ge 7 -a "$s" -eq "$e"; echo $?` | pass exit=0 sandbox=container-netns | sha256:d6b403f6aa31 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 3 | `rm -f /tmp/hp07r3.out; grep -qF 'references/codex.md' freshness.yaml \|\| { echo "NOT REGISTERED codex.md"; exit 1; }; grep -qF 'references/claude-code.md' freshness.yaml \|\| { echo "NOT REGISTERED claude-code.md"; exit 1; }; (cd tools/freshness && GOWORK=off go run . --root ../..) > /tmp/hp07r3.out 2>&1; grep -cE -e '^FRESH +plugins/assay/references/codex\.md' -e '^FRESH +plugins/assay/references/claude-code\.md' /tmp/hp07r3.out` | fail exit=1 sandbox=container-netns | sha256:9a271f2a916b | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 3a | `(cd tools/freshness && GOWORK=off go run . --as-of 2027-06-01 --root ../..) > /tmp/hp07r3a.out 2>&1; grep -cE -e '^STALE +plugins/assay/references/codex\.md' -e '^STALE +plugins/assay/references/claude-code\.md' /tmp/hp07r3a.out` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -qiF 'codex' docs/adopting-assay.md && grep -qF 'multi_agent' docs/adopting-assay.md; echo $?` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 4a | `grep -qF 'multi_agent_no_such_flag' docs/adopting-assay.md; echo $?` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cur=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml \| tr -dc '0-9.'); test -n "$cur" && test "$(printf '%s\n%s\n' "$cur" 0.3.0 \| sort -V \| head -1)" = "0.3.0"; echo $?` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 6 | `V=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml \| tr -dc '0-9.'); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md \| grep -qiF 'codex'; echo $?` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 7 | `ls docs/codex-smoke-runs/ && f=$(ls docs/codex-smoke-runs/ \| head -1) && grep -cE -e '^[[:space:]]*Result: PASS' -e '^[[:space:]]*Result: FAIL' -e '^[[:space:]]*Result: BLOCKED' "docs/codex-smoke-runs/$f"` | pass exit=0 sandbox=container-netns | sha256:273c1fe0934f | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer re-wake verify pass — 2026-10-20 (verify-desk dispatch, claude-opus-5-5, strong tier), gate:human Evidence-only
 

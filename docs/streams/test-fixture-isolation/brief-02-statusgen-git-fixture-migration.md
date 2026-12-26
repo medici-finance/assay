@@ -26,6 +26,53 @@ consumers:
   - "statusgen/: follow-up test-fixture-isolation/02 (declared test files and test-support wrapper)"
   - "statusgen/gitcore_read.go: out-of-scope (production native-profile refusal stays unchanged)"
   - "docs/streams/statusgen/brief-40-chain-approved-acceptance-transitions.md: out-of-scope (protected table and Evidence remain unchanged)"
+files:
+    - statusgen/acceptancetransition_test.go
+    - statusgen/transitionchain_test.go
+    - statusgen/transitioncontext_test.go
+    - statusgen/transitionhistory_test.go
+    - statusgen/transitionroundtrip_test.go
+    - statusgen/expecttransition_test.go
+    - statusgen/protectedrecord_test.go
+    - statusgen/flow_52_test.go
+    - statusgen/coverage_crossrepo_test.go
+    - statusgen/coverage_session_test.go
+    - statusgen/readset_adapter_test.go
+    - statusgen/readset_time_test.go
+    - statusgen/transitionbracket_test.go
+    - statusgen/runnerform_test.go
+    - statusgen/mixedtransitionflow_test.go
+    - statusgen/fixture_isolation_test.go
+    - statusgen/autonomy_gather_test.go
+    - statusgen/gitinfo_test.go
+    - statusgen/gitquiet_test.go
+    - changelog/statusgen-fixture-environment.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && { [ ! -r /proc/net/route ] || [ "$(wc -l < /proc/net/route)" -gt 1 ] || export SG_SEALED=1; GOWORK=off go test -count=1 -timeout 900s ./tree ./record ./author ./cards ./runner; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/tree\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/record\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/author\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/cards\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/runner\s'}
+    timeout: 25m
+    text: 'the existing behaviour is still asserted: the packages whose tests build git repositories of their own pass'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -run '^TestStatusgenFixtureHostileParent$' .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named real tests run under hostile parent and fixture victim unchanged; inherited-environment control fails
+  - id: "3"
+    class: ci
+    run: cd statusgen && GOWORK=off go test -count=1 -run '^TestFixtureAuthorityControls$' .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: explicitly injected unsupported profiles remain rejected after fixture installation
 ---
 
 # Brief 02 — Statusgen Git fixture migration
@@ -56,6 +103,7 @@ Use an owned isolated worktree and synthetic fixtures. Branch publication follow
 
 ## Task
 
+0. The test files named in `files:` and in the tasks below went with the old statusgen. Before any code: find the tests that build git repositories of their own in the packages that check 1 names, and rewrite `files:`, `consumers:`, the tasks and checks 2 and 3 for them (package path instead of `.`), by a pull request of its own.
 1. Install brief 01 at selected top-level transition/context, coverage, flow and autonomous-fixture tests before their constructors run; constructor reuse must not erase deliberate later injections. Retain prepared Go cache paths and explicitly approved Git/Go/shell dependencies; never replace the caller PATH with an open system-directory fallback.
 2. Give child Git calls explicit fixture environments, including intentional author dates/identities and the owned quiet template. Migrate direct child uses in the declared files; route further sibling sites with exact paths.
 3. Migrate autonomyGHFixture in autonomy_gather_test.go to declared fake gh and explicit synthetic role-token state, preserving stored-login refusals. Preserve tests that intentionally reject injected configuration. Install the fixture first and plant rejected inputs afterward; ensure nested constructors do not erase deliberate controls. Do not alter gitCoreFor, NativeDiscoveryReason, authority readers or their verdicts.
@@ -65,11 +113,6 @@ Use an owned isolated worktree and synthetic fixtures. Branch publication follow
 
 The new regression names are implementation obligations, not existing coverage claims.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd statusgen && GOWORK=off go test -count=1 -run '^(TestTransitionChain\|TestAcceptance\|TestCoverage\|TestFlowCard\|TestFixtureGitQuiet\|TestQuietEnvPreserved\|TestAutonomy)' .` | exit 0; existing behavioral assertions retained |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -run '^TestStatusgenFixtureHostileParent$' .` | exit 0; named real tests run under hostile parent and fixture victim unchanged; inherited-environment control fails |
-| 3 | check:ci | `cd statusgen && GOWORK=off go test -count=1 -run '^TestFixtureAuthorityControls$' .` | exit 0; explicitly injected unsupported profiles remain rejected after fixture installation |
 
 ## Evidence
 

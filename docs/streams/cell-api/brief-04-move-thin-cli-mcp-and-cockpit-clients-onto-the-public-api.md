@@ -41,6 +41,64 @@ consumers:
   - "docs/cell-api-clients.md: follow-up cell-api/04"
   - "changelog/cell-api-clients.md: follow-up cell-api/04"
   - "legacy source consumers: out-of-scope (private source owner retains their exact crosswalk; this brief records public dispositions and does not edit them)"
+files:
+    - tools/desk/cellapi/
+    - tools/desk/cmd/deskcli/
+    - tools/desk/internal/cellapi/mcp/
+    - tools/desk/internal/cellapi/integration/
+    - tools/desk/testdata/cellapi/
+    - examples/cell-api-client/
+    - docs/cell-api-clients.md
+    - changelog/cell-api-clients.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellClientParity$'' ./internal/cellapi/integration/... > "$o" && grep -F -- ''--- PASS: TestCellClientParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Separate integration package drives real mounted fixture, CLI, MCP and generated TypeScript example; independently expected fields/unknowns match, and a stale generated client fails parity without broadening the public client's import closure.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation, neighbour]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellAgentAbsences$'' ./internal/cellapi/mcp/... > "$o" && grep -F -- ''--- PASS: TestCellAgentAbsences '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual discovery and dispatch exclude answer/adopt and alias/raw human-act paths; planted second registration is rejected and server independently refuses direct calls.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellClientReconnect$'' ./internal/cellapi/integration/... > "$o" && grep -F -- ''--- PASS: TestCellClientReconnect '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Dropped stream, expired cursor and revoked caller produce resync/refusal with zero new work/effect/model launches; a reconnect-triggered launch fails.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/04 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review.
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited.
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./internal/cellapi/integration/... -run ''^TestDeskInstanceClients$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceClients '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceClients \('}
+    text: 'Named test executes (zero matching tests is not a pass); Actual served CLI/MCP/TypeScript consumers agree on mixed population and ambiguous selector/unknown state; reconnect produces zero model calls. Mutation: one client renders only the first role member makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the actually served CLI, MCP and TypeScript consumers agree on a mixed population and on ambiguous-selector and unknown state; reconnect makes zero model calls'
+      - 'Mutation, not run by this command: one client renders only the first role member; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: one client renders only the first role member makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 04 — Move thin CLI MCP and cockpit clients onto the public API
@@ -153,14 +211,6 @@ snapshot. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. R
 exact corroborated/disproved/unchecked counts; unchecked required consumers remain held
 and omitted consumers remain a review obligation. These are future delivery inputs.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellClientParity$' ./internal/cellapi/integration/... > "$o" && grep -F -- '--- PASS: TestCellClientParity ' "$o")` | exit 0; named PASS. Separate integration package drives real mounted fixture, CLI, MCP and generated TypeScript example; independently expected fields/unknowns match, and a stale generated client fails parity without broadening the public client's import closure. |
-| 2 | check:ci +flow +mutation +neighbour | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellAgentAbsences$' ./internal/cellapi/mcp/... > "$o" && grep -F -- '--- PASS: TestCellAgentAbsences ' "$o")` | exit 0; named PASS. Actual discovery and dispatch exclude answer/adopt and alias/raw human-act paths; planted second registration is rejected and server independently refuses direct calls. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellClientReconnect$' ./internal/cellapi/integration/... > "$o" && grep -F -- '--- PASS: TestCellClientReconnect ' "$o")` | exit 0; named PASS. Dropped stream, expired cursor and revoked caller produce resync/refusal with zero new work/effect/model launches; a reconnect-triggered launch fails. |
-| 4 | check:ci +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/04 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review. |
-| 5 | check | `statusgen --root . --lint` | exit 0; no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited. |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./internal/cellapi/integration/... -run '^TestDeskInstanceClients$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceClients ' "$o")` | Named test executes (zero matching tests is not a pass); Actual served CLI/MCP/TypeScript consumers agree on mixed population and ambiguous selector/unknown state; reconnect produces zero model calls. Mutation: one client renders only the first role member makes the test fail. |
 
 ## Threat model and detection
 

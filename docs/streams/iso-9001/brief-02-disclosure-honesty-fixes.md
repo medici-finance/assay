@@ -40,6 +40,74 @@ sources:
   - "freshness-checked 2026-08-25 @ 6871a3b (origin/main) — all three stale statements were read on that commit and are present verbatim."
 version: 1
 id: 51be88f0-67e1-4035-ad96-0976460c60d6
+files:
+    - docs/evidence-bundle.md
+    - README.md
+    - docs/streams/FINDINGS.md
+checks:
+  - id: "1"
+    class: host
+    run: git grep -n 'enforces contiguous numbering' -- README.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE, inverts**: the claim is present at authoring (2026-08-25 @ `6871a3b`, `README.md` line 14) and must be gone'
+  - id: "2"
+    class: host
+    run: git grep -n 'contiguity is enforced by statusgen' -- docs/streams/FINDINGS.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE, inverts**: the second copy of the same claim, present at authoring'
+  - id: "3"
+    class: host
+    run: git grep -nF 'no command is run' -- docs/evidence-bundle.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE, inverts**: the stale Testing row is present at authoring'
+  - id: "4"
+    class: host
+    run: git grep -nF 'Do not claim gap detection' -- docs/registers.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the normative statement the two corrections are made *toward* still stands, unedited. If this row goes red, the correction was made in the wrong direction'
+  - id: "5"
+    class: host
+    run: git grep -nF 'sha256' -- docs/evidence-bundle.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the corrected Testing row names the output hash the witness actually records
+  - id: "6"
+    class: host
+    run: git grep -nF 'corroborate' -- docs/evidence-bundle.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the corrected segregation row names the mechanism that disproves a false human stamp
+  - id: "7"
+    class: host
+    run: git grep -n 'tombstone' -- README.md docs/streams/FINDINGS.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both corrected surfaces name the property that IS enforced, not merely the absence of the one that is not
+  - id: "8"
+    class: host
+    run: git grep -nF 'not an unforgeable attestation' -- docs/evidence-bundle.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the residual survived the correction; the row did not become an overstatement in the other direction
+  - id: "9"
+    class: host
+    run: git grep -n 'derived' -- statusgen/verifyrun.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: runner attribution really is derived in the source the corrected row now describes, so the new sentence is not a dangling claim'
+  - id: "10"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tree lints clean after the edits, including the link check over every backticked path the corrected rows cite
 ---
 
 # Brief 02 — align the disclosures with the code
@@ -118,18 +186,6 @@ facts:
    scheduled work in a document that ships.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -n 'enforces contiguous numbering' -- README.md` | exit 1, no output — **DEREFERENCE, inverts**: the claim is present at authoring (2026-08-25 @ `6871a3b`, `README.md` line 14) and must be gone |
-| 2 | `git grep -n 'contiguity is enforced by statusgen' -- docs/streams/FINDINGS.md` | exit 1, no output — **DEREFERENCE, inverts**: the second copy of the same claim, present at authoring |
-| 3 | `git grep -nF 'no command is run' -- docs/evidence-bundle.md` | exit 1, no output — **DEREFERENCE, inverts**: the stale Testing row is present at authoring |
-| 4 | `git grep -nF 'Do not claim gap detection' -- docs/registers.md` | exit 0 — **DEREFERENCE**: the normative statement the two corrections are made *toward* still stands, unedited. If this row goes red, the correction was made in the wrong direction |
-| 5 | `git grep -nF 'sha256' -- docs/evidence-bundle.md` | exit 0 — the corrected Testing row names the output hash the witness actually records |
-| 6 | `git grep -nF 'corroborate' -- docs/evidence-bundle.md` | exit 0 — the corrected segregation row names the mechanism that disproves a false human stamp |
-| 7 | `git grep -n 'tombstone' -- README.md docs/streams/FINDINGS.md` | exit 0 — both corrected surfaces name the property that IS enforced, not merely the absence of the one that is not |
-| 8 | `git grep -nF 'not an unforgeable attestation' -- docs/evidence-bundle.md` | exit 0 — the residual survived the correction; the row did not become an overstatement in the other direction |
-| 9 | `git grep -n 'derived' -- statusgen/verifyrun.go` | exit 0 — **DEREFERENCE**: runner attribution really is derived in the source the corrected row now describes, so the new sentence is not a dangling claim |
-| 10 | `cd statusgen && go run . --root .. --lint` | exit 0 — the tree lints clean after the edits, including the link check over every backticked path the corrected rows cite |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -141,18 +197,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). Docs-only brief (three shipped disclosures aligned with the code they describe); no code/guard changed.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `git grep -n 'enforces contiguous numbering' -- README.md` | 1 | no output — stale claim gone (dereference inverts as expected) |
-| 2 | `git grep -n 'contiguity is enforced by statusgen' -- docs/streams/FINDINGS.md` | 1 | no output — second copy gone |
-| 3 | `git grep -nF 'no command is run' -- docs/evidence-bundle.md` | 1 | no output — stale Testing row gone |
-| 4 | `git grep -nF 'Do not claim gap detection' -- docs/registers.md` | 0 | `docs/registers.md:25` normative statement unedited |
-| 5 | `git grep -nF 'sha256' -- docs/evidence-bundle.md` | 0 | corrected Testing row (`docs/evidence-bundle.md:108`) names the sha256 output hash |
-| 6 | `git grep -nF 'corroborate' -- docs/evidence-bundle.md` | 0 | segregation row (`:109`) + "does not claim" bullets (`:128`,`:130`) name `--corroborate --pr` |
-| 7 | `git grep -n 'tombstone' -- README.md docs/streams/FINDINGS.md` | 0 | both surfaces (`README.md:14`, `docs/streams/FINDINGS.md:5,7`) name the enforced property |
-| 8 | `git grep -nF 'not an unforgeable attestation' -- docs/evidence-bundle.md` | 0 | residual survived (`:108`,`:125`) — not overstated |
-| 9 | `git grep -n 'derived' -- statusgen/verifyrun.go` | 0 | runner attribution derived in source (`statusgen/verifyrun.go:170,599,1095`) — the new sentence is not dangling |
-| 10 | `cd statusgen && go run . --root .. --lint` | 0 | `LINT: PASS` (only NOTICEs, none for iso-9001) |
 
 `RISK-VALUE: N/A` — docs-only brief; per the brief facts "Nothing in this brief changes behaviour… it adds no control." No literal constant in any guard is introduced or changed.
 

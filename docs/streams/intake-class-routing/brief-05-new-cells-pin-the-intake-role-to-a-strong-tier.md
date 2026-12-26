@@ -37,6 +37,72 @@ consumers:
   - "tools/desk/cmd/cellctl/provider_defaults.go: out-of-scope (the shared file and the per-cell override merge are read, not changed)"
   - "tools/desk/cmd/cellctl/model.go: out-of-scope (resolution order and the role tier map are read, not changed)"
   - "tools/desk/cmd/cellctl/modelreset.go: out-of-scope (an explicit per-role pin is already spared by the reset; row 2 proves it for the new line)"
+files:
+    - tools/desk/cmd/cellctl/providers.json
+    - tools/desk/cmd/cellctl/new.go
+    - tools/desk/cmd/cellctl/set.go
+    - tools/desk/cmd/cellctl/new_intake_pin_test.go
+    - docs/cellctl-model-policy.md
+    - tools/desk/cmd/cellctl/help/concepts.txt
+    - tools/cellctl/testdata/cellctl-shell-oracle.sh
+    - docs/cellctl.md
+    - changelog/cell-intake-strong-pin.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference, flow]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSeedIntakeTierStrong$'' ./cmd/cellctl > "$o" && grep -q -- ''--- PASS: TestSeedIntakeTierStrong '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; under every seeded provider intake resolves to the strong tier and the worker desk stays on mid
+  - id: "2"
+    class: ci
+    tags: [dereference, flow]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestNewPinsIntakeStrong$'' ./cmd/cellctl > "$o" && grep -q -- ''--- PASS: TestNewPinsIntakeStrong '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; every scaffolded cell kind resolves intake to the strong pin and leaves other roles on the default
+  - id: "3"
+    class: ci
+    tags: [neighbour]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIntakePinSurvivesReset$'' ./cmd/cellctl > "$o" && grep -q -- ''--- PASS: TestIntakePinSurvivesReset '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; the model reset does not undo the scaffolded pin
+  - id: "4"
+    class: ci
+    env: tree
+    run: (cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl)
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "ok"
+  - id: "5"
+    class: ci
+    env: tree
+    run: '(d=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd tools/desk && GOWORK=off go build -o "$d/cellctl" ./cmd/cellctl) && CELLCTL_B="$d/cellctl" bash tools/cellctl/tests/parity.test.sh > "$d/o" 2>&1; s=$?; grep -v -e "^  ok " "$d/o" | tail -n 25; test $s -eq 0 && grep -E -e "^parity: [1-9][0-9]* cells, 0 divergent" "$d/o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the Go scaffold and the shell oracle still agree
+  - id: "6"
+    class: ci
+    env: tree
+    run: statusgen --consumers --delivery da01ede73a2b3691fdfaf4c5165491f4256a0628 --base e5986551342036dc219d356f94ae272e1f4c7e02 --brief assay:assay:intake-class-routing:05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: exit 0; output contains "0 disproved"
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSetShadowedPinNotice$'' ./cmd/cellctl > "$o" && grep -q -- ''--- PASS: TestSetShadowedPinNotice '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the named PASS; a pin the cell will not read is written with a notice naming what decides, in both cases: under provider defaults, and in a pin namespace the cell''s harness does not read. A per-cell override moves the role, and a pin the cell does read gets no notice in either case'
 ---
 
 # Brief 05 — New cells pin the intake role to a strong tier
@@ -91,15 +157,6 @@ design-fit:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +dereference +flow | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSeedIntakeTierStrong$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestSeedIntakeTierStrong ' "$o")` | exit 0 and the named PASS; under every seeded provider intake resolves to the strong tier and the worker desk stays on mid |
-| 2 | check:ci +dereference +flow | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewPinsIntakeStrong$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestNewPinsIntakeStrong ' "$o")` | exit 0 and the named PASS; every scaffolded cell kind resolves intake to the strong pin and leaves other roles on the default |
-| 3 | check:ci +neighbour | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakePinSurvivesReset$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestIntakePinSurvivesReset ' "$o")` | exit 0 and the named PASS; the model reset does not undo the scaffolded pin |
-| 4 | check:ci | tree | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl)` | exit 0; output contains "ok" |
-| 5 | check:ci | tree | `sh tools/cellctl/tests/parity.test.sh` | exit 0; the Go scaffold and the shell oracle still agree |
-| 6 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:05` | exit 0; output contains "0 disproved" |
-| 7 | check:ci +flow +mutation | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSetShadowedPinNotice$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestSetShadowedPinNotice ' "$o")` | exit 0 and the named PASS; a pin the cell will not read is written with a notice naming what decides, in both cases: under provider defaults, and in a pin namespace the cell's harness does not read. A per-cell override moves the role, and a pin the cell does read gets no notice in either case |
 
 Failure modes mapped: the seed left on mid, so the cell-file pin is overridden on house and k8s cells → row 1; another desk's tier moved by accident → row 1; a scaffold site missed, or the pin written where resolution does not read it → row 2; the reset silently reverting it → row 3; the coordinator pin or refusal disturbed → row 4; the oracle left behind → row 5; an operator's hand-set pin silently ignored, or the notice firing on a cell that does read the pin → row 7. Whether `opus` remains the right alias for the strong tier is not decided here; the alias table in `policy.go` owns it.
 
@@ -107,15 +164,6 @@ Failure modes mapped: the seed left on mid, so the cell-file pin is overridden o
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSeedIntakeTierStrong$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestSeedIntakeTierStrong ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewPinsIntakeStrong$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestNewPinsIntakeStrong ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakePinSurvivesReset$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestIntakePinSurvivesReset ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl)` | fail exit=1 sandbox=container-netns | sha256:11a44982c501 | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh tools/cellctl/tests/parity.test.sh` | fail exit=2 sandbox=container-netns | sha256:de5d53a24fff | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --consumers --brief assay:assay:intake-class-routing:05` | fail exit=2 sandbox=container-netns | sha256:10acebaa8cea | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSetShadowedPinNotice$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestSetShadowedPinNotice ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7c7e183bae944b0f117d30fa67dcb4c314e684db1bf5f58d432e001ea5a208ec
 Container-Image: sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -124,11 +172,6 @@ Admission-Bracket: run=09f8799875f59b4db3207d6c8b2337ea529ddb6d2e6d2fe6d580a7697
 
 Supplemental host observations (NO acceptance credit; diagnostic only, labelled as such). Rows 4, 5 and 6 above failed inside the container lane for lane reasons, not on an observed assertion about the deliverable: the home's git file points at a host-side git directory that the container cannot see (rows 4 and 6: workspace git calls exit 128; consumers check reads origin/main), and the image's sh is dash (row 5: "set: Illegal option -o pipefail").
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 4 (supplemental, host, no credit) | (cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl) | exit 0, ok | exit 0; ok github.com/medici-finance/assay/tools/desk/cmd/cellctl 508.406s (darwin host, KUBECONFIG=/dev/null, declared verifier Git env; an earlier host attempt with a symlinked TMPDIR failed only TestFixturePolicyControl, discarded as env-fault of that TMPDIR choice) | 2026-11-18 | claude-sonnet-5-5 as assay-verifier-app[bot] (host) |
-| 5 (supplemental, host, no credit) | bash tools/cellctl/tests/parity.test.sh | exit 0 | exit 0; parity: 200 cells, 0 divergent (the authored command is sh, which on this host is a bash 3.2 that rejects the script syntax at line 404 with exit 2) | 2026-11-18 | claude-sonnet-5-5 as assay-verifier-app[bot] (host) |
-| 6 (supplemental, host, no credit) | statusgen --consumers --brief assay:assay:intake-class-routing:05 --delivery 48f213f2ee5542f698219422806517248dd45552 --base <its first parent> | exit 0, 0 disproved | exit 0; summary: 6 corroborated, 0 disproved, 3 unchecked. The authored command without --delivery exits 2 COULD-NOT-CHECK (delivery not derivable under the declared verifier Git environment; same class as medici-finance/assay#6851) | 2026-11-18 | claude-sonnet-5-5 as assay-verifier-app[bot] (host) |
 
 Risk-bearing value enumeration (risk metadata present, all four answers no; fail-safe enumeration of the diff's literals):
 - RISK-VALUE: DERIVED — DESK_MODEL_intake_desk = opus @ tools/desk/cmd/cellctl/new.go:225 (also new.go:321 and new.go:549) — policy.go:32 maps opus to tier strong, and the intake skill requires a strong tier for judgment work; a hand edit and a restart undo it, so it is reversible.
@@ -139,15 +182,6 @@ Verdict: rows 1, 2, 3 and 7 pass inside the closed container-netns bracket (brac
 
 **VERIFY: BLOCKED** — rows 1-3, 7 pass (4/7); rows 4, 5, 6 not dischargeable in the container lane (environment; same class as medici-finance/assay#6851); supplemental host observations pass but carry no credit.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSeedIntakeTierStrong$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestSeedIntakeTierStrong ' "$o")` | pass exit=0 sandbox=unshare | sha256:e3b0c44298fc | 2026-11-20 | assay-verifier-app[bot] @ 5fac1a921f99 (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewPinsIntakeStrong$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestNewPinsIntakeStrong ' "$o")` | pass exit=0 sandbox=unshare | sha256:e3b0c44298fc | 2026-11-20 | assay-verifier-app[bot] @ 5fac1a921f99 (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakePinSurvivesReset$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestIntakePinSurvivesReset ' "$o")` | pass exit=0 sandbox=unshare | sha256:e3b0c44298fc | 2026-11-20 | assay-verifier-app[bot] @ 5fac1a921f99 (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl)` | fail exit=1 sandbox=unshare | sha256:f13e2391712f | 2026-11-20 | assay-verifier-app[bot] @ 5fac1a921f99 (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh tools/cellctl/tests/parity.test.sh` | fail exit=2 sandbox=unshare | sha256:de5d53a24fff | 2026-11-20 | assay-verifier-app[bot] @ 5fac1a921f99 (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --consumers --brief assay:assay:intake-class-routing:05` | pass exit=0 sandbox=unshare | sha256:3d24e225d25c | 2026-11-20 | assay-verifier-app[bot] @ 5fac1a921f99 (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSetShadowedPinNotice$' ./cmd/cellctl > "$o" && grep -q -- '--- PASS: TestSetShadowedPinNotice ' "$o")` | pass exit=0 sandbox=unshare | sha256:e3b0c44298fc | 2026-11-20 | assay-verifier-app[bot] @ 5fac1a921f99 (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7277 run=439d83300fbe505883914f893ece953adf930ca1227ceb5d3cf89d0896385c62 source=5fac1a921f99dd39f8202d07dc83fec9122371d9 brief=docs/streams/intake-class-routing/brief-05-new-cells-pin-the-intake-role-to-a-strong-tier.md model=claude-opus-5-5 tier=strong
 
 Verifier pass 2026-11-20 (claude-opus-5-5, tier strong, attestation medici-finance/assay#7277, source 5fac1a921f99; host lane, Linux amd64 VM, one statusgen verifyrun v1.0.89 run, sandbox=unshare, 15:51:51Z to 15:54:29Z). The 2026-11-18 block above stays as landed.
@@ -156,13 +190,6 @@ Fail-first: not applicable. All four risk answers are no and no Verify row carri
 
 Supplemental observations (NO acceptance credit; diagnostic only). Rows 4 and 5 above stopped before the property each row checks was observed:
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 4 (supplemental, unshare, no credit) | (cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl) under unshare --net --map-root-user | exit 0, ok | exit 1; TestCacheRunStaleAdmits, TestFixturePolicyControl and TestCacheLaunchEnvironment fail with "foreign cache ancestor: /tmp", and the TestCacheLaunchEnvironment panic aborts the package. Inside the namespace the root-owned /tmp reads as uid 65534, which the cellcache ancestor check (internal/cellcache/platform_unix.go:33) refuses. The same three tests alone under unshare: exit 1, same message. None of these tests or their code are in the delivery. | 2026-11-20 | claude-opus-5-5 as assay-verifier-app[bot] (VM host, supplemental) |
-| 4 (supplemental, no unshare, no credit) | (cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl), GOPROXY=off | exit 0, ok | exit 1; the cache tests no longer fail; ten TestHotfix* tests fail with "/proc/self/uid_map: no mount-free open (openat2): function not implemented", and the package hits the default 10m go test timeout in TestShellOracleParity/matrix. This is the same VM ABI limit the runner cell reports ("a system call from another ABI"); the hotfix code is not in the delivery. TestShellOracleParity exercises the delivered oracle file but was cut off by the timeout, not by an assertion; the row 5 bash observation below is a related shell-parity check (no credit). | 2026-11-20 | claude-opus-5-5 as assay-verifier-app[bot] (VM host, supplemental) |
-| 5 (supplemental, no credit) | sh tools/cellctl/tests/parity.test.sh | exit 0 | exit 2; "tools/cellctl/tests/parity.test.sh: 38: set: Illegal option -o pipefail" (dash refuses the bash-only script), the check-definition defect of medici-finance/assay#7068 | 2026-11-20 | claude-opus-5-5 as assay-verifier-app[bot] (VM host, supplemental) |
-| 5 (supplemental, bash, no credit) | bash tools/cellctl/tests/parity.test.sh | exit 0 | exit 0; parity: 200 cells, 0 divergent | 2026-11-20 | claude-opus-5-5 as assay-verifier-app[bot] (VM host, supplemental) |
-| 6 (supplemental re-read, no credit) | statusgen --consumers --brief assay:assay:intake-class-routing:05 | exit 0, 0 disproved | exit 0; summary: 6 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing | 2026-11-20 | claude-opus-5-5 as assay-verifier-app[bot] (VM host, supplemental) |
 
 Risk-bearing value enumeration (risk metadata present, all four answers no; enumeration of the main literals at source 5fac1a921f99):
 - RISK-VALUE: DERIVED — DESK_MODEL_intake_desk = opus @ tools/desk/cmd/cellctl/new.go:225 (also new.go:321 and new.go:549) — policy.go:32 maps opus to tier strong, unchanged by the delivery, and the intake-desk skill (SKILL.md:68) requires a strong tier; a hand edit and a restart undo it, so it is reversible.

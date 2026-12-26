@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Delivery profiles for staged system outcomes
 
 **Version:** v1.0-draft

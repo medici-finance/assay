@@ -33,6 +33,118 @@ consumers:
   - "ruling/sign-off resolvers: follow-up forge-neutral/35"
   - "tools/desk/scripts/forge-ban.sh, tools/desk/internal/deskkit/ambienttoken_guard_test.go, .github/workflows/forge-surface-control.yml: follow-up forge-neutral/36 (this brief is the single owner of their coverage of forgeread/; desktools-v2/08 still owns the statusgen half)"
 id: 41aca5ee-e627-4547-817d-932c899e766e
+files:
+    - forgeread/go.mod
+    - forgeread/reader.go
+    - forgeread/offline.go
+    - forgeread/envelope.go
+    - forgeread/adapters/
+    - tools/desk/go.mod
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/cmd/deskread/
+    - tools/desk/scripts/forge-ban.sh
+    - tools/desk/internal/deskkit/ambienttoken_guard_test.go
+    - statusgen/go.mod
+    - statusgen/forgeread.go
+    - statusgen/forgeread_sdk_test.go
+    - tools/desk/internal/arch/
+    - .github/workflows/forge-surface-control.yml
+    - .github/workflows/assay-statusgen.yml
+    - docs/library-first.md
+    - docs/streams/forge-gitlab/inventory.md
+    - changelog/fact-reader-sdk.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: (cd forgeread && GOWORK=off go test ./adapters -run '^TestAdaptersMatchSharedObservations$' -count=1 -v) && (cd tools/desk && GOWORK=off go test ./cmd/deskread -run '^TestDeskreadMatchesSharedObservations$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./forge -run '^(TestRecordedAnswersReadAsTheyStand)$' -count=1 -v)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAdaptersMatchSharedObservations \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAdaptersMatchSharedObservations/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAdaptersMatchSharedObservations/gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestDeskreadMatchesSharedObservations \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestDeskreadMatchesSharedObservations/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestDeskreadMatchesSharedObservations/gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestRecordedAnswersReadAsTheyStand \('}
+    text: 'exit 0; named PASS; Both provider fixtures give equal SDK/deskread/statusgen results: each of the three is compared with the same recorded expectation, and the repository that was cut off is unread in all of them; one deliberate mapping change fails.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./forge -run '^(TestEmptyFullAndUnreadStayApart|TestRecordedAnswersReadAsTheyStand)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestEmptyFullAndUnreadStayApart \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestRecordedAnswersReadAsTheyStand \('}
+    text: 'exit 0; named PASS; Known-empty, partial, all-unavailable, truncated and unsupported-schema fixtures remain distinct; empty-success substitution fails: a repository that the answer doesn''t name is unread, not empty.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKAuthorityBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKAuthorityBoundary " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; No ambient fallback or transitive custody/write access from statusgen's side; allowed control succeeds. The lower-layer scope proof is row 9, in the module that holds the boundary.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKExternalConsumer " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Release build and external consumer resolve with GOWORK=off and local proxy only; omitted module publication fails.
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: 'test -d forgeread && { sh tools/desk/scripts/forge-ban.sh > "${TMPDIR:-/tmp}/b36-r5.out" 2>&1; rc=$?; grep -F ''forgeread sites: 0'' "${TMPDIR:-/tmp}/b36-r5.out" && test "$rc" -eq 0; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the counter reports the `forgeread/` tree separately, at `0`, and exits 0 on the clean tree. Fails if the tree is missing or not counted
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: sh -c 'test -d forgeread || exit 1; mkdir -p forgeread/zz_banprobe && printf "package zz\nimport \"os/exec\"\nvar _ = exec.CommandContext(nil, \"gh\", \"api\")\n" > forgeread/zz_banprobe/probe.go; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; rc=$?; rm -rf forgeread/zz_banprobe; echo "rc=$rc"; test "$rc" -ne 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints a non-zero `rc=`. **Negative control**: a forge-CLI launch planted under `forgeread/` makes the counter FAIL, and the probe directory is removed whatever the result'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && result=$(mktemp) && trap ''rm -f "$result"'' 0 && go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. `TestAmbientTokenGuardCoversForgeread` (planned) runs the ambient-token-read rule over `forgeread/` and requires zero findings there with no permit; on a temporary copy with a planted `os.Getenv("GH_TOKEN")` in an adapter it requires exactly one finding
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: grep -c -F '"forgeread/**"' .github/workflows/forge-surface-control.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "2"}
+    text: 'prints `2`: both path lists trigger the forge-surface control on a `forgeread/` change. Measured at this brief''s authoring: `0`'
+  - id: "9"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && result=$(mktemp) && trap ''rm -f "$result"'' 0 && go test -count=1 -v -run "^TestSharedReadLowerScope$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestSharedReadLowerScope " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. `TestSharedReadLowerScope` (planned) bypasses the consumer-side repository check and hands the shared adapter, as composed by `deskkit`, a repository outside the composed credential''s scope: it is refused before any request reaches the fake provider (zero recorded requests), and an in-scope control repository reads. **+mutation**: removing the composition''s scope check makes the out-of-scope request reach the fake provider and fails the test'
+  - id: "10"
+    class: host
+    tags: [dereference, mutation]
+    run: test -d forgeread && test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen || [ $? -eq 1 ]; } | { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: no non-test, non-comment statusgen line quotes an import path below the module''s root package, whatever the subpackage is called. It is forge-neutral/18 row 21, copied here so the ruled limit binds on the change that creates the link. **+mutation**: a planted statusgen import of `.../forgeread/adapters/github`, or of any other subpackage, counts `1`'
+  - id: "11"
+    class: host
+    tags: [dereference, mutation]
+    run: test -f forgeread/go.mod && (out=$(mktemp) && trap 'rm -f "$out"' 0 && cd forgeread && GOWORK=off go list -deps . > "$out" && { grep -E -e '^net/http$' -e '^os/exec$' -e '^forgeread/' -e '/forgeread/' "$out" || [ $? -eq 1 ]; } | wc -l)
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: the root package''s whole dependency closure carries no HTTP client, no process launch and no subpackage of the module, so an authenticated adapter cannot sit in, or be reached through, the one package statusgen may link. A missing module prints nothing and fails the row. **+mutation**: a root-package file importing `net/http`, or importing `forgeread/adapters/...`, counts `1` or more'
+  - id: F2
+    class: model
+    target: 'Do checks 4, 9, 10 and 11 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: omitted module publication fails. Check 9: +mutation: removing the composition''s scope check makes the out-of-scope request reach the fake provider and fails the test. Check 10: +mutation: a planted statusgen import of `.../forgeread/adapters/github`, or of any other subpackage, counts `1`. Check 11: +mutation: a root-package file importing `net/http`, or importing `forgeread/adapters/...`, counts `1` or more. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 36 — Importable fact reader SDK and first shared read
@@ -150,19 +262,6 @@ all remaining read kinds stay with their existing migration owners.
 Named tests are implementation deliverables; use fake providers, no live credentials. Each
 case retains a fail-first mutation and exercises a production path, not a mirror implementation.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKCLIParity " "$result")` | exit 0; named PASS; Both provider fixtures give equal SDK/deskread/statusgen results; one deliberate mapping change fails. |
-| 2 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKUnavailable$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKUnavailable " "$result")` | exit 0; named PASS; Known-empty, partial, all-unavailable, truncated and unsupported-schema fixtures remain distinct; empty-success substitution fails. |
-| 3 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKAuthorityBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKAuthorityBoundary " "$result")` | exit 0; named PASS; No ambient fallback or transitive custody/write access from statusgen's side; allowed control succeeds. The lower-layer scope proof is row 9, in the module that holds the boundary. |
-| 4 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKExternalConsumer " "$result")` | exit 0; named PASS; Release build and external consumer resolve with GOWORK=off and local proxy only; omitted module publication fails. |
-| 5 | check +dereference | `test -d forgeread && { sh tools/desk/scripts/forge-ban.sh > "${TMPDIR:-/tmp}/b36-r5.out" 2>&1; rc=$?; grep -F 'forgeread sites: 0' "${TMPDIR:-/tmp}/b36-r5.out" && test "$rc" -eq 0; }` | exit 0: the counter reports the `forgeread/` tree separately, at `0`, and exits 0 on the clean tree. Fails if the tree is missing or not counted |
-| 6 | check +mutation | `sh -c 'test -d forgeread \|\| exit 1; mkdir -p forgeread/zz_banprobe && printf "package zz\nimport \"os/exec\"\nvar _ = exec.CommandContext(nil, \"gh\", \"api\")\n" > forgeread/zz_banprobe/probe.go; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; rc=$?; rm -rf forgeread/zz_banprobe; echo "rc=$rc"; test "$rc" -ne 0'` | exit 0; prints a non-zero `rc=`. **Negative control**: a forge-CLI launch planted under `forgeread/` makes the counter FAIL, and the probe directory is removed whatever the result |
-| 7 | check:ci +mutation | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")` | exit 0; named PASS. `TestAmbientTokenGuardCoversForgeread` (planned) runs the ambient-token-read rule over `forgeread/` and requires zero findings there with no permit; on a temporary copy with a planted `os.Getenv("GH_TOKEN")` in an adapter it requires exactly one finding |
-| 8 | check +dereference | `grep -c -F '"forgeread/**"' .github/workflows/forge-surface-control.yml` | prints `2`: both path lists trigger the forge-surface control on a `forgeread/` change. Measured at this brief's authoring: `0` |
-| 9 | check:ci +flow +mutation | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestSharedReadLowerScope$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestSharedReadLowerScope " "$result")` | exit 0; named PASS. `TestSharedReadLowerScope` (planned) bypasses the consumer-side repository check and hands the shared adapter, as composed by `deskkit`, a repository outside the composed credential's scope: it is refused before any request reaches the fake provider (zero recorded requests), and an in-scope control repository reads. **+mutation**: removing the composition's scope check makes the out-of-scope request reach the fake provider and fails the test |
-| 10 | check +dereference +mutation | `test -d forgeread && test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: no non-test, non-comment statusgen line quotes an import path below the module's root package, whatever the subpackage is called. It is forge-neutral/18 row 21, copied here so the ruled limit binds on the change that creates the link. **+mutation**: a planted statusgen import of `.../forgeread/adapters/github`, or of any other subpackage, counts `1` |
-| 11 | check +dereference +mutation | `test -f forgeread/go.mod && (out=$(mktemp) && trap 'rm -f "$out"' 0 && cd forgeread && GOWORK=off go list -deps . > "$out" && { grep -E -e '^net/http$' -e '^os/exec$' -e '^forgeread/' -e '/forgeread/' "$out" \|\| [ $? -eq 1 ]; } \| wc -l)` | output is `0`: the root package's whole dependency closure carries no HTTP client, no process launch and no subpackage of the module, so an authenticated adapter cannot sit in, or be reached through, the one package statusgen may link. A missing module prints nothing and fails the row. **+mutation**: a root-package file importing `net/http`, or importing `forgeread/adapters/...`, counts `1` or more |
 
 ## Pre-mortem
 
@@ -178,19 +277,6 @@ human review judgments.
 
 <!-- Independent verifier records subject revision, results and retained negative controls. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKCLIParity " "$result")` | pass exit=0 sandbox=container-netns | sha256:71288a36da37 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKUnavailable$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKUnavailable " "$result")` | pass exit=0 sandbox=container-netns | sha256:e6fb56e373d9 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKAuthorityBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKAuthorityBoundary " "$result")` | pass exit=0 sandbox=container-netns | sha256:56ef03eb7fa7 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKExternalConsumer " "$result")` | pass exit=0 sandbox=container-netns | sha256:eca1b3ab59bc | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 5 | `test -d forgeread && { sh tools/desk/scripts/forge-ban.sh > "${TMPDIR:-/tmp}/b36-r5.out" 2>&1; rc=$?; grep -F 'forgeread sites: 0' "${TMPDIR:-/tmp}/b36-r5.out" && test "$rc" -eq 0; }` | pass exit=0 sandbox=container-netns | sha256:42249b361d60 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 6 | `sh -c 'test -d forgeread \|\| exit 1; mkdir -p forgeread/zz_banprobe && printf "package zz\nimport \"os/exec\"\nvar _ = exec.CommandContext(nil, \"gh\", \"api\")\n" > forgeread/zz_banprobe/probe.go; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; rc=$?; rm -rf forgeread/zz_banprobe; echo "rc=$rc"; test "$rc" -ne 0'` | pass exit=0 sandbox=container-netns | sha256:91d957f8f274 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")` | pass exit=0 sandbox=container-netns | sha256:7bbc0faaa7b1 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -c -F '"forgeread/**"' .github/workflows/forge-surface-control.yml` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestSharedReadLowerScope$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestSharedReadLowerScope " "$result")` | pass exit=0 sandbox=container-netns | sha256:9f7359a63e43 | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 10 | `test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
-| 11 | `test -f forgeread/go.mod && (cd forgeread && GOWORK=off go list -deps . > "${TMPDIR:-/tmp}/b36-r11.out") && { grep -E '^(net/http\|os/exec)$\|(^\|/)forgeread/' "${TMPDIR:-/tmp}/b36-r11.out" \|\| [ $? -eq 1 ]; } \| wc -l` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-10-20 | assay-verifier-app[bot] @ 331aba8f343c (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier run — 2026-10-20 claude-opus-5-5 verifier at 331aba8f343c (11 of 11 rows pass; gate:human sign-off pending)
 
@@ -242,19 +328,6 @@ Risk-bearing values (sensitive-data: yes), enumerated over the delivery diff and
 
 Gate: human. sensitive-data is yes, and every other risk answer is no. Every row passes and discriminates at merged main. A model does not sign this item off: the confirmations named in gate-why stay with the human gate (decision issue medici-finance/assay#3662).
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKCLIParity " "$result")` | pass exit=0 sandbox=container-netns | sha256:98c1d5f50491 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKUnavailable$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKUnavailable " "$result")` | pass exit=0 sandbox=container-netns | sha256:e6fb56e373d9 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKAuthorityBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKAuthorityBoundary " "$result")` | pass exit=0 sandbox=container-netns | sha256:342bb21003c2 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKExternalConsumer " "$result")` | pass exit=0 sandbox=container-netns | sha256:7f2c46335fc3 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 5 | `test -d forgeread && { sh tools/desk/scripts/forge-ban.sh > "${TMPDIR:-/tmp}/b36-r5.out" 2>&1; rc=$?; grep -F 'forgeread sites: 0' "${TMPDIR:-/tmp}/b36-r5.out" && test "$rc" -eq 0; }` | pass exit=0 sandbox=container-netns | sha256:42249b361d60 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 6 | `sh -c 'test -d forgeread \|\| exit 1; mkdir -p forgeread/zz_banprobe && printf "package zz\nimport \"os/exec\"\nvar _ = exec.CommandContext(nil, \"gh\", \"api\")\n" > forgeread/zz_banprobe/probe.go; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; rc=$?; rm -rf forgeread/zz_banprobe; echo "rc=$rc"; test "$rc" -ne 0'` | pass exit=0 sandbox=container-netns | sha256:91d957f8f274 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 7 | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")` | pass exit=0 sandbox=container-netns | sha256:a31778a7b3cc | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 8 | `grep -c -F '"forgeread/**"' .github/workflows/forge-surface-control.yml` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 9 | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestSharedReadLowerScope$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestSharedReadLowerScope " "$result")` | pass exit=0 sandbox=container-netns | sha256:9f7359a63e43 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 10 | `test -d forgeread && test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
-| 11 | `test -f forgeread/go.mod && (cd forgeread && GOWORK=off go list -deps . > "${TMPDIR:-/tmp}/b36-r11.out") && { grep -E '^(net/http\|os/exec)$\|(^\|/)forgeread/' "${TMPDIR:-/tmp}/b36-r11.out" \|\| [ $? -eq 1 ]; } \| wc -l` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=5142af8c66f4 |
 Tree-Digest: sha256:a45db11d4bffc3f40f29c060e503274a3912aafbbb7aaded88ea20c181f1c3cf
 Container-Image: sha256:3cb0014a71faf50db03e13189af8e2505a310473e41111c24c559e5dee2a519b
 Verification-Attestation: medici-finance/assay#5700 run=a308e12b10b25d6c80e420920a1b545400e3d0231ac7ffeae48bc4eb9acb9a4a source=5142af8c66f4671d7cb3c575d5b65d5eadd6275b brief=docs/streams/forge-neutral/brief-36-importable-fact-reader-sdk-and-first-shared-read.md model=claude-opus-5-5 tier=strong
@@ -309,19 +382,6 @@ Risk-bearing values (sensitive-data: yes), enumerated over the delivery diff and
 
 Gate: human. sensitive-data is yes, and every other risk answer is no. A model does not sign this item off: the gate-why confirmations stay with the human, tracked in medici-finance/assay#5721.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKCLIParity " "$result")` | pass exit=0 sandbox=container-netns | sha256:1cf080ac2811 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKUnavailable$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKUnavailable " "$result")` | pass exit=0 sandbox=container-netns | sha256:e6fb56e373d9 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKAuthorityBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKAuthorityBoundary " "$result")` | pass exit=0 sandbox=container-netns | sha256:dbb3cb9e88fe | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderSDKExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestReaderSDKExternalConsumer " "$result")` | pass exit=0 sandbox=container-netns | sha256:7e00053f2ee5 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 5 | `test -d forgeread && { sh tools/desk/scripts/forge-ban.sh > "${TMPDIR:-/tmp}/b36-r5.out" 2>&1; rc=$?; grep -F 'forgeread sites: 0' "${TMPDIR:-/tmp}/b36-r5.out" && test "$rc" -eq 0; }` | pass exit=0 sandbox=container-netns | sha256:42249b361d60 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 6 | `sh -c 'test -d forgeread \|\| exit 1; mkdir -p forgeread/zz_banprobe && printf "package zz\nimport \"os/exec\"\nvar _ = exec.CommandContext(nil, \"gh\", \"api\")\n" > forgeread/zz_banprobe/probe.go; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; rc=$?; rm -rf forgeread/zz_banprobe; echo "rc=$rc"; test "$rc" -ne 0'` | pass exit=0 sandbox=container-netns | sha256:91d957f8f274 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 7 | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")` | pass exit=0 sandbox=container-netns | sha256:8fe5117889c0 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 8 | `grep -c -F '"forgeread/**"' .github/workflows/forge-surface-control.yml` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 red rc=1 · head=e1f766e3573c · delivering=01e6a7f440a5 output=sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa log=row-000001.log |
-| 9 | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && go test -count=1 -v -run "^TestSharedReadLowerScope$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestSharedReadLowerScope " "$result")` | pass exit=0 sandbox=container-netns | sha256:a85ac36046c8 | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 10 | `test -d forgeread && test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
-| 11 | `test -f forgeread/go.mod && (cd forgeread && GOWORK=off go list -deps . > "${TMPDIR:-/tmp}/b36-r11.out") && { grep -E '^(net/http\|os/exec)$\|(^\|/)forgeread/' "${TMPDIR:-/tmp}/b36-r11.out" \|\| [ $? -eq 1 ]; } \| wc -l` | pass exit=0 sandbox=container-netns | sha256:9a271f2a916b | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=323d7f080cb3 unproven · head=e1f766e3573c |
 Tree-Digest: sha256:0b99c8363398fe575194fd50c673516b074c0524567831658d4559144ea8fe0e
 Container-Image: sha256:4fb5caeee10f1c289d315dffd3b2e0fb62b169c25439ac4b614418a5d547a42b
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

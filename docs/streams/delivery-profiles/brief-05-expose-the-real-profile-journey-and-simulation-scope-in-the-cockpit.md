@@ -28,10 +28,56 @@ sources:
   - docs/go-engineering.md
   - "freshness-checked 2026-10-30 at public main 15ab949bd6158c2a9ef469adf362f3fb5d2fca5a"
 consumers:
-  - "public thin cockpit from cell-api/04: fixed-here after implementation"
-  - "public typed service client: fixed-here after implementation"
+  - "examples/cell-api-client/: fixed-here (public thin cockpit from cell-api/04)"
+  - "tools/desk/cellapi/: fixed-here (public typed service client)"
+  - "docs/cell-api-clients.md: fixed-here"
   - "evidence export: follow-up delivery-profiles/06"
   - "desktop Electron migration: out-of-scope (first profile uses cell-api/04 public thin cockpit; desktop packaging is a separate product migration)"
+files:
+    - examples/cell-api-client/
+    - tools/desk/cellapi/
+    - tools/desk/internal/cellapi/integration/
+    - tools/desk/testdata/cellapi/deliveryprofiles/
+    - docs/cell-api-clients.md
+    - docs/delivery-profiles.md
+    - changelog/delivery-profiles-05.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileClient$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileClient '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Actual public thin client -> mounted service -> real supervisor -> fake runner; counters and trace identify each hop, no synthetic front-end shortcut.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileDisplay$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileDisplay '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Rendered scope and actions reflect backend profile; missing metadata, swapped fake-as-real and stale reset each fail independent controls.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileClientAuth$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileClientAuth '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Unauthorized/wrong-cell request never reaches runner, even with UI gating bypassed. Supported UI interaction test and captured render accompany the Go flow.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief delivery-profiles/05 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +examples/cell-api-client/: fixed-here'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +tools/desk/cellapi/: fixed-here'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +docs/cell-api-clients\.md: fixed-here'}
+    text: pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment.
+    unmatched:
+      - Whether each out-of-scope reason holds (reviewer).
+      - Before the merge no delivery is named, so the runner holds the check; it is answered on the delivered change, the same diff the row asks about.
 ---
 
 # Brief 05 — Expose the real profile journey and simulation scope in the cockpit
@@ -102,12 +148,6 @@ must exercise the production seam and fail under the specified wrong-but-plausib
 mutation. Implement executable mutation recipes under the selected module's testdata,
 record actual commands/digests and restore each mutation before the next check.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileClient$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileClient ' "$out")` | exit 0 and named PASS. Actual public thin client -> mounted service -> real supervisor -> fake runner; counters and trace identify each hop, no synthetic front-end shortcut. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileDisplay$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileDisplay ' "$out")` | exit 0 and named PASS. Rendered scope and actions reflect backend profile; missing metadata, swapped fake-as-real and stale reset each fail independent controls. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileClientAuth$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileClientAuth ' "$out")` | exit 0 and named PASS. Unauthorized/wrong-cell request never reaches runner, even with UI gating bypassed. Supported UI interaction test and captured render accompany the Go flow. |
-| 4 | check:ci +dereference | `statusgen --root . --consumers --brief delivery-profiles/05` | pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment. |
 
 ## Pre-mortem
 

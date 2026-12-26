@@ -41,6 +41,107 @@ consumers:
   - "tools/desk/cmd/cellctl/check.go: follow-up desk-containers/37 (file and surface rows)"
   - "tools/desk/cmd/cellctl/devenv.go (planned): follow-up desk-containers/37 (coordinator write verb and change receipts)"
   - "docs/cellctl.md, docs/postgres.md: follow-up desk-containers/37 (launcher behaviour; the cell database pointer's class)"
+files:
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/celldb.go
+    - tools/desk/cmd/cellctl/check.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/codex_environment.go
+    - tools/desk/cmd/cellctl/kube_compat.go
+    - tools/desk/cmd/cellctl/devenv.go
+    - tools/desk/cmd/cellctl/devenv_test.go
+    - docs/cellctl.md
+    - docs/postgres.md
+    - changelog/cellctl-dev-env-file.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDevEnvProjection$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvProjection '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvProjection \('}
+    text: Named PASS; coordinator and reviewer windows, and worker and verifier windows that bind no role secret, get the path variable; a worker or verifier window that binds a role secret does not, and intake does not; a stale inherited value is removed.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: coordinator and reviewer windows, and worker and verifier windows that bind no role secret, get the path variable; a worker or verifier window that binds one does not, and intake does not; a stale inherited value is removed'
+  - id: "2"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDevEnvCheck$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvCheck '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvCheck \('}
+    text: Named PASS; a symlink, a file inside a worktree, a group-writable file, a file whose only grant to another identity is an ACL right to append, to change permissions or to change owner, a file owned by a non-coordinator role, a directory on its path whose only grant to another identity is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner, a directory on its path another identity can write (a sticky-bit directory included, even where the next component is owned by the coordinator), undeterminable ownership or ACL state, a file on a filesystem whose kind a stub reports as outside the allow-list of known local kinds, a file on an allow-listed kind mounted to ignore ownership, a directory on its path on either of those two kinds, and a single-user cell each fail check; a passing check writes the identity and mount record, including each window's role-secret reach; the dry run contains no fixture value.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: check fails for each file, ACL, directory, ownership and filesystem condition the row lists and for a single-user cell; a passing check writes the identity and mount record with each window''s role-secret reach; the dry run has no fixture value'
+  - id: "3"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDevEnvWriteVerb$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvWriteVerb '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvWriteVerb \('}
+    text: Named PASS; set and unset from the coordinator rewrite the file, change the nonce line, and append a receipt with the sha256 and the names changed, no value; a name outside the allow-list and a 7-character value refuse; the same verb from a worker, reviewer or verifier window refuses.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: set and unset from the coordinator rewrite the file, change the nonce line and append a receipt with the sha256 and changed names but no value; a name outside the allow-list and a 7-character value refuse; the same verb from a worker, reviewer or verifier window refuses'
+  - id: "4"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDevEnvMounts$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvMounts '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvMounts \('}
+    text: Named PASS; on a container cell the generated mounts are read-write for the coordinator container only and read-only for the reviewer container and for worker and verifier containers that mount no role secret; a worker or verifier container with a role secret mounted has no dev-env mount; intake has no mount; a role's directory bind (the incoming directory or a role config directory) that contains the dev-env file, its directory or the launcher anchor refuses before launch, because each is in the launch plan's protected paths; the dev-env file mount and the verifier's record mount are admitted by exact source only, and a bind of any other file from the same directory still refuses.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: mounts are read-write for the coordinator container only, read-only for the reviewer and for worker and verifier containers with no role secret, absent for a worker or verifier with one and for intake; a directory bind that contains the dev-env file, its directory or the launcher anchor refuses before launch; the file and record mounts are admitted by exact source only'
+  - id: "5"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecret'' > "$o" 2>&1; rc=$?; grep -E -e ''^--- (PASS|FAIL): '' "$o"; exit "$rc")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "6"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretScope \('}
+      - {kind: stdout, op: excludes, value: '--- FAIL'}
+    text: The role-secret tests still pass, none fails.
+    unmatched:
+      - The number 6 was counted on 30 November; raise it when tests are added. A skipped test prints no PASS line and lowers the count.
+  - id: "6"
+    class: host
+    env: host
+    run: statusgen --root . --lint --acceptance-forge
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [forge]
+    text: 'exit 0; output contains "LINT: PASS".'
+  - id: "7"
+    class: host
+    env: tree
+    run: statusgen --consumers --brief desk-containers/37 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+    unmatched:
+      - The tool prints UNCHECKED for every entry the branch leaves word for word, so the change must reword at least one entry with a path (for example to `fixed-here`), or this fails; a branch that does not touch the brief file gets exit 2.
+      - For an entry that names several files the tool judges only the first; the reviewer checks the others.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
+  - id: "8"
+    class: host
+    env: tree
+    run: 'o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDevEnvRecordMode$'' > "$o" 2>&1; rc=$?; grep -E ''^--- PASS: TestDevEnvRecordMode '' "$o"; echo "cases=$(grep -c -E ''^    --- PASS: TestDevEnvRecordMode/'' "$o") not-passed=$(grep -c -E ''^ *--- (FAIL|SKIP): TestDevEnvRecordMode'' "$o")"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvRecordMode \('}
+      - {kind: stdout, op: regex, value: '(?m)^cases=(4[1-9]|[5-9][0-9]|[1-9][0-9]{2,}) not-passed=0$'}
+    text: 'Named PASS; the launcher record is written at the fixed name in the launcher anchor directory, never under `<cell>/state/`, owned by the pinned launcher identity, which also owns the anchor (`example-launcher` in the fixture), writable only by its owner, and the launcher''s identity is not the coordinator''s nor any other role identity''s; a launcher whose identity is the coordinator''s or any other role identity''s, or is not the pinned identity, or that does not own the anchor, writes no record and fails check; a pre-existing record, anchor or directory above it that is group-writable, writable by an identity other than its owner, owned by `example-operator`, or a symlink fails check and is not reused; a directory above the anchor owned by the coordinator identity and writable only by its owner fails check, and so does a pre-existing record owned by the coordinator identity, neither reused; the anchor, or a directory above the anchor, whose only grant to another identity is an ACL right to delete, to add an entry, to change permissions or to change owner fails check; a pre-existing record whose only grant to another identity is an ACL right to append, to change permissions or to change owner fails check and is not reused; a record, an anchor or a directory above the anchor on a filesystem whose kind a stub reports as outside the allow-list of known local kinds, and one on an allow-listed kind mounted to ignore ownership, fails check, writes no record and is not reused; a launcher whose pin source is unreadable writes no record; a pin, and an install-file path, offered through a variable are never read, so the launcher does not take a variable''s identity as the pinned one; an extra filesystem kind offered through a variable is never read, so a record or anchor on that kind still fails check; on a container cell only verifier containers get the record, as a read-only file mount at the fixed path. Every case above holds whichever pin source `DR-desk-containers-35` picks. Only where it picks the install file, the launcher also writes no record and fails check for each of these install files: one owned by a role identity, one owned by the launcher identity, and one owned by `example-operator`, which is not the system administrator and which a deny-list of role and launcher identities admits; one with a group or other write bit; one with an ACL entry granting write to another identity; one whose only grant to another identity is an ACL right to append, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one that is a symlink; one under a directory the system administrator does not own, one under a group-writable directory, one under an other-writable directory, and one under a directory that is a symlink; one under a directory whose only grant to another identity is an ACL right to delete, one whose only such grant is an ACL right to add an entry, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one whose parent is clean but whose directory two levels up is owned by `example-operator`; one on a filesystem whose kind a stub reports as outside the allow-list, one on an allow-listed kind mounted to ignore ownership, and one under a directory on either of those two kinds; and, on a container cell, the install file reaches only verifier containers, as a read-only file mount at the fixed in-container path, and a plan that mounts it into any other container or read-write refuses before launch.'
+    unmatched:
+      - 'That the subtests are the listed cases and not others: the reviewer ticks the list off against the names.'
+      - If DR-desk-containers-35 picks the install file, 24 more cases apply and the least count becomes 65.
 ---
 
 # Brief 37 — cellctl projects the cell dev-env file
@@ -228,16 +329,6 @@ Named tests must execute; zero matches or a skip fails independent verification.
 and 8 apply under brief 35's option 1 and are re-derived with Tasks 2 and 3 if
 `DR-desk-containers-35` chooses otherwise; row 4's protected-source case holds on every option.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDevEnvProjection$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvProjection ' "$o")` | Named PASS; coordinator and reviewer windows, and worker and verifier windows that bind no role secret, get the path variable; a worker or verifier window that binds a role secret does not, and intake does not; a stale inherited value is removed. |
-| 2 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDevEnvCheck$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvCheck ' "$o")` | Named PASS; a symlink, a file inside a worktree, a group-writable file, a file whose only grant to another identity is an ACL right to append, to change permissions or to change owner, a file owned by a non-coordinator role, a directory on its path whose only grant to another identity is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner, a directory on its path another identity can write (a sticky-bit directory included, even where the next component is owned by the coordinator), undeterminable ownership or ACL state, a file on a filesystem whose kind a stub reports as outside the allow-list of known local kinds, a file on an allow-listed kind mounted to ignore ownership, a directory on its path on either of those two kinds, and a single-user cell each fail check; a passing check writes the identity and mount record, including each window's role-secret reach; the dry run contains no fixture value. |
-| 3 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDevEnvWriteVerb$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvWriteVerb ' "$o")` | Named PASS; set and unset from the coordinator rewrite the file, change the nonce line, and append a receipt with the sha256 and the names changed, no value; a name outside the allow-list and a 7-character value refuse; the same verb from a worker, reviewer or verifier window refuses. |
-| 4 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDevEnvMounts$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvMounts ' "$o")` | Named PASS; on a container cell the generated mounts are read-write for the coordinator container only and read-only for the reviewer container and for worker and verifier containers that mount no role secret; a worker or verifier container with a role secret mounted has no dev-env mount; intake has no mount; a role's directory bind (the incoming directory or a role config directory) that contains the dev-env file, its directory or the launcher anchor refuses before launch, because each is in the launch plan's protected paths; the dev-env file mount and the verifier's record mount are admitted by exact source only, and a bind of any other file from the same directory still refuses. |
-| 5 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecret' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretScope ' "$o" && ! grep -F -- '--- FAIL' "$o")` | The role-secret tests still pass, none fails. |
-| 6 | check | host | `statusgen --root . --lint --acceptance-forge` | exit 0; output contains "LINT: PASS". |
-| 7 | check | tree | `statusgen --consumers --brief desk-containers/37 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
-| 8 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDevEnvRecordMode$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvRecordMode ' "$o")` | Named PASS; the launcher record is written at the fixed name in the launcher anchor directory, never under `<cell>/state/`, owned by the pinned launcher identity, which also owns the anchor (`example-launcher` in the fixture), writable only by its owner, and the launcher's identity is not the coordinator's nor any other role identity's; a launcher whose identity is the coordinator's or any other role identity's, or is not the pinned identity, or that does not own the anchor, writes no record and fails check; a pre-existing record, anchor or directory above it that is group-writable, writable by an identity other than its owner, owned by `example-operator`, or a symlink fails check and is not reused; a directory above the anchor owned by the coordinator identity and writable only by its owner fails check, and so does a pre-existing record owned by the coordinator identity, neither reused; the anchor, or a directory above the anchor, whose only grant to another identity is an ACL right to delete, to add an entry, to change permissions or to change owner fails check; a pre-existing record whose only grant to another identity is an ACL right to append, to change permissions or to change owner fails check and is not reused; a record, an anchor or a directory above the anchor on a filesystem whose kind a stub reports as outside the allow-list of known local kinds, and one on an allow-listed kind mounted to ignore ownership, fails check, writes no record and is not reused; a launcher whose pin source is unreadable writes no record; a pin, and an install-file path, offered through a variable are never read, so the launcher does not take a variable's identity as the pinned one; an extra filesystem kind offered through a variable is never read, so a record or anchor on that kind still fails check; on a container cell only verifier containers get the record, as a read-only file mount at the fixed path. Every case above holds whichever pin source `DR-desk-containers-35` picks. Only where it picks the install file, the launcher also writes no record and fails check for each of these install files: one owned by a role identity, one owned by the launcher identity, and one owned by `example-operator`, which is not the system administrator and which a deny-list of role and launcher identities admits; one with a group or other write bit; one with an ACL entry granting write to another identity; one whose only grant to another identity is an ACL right to append, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one that is a symlink; one under a directory the system administrator does not own, one under a group-writable directory, one under an other-writable directory, and one under a directory that is a symlink; one under a directory whose only grant to another identity is an ACL right to delete, one whose only such grant is an ACL right to add an entry, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one whose parent is clean but whose directory two levels up is owned by `example-operator`; one on a filesystem whose kind a stub reports as outside the allow-list, one on an allow-listed kind mounted to ignore ownership, and one under a directory on either of those two kinds; and, on a container cell, the install file reaches only verifier containers, as a read-only file mount at the fixed in-container path, and a plan that mounts it into any other container or read-write refuses before launch. |
 
 ## Threat model / pre-mortem
 

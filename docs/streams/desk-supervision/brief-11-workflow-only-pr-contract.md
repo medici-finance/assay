@@ -44,6 +44,110 @@ consumers:
   - "tools/workflowpr/ (the new verb): follow-up desk-supervision/11 (this brief; flips to fixed-here when the implementation adds the verb)"
   - "the mixed-PR guard invoked by existing CI (not a new workflow file — see facts): follow-up desk-supervision/11 (this brief; flips to fixed-here when the implementation adds the guard)"
   - "ci/staged-workflows/ and tools/ci-load/activation/ (the staging areas): out-of-scope (their retirement is desk-supervision/12, not this brief — this brief adds the replacement path, 12 removes the old one)"
+files:
+    - docs/streams/desk-supervision/workflow-only-pr-contract.md
+    - tools/workflowpr/
+    - docs/adopting-assay.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/streams/desk-supervision/workflow-only-pr-contract.md && grep -c 'workflow-only' docs/streams/desk-supervision/workflow-only-pr-contract.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1
+  - id: "2"
+    class: host
+    run: test -f tools/workflowpr/main.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: ci
+    run: cd tools/workflowpr && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: tools/workflowpr --dry-run
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      LAYER 1 — construct: [command] on a prepared workflow change prints the diff it would open
+      every path is under `.github/workflows/` or `changelog/` and none other
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: tools/workflowpr --check
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+      - {kind: output, op: contains, value: README.md}
+    text: |-
+      LAYER 2 — guard, NEGATIVE path: run [command] on a fixture diff mixing `.github/workflows/ci.yml` with `README.md`
+      exit non-zero; message names the disallowed path
+  - id: "6"
+    class: ci
+    run: tools/workflowpr --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'LAYER 2 — guard, POSITIVE path: run [command] on a fixture diff touching only `.github/workflows/ci.yml` (plus its changelog fragment)'
+  - id: "7"
+    class: host
+    tags: [neighbour]
+    run: tools/workflowpr --check
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    waits: The guard that this check runs has to be written first. After that the check has to use the fixture of check 5 itself, and the output has to name the path that isn't allowed.
+    text: |-
+      INDEPENDENCE: [command] on the row-5 fixture reddens even though no branch was made by the verb (proves the guard inspects the diff, not the verb's provenance)
+      exit non-zero
+  - id: "8"
+    class: human
+    tags: [flow, risk-bearing]
+    target: 'FLOW (end to end): for a prepared change the workflow App opens a workflow-only PR, the CI guard passes, and the PR lands per the merge-authority decision — the change reaches `.github/workflows/` with no staged copy anywhere in the flow'
+    text: the workflow is live via the PR path; no staging directory was touched
+  - id: "9"
+    class: ci
+    run: statusgen --consumers --root . --brief desk-supervision/11
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (consumers routing corroborated against the diff)
+  - id: "10"
+    class: ci
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (only pre-existing PROBLEMs)
+  - id: "11"
+    class: human
+    tags: [dereference]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: 'READ FROM THE FORGE, not the tool: the guard''s check name appears in the repository''s required-status-checks list (branch protection / ruleset API)'
+    text: the guard is REQUIRED, not merely present in CI
+  - id: "12"
+    class: human
+    tags: [dereference]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: 'READ FROM THE FORGE: the workflow App''s identity does not appear in that ruleset''s bypass-actors list'
+    text: no bypass entry names the workflow App
+  - id: "13"
+    class: host
+    tags: [neighbour]
+    run: tools/workflowpr --check <fixture>
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      CREDENTIAL BOUNDARY, negative: [command] run with no token in the environment
+      as specified — the check mode makes no forge call and needs no credential
+  - id: "14"
+    class: host
+    tags: [mutation]
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    target: 'CREDENTIAL BOUNDARY, refusal: the authoring/merge mode invoked without an explicit human-initiated dispatch (i.e. as if from a `pull_request`-triggered run)'
+    text: exit non-zero; refuses rather than acting
 ---
 
 # Brief 11 — The single-workflow-only-PR contract and the verb
@@ -144,22 +248,6 @@ desk-supervision/10 not yet being ruled — it stays `blocked` until 10 reaches 
 5. Reference the contract from `docs/adopting-assay.md`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `test -f docs/streams/desk-supervision/workflow-only-pr-contract.md && grep -c 'workflow-only' docs/streams/desk-supervision/workflow-only-pr-contract.md` | exit 0; ≥ 1 | check |
-| 2 | `test -f tools/workflowpr/main.go` | exit 0 | check |
-| 3 | `cd tools/workflowpr && go test ./...` | exit 0 | check:ci |
-| 4 | LAYER 1 — construct: `tools/workflowpr --dry-run` on a prepared workflow change prints the diff it would open | exit 0; every path is under `.github/workflows/` or `changelog/` and none other | check +dereference |
-| 5 | LAYER 2 — guard, NEGATIVE path: run `tools/workflowpr --check` on a fixture diff mixing `.github/workflows/ci.yml` with `README.md` | exit non-zero; message names the disallowed path | check:ci +mutation |
-| 6 | LAYER 2 — guard, POSITIVE path: run `tools/workflowpr --check` on a fixture diff touching only `.github/workflows/ci.yml` (plus its changelog fragment) | exit 0 | check:ci |
-| 7 | INDEPENDENCE: `tools/workflowpr --check` on the row-5 fixture reddens even though no branch was made by the verb (proves the guard inspects the diff, not the verb's provenance) | exit non-zero | check +neighbour |
-| 8 | FLOW (end to end): for a prepared change the workflow App opens a workflow-only PR, the CI guard passes, and the PR lands per the merge-authority decision — the change reaches `.github/workflows/` with no staged copy anywhere in the flow | the workflow is live via the PR path; no staging directory was touched | gate:human +flow |
-| 9 | `statusgen --consumers --root . --brief desk-supervision/11` | exit 0 (consumers routing corroborated against the diff) | check:ci |
-| 10 | `statusgen --root . --lint` | exit 0 (only pre-existing PROBLEMs) | check:ci |
-| 11 | READ FROM THE FORGE, not the tool: the guard's check name appears in the repository's required-status-checks list (branch protection / ruleset API) | exit 0; the guard is REQUIRED, not merely present in CI | gate:human +dereference |
-| 12 | READ FROM THE FORGE: the workflow App's identity does not appear in that ruleset's bypass-actors list | exit 0; no bypass entry names the workflow App | gate:human +dereference |
-| 13 | CREDENTIAL BOUNDARY, negative: `tools/workflowpr --check <fixture>` run with no token in the environment | exit 0 as specified — the check mode makes no forge call and needs no credential | check +neighbour |
-| 14 | CREDENTIAL BOUNDARY, refusal: the authoring/merge mode invoked without an explicit human-initiated dispatch (i.e. as if from a `pull_request`-triggered run) | exit non-zero; refuses rather than acting | check +mutation |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

@@ -38,6 +38,97 @@ consumers:
   - "docs/verify-row-strength.md (\"What an admitted row can reach\", :307-324, the allow-list statement statusgen/verifieradmission.go:214-216 relies on): fixed-here"
   - "span lines for service evidence: out-of-scope (D4=A; the span-lines proposal, open decision O1)"
   - "the plain host lane and the host container-netns lane: out-of-scope (D3; tagged rows stay could-not-check there)"
+files:
+    - statusgen/verifyrun.go
+    - statusgen/verifyrun-netns-mutations.json
+    - images/verify-runner/witness.sh
+    - docs/verify-row-strength.md
+    - statusgen/
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneFlag$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneFlag '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. `--service-lane witness-job` without `--sandbox container-netns`, without an admission receipt, or with another value exits before any row runs; a row the lane ran carries `service-lane=witness-job` in its Result cell; mutations: accept the flag alone; drop the witness cell; each must fail the named test'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneFailsClosed$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneFailsClosed '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. No binaries, a failed `initdb`, a failed start, a readiness timeout, the plain host lane, container-netns without `--service-lane witness-job` even when the nested `unshare` succeeds, and a refused nested `unshare` each give could-not-check; mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneInjectsTaggedOnly$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneInjectsTaggedOnly '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. A tagged row receives a generated DSN in the `pgtest.Parse` shape; an untagged row in the same run receives none; a bare `service:disposable-postgres` row gets no server; on a tagged row the generated DSN replaces an inherited one and its origin is `generated`; mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneTeardown$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneTeardown '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. Teardown leaves no server process and no data directory after a passing, a failing and a timed-out row; a surviving server process makes the row could-not-check and withdraws a passing verdict; mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneSerializes$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneSerializes '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. While a tagged row''s server is up no other row starts; the next row starts only after teardown is confirmed; mutation: start the next row before teardown completes, and the named test must fail'
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneRedactsCredentials$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneRedactsCredentials '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. A row that echoes its DSN and both passwords leaves none of them in the captured output, the output-hash input, the witness or stderr; the fixture role is created `NOSUPERUSER`; mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneAfterHelper$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneAfterHelper '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. `netnsWrapperArgv` stays the only network-namespace argv builder, and the server starts only after the helper has approved; `witness.sh` passes `--service-lane witness-job` on its brief-run command and nowhere else; mutation: start the server before the helper, and the named test must fail'
+  - id: "8"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneRealServer$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneRealServer '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. A tagged row''s DSN connects as the fixture role; from the runner''s own namespace the server''s port is refused while the row runs; after teardown no `postgres` process and no data directory remain; mutation: listen on a non-loopback address, and the named test must fail'
+  - id: "9"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneRequiresPassword$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneRequiresPassword '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. While a tagged row''s server is up, a connection as the fixture role or the bootstrap superuser with a wrong password, and one with no password, are each refused, over the Unix socket and over loopback; the row''s own DSN still connects; mutation: create the cluster with `initdb`''s default client authentication, and the named test must fail'
+  - id: "10"
+    class: ci
+    run: '(cd statusgen && grep -q ''^func TestServiceLaneFlag('' servicelane_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && for t in TestNetnsWrapperArgvShape TestNetnsIsolationProblem TestNetnsRefusalIsCouldNotRun TestSandboxPrecheckLoopback TestSandboxWitnessRecordsMode TestSandboxFlagRefusals TestContainerNetnsReceipt TestAdmittedScrubbedInputCouldNotRun; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each existing test is run alone and prints its own named PASS; the namespace proof, the sandbox modes, the receipt and the untagged-row scrub are unchanged
+  - id: "11"
+    class: ci
+    run: '(grep -q ''^func TestServiceLaneFlag('' statusgen/servicelane_test.go && f=docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md && m=524d6f3939b635e0ee49faf1c012e3ce923d3157 && git merge-base --is-ancestor "$m" HEAD && b=f7abbd14bedf5a12d31aa4f4dac7671a0f6a026a && d=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m" && cp "$f" "$d/src/$f" && git -C "$d/src" add -- "$f" && t=$(git -C "$d/src" write-tree) && c=$(git -C "$d/src" -c user.name=replay -c user.email=replay@example.invalid commit-tree "$t" -p "$b" -m replay) && git -C "$d/src" checkout --quiet --detach "$c" && statusgen --root "$d/src" --consumers --brief verifyrun-services/03 --delivery "$c" --base "$b" > "$d/log" && grep -F ''summary: 4 corroborated, 0 disproved, 3 unchecked,'' "$d/log")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the printed summary `4 corroborated, 0 disproved, 3 unchecked`; fixed-here sites and follow-up references corroborate; the three out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
+  - id: "12"
+    class: host
+    run: '(grep -Fx ''ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427432320"'' docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md && m=524d6f3939b635e0ee49faf1c012e3ce923d3157 && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E ''^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$'' "$d/log" && grep -F ''diff-lint: notice-ratchet: 0 new actionable notice(s)'' "$d/log")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5, 6, 7, 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: accept the flag alone; drop the witness cell; each must fail the named test. Check 2: mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test. Check 3: mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test. Check 4: mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test. Check 5: mutation: start the next row before teardown completes, and the named test must fail. Check 6: mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test. Check 7: mutation: start the server before the helper, and the named test must fail. Check 8: mutation: listen on a non-loopback address, and the named test must fail. Check 9: mutation: create the cluster with `initdb`''s default client authentication, and the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 03 — Disposable PostgreSQL lane for tagged rows in the witness Job
@@ -127,20 +218,6 @@ of the fail-closed table below and the security review. No new option is open.
 Rows 1 to 7 run with fake `unshare`, `initdb`, `postgres` and `pg_ctl` on PATH where a real
 server is not needed; rows 8 and 9 need the real binaries and runs in the witness Job.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneFlag$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneFlag ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `--service-lane witness-job` without `--sandbox container-netns`, without an admission receipt, or with another value exits before any row runs; a row the lane ran carries `service-lane=witness-job` in its Result cell; mutations: accept the flag alone; drop the witness cell; each must fail the named test |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneFailsClosed$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneFailsClosed ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. No binaries, a failed `initdb`, a failed start, a readiness timeout, the plain host lane, container-netns without `--service-lane witness-job` even when the nested `unshare` succeeds, and a refused nested `unshare` each give could-not-check; mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneInjectsTaggedOnly$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneInjectsTaggedOnly ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A tagged row receives a generated DSN in the `pgtest.Parse` shape; an untagged row in the same run receives none; a bare `service:disposable-postgres` row gets no server; on a tagged row the generated DSN replaces an inherited one and its origin is `generated`; mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneTeardown$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneTeardown ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. Teardown leaves no server process and no data directory after a passing, a failing and a timed-out row; a surviving server process makes the row could-not-check and withdraws a passing verdict; mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test |
-| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneSerializes$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneSerializes ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. While a tagged row's server is up no other row starts; the next row starts only after teardown is confirmed; mutation: start the next row before teardown completes, and the named test must fail |
-| 6 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneRedactsCredentials$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneRedactsCredentials ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A row that echoes its DSN and both passwords leaves none of them in the captured output, the output-hash input, the witness or stderr; the fixture role is created `NOSUPERUSER`; mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test |
-| 7 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneAfterHelper$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneAfterHelper ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `netnsWrapperArgv` stays the only network-namespace argv builder, and the server starts only after the helper has approved; `witness.sh` passes `--service-lane witness-job` on its brief-run command and nowhere else; mutation: start the server before the helper, and the named test must fail |
-| 8 | check +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneRealServer$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneRealServer ' "$out")` | exit 0 and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. A tagged row's DSN connects as the fixture role; from the runner's own namespace the server's port is refused while the row runs; after teardown no `postgres` process and no data directory remain; mutation: listen on a non-loopback address, and the named test must fail |
-| 9 | check +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneRequiresPassword$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneRequiresPassword ' "$out")` | exit 0 and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. While a tagged row's server is up, a connection as the fixture role or the bootstrap superuser with a wrong password, and one with no password, are each refused, over the Unix socket and over loopback; the row's own DSN still connects; mutation: create the cluster with `initdb`'s default client authentication, and the named test must fail |
-| 10 | check:ci | `(cd statusgen && grep -q '^func TestServiceLaneFlag(' servicelane_test.go && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestNetnsWrapperArgvShape TestNetnsIsolationProblem TestNetnsRefusalIsCouldNotRun TestSandboxPrecheckLoopback TestSandboxWitnessRecordsMode TestSandboxFlagRefusals TestContainerNetnsReceipt TestAdmittedScrubbedInputCouldNotRun; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each existing test is run alone and prints its own named PASS; the namespace proof, the sandbox modes, the receipt and the untagged-row scrub are unchanged |
-| 11 | check:ci | `(grep -q '^func TestServiceLaneFlag(' statusgen/servicelane_test.go && f=docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md && m=524d6f3939b635e0ee49faf1c012e3ce923d3157 && git merge-base --is-ancestor "$m" HEAD && b=f7abbd14bedf5a12d31aa4f4dac7671a0f6a026a && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m" && cp "$f" "$d/src/$f" && git -C "$d/src" add -- "$f" && t=$(git -C "$d/src" write-tree) && c=$(git -C "$d/src" -c user.name=replay -c user.email=replay@example.invalid commit-tree "$t" -p "$b" -m replay) && git -C "$d/src" checkout --quiet --detach "$c" && statusgen --root "$d/src" --consumers --brief verifyrun-services/03 --delivery "$c" --base "$b" > "$d/log" && grep -F 'summary: 4 corroborated, 0 disproved, 3 unchecked,' "$d/log")` | exit 0 and the printed summary `4 corroborated, 0 disproved, 3 unchecked`; fixed-here sites and follow-up references corroborate; the three out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| 12 | check | `(grep -Fx 'ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427432320"' docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md && m=524d6f3939b635e0ee49faf1c012e3ce923d3157 && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap 'rm -rf "$d"' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E '^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$' "$d/log" && grep -F 'diff-lint: notice-ratchet: 0 new actionable notice(s)' "$d/log")` | exit 0 and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed |
 
 Pre-mortem (threat model):
 - The lane runs on the host container lane because the nested `unshare` happened to work.

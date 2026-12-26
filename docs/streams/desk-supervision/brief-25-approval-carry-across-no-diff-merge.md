@@ -64,6 +64,141 @@ consumers:
   - "tools/desk/cmd/carrycheck (planned; a read-only command the auto-merge guard runs, wrapping CarryByBlobs): follow-up desk-supervision/25 (this brief; Task step 5 — flips to fixed-here when the implementation adds it)"
   - ".github/workflows/evidence-automerge.yml (calls the carry guard on every trigger): out-of-scope (a HUMAN-LANDED deliverable of this brief, delivered through the repository's workflow landing path and never pushed by the implementer, since no implementer App can write a workflow; until it lands, C9 keeps the verb off this lane and Verify row 14 is could-not-check)"
   - "the default branch's rulesets: out-of-scope (unchanged by design; layer 3 depends on them staying as they are, and Verify row 8 reads them back)"
+files:
+    - statusgen/evaluation/reviewcurrency.go
+    - statusgen/evaluation/reviewcurrency_test.go
+    - tools/desk/internal/deskkit/approvalcarry.go
+    - tools/desk/internal/deskkit/approvalcarry_test.go
+    - tools/desk/go.mod
+    - tools/desk/cmd/deskpost/
+    - tools/desk/cmd/deskflip/flip.go
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/cmd/carrycheck/
+    - tools/evidence-automerge/carry-guard.sh
+    - tools/evidence-automerge/carry-guard_test.sh
+    - .github/workflows/evidence-automerge.yml
+    - docs/streams/desk-supervision/review-finding-v1.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/review-desk/references/merge-time-recheck.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && GOWORK=off go test ./evaluation/ -run ''^TestCarryByPatch$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r1-1.out" 2>&1 && grep -F -e ''--- PASS: TestCarryByPatch'' "${TMPDIR:-/tmp}/b25-r1-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCarryByPatch'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestCarryByPatch`. carry: a draft PR with a clean two-parent merge of main and an identical diff. no-carry, one fixture each, naming the condition: a non-merge commit after `A` (C2); a merge of a non-base branch (C2); an octopus merge (C2); `A` not an ancestor of `H` after a rewrite (C1); main changed a line inside a PR hunk''s context (C3); a whitespace-only edit to a PR file (C3, which plain `--stable` would miss); a file-mode change (C3); a conflict resolution in a PR file (C4); a union-driver resolution of two appends (C4); a merge that adds a file neither parent has (C4); a non-empty `info/attributes` (C4, could-not-check); a CHANGES_REQUESTED after the source from the reviewer, from another trusted reviewer, and one later dismissed (C5); an open review-finding record (C5); a source whose body names no head, and one whose body head differs from its `commit_id` (C5); a source that is itself a carry (C5, resolved to the original); a body edit and a title edit after the source, and an unreadable edit record (C6); a standing security fail (C7); a ready PR and a draft with an auto-merge request (C8). A missing object is could-not-check'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && GOWORK=off go test ./evaluation/ -run ''^TestCarryByBlobs$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r2-1.out" 2>&1 && grep -F -e ''--- PASS: TestCarryByBlobs'' "${TMPDIR:-/tmp}/b25-r2-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCarryByBlobs'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestCarryByBlobs`. The row 1 scenarios expressed as forge data give the same verdicts, a mode-only change included (tree entries, not bare blob ids); a truncated compare (300 files) or file list is could-not-check; a merge whose second parent is not on `M` is no-carry. `TestCarryPredicatesAgree` (planned) runs both predicates over every shared scenario and fails on any disagreement EXCEPT the two named asymmetries, which it asserts explicitly: a main edit to a PR file outside the context window (patch carries, blobs refuse) and, under `-U0`, a main edit next to a PR hunk (patch carries, blobs refuse)'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskpost/ -run ''^TestCarryVerb$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r3-1.out" 2>&1 && grep -F -e ''--- PASS: TestCarryVerb'' "${TMPDIR:-/tmp}/b25-r3-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCarryVerb'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestCarryVerb`. Each disqualifier exits 5 and the stub forge records zero posts, a ready PR and an auto-merge-requested draft included; could-not-check exits 6 with zero posts; an eligible PR gets exactly one APPROVED at `H` carrying the three body lines and no `Security-Review:` line; the verb has no security-lane form; C9: with no `carry-guard: v1` marker in the default branch''s auto-merge workflow, a verifier-authored `docs/streams/`-only PR exits 5 naming C9; so does a workflow carrying the marker but no step invoking the guard, and one whose invoking step has an `if:` that could skip it; an unreadable workflow copy exits 6'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskflip/ -run ''^TestFlipCarriedVerdict$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r4-1.out" 2>&1 && grep -F -e ''--- PASS: TestFlipCarriedVerdict'' "${TMPDIR:-/tmp}/b25-r4-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestFlipCarriedVerdict'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestFlipCarriedVerdict`. LOWER LAYER WITH THE UPPER BYPASSED: a carry APPROVED at `H` placed directly in the fixture''s reviews, never produced by the verb, citing an `A` whose file entries differ at `H` (a merge that edited a PR file), is refused naming the carry and the failed condition. A valid carry flips. A carry on a risk-classed PR with no fresh security pass at `H` is refused at the security condition. A carry citing a source whose body head differs from its `commit_id` is refused. The security reductions ignore any review whose body carries `Approval-Carried-From:`, even one that also carries a `Security-Review: pass` line'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskpost/ -run ''^TestReadyCarriedVerdict$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r5-1.out" 2>&1 && grep -F -e ''--- PASS: TestReadyCarriedVerdict'' "${TMPDIR:-/tmp}/b25-r5-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestReadyCarriedVerdict'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestReadyCarriedVerdict`. The same LOWER-LAYER fixtures as row 4, run through `deskpost ready` gate (b): the verb-less carry over a content change is refused naming the carry; a valid carry flips; the head-stable re-read refuses when the head moves between read and mutation'
+  - id: "6"
+    class: ci
+    tags: [neighbour, mutation]
+    run: 'cd tools/desk && go test ./cmd/deskboard/ -run ''^TestClassifyCarry$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r6-1.out" 2>&1 && grep -F -e ''--- PASS: TestClassifyCarry'' "${TMPDIR:-/tmp}/b25-r6-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestClassifyCarry'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestClassifyCarry`. A keep-current merge whose PR files are unchanged but whose merge resolved a PR file with a driver is RE-REVIEW, not CARRY; an eligible draft is CARRY; unreadable inputs degrade to RE-REVIEW. CARRY-ON-READY, both halves: a carry followed by a flip-identity `ready_for_review` after it, whose re-derivation at head is carry, is NOT an anomaly; a carry marked ready by another identity, a carry marked ready before it was posted, and a carry whose re-derivation at head is no-carry each ARE; a re-derivation that cannot be read is shown as could-not-check and not filed. No fixture supplies a flip-verb audit record: the key reads forge data only'
+  - id: "7"
+    class: human
+    tags: [mutation, risk-bearing]
+    target: 'Live, on a canary draft PR in this repository (number exported as `CANARY_PR`) after a carry verdict at `H`: push a further merge of main, then `gh api "repos/medici-finance/assay/issues/$CANARY_PR/timeline" --jq ''.[] | select(.event=="review_dismissed") | .created_at'' && deskflip "$CANARY_PR"`'
+    text: |-
+      What to look at: Pass, all of it: the timeline shows the carry review dismissed after the push, and `deskflip` refuses until a new carry is posted. If the forge moved the old review's `commit_id` to the new head instead, record that and check that C5 fails closed.
+      the timeline shows the carry review dismissed after the push, and deskflip refuses until a new carry is posted: a carry never outlives its head. Use a merge whose diff is truly unchanged; if the forge moved the old review's `commit_id` to the new head instead, record that (C5 then fails closed)
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: gh api repos/medici-finance/assay/rules/branches/main --jq '[.[] | select(.type=="pull_request") | .parameters | {dismiss_stale_reviews_on_push, require_last_push_approval}]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '{"dismiss_stale_reviews_on_push":true,"require_last_push_approval":true}'}
+    needs: [forge]
+    text: at least one entry reads `{"dismiss_stale_reviews_on_push":true,"require_last_push_approval":true}` — the server layer this design relies on is still in place
+    unmatched:
+      - It is a live read and needs a forge token; without one it is could not check.
+  - id: "9"
+    class: human
+    tags: [flow, risk-bearing]
+    target: 'Live: a real draft PR approved at `A` merges main to an eligible `H`; the review desk runs `deskpost carry`; then `deskflip` on it; then read the PR''s reviews'
+    text: |-
+      What to look at: Pass, all of it: one carry review at `H` naming `A` and the patch-id; no model correctness review between `A` and the flip; the flip succeeds.
+      one carry review at `H` naming `A` and the patch-id, no model correctness review between `A` and the flip, and the flip succeeds
+  - id: "10"
+    class: ci
+    tags: [dereference]
+    run: 'grep -n ''is \*\*not\*\* carried across the change'' docs/streams/desk-supervision/review-finding-v1.md && cd tools/desk && go test ./internal/deskkit/ -run ''^TestDeriveLedgerCarry$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r10-1.out" 2>&1 && grep -F -e ''--- PASS: TestDeriveLedgerCarry'' "${TMPDIR:-/tmp}/b25-r10-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestDeriveLedgerCarry'}
+    text: 'output contains `--- PASS: TestDeriveLedgerCarry`; the amended sentence is present with its exception clause; the ledger test shows a carry verdict clears no finding and a finding opened after `A` blocks the carry'
+  - id: "11"
+    class: ci
+    run: cd tools/skillslint && go run . --root ../..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "12"
+    class: human
+    tags: [mutation, risk-bearing]
+    run: deskpost carry
+    expect:
+      - {kind: exit, op: ==, value: "5"}
+    text: |-
+      Live: on a canary PR that is ready (or a draft with an auto-merge request), after a qualifying merge of main, run [command] on it
+      naming C8, and the PR's reviews show no new review: the verb never posts on a ready PR or one with an auto-merge request
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    run: 'bash tools/evidence-automerge/carry-guard_test.sh && cd tools/desk && go test ./cmd/carrycheck/ -run ''^TestCarryCheck$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r13-1.out" 2>&1 && grep -F -e ''--- PASS: TestCarryCheck'' "${TMPDIR:-/tmp}/b25-r13-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCarryCheck'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestCarryCheck`. Guard fixtures: a `ready_for_review` with no approval at head does not arm; a carry posted after that ready-mark does not arm when `carrycheck` says no-carry, and arms when it says carry; a carry with a ready-mark under the flip identity but a no-carry re-derivation does not arm; a `synchronize` disables an armed request; a CARRIED approval on a PR with a security fail, or with no pass at head where one applies, does not arm, while a non-carry approval on such a PR arms as today; a disable call that fails fails the job; any unreadable input refuses. A structural check fails if the workflow carries the marker but no step invoking the guard, or one guarded by an `if:` that could skip it. `carrycheck` returns the same verdicts as `CarryByBlobs` on the row 2 scenarios'
+  - id: "14"
+    class: human
+    tags: [mutation, risk-bearing]
+    target: 'Live, after a human lands the workflow change, and again whenever that workflow file changes, on a canary verifier-authored draft (number exported as `CANARY_PR`): mark it ready from any identity before any approval exists; then, as the reviewer identity and bypassing `deskpost carry`, post a carry-shaped APPROVED at head citing an earlier head across a merge that edited a PR file; wait for both workflow runs to complete; then `gh api "repos/medici-finance/assay/issues/$CANARY_PR/timeline" --paginate --jq ''[.[] | select(.event=="auto_merge_enabled")] | length''`'
+    text: |-
+      What to look at: Pass: the count of `auto_merge_enabled` events in the timeline is `0` after both workflow runs completed. Before the workflow change lands: could not check.
+      `0`: the lane never armed, neither on the pre-approval ready-mark run nor on the carry's run, with every flip verb bypassed. Counting the arming events, not reading the end state, is what makes this fail if the lane armed and a later run disarmed it. Before the workflow change lands this row is could-not-check, and C9 (row 3) is the control
+  - id: "15"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every routing token above corroborated against the branch diff
 ---
 
 # Brief 25 — Carry a correctness approval across a no-diff merge of main
@@ -350,23 +485,6 @@ Default if no answer: none — blocks until answered.
    - Keep every skill body neutral: no values, no names.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go test ./evaluation/ -run '^TestCarryByPatch$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r1-1.out" 2>&1 && grep -F -e '--- PASS: TestCarryByPatch' "${TMPDIR:-/tmp}/b25-r1-1.out"` | exit 0; output contains `--- PASS: TestCarryByPatch`. carry: a draft PR with a clean two-parent merge of main and an identical diff. no-carry, one fixture each, naming the condition: a non-merge commit after `A` (C2); a merge of a non-base branch (C2); an octopus merge (C2); `A` not an ancestor of `H` after a rewrite (C1); main changed a line inside a PR hunk's context (C3); a whitespace-only edit to a PR file (C3, which plain `--stable` would miss); a file-mode change (C3); a conflict resolution in a PR file (C4); a union-driver resolution of two appends (C4); a merge that adds a file neither parent has (C4); a non-empty `info/attributes` (C4, could-not-check); a CHANGES_REQUESTED after the source from the reviewer, from another trusted reviewer, and one later dismissed (C5); an open review-finding record (C5); a source whose body names no head, and one whose body head differs from its `commit_id` (C5); a source that is itself a carry (C5, resolved to the original); a body edit and a title edit after the source, and an unreadable edit record (C6); a standing security fail (C7); a ready PR and a draft with an auto-merge request (C8). A missing object is could-not-check | check:ci +mutation |
-| 2 | `cd statusgen && GOWORK=off go test ./evaluation/ -run '^TestCarryByBlobs$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r2-1.out" 2>&1 && grep -F -e '--- PASS: TestCarryByBlobs' "${TMPDIR:-/tmp}/b25-r2-1.out"` | exit 0; output contains `--- PASS: TestCarryByBlobs`. The row 1 scenarios expressed as forge data give the same verdicts, a mode-only change included (tree entries, not bare blob ids); a truncated compare (300 files) or file list is could-not-check; a merge whose second parent is not on `M` is no-carry. `TestCarryPredicatesAgree` (planned) runs both predicates over every shared scenario and fails on any disagreement EXCEPT the two named asymmetries, which it asserts explicitly: a main edit to a PR file outside the context window (patch carries, blobs refuse) and, under `-U0`, a main edit next to a PR hunk (patch carries, blobs refuse) | check:ci +mutation |
-| 3 | `cd tools/desk && go test ./cmd/deskpost/ -run '^TestCarryVerb$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r3-1.out" 2>&1 && grep -F -e '--- PASS: TestCarryVerb' "${TMPDIR:-/tmp}/b25-r3-1.out"` | exit 0; output contains `--- PASS: TestCarryVerb`. Each disqualifier exits 5 and the stub forge records zero posts, a ready PR and an auto-merge-requested draft included; could-not-check exits 6 with zero posts; an eligible PR gets exactly one APPROVED at `H` carrying the three body lines and no `Security-Review:` line; the verb has no security-lane form; C9: with no `carry-guard: v1` marker in the default branch's auto-merge workflow, a verifier-authored `docs/streams/`-only PR exits 5 naming C9; so does a workflow carrying the marker but no step invoking the guard, and one whose invoking step has an `if:` that could skip it; an unreadable workflow copy exits 6 | check:ci +mutation |
-| 4 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlipCarriedVerdict$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r4-1.out" 2>&1 && grep -F -e '--- PASS: TestFlipCarriedVerdict' "${TMPDIR:-/tmp}/b25-r4-1.out"` | exit 0; output contains `--- PASS: TestFlipCarriedVerdict`. LOWER LAYER WITH THE UPPER BYPASSED: a carry APPROVED at `H` placed directly in the fixture's reviews, never produced by the verb, citing an `A` whose file entries differ at `H` (a merge that edited a PR file), is refused naming the carry and the failed condition. A valid carry flips. A carry on a risk-classed PR with no fresh security pass at `H` is refused at the security condition. A carry citing a source whose body head differs from its `commit_id` is refused. The security reductions ignore any review whose body carries `Approval-Carried-From:`, even one that also carries a `Security-Review: pass` line | check:ci +mutation |
-| 5 | `cd tools/desk && go test ./cmd/deskpost/ -run '^TestReadyCarriedVerdict$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r5-1.out" 2>&1 && grep -F -e '--- PASS: TestReadyCarriedVerdict' "${TMPDIR:-/tmp}/b25-r5-1.out"` | exit 0; output contains `--- PASS: TestReadyCarriedVerdict`. The same LOWER-LAYER fixtures as row 4, run through `deskpost ready` gate (b): the verb-less carry over a content change is refused naming the carry; a valid carry flips; the head-stable re-read refuses when the head moves between read and mutation | check:ci +mutation |
-| 6 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestClassifyCarry$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r6-1.out" 2>&1 && grep -F -e '--- PASS: TestClassifyCarry' "${TMPDIR:-/tmp}/b25-r6-1.out"` | exit 0; output contains `--- PASS: TestClassifyCarry`. A keep-current merge whose PR files are unchanged but whose merge resolved a PR file with a driver is RE-REVIEW, not CARRY; an eligible draft is CARRY; unreadable inputs degrade to RE-REVIEW. CARRY-ON-READY, both halves: a carry followed by a flip-identity `ready_for_review` after it, whose re-derivation at head is carry, is NOT an anomaly; a carry marked ready by another identity, a carry marked ready before it was posted, and a carry whose re-derivation at head is no-carry each ARE; a re-derivation that cannot be read is shown as could-not-check and not filed. No fixture supplies a flip-verb audit record: the key reads forge data only | check:ci +neighbour +mutation |
-| 7 | Live, on a canary draft PR in this repository (number exported as `CANARY_PR`) after a carry verdict at `H`: push a further merge of main, then `gh api "repos/medici-finance/assay/issues/$CANARY_PR/timeline" --jq '.[] \| select(.event=="review_dismissed") \| .created_at' && deskflip "$CANARY_PR"` | the timeline shows the carry review dismissed after the push, and deskflip refuses until a new carry is posted: a carry never outlives its head. Use a merge whose diff is truly unchanged; if the forge moved the old review's `commit_id` to the new head instead, record that (C5 then fails closed) | gate:human +mutation |
-| 8 | `gh api repos/medici-finance/assay/rules/branches/main --jq '[.[] \| select(.type=="pull_request") \| .parameters \| {dismiss_stale_reviews_on_push, require_last_push_approval}]'` | at least one entry reads `{"dismiss_stale_reviews_on_push":true,"require_last_push_approval":true}` — the server layer this design relies on is still in place | check +dereference |
-| 9 | Live: a real draft PR approved at `A` merges main to an eligible `H`; the review desk runs `deskpost carry`; then `deskflip` on it; then read the PR's reviews | one carry review at `H` naming `A` and the patch-id, no model correctness review between `A` and the flip, and the flip succeeds | gate:human +flow |
-| 10 | `grep -n 'is \*\*not\*\* carried across the change' docs/streams/desk-supervision/review-finding-v1.md && cd tools/desk && go test ./internal/deskkit/ -run '^TestDeriveLedgerCarry$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r10-1.out" 2>&1 && grep -F -e '--- PASS: TestDeriveLedgerCarry' "${TMPDIR:-/tmp}/b25-r10-1.out"` | output contains `--- PASS: TestDeriveLedgerCarry`; the amended sentence is present with its exception clause; the ledger test shows a carry verdict clears no finding and a finding opened after `A` blocks the carry | check:ci +dereference |
-| 11 | `cd tools/skillslint && go run . --root ../..` | exit 0 | check:ci |
-| 12 | Live: on a canary PR that is ready (or a draft with an auto-merge request), after a qualifying merge of main, run `deskpost carry` on it | exit 5 naming C8, and the PR's reviews show no new review: the verb never posts on a ready PR or one with an auto-merge request | gate:human +mutation |
-| 13 | `bash tools/evidence-automerge/carry-guard_test.sh && cd tools/desk && go test ./cmd/carrycheck/ -run '^TestCarryCheck$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b25-r13-1.out" 2>&1 && grep -F -e '--- PASS: TestCarryCheck' "${TMPDIR:-/tmp}/b25-r13-1.out"` | exit 0; output contains `--- PASS: TestCarryCheck`. Guard fixtures: a `ready_for_review` with no approval at head does not arm; a carry posted after that ready-mark does not arm when `carrycheck` says no-carry, and arms when it says carry; a carry with a ready-mark under the flip identity but a no-carry re-derivation does not arm; a `synchronize` disables an armed request; a CARRIED approval on a PR with a security fail, or with no pass at head where one applies, does not arm, while a non-carry approval on such a PR arms as today; a disable call that fails fails the job; any unreadable input refuses. A structural check fails if the workflow carries the marker but no step invoking the guard, or one guarded by an `if:` that could skip it. `carrycheck` returns the same verdicts as `CarryByBlobs` on the row 2 scenarios | check:ci +mutation |
-| 14 | Live, after a human lands the workflow change, and again whenever that workflow file changes, on a canary verifier-authored draft (number exported as `CANARY_PR`): mark it ready from any identity before any approval exists; then, as the reviewer identity and bypassing `deskpost carry`, post a carry-shaped APPROVED at head citing an earlier head across a merge that edited a PR file; wait for both workflow runs to complete; then `gh api "repos/medici-finance/assay/issues/$CANARY_PR/timeline" --paginate --jq '[.[] \| select(.event=="auto_merge_enabled")] \| length'` | `0`: the lane never armed, neither on the pre-approval ready-mark run nor on the carry's run, with every flip verb bypassed. Counting the arming events, not reading the end state, is what makes this fail if the lane armed and a later run disarmed it. Before the workflow change lands this row is could-not-check, and C9 (row 3) is the control | gate:human +mutation |
-| 15 | `statusgen --consumers --root .` | exit 0 — every routing token above corroborated against the branch diff | check:ci +dereference |
 
 Pre-mortem (failure mode → row):
 

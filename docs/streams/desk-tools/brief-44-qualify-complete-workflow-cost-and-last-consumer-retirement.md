@@ -28,6 +28,46 @@ consumers:
   - "plugins/assay/scripts/assay-inbox.sh: follow-up desk-tools/44"
   - "Makefile: follow-up desk-tools/44"
   - "docs/review-efficiency-retirements.md: follow-up desk-tools/44"
+files:
+    - tools/desk/internal/reviewtest/
+    - docs/review-efficiency-qualification.md
+    - docs/review-efficiency-compatibility.md
+    - docs/review-efficiency-retirements.md
+    - plugins/assay/scripts/
+    - changelog/desk-tools-44.md
+    - Makefile
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWorkflowCostAcceptance$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestWorkflowCostAcceptance '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Matched complete-cycle replay passes correctness and preserves declared CPU/wall/attempt/points tradeoffs across workload/fault cohorts; extra work moved into child preparation or duplicate watch fails the cost/coverage claim.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRetirementConsumerHold$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestRetirementConsumerHold '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Planted supported legacy consumer/pin, missing rollback version or unqualified replacement prevents retirement. Call removal can pass while shared binary remains; unsupported completeness cannot count as zero use.
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desk-tools/44
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSharedPlanCost$'' ./... > "$o" && grep -F -- ''--- PASS: TestSharedPlanCost '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. transport counters distinguish collector, T pure reselections and final checks; review/issue curves and same-input decisions match the independent oracle on actual delivered paths. Other roles append production evidence through graph-execution/27 and /51; absent adapters cannot count as complete. Dropping a source, hiding producer cost or treating a 304 as no request fails; unavailable quota/adapters remain explicit.
+  - id: F2
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: Dropping a source, hiding producer cost or treating a 304 as no request fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 44 — Qualify complete workflow cost and last-consumer retirement
@@ -128,12 +168,6 @@ Run from the public repository root; each named test is a planned deliverable an
 line is mandatory (zero selected tests is a failure). No authoring-time execution Evidence
 is asserted. Each test covers production flow plus the stated wrong-but-plausible mutation.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowCostAcceptance$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowCostAcceptance ' "$o")` | exit 0; named PASS. Matched complete-cycle replay passes correctness and preserves declared CPU/wall/attempt/points tradeoffs across workload/fault cohorts; extra work moved into child preparation or duplicate watch fails the cost/coverage claim. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestRetirementConsumerHold$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestRetirementConsumerHold ' "$o")` | exit 0; named PASS. Planted supported legacy consumer/pin, missing rollback version or unqualified replacement prevents retirement. Call removal can pass while shared binary remains; unsupported completeness cannot count as zero use. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/44` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSharedPlanCost$' ./... > "$o" && grep -F -- '--- PASS: TestSharedPlanCost ' "$o")` | exit 0; named PASS. transport counters distinguish collector, T pure reselections and final checks; review/issue curves and same-input decisions match the independent oracle on actual delivered paths. Other roles append production evidence through graph-execution/27 and /51; absent adapters cannot count as complete. Dropping a source, hiding producer cost or treating a 304 as no request fails; unavailable quota/adapters remain explicit. |
 
 ## Pre-mortem and detection
 

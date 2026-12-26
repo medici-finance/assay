@@ -18,6 +18,44 @@ exec-tier-why: "Cross-component scheduling state must survive partial failure wi
 domain: "complicated"
 version: 1
 id: "bc4760f0-c1da-4c07-83e7-47f58da7917d"
+files:
+    - tools/desk/cmd/deskpost/
+    - tools/desk/cmd/deskreply/
+    - tools/desk/cmd/reviewloop/
+    - tools/desk/internal/deskkit/reviewfinding.go
+    - tools/desk/cmd/reviewloop/findingcontinuity_test.go
+    - tools/desk/cmd/deskdispatch/references/review-prompt.md
+    - tools/desk/cmd/deskdispatch/references/worker-prompt.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - docs/streams/desk-supervision/review-finding-v1.md
+    - tools/desk/README.md
+    - changelog/review-finding-continuity.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS for TestReviewFindingContinuityAcrossHeads; fix A and change B: A retains its ID and evidence; follow-up review targets both the fix and changed surface; no stale approval'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestReviewFindingCannotSelfResolve; worker self-resolution, wrong-head evidence and malformed legacy prose cannot clear a blocking finding
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestReviewFindingCapSurvivesRestart; three full rounds of one class survive restart; next round emits one arbiter packet, duplicate sweeps do not refile; unrelated class starts separately; newly noticed sibling sentences retain the old class and cannot evade the cap
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestReviewFindingSharedCIBlocker; multiple PRs cite one shared repair without inventing multiple content defects; ready-flip still requires applicable checks
 ---
 
 # Brief 19 — Persist review findings and apply the existing round cap across sessions
@@ -79,12 +117,6 @@ Count rounds from durable review -> worker response -> re-review transitions, no
 
 All named tests below are planned deliverables. The verifier must observe each named PASS line; exit zero with no tests run is not a pass. Tests use injected forge/clock state, no production services.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | exit 0; named PASS for TestReviewFindingContinuityAcrossHeads; fix A and change B: A retains its ID and evidence; follow-up review targets both the fix and changed surface; no stale approval |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | exit 0; named PASS for TestReviewFindingCannotSelfResolve; worker self-resolution, wrong-head evidence and malformed legacy prose cannot clear a blocking finding |
-| 3 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | exit 0; named PASS for TestReviewFindingCapSurvivesRestart; three full rounds of one class survive restart; next round emits one arbiter packet, duplicate sweeps do not refile; unrelated class starts separately; newly noticed sibling sentences retain the old class and cannot evade the cap |
-| 4 | check:ci +flow | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | exit 0; named PASS for TestReviewFindingSharedCIBlocker; multiple PRs cite one shared repair without inventing multiple content defects; ready-flip still requires applicable checks |
 
 Pre-mortem → detection: Findings are reset with each agent/head: row 1. Worker clears its own finding: row 2. Polls count as rounds or restart resets the cap: row 3. Shared red CI becomes blanket approval: row 4.
 
@@ -92,12 +124,6 @@ Pre-mortem → detection: Findings are reset with each agent/head: row 1. Worker
 
 Pending implementation and independent verification. No acceptance result claimed by authoring.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier run — VERIFY: BLOCKED — 0/4 pass, 4 could-not-check, 0 fail — 2026-09-27 claude-opus-5-5-verifier
 
@@ -147,19 +173,7 @@ VERIFY: BLOCKED — 0/4 pass on the hermetic witness, 4 could-not-check (darwin:
 
 Non-implementer verification on merged main b0088804294b8b68ad8d06f341e6f0fd9dd2637d, gate: model, all four risk answers no. First table: the `statusgen verifyrun` execution witness, landed verbatim; it ran on Linux (golang:1.25-bookworm pinned by digest, `--network none`, `unshare --net` available), statusgen built in-container from a clone pinned to this SHA. Second table: the hand run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | pass exit=0 | sha256:bd71e40e17a9 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | pass exit=0 | sha256:fd9e790952e6 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | pass exit=0 | sha256:5945d74d70b1 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | pass exit=0 | sha256:2dda55483e85 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | exit 0; named PASS; A keeps ID and evidence across heads; follow-up carries both A and B; no stale approval | exit 0; `--- PASS: TestReviewFindingContinuityAcrossHeads`; test asserts A keeps class claimA and original evidence ev-A1 across h1 to h2, A not resolved at h2 (ResolvedAtHead false), B present, both A and B in OpenBlocking | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | exit 0; named PASS; worker self-resolution, wrong-head evidence, malformed legacy prose cannot clear a blocker | exit 0; `--- PASS: TestReviewFindingCannotSelfResolve` plus 3 subtests PASS (worker_cannot_self-resolve, wrong-head_evidence_cannot_resolve, legacy_prose_cannot_resolve); worker case also checks ValidateReviewFindingBlock refuses as worker and accepts as reviewer | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | exit 0; named PASS; 3 rounds survive restart; one arbiter packet; no refile; unrelated class separate; sibling keeps class | exit 0; `--- PASS: TestReviewFindingCapSurvivesRestart`; classC rounds equal RoundCap and held, exactly 1 packet, identical on re-derive, duplicate sweep refiles nothing, C-sibling set awaiting-arbitration, classD 0 rounds and not held, 3 reviewer polls count 0 rounds | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | exit 0; named PASS; one shared repair cited, no invented content defects; ready-flip still needs checks | exit 0; `--- PASS: TestReviewFindingSharedCIBlocker`; shared-CI finding absent from ContentDefects on both PRs, PR one own defect kept, exactly 1 distinct shared repair across both PRs, shared blocker stays in OpenBlocking on both PRs | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
 
 RISK-VALUE: DERIVED — RoundCap = 3 @ tools/desk/internal/deskkit/reviewfinding.go:340 — this is the pre-existing canonical cap, not a new value. The pr-review-desk skill line 494 has read "Default cap N = 3 full verdict→fix→re-review rounds on the SAME finding class" since 5fe5b3c06 (2026-09-06), before this brief was authored (2026-09-20), and the brief forbids changing it. The semantics also match: in applyReviewer a round is counted only on a re-review after a worker response, the count saturates at 3, and the next genuine re-review (round N+1) emits the single deduplicated packet and holds the class. That is the skill's "On round N+1 for that class … files an arbiter packet". The value can be reversed by an edit plus a redeploy.
 
@@ -179,12 +193,6 @@ VERIFY: PASS
 
 The runner is not the implementer. Rows ran by hand on darwin/arm64 with go1.27.1, offline (KUBECONFIG=/dev/null), from a worktree detached at the merged-main sha above, exactly as authored. Disclosures: HOME pointed at a throwaway directory outside any checkout and TMPDIR at a scratch directory (GOCACHE and GOMODCACHE kept on the real caches); nothing else was altered. The worktree was clean before and after every step. gate: model; all four risk answers no; irreversible no. Stream README row 19 reads `implemented`, with empty Verified and Reviewed cells.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | exit 0; named PASS for TestReviewFindingContinuityAcrossHeads; A retains its ID and evidence; follow-up review targets both the fix and changed surface; no stale approval | exit 0; `--- PASS: TestReviewFindingContinuityAcrossHeads (0.00s)`; `ok github.com/medici-finance/assay/tools/desk/cmd/reviewloop` | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | exit 0; named PASS for TestReviewFindingCannotSelfResolve; worker self-resolution, wrong-head evidence and malformed legacy prose cannot clear a blocking finding | exit 0; `--- PASS: TestReviewFindingCannotSelfResolve (0.00s)` plus three subtest PASS lines: worker_cannot_self-resolve, wrong-head_evidence_cannot_resolve, legacy_prose_cannot_resolve | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | exit 0; named PASS for TestReviewFindingCapSurvivesRestart; three rounds survive restart; one arbiter packet, no refile; unrelated class separate; sibling sentences retain the old class | exit 0; `--- PASS: TestReviewFindingCapSurvivesRestart (0.00s)`; `ok github.com/medici-finance/assay/tools/desk/cmd/reviewloop` | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | exit 0; named PASS for TestReviewFindingSharedCIBlocker; multiple PRs cite one shared repair without inventing multiple content defects; ready-flip still requires applicable checks | exit 0; `--- PASS: TestReviewFindingSharedCIBlocker (0.00s)`; `ok github.com/medici-finance/assay/tools/desk/cmd/reviewloop` | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Hand result: 4 of 4 rows pass, each with its named PASS line.
 
@@ -233,23 +241,11 @@ Why this re-run: the 2026-09-27 receipt (blocked at 874d56de3 on #1800) went sta
 
 Hand run: darwin/arm64, go1.27.1, offline (KUBECONFIG=/dev/null), worktree detached at the sha above. Each row was run exactly as authored with `-timeout 300s` added.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | exit 0; named PASS; A keeps ID and evidence; follow-up targets fix and changed surface; no stale approval | exit 0; `--- PASS: TestReviewFindingContinuityAcrossHeads (0.00s)`; `ok github.com/medici-finance/assay/tools/desk/cmd/reviewloop`. The test asserts A keeps class claimA and evidence ev-A1 from h1 to h2, A is not resolved at h2, B is present, and both A and B are in OpenBlocking | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | exit 0; named PASS; worker self-resolution, wrong-head evidence, malformed legacy prose cannot clear a blocker | exit 0; `--- PASS: TestReviewFindingCannotSelfResolve (0.00s)` plus 3 subtest PASS lines: worker_cannot_self-resolve, wrong-head_evidence_cannot_resolve, legacy_prose_cannot_resolve | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | exit 0; named PASS; 3 rounds survive restart; one arbiter packet, no refile; unrelated class separate; sibling keeps class | exit 0; `--- PASS: TestReviewFindingCapSurvivesRestart (0.00s)`. The test asserts classC rounds equal RoundCap and the class is held, exactly 1 packet, the same result on re-derive, no refile on a duplicate sweep, C-sibling awaiting-arbitration, classD at 0 rounds and not held, and 0 rounds from reviewer polls | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | exit 0; named PASS; one shared repair, no invented content defects; ready-flip still needs checks | exit 0; `--- PASS: TestReviewFindingSharedCIBlocker (0.00s)`. The test asserts the shared-CI finding is absent from ContentDefects on both PRs, PR one's own defect is kept, there is 1 distinct shared repair, and the shared blocker stays in OpenBlocking on both PRs | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Hand result: 4 of 4 rows pass, each with its named PASS line.
 
 Execution witness (`statusgen verifyrun --brief <this brief> --timeout 300s`). On the darwin host (statusgen v1.0.31), all 4 rows came out could-not-run (no `unshare --net`; #1800), exit 2. That table is NOT the one carried here. The table below ran on Linux in the locally cached image golang:1.25-bookworm, pinned by digest sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437 (no pull; `--pull never`). The container ran with `--network none`, GOPROXY=off, GOTOOLCHAIN=local (go1.25.14 linux/arm64), and the host module cache mounted read-only. statusgen was built in the container from a clone pinned to 70deba75a, so its version string reads "dev". The clone's git identity was set to the verifier App, and the roster file was mounted read-only. Disclosure: the first container attempt under Docker's default seccomp profile was refused (`unshare: unshare failed: Operation not permitted`; all 4 rows could-not-run). The run below used `--security-opt seccomp=unconfined`, still with `--network none`. Inside the container `unshare --net --map-root-user` succeeded, and the only interface was `lo`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | pass exit=0 | sha256:1a1378e8ea56 | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | pass exit=0 | sha256:fd9e790952e6 | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | pass exit=0 | sha256:3888f11e47aa | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | pass exit=0 | sha256:1891a8bb0020 | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
 
 `statusgen verifyrun --check` on the Linux clone with the table above appended: exit 0; "row 1..4: pass — witness matches the row and passed"; summary line: 4 pass, 0 fail, 0 could-not-run/missing (of 4 Verify rows). On the darwin worktree, where the darwin could-not-run table is the newest, `--check` exits 2 with 0 pass, 0 fail, 4 could-not-run/missing (of 4 Verify rows). Land the Linux table above, not the darwin one.
 
@@ -277,12 +273,6 @@ Admission: `deskdispatch --check-verifier` exit 0 for run 3920700fc913 (record m
 
 Execution witness: closed admission bracket (rule 45). The host is darwin, which has no `unshare --net`, so all four check:ci rows ran inside one `docker run --network none` container (verify-runner v1.0.67, pinned by digest below; OrbStack engine) with `--sandbox=container-netns`. The home was mounted read-only. Steps: open-bracket on the host, the container run, then close-bracket on the host. `--bracket-digest` reports verdict=match. Witness bytes as written:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingContinuityAcrossHeads$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:f914598baceb | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCannotSelfResolve$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:337d55827411 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingCapSurvivesRestart$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:7665dfd38d04 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/reviewloop/ -run ^TestReviewFindingSharedCIBlocker$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:d54e8df573ee | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5246 run=3920700fc9132e7284ccad1abba849c50187887144ff6a82f566cd72447b7106 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/desk-supervision/brief-19-review-finding-continuity.md model=claude-opus-5-5 tier=strong

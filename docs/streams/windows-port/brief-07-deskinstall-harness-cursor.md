@@ -50,6 +50,123 @@ exec-tier-why: >-
   agreement, and a wiring error here survives any test that only checks that files appeared.
 version: 1
 id: 43f518d4-b344-4a88-b8b6-9aca53b99988
+files:
+    - tools/desk/cmd/deskinstall/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./cmd/deskinstall/ && go vet ./cmd/deskinstall/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go run ./cmd/deskinstall --help 2>&1 | grep -c -e '--harness' -e '--repo'
+    expect:
+      - {kind: stdout, op: contains, value: '>= 2'}
+    text: 'The mode exists and is documented in the usage:'
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorPlaces' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Placement into a scratch repo** —
+      the test asserts `.cursor/skills/<name>/SKILL.md` exists for EVERY `packaged` name in the roster and for no other name
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorReferencesResolve' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **The dead-includes failure is caught** —
+      the test resolves each `../../references/*.md` include found in a placed `SKILL.md` against the placed tree and asserts the target file EXISTS
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorIdempotent' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Idempotence** —
+      the test runs the mode twice into one scratch repo and asserts byte-identical trees and exactly ONE bindings block in `AGENTS.md`
+  - id: "6"
+    class: host
+    tags: [mutation]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '**`--check` reports drift and writes nothing** — `cd tools/desk && go test ./cmd/deskinstall/ -run ''TestHarnessCursorCheckDrift'' -count=1 -timeout 120s`'
+    text: the test places, mutates one placed file, asserts `--check` exits 1 naming that path, and asserts the mutated file is UNCHANGED after `--check` ran
+  - id: "7"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '**`--check` is clean right after a place** — same test binary, `-run ''TestHarnessCursorCheckClean''`'
+    text: '`--check` exits 0 on an unmutated placement'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    target: '**Fail-first for rows 4 and 6** — run the row-4 test against a build that places only `skills/` (drop the references copy), and the row-6 test against a build whose `--check` always returns 0; capture both RED'
+    text: both tests observed FAILING, pasted under `## Fail-first` in the PR body with the mutation they ran against
+  - id: "9"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorRosterExcludes' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **The roster is authoritative, not the glob** —
+      with a fixture roster marking one on-disk skill `EXCLUDED: <reason>`, that skill is NOT placed and the run still succeeds; with a fixture roster naming a skill absent from disk, the run REFUSES naming it
+  - id: "10"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorRefusesEscape' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Escape refusal** —
+      a roster entry resolving outside `--repo` is REFUSED and nothing is written
+  - id: "11"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorForgeBindings' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Forge vocabulary lands in the bindings** —
+      `--forge gitlab` produces an `AGENTS.md` block naming `glab`/`--forge gitlab` and NOT bare `gh` as the desk transport; `--forge github` is the converse
+  - id: "12"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorRefusesWithManifest' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Mode exclusivity** —
+      `--harness cursor` supplied together with `--manifest`/`--dest` REFUSES naming both modes
+  - id: "13"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/deskinstall/ -run 'TestWindowsInstall' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **The existing install mode is untouched** —
+      the pre-existing acquire→verify→place tests, including `RefusesOnHashMismatch`, still pass
+  - id: "14"
+    class: model
+    tags: [dereference]
+    target: '**Dereference the packaged set against the roster** (catches a well-formed placement of the wrong set): `sed -n ''/assay:cursor-packaging/,/-->/p'' plugins/assay/cursor/packaging.md | grep -vE ''^\s*(#|<!--|-->|assay:cursor-packaging)'' | grep -vE ''^\s*$'' | grep -v ''EXCLUDED'' | sort` and compare to the placed `.cursor/skills/` directory listing from row 3'
+    text: the two sets are identical — no extra, no missing
+  - id: "15"
+    class: host
+    run: statusgen --root . --consumers windows-port/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Consumers routing corroborated by the diff (run on the implementer''s branch):'
+  - id: "16"
+    class: ci
+    run: statusgen --root . --lint
+    text: |-
+      Board lint stays clean:
+      `0` PROBLEMs
 ---
 
 # Brief 07 — `deskinstall --harness cursor`
@@ -172,24 +289,6 @@ placement. Row 9 proves layer 2 with layer 1 bypassed.
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go build ./cmd/deskinstall/ && go vet ./cmd/deskinstall/` | exit 0 | `check` |
-| 2 | The mode exists and is documented in the usage: `cd tools/desk && go run ./cmd/deskinstall --help 2>&1 \| grep -c -e '--harness' -e '--repo'` | `>= 2` | `check` |
-| 3 | **Placement into a scratch repo** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorPlaces' -count=1 -timeout 120s` | exit 0; the test asserts `.cursor/skills/<name>/SKILL.md` exists for EVERY `packaged` name in the roster and for no other name | `check` |
-| 4 | **The dead-includes failure is caught** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorReferencesResolve' -count=1 -timeout 120s` | exit 0; the test resolves each `../../references/*.md` include found in a placed `SKILL.md` against the placed tree and asserts the target file EXISTS | `check +flow` |
-| 5 | **Idempotence** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorIdempotent' -count=1 -timeout 120s` | exit 0; the test runs the mode twice into one scratch repo and asserts byte-identical trees and exactly ONE bindings block in `AGENTS.md` | `check` |
-| 6 | **`--check` reports drift and writes nothing** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorCheckDrift' -count=1 -timeout 120s` | exit 0; the test places, mutates one placed file, asserts `--check` exits 1 naming that path, and asserts the mutated file is UNCHANGED after `--check` ran | `check +mutation` |
-| 7 | **`--check` is clean right after a place** — same test binary, `-run 'TestHarnessCursorCheckClean'` | exit 0; `--check` exits 0 on an unmutated placement | `check` |
-| 8 | **Fail-first for rows 4 and 6** — run the row-4 test against a build that places only `skills/` (drop the references copy), and the row-6 test against a build whose `--check` always returns 0; capture both RED | both tests observed FAILING, pasted under `## Fail-first` in the PR body with the mutation they ran against | `check +mutation` |
-| 9 | **The roster is authoritative, not the glob** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorRosterExcludes' -count=1 -timeout 120s` | exit 0; with a fixture roster marking one on-disk skill `EXCLUDED: <reason>`, that skill is NOT placed and the run still succeeds; with a fixture roster naming a skill absent from disk, the run REFUSES naming it | `check +neighbour` |
-| 10 | **Escape refusal** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorRefusesEscape' -count=1 -timeout 120s` | exit 0; a roster entry resolving outside `--repo` is REFUSED and nothing is written | `check +mutation` |
-| 11 | **Forge vocabulary lands in the bindings** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorForgeBindings' -count=1 -timeout 120s` | exit 0; `--forge gitlab` produces an `AGENTS.md` block naming `glab`/`--forge gitlab` and NOT bare `gh` as the desk transport; `--forge github` is the converse | `check` |
-| 12 | **Mode exclusivity** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestHarnessCursorRefusesWithManifest' -count=1 -timeout 120s` | exit 0; `--harness cursor` supplied together with `--manifest`/`--dest` REFUSES naming both modes | `check` |
-| 13 | **The existing install mode is untouched** — `cd tools/desk && go test ./cmd/deskinstall/ -run 'TestWindowsInstall' -count=1 -timeout 120s` | exit 0 — the pre-existing acquire→verify→place tests, including `RefusesOnHashMismatch`, still pass | `check +neighbour` |
-| 14 | **Dereference the packaged set against the roster** (catches a well-formed placement of the wrong set): `sed -n '/assay:cursor-packaging/,/-->/p' plugins/assay/cursor/packaging.md \| grep -vE '^\s*(#\|<!--\|-->\|assay:cursor-packaging)' \| grep -vE '^\s*$' \| grep -v 'EXCLUDED' \| sort` and compare to the placed `.cursor/skills/` directory listing from row 3 | the two sets are identical — no extra, no missing | `gate:model +dereference` |
-| 15 | Consumers routing corroborated by the diff (run on the implementer's branch): `statusgen --root . --consumers windows-port/07; echo $?` | `0` | `check` |
-| 16 | Board lint stays clean: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -200,24 +299,6 @@ placement. Row 9 proves layer 2 with layer 1 bypassed.
 
 Runner ≠ implementer. A prior verify attempt (branch `verify-desk/windows-port-07-20260915`) was stranded — never opened as a PR, never merged. This is a fresh, independent re-verification against current `medici-finance/assay` origin/main `35ec916f8dac03900725d4bc3f2cff7979db6a5a` (post desktools-v2 migration #1229).
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `go build ./cmd/deskinstall/ && go vet ./cmd/deskinstall/` | exit 0 | exit 0 | 2026-09-17 | sonnet-5-verifier |
-| 2 | `deskinstall --help \| grep -c --harness/--repo` | ≥2 | exit 0, count 7 | 2026-09-17 | sonnet-5-verifier |
-| 3 | `TestHarnessCursorPlaces` | exit 0 | exit 0 PASS | 2026-09-17 | sonnet-5-verifier |
-| 4 | `TestHarnessCursorReferencesResolve` | exit 0 | exit 0 PASS | 2026-09-17 | sonnet-5-verifier |
-| 5 | `TestHarnessCursorIdempotent` | exit 0 | exit 0 PASS | 2026-09-17 | sonnet-5-verifier |
-| 6 | `TestHarnessCursorCheckDrift` | exit 0 | exit 0 PASS | 2026-09-17 | sonnet-5-verifier |
-| 7 | `TestHarnessCursorCheckClean` | exit 0 | exit 0 PASS | 2026-09-17 | sonnet-5-verifier |
-| 8 | fail-first, independently re-derived (2 fresh mutations, not trusted from the stranded draft) | both FAIL against their mutation | mutation 1 (`buildCursorPlan` drops refFiles): `FAIL TestHarnessCursorReferencesResolve`, "does not resolve"; mutation 2 (`HarnessCursorCheck` returns nil early): `FAIL TestHarnessCursorCheckDrift`, "check did not name ... among findings". Both reverted clean, both tests PASS again | 2026-09-17 | sonnet-5-verifier |
-| 9 | `TestHarnessCursorRosterExcludes` | exit 0 | exit 0 PASS (2 subtests) | 2026-09-17 | sonnet-5-verifier |
-| 10 | `TestHarnessCursorRefusesEscape` | exit 0 | exit 0 PASS (2 subtests) | 2026-09-17 | sonnet-5-verifier |
-| 11 | `TestHarnessCursorForgeBindings` | exit 0 | exit 0 PASS (gitlab, github) | 2026-09-17 | sonnet-5-verifier |
-| 12 | `TestHarnessCursorRefusesWithManifest` | exit 0 | exit 0 PASS | 2026-09-17 | sonnet-5-verifier |
-| 13 | `TestWindowsInstall*` | exit 0 | exit 0 PASS x3 | 2026-09-17 | sonnet-5-verifier |
-| 14 | roster vs placed set dereference | identical, no extra/missing | independently placed the real bundle into a fresh scratch adopter repo — 13 names identical to roster; walked every reference-include in the placed tree (3 targets, more than the brief's freshness-head count of 1 since skills were added since authoring) and confirmed every include resolves on disk | 2026-09-17 | sonnet-5-verifier |
-| 15 | `statusgen --consumers windows-port/07` | exit 0 | exit 0, no diff to corroborate (expected on a no-local-diff post-merge run) | 2026-09-17 | sonnet-5-verifier |
-| 16 | `statusgen --lint` | 0 PROBLEMs | exit 0, LINT: PASS, only pre-existing unrelated NOTICEs | 2026-09-17 | sonnet-5-verifier |
 
 **Path-portability rigor (this brief's core concern):** read `harness_cursor.go` end to end — every path operation uses `filepath.Join`/`filepath.Rel`/`filepath.Separator`, never a literal `/`or`\`; the one human-facing path surface (`DriftFinding.Path`) explicitly normalizes with `filepath.ToSlash`; the escape gate uses `filepath.Rel`+prefix-check, not string matching. Genuinely OS-neutral Go, confirming the brief's own claim that no Windows-runtime row needs deferring.
 

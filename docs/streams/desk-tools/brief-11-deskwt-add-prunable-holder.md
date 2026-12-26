@@ -28,6 +28,50 @@ sources:
   - "Brief and Verify shape: `spec/brief-v1.md`; status semantics: `spec/lifecycle-v1.md`."
 version: 1
 id: f22a8f55-6807-41bf-9014-babca3feff4c
+files:
+    - tools/desk/cmd/deskwt/branchcollision.go
+    - tools/desk/cmd/deskwt/branchcollision_test.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskwt/ -run '^TestAddReclaimsBranchHeldByPrunableWorktree$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after `rm -rf` of the first worktree's directory, the second `add` of the same name exits 0 and the audit line says `reclaimed stale local branch`
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskwt/ -run '^TestAddStillRefusesLiveHolder$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with the directory present, exit 5 naming the worktree path
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskwt/ -run '^TestAddStillRefusesAheadBranchEvenWhenPrunable$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: prunable entry + 1 commit ahead → exit 5 naming the count; the branch survives'
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskwt/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every existing collision, prune and lock test unchanged
+  - id: "6"
+    class: ci
+    run: gofmt -l tools/desk/cmd/deskwt > /tmp/dw-fmt.out; test ! -s /tmp/dw-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "7"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 11 — `deskwt add`: a worktree whose directory is gone does not hold its branch
@@ -80,15 +124,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestAddReclaimsBranchHeldByPrunableWorktree$' -count=1` | exit 0 — after `rm -rf` of the first worktree's directory, the second `add` of the same name exits 0 and the audit line says `reclaimed stale local branch` |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestAddStillRefusesLiveHolder$' -count=1` | exit 0 — with the directory present, exit 5 naming the worktree path |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestAddStillRefusesAheadBranchEvenWhenPrunable$' -count=1` | exit 0 — the NEGATIVE control: prunable entry + 1 commit ahead → exit 5 naming the count; the branch survives |
-| 5 | check:ci | `cd tools/desk && go test ./cmd/deskwt/ -count=1` | exit 0 — every existing collision, prune and lock test unchanged |
-| 6 | check:ci | `gofmt -l tools/desk/cmd/deskwt > /tmp/dw-fmt.out; test ! -s /tmp/dw-fmt.out` | exit 0 |
-| 7 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 

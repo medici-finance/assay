@@ -29,6 +29,51 @@ sources:
   - "Brief and Verify shape: `spec/brief-v1.md`; status semantics: `spec/lifecycle-v1.md`."
 version: 1
 id: 1c3c43be-f164-4605-a8d7-239d1c542dd0
+files:
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/cmd/deskdispatch/deskdispatch_test.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the path appears at both sites, the placeholder at none, the banner says `operator-supplied, verified`
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the four NEGATIVE cases (outside prefix, not a worktree, other repo, shared checkout) each exit 5 with their own reason and print no prompt
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 5, zero child processes recorded
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskdispatch/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: including the existing dry-run placeholder test, unchanged
+  - id: "6"
+    class: ci
+    run: gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "7"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 15 — `deskdispatch --dry-run --worktree <path>`: render the prompt against an operator-supplied home
@@ -82,15 +127,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | exit 0 — the path appears at both sites, the placeholder at none, the banner says `operator-supplied, verified` |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | exit 0 — the four NEGATIVE cases (outside prefix, not a worktree, other repo, shared checkout) each exit 5 with their own reason and print no prompt |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | exit 0 — exit 5, zero child processes recorded |
-| 5 | check:ci | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | exit 0 — including the existing dry-run placeholder test, unchanged |
-| 6 | check:ci | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | exit 0 |
-| 7 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -104,15 +140,6 @@ Pre-mortem → detection map:
 ## Evidence
 <!-- appended at implementation time: one witness row per Verify row —
      (command, exit code, output line(s), date, runner). -->
-| # | Command | Expect | Observed | Date / Runner |
-|---|---------|--------|----------|---------------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | exit 0, no output | 2026-09-15 sonnet-5-verifier |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | exit 0 — path at both sites, no placeholder, banner says "operator-supplied, verified" | exit 0 — `--- PASS: TestDryRunWorktreeRendersVerifiedPath (0.21s)` | 2026-09-15 sonnet-5-verifier |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | exit 0 — four negative cases each exit 5 with own reason, no prompt printed | exit 0 — all four subtests PASS: outside-prefix, not-a-worktree, other-repo, shared-checkout | 2026-09-15 sonnet-5-verifier |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | exit 0 — exit 5, zero child processes recorded | exit 0 — `--- PASS: TestWorktreeFlagRefusedOnRealDispatch (0.19s)` | 2026-09-15 sonnet-5-verifier |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | exit 0, including unchanged placeholder test | exit 0 — `ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 10.627s` | 2026-09-15 sonnet-5-verifier |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | exit 0 | **exit 1** — `gofmt -l` lists `phantom_test.go` only; this brief's own touched files (dispatch.go, main.go, worktree.go, worktreedryrun_test.go) are independently confirmed gofmt-clean. The drift predates this brief's merge by two days (introduced by an unrelated commit, confirmed by checking the parent commit's copy of the file) and trips this package-wide row for any brief touching this package. Already filed and open: medici-finance/assay#1119. Not a change-failure of this deliverable. | 2026-09-15 sonnet-5-verifier |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 | exit 0 — `LINT: PASS` (repo-wide NOTICEs present, none fatal) | 2026-09-15 sonnet-5-verifier |
 
 RISK-VALUE: DERIVED — worktreeTmpBase = "/private/tmp" @ tools/desk/cmd/deskdispatch/worktree.go:30 — matches the canonical sanctioned-prefix value already pinned in tools/desk/cmd/deskwt/deskwt.go:26 (`tmpBaseDir = "/private/tmp"`), which this brief's own Deliverables required duplicating "no looser" from deskwt's pathGuard rule. Confirmed identical, not a fabricated or independently-chosen value.
 RISK-VALUE: DERIVED — the "tracker-" worktree-name prefix check @ tools/desk/cmd/deskdispatch/worktree.go:100 and the `.claude/worktrees` sanctioned-suffix path @ worktree.go:103 both match deskwt.go's own literals (`"tracker-"` prefix test and `filepath.Join(root, ".claude", "worktrees")`) byte-for-byte — the duplicated isolation-floor allowlist is faithful to its source, not loosened.
@@ -122,15 +149,6 @@ VERIFY: HELD — deliverable sound; stays `implemented`. Rows 1-5 and 7 PASS. Ro
 
 Runner ≠ implementer. Deliverable commit `622400754` confirmed merged and an ancestor of `origin/main`. The brief's own file already carried a prior verdict (dated 2026-09-15, attributed `sonnet-5-verifier` — a distinct, non-implementer identity from the implementing `assay-worker-app[bot]` commit; not self-reported). Every row independently re-run from scratch regardless, not trusted from that prior record.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `go build ./... && go vet ./...` | exit 0 | exit 0 | 2026-09-17 | sonnet-5-verifier |
-| 2 | `TestDryRunWorktreeRendersVerifiedPath` | exit 0, path at both sites, no placeholder, banner present | exit 0 — independently read the test body: asserts count ≥2, no placeholder string, banner substring present | 2026-09-17 | sonnet-5-verifier |
-| 3 | `TestDryRunWorktreeRefusesUnverifiablePaths` | exit 0, 4 negative subtests each exit 5 | exit 0 — all 4 subtests PASS (outside-prefix, not-a-worktree, other-repo, shared-checkout) | 2026-09-17 | sonnet-5-verifier |
-| 4 | `TestWorktreeFlagRefusedOnRealDispatch` | exit 0, exit 5, zero child processes | exit 0 — read test body: asserts exit 5 and zero recorded calls | 2026-09-17 | sonnet-5-verifier |
-| 5 | whole-package test | exit 0 incl. unchanged placeholder test | exit 0 — pre-existing placeholder assertions still run and pass | 2026-09-17 | sonnet-5-verifier |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch` | exit 0 | **exit 1** — only `phantom_test.go` listed, an UNRELATED file this brief does not touch. Independently confirmed: this brief's 4 touched files are gofmt-clean on their own; the drift is a comment-alignment issue from a separate commit `91a7f9208` (2026-09-06), predating this brief's merge (2026-09-08). Already tracked at `medici-finance/assay#1119` — not re-filed | 2026-09-17 | sonnet-5-verifier |
-| 7 | `statusgen --lint` | exit 0 | exit 0, LINT: PASS | 2026-09-17 | sonnet-5-verifier |
 
 **RISK-VALUE: DERIVED** — `worktreeTmpBase = "/private/tmp"` (`worktree.go:30`), cross-checked byte-for-byte against `deskwt.go:26`'s identical constant — not independently invented or loosened. The `"tracker-"` prefix test and `.claude/worktrees` sanctioned-suffix path (`worktree.go:100,103`) cross-checked against `deskwt.go`'s own `pathGuard.allowed` — same rule, duplicated verbatim. Check ordering (shared-checkout identity check before prefix check) matches deskwt's own refusal order. Exit code `deskkit.ExitRefused = 5` used throughout, matching the brief's requirement. No self-chosen or unexplained literal found — both named values are derived (duplicated from deskwt's existing pinned constants), not fabricated.
 
@@ -139,15 +157,6 @@ Runner ≠ implementer. Deliverable commit `622400754` confirmed merged and an a
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR opened, no push, no status flip attempted. Deliverable commit `622400754` confirmed a merged ancestor of origin/main.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `go build ./... && go vet ./...` | exit 0 | exit 0, silent | 2026-09-18 | sonnet-5-verifier |
-| 2 | `TestDryRunWorktreeRendersVerifiedPath` | exit 0, path+banner | PASS | 2026-09-18 | sonnet-5-verifier |
-| 3 | `TestDryRunWorktreeRefusesUnverifiablePaths` | exit 0, 4 negative subtests exit 5 | PASS, all 4 | 2026-09-18 | sonnet-5-verifier |
-| 4 | `TestWorktreeFlagRefusedOnRealDispatch` | exit 0, exit 5, zero children | PASS | 2026-09-18 | sonnet-5-verifier |
-| 5 | whole-package test | exit 0 incl. placeholder tests | exit 0 — ok (8.879s) | 2026-09-18 | sonnet-5-verifier |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch` | exit 0 | **exit 1** — lists only `phantom_test.go`, confirmed NOT this brief's diff (last touched by unrelated commit 91a7f9208, predates this brief's merge 622400754). Already tracked medici-finance/assay#1119, not re-filed | 2026-09-18 | sonnet-5-verifier |
-| 7 | `statusgen --root .. --lint` | 0 | exit 0 — LINT: PASS | 2026-09-18 | sonnet-5-verifier |
 
 Scope traceability: all 7 rows map 1:1 to Verify rows. Diff scope confirmed matching brief's file list exactly (dispatch.go, main.go, worktree.go, worktreedryrun_test.go, README.md) — no unrelated changes.
 
@@ -161,15 +170,6 @@ VERIFY: PARTIAL — held at implemented. Rows 1-5,7 checked-clean; row 6 fails e
 
 Own detached worktree off origin/main; deliverable commit 622400754 (PR-landed 2026-09-08) confirmed ancestor. Offline envelope, non-implementer, read-only.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | cd tools/desk && go build ./... && go vet ./... | exit 0 | exit 0 — build OK, vet OK | 2026-09-20 | verify-desk-dispatch-20260920T0246Z |
-| 2 | go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1 | exit 0 — path at both sites, no placeholder, banner "operator-supplied, verified" | exit 0 — PASS; test asserts the path at both sites, no homeUnknown placeholder, banner substring present | 2026-09-20 | verify-desk-dispatch-20260920T0246Z |
-| 3 | go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1 | exit 0 — 4 negative cases each exit 5 with own reason | exit 0 — all 4 subtests PASS: outside-prefix, not-a-worktree, other-repo, shared-checkout; each names its reason, no prompt printed | 2026-09-20 | verify-desk-dispatch-20260920T0246Z |
-| 4 | go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1 | exit 0 — exit 5, zero child processes | exit 0 — PASS; asserts rc==5 and no child process ran | 2026-09-20 | verify-desk-dispatch-20260920T0246Z |
-| 5 | go test ./cmd/deskdispatch/ -count=1 | exit 0 | exit 0 — ok 9.075s (whole package) | 2026-09-20 | verify-desk-dispatch-20260920T0246Z |
-| 6 | gofmt -l tools/desk/cmd/deskdispatch; test ! -s <listing> | exit 0 | **exit 1** — gofmt lists tools/desk/cmd/deskdispatch/phantom_test.go. Freshly attributed at this SHA: last touched by unrelated commit 91a7f9208 (2026-09-06), two days BEFORE deliverable 622400754 (2026-09-08); that commit's stat does not include the file. Pre-existing, unrelated to this brief's diff, tracked at #1119 — not re-filed | 2026-09-20 | verify-desk-dispatch-20260920T0246Z |
-| 7 | cd statusgen && go run . --root .. --lint | exit 0 | exit 0 — LINT: PASS (repo-wide NOTICEs only, none fatal) | 2026-09-20 | verify-desk-dispatch-20260920T0246Z |
 
 RISK-VALUE: DERIVED — worktreeTmpBase = /private/tmp @ tools/desk/cmd/deskdispatch/worktree.go:30 — byte-identical to the pinned isolation-floor constant tmpBaseDir @ tools/desk/cmd/deskwt/deskwt.go:26; the brief required duplicating deskwt's pathGuard rule "no looser", and it is duplicated, not independently chosen or loosened.
 RISK-VALUE: DERIVED — "tracker-" worktree-name prefix @ worktree.go:100 and the .claude/worktrees sanctioned-suffix join @ :103 — identical literal and shape to deskwt.go:166 / deskwt.go:118 (strict child-prefix test with separator in both).
@@ -178,15 +178,6 @@ Ranking note: all four gate a DRY-RUN-ONLY render (dispatch.go:455 refuses --wor
 
 VERIFY: PARTIAL — row 6 exactly as written: gofmt -l over cmd/deskdispatch lists phantom_test.go (test exit 1). Cause confirmed pre-existing and unrelated to this brief's diff (91a7f9208, 2026-09-06, before the 2026-09-08 merge; tracked #1119). Rows 1-5 and 7 checked-clean. Item does NOT advance; stays implemented.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 874d56de38a7 (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier notes — 2026-09-27 verify-desk dispatch (opus-5.5 verifier), @ merged main 874d56de38a7
 
@@ -225,15 +216,6 @@ VERIFY: PASS — all seven Verify rows checked-clean by direct execution at 874d
 
 Runner is not the implementer (deliverable commit 622400754, confirmed an ancestor of the head run against). Own detached worktree off origin/main, offline envelope (KUBECONFIG=/dev/null), read-only: nothing edited, committed or pushed. The worktree head e1d99484 is two commits past the dispatched SHA cf31c32418ba49f93c679913813768542db1c072 (which is its ancestor); those two commits touch only the generated board and another stream's brief and outcome record, none of this brief's inputs. Toolchain go1.27.1 darwin/arm64. Every go command ran with GOPROXY=off and GOTOOLCHAIN=local (no module or toolchain fetch possible) and under a throwaway HOME so the desk tests could not write to a live audit log.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | exit 0 — no output from build or vet | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | exit 0 — the path appears at both sites, the placeholder at none, the banner says "operator-supplied, verified" | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 0.750s"; a supplementary -v run of the same selector printed "--- PASS: TestDryRunWorktreeRendersVerifiedPath (0.60s)", so the pass is a real test execution | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | exit 0 — the four NEGATIVE cases (outside prefix, not a worktree, other repo, shared checkout) each exit 5 with their own reason and print no prompt | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 2.413s"; supplementary -v run printed "--- PASS: TestDryRunWorktreeRefusesUnverifiablePaths (1.80s)" and "--- PASS" for all four subtests: outside-prefix, not-a-worktree, other-repo, shared-checkout | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | exit 0 — exit 5, zero child processes recorded | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 0.873s"; supplementary -v run printed "--- PASS: TestWorktreeFlagRefusedOnRealDispatch (0.81s)" | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | exit 0 — including the existing dry-run placeholder test, unchanged | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 41.654s" (whole package) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | exit 0 | exit 0 — gofmt listing empty (0 bytes). Disclosure: the listing file was redirected from the system temp directory into the verifier's own scratch directory; the command is otherwise as authored | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 | exit 0 — "LINT: PASS", then "0" from the echo. NOTICEs only; four name this brief (see findings) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 By hand: 7 of 7 rows checked-clean.
 
@@ -271,15 +253,6 @@ Gate: model; all four risk answers no. Status left where it is.
 
 VERIFY: BLOCKED — all seven Verify rows pass by direct execution at e1d99484, but the execution witness records 0 of 7 (could-not-run: the check:ci network-off sandbox is Linux-only and the verifier host is darwin). Environment blocker #1800, still open; clears on a Linux runner. Same verdict as 2026-09-27.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 251e9473928e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 251e9473928e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 251e9473928e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 251e9473928e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 251e9473928e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 251e9473928e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 251e9473928e (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2573 run=47e30f54f3aac3d606093a373c866399628b47e92722d82db5d5d8d0dad7e823 source=251e9473928e6e8c8c5ffbd331833900331043f1 brief=docs/streams/desk-tools/brief-15-deskdispatch-dryrun-worktree.md model=claude-opus-5-5 tier=any
 
 ### Non-implementer verifier re-run: 2026-10-11 (UTC), assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian), merged main 251e9473928e6e8c8c5ffbd331833900331043f1
@@ -290,15 +263,6 @@ Admission: deskdispatch --check-verifier passed before any row ran (exit 0). Bin
 
 Hermeticity disclosure for rows 2-5. The first by-hand run of rows 2, 3 and 4 used the desk's ambient cell environment and exited 1. Every failing case returned rc 6, not the expected 0 or 5, with "storage-deferred: deskkit: advisory lock is held by another process". Here is the cause. The verifier shell carries the house cell's ASSAY_GO_CACHE_POLICY. deskdispatch runs storage admission first, at dispatch.go:209, before the --worktree checks. The test helper (ddWorktreeEnv) does not clear that variable, so each test case ran admission against the live cell Go cache. During this pass that cache's lock was held by other concurrent go test processes (seen with lsof: other deskdispatch.test and cellctl.test binaries). A retry in the same environment failed the same way: 12 lock-busy refusals. The one case that got the lock (other-repo) passed. CI carries no cell cache policy. So rows 2-5 were then run exactly as authored, in the same shell, with only ASSAY_GO_CACHE_POLICY unset. The observed cells below are from those runs. Rows 1, 6 and 7 do not exercise admission and ran in the ambient environment.
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | exit 0 — no output from build or vet | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | exit 0 — the path appears at both sites, the placeholder at none, the banner says "operator-supplied, verified" | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 1.380s" (cell cache policy unset, see disclosure); a supplementary -v run of the three named tests printed "--- PASS: TestDryRunWorktreeRendersVerifiedPath (1.45s)" | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | exit 0 — the four NEGATIVE cases (outside prefix, not a worktree, other repo, shared checkout) each exit 5 with their own reason and print no prompt | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 4.631s" (cell cache policy unset); supplementary -v printed "--- PASS: TestDryRunWorktreeRefusesUnverifiablePaths (5.07s)" and "--- PASS" for all four subtests: outside-prefix, not-a-worktree, other-repo, shared-checkout | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | exit 0 — exit 5, zero child processes recorded | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 1.276s" (cell cache policy unset); supplementary -v printed "--- PASS: TestWorktreeFlagRefusedOnRealDispatch (1.22s)" | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | exit 0 — including the existing dry-run placeholder test, unchanged | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 147.614s" (whole package, cell cache policy unset) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | exit 0 | exit 0 — gofmt listing empty (0 bytes), command run as authored | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 | exit 0 — "LINT: PASS", then "0" from the echo. NOTICEs only. Four name this brief: gotest-run-vacuous on rows 2-4 and verify-row-portability on row 6 | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 By hand: 7 of 7 rows checked-clean (rows 2-5 with the cell cache policy unset, as disclosed). Witness: 0 of 7 (could-not-run, darwin host).
 
@@ -337,15 +301,6 @@ Grounding, written from the brief before any diff or test was read: all seven ro
 
 Environment disclosure. Every row ran from the home root in a clean environment. The operator cell's ASSAY_*, DESK_* and CELL* variables were stripped, which matches CI, where none are set. HOME, XDG_CONFIG_HOME, TMPDIR and GOCACHE pointed at a throwaway scratch directory outside the home, and the module cache was used read-only. Row 6's listing file was redirected from the system temp directory into that scratch directory. The command is otherwise as authored. The hermeticity finding from the 2026-10-11 pass is fixed at this head: the package's TestMain now calls cachequiet.Isolate, which clears the cell storage-admission variables before any test runs.
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | exit 0 — no output from build or vet (0 bytes) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | exit 0 — the path appears at both sites, the placeholder at none, the banner says "operator-supplied, verified" | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 1.557s"; a supplementary -v run of the three named tests printed the "--- PASS:" line for this row's named test (1.41s) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | exit 0 — the four NEGATIVE cases (outside prefix, not a worktree, other repo, shared checkout) each exit 5 with their own reason and print no prompt | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 5.037s"; supplementary -v printed the "--- PASS:" line for this row's named test (4.51s) and "--- PASS" for all four subtests: outside-prefix, not-a-worktree, other-repo, shared-checkout | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | exit 0 — exit 5, zero child processes recorded | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 2.108s"; supplementary -v printed the "--- PASS:" line for this row's named test (1.72s) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | exit 0 — including the existing dry-run placeholder test, unchanged | exit 0 — "ok github.com/medici-finance/assay/tools/desk/cmd/deskdispatch 272.049s" (whole package, including the existing dry-run placeholder tests); no FAIL line in the output | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | exit 0 | exit 0 — gofmt listing empty (0 bytes); listing file kept in the verifier scratch directory, see disclosure | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 | exit 0 — "LINT: PASS", then "0" from the echo. NOTICEs only. Five name this brief: no-output-assertion on row 1, gotest-run-vacuous on rows 2-4, and verify-row-portability on row 6 | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
 
 By hand: 7 of 7 rows checked-clean.
 
@@ -379,15 +334,6 @@ Gate: model; all four risk answers no. Status left where it is.
 
 Verification-Attestation: medici-finance/assay#3009 run=92cb3d9569c5c54d8c8474c8ab8b708dca4c16840d4201d31e1068875e038f33 source=8efe5579d9253813835db650d45180eea76cf33e brief=docs/streams/desk-tools/brief-15-deskdispatch-dryrun-worktree.md model=claude-opus-5-5 tier=any
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 810a5edf064b (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | pass exit=0 sandbox=container-netns | sha256:9519a61baa68 | 2026-10-19 | assay-verifier-app[bot] @ 810a5edf064b (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | pass exit=0 sandbox=container-netns | sha256:28f8b41186d1 | 2026-10-19 | assay-verifier-app[bot] @ 810a5edf064b (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | pass exit=0 sandbox=container-netns | sha256:8b150b18bf1e | 2026-10-19 | assay-verifier-app[bot] @ 810a5edf064b (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | pass exit=0 sandbox=container-netns | sha256:6f4dea9c2e38 | 2026-10-19 | assay-verifier-app[bot] @ 810a5edf064b (on-behalf-of human:ian) (forge-identity) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 810a5edf064b (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:0c8d88b1a474 | 2026-10-19 | assay-verifier-app[bot] @ 810a5edf064b (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier re-run: 2026-10-19 (UTC), assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk), merged main 810a5edf064b0d7e76a49c0d8b74b1d3f2dbd442
 
@@ -401,15 +347,6 @@ No row failed, so no row needs a failure classification. Risk: gate model, all f
 
 Verification-Attestation: medici-finance/assay#3527 run=9593ab60d5bb28ea281b535acb22ebb6666f0d31c952e5d6b8d36ea11eb44978 source=810a5edf064b0d7e76a49c0d8b74b1d3f2dbd442 brief=docs/streams/desk-tools/brief-15-deskdispatch-dryrun-worktree.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | pass exit=0 sandbox=container-netns | sha256:90140d57f8ca | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | pass exit=0 sandbox=container-netns | sha256:7d6bc7e0e03e | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | pass exit=0 sandbox=container-netns | sha256:84a9f232d1aa | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | pass exit=0 sandbox=container-netns | sha256:b74c80c7dd2c | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:98d12a78ccd2 | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier re-run: 2026-10-20 (UTC), assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk), merged main b73d90d774fca8aec8974ef410da63ebcb10eece
 
@@ -425,22 +362,11 @@ Verification-Attestation: medici-finance/assay#3621 run=a95a904817dda97bf3571c85
 
 This batch re-witness ran the whole Verify table fresh at merged main cff4646b548853c3dcbf45de1585f7ade809d300, admitted by the dispatcher attestation medici-finance/assay#5290 (the admission check exited 0 before the bracket opened and again at its close). Rows 1-6 ran in the closed admission bracket directly below: `statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,6` inside a docker container started with `--network none` on the OrbStack engine, image ghcr.io/medici-finance/verify-runner v1.0.66 pinned by digest sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4 (native arm64, statusgen v1.0.66, go1.27.3), run as uid 501 with the home and its git common dir mounted read-only. `statusgen verifyrun --bracket-digest` reports verdict=match for it. Row 7 ran host-only with `statusgen verifyrun --rows 7`, as the desk decided; the darwin host has no `unshare --net`, so its witness (the second table) records could-not-run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRendersVerifiedPath$' -count=1` | pass exit=0 sandbox=container-netns | sha256:2cf40815593e | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestDryRunWorktreeRefusesUnverifiablePaths$' -count=1` | pass exit=0 sandbox=container-netns | sha256:1a021af87a91 | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeFlagRefusedOnRealDispatch$' -count=1` | pass exit=0 sandbox=container-netns | sha256:3833c45643d6 | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./cmd/deskdispatch/ -count=1` | pass exit=0 sandbox=container-netns | sha256:56000167365a | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `gofmt -l tools/desk/cmd/deskdispatch > /tmp/dd-fmt.out; test ! -s /tmp/dd-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:340768b94898abce62e0ac274ef39e960096d43b512a4da6e19265bb6f04fa96
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5290 run=60a9dec154595dec935bdd10b8ec4c96d966c3b6f304d15b38fdd66bd2868df8 source=cff4646b548853c3dcbf45de1585f7ade809d300 brief=docs/streams/desk-tools/brief-15-deskdispatch-dryrun-worktree.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=60a9dec154595dec935bdd10b8ec4c96d966c3b6f304d15b38fdd66bd2868df8 source=cff4646b548853c3dcbf45de1585f7ade809d300 tree=sha256:340768b94898abce62e0ac274ef39e960096d43b512a4da6e19265bb6f04fa96 witness=sha256:dcd6bd73e545fabee34998eeb7d6845496ec1fc19dbedb647006343523a5e5f4 opened=2026-11-02T02:48:02Z closed=2026-11-02T02:49:31Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7 | `cd statusgen && go run . --root .. --lint; echo $?` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5290 run=60a9dec154595dec935bdd10b8ec4c96d966c3b6f304d15b38fdd66bd2868df8 source=cff4646b548853c3dcbf45de1585f7ade809d300 brief=docs/streams/desk-tools/brief-15-deskdispatch-dryrun-worktree.md model=claude-opus-5-5 tier=strong
 
 Row 7 lint output, captured by hand (supplemental, no acceptance credit). The lint part of row 7, `cd statusgen && go run . --root .. --lint`, was run once more on the darwin host at the same source, with its output kept in verifier scratch. The lint's own exit code was 1 (`go run` reported `exit status 1`). Its failure lines, verbatim:

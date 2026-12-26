@@ -46,6 +46,109 @@ consumers:
 - "workflow/store mirror persistence: out-of-scope (no SQL mirror caller exists; separate /37 precursor amendment must bind this ledger before partial dispatch)"
 - "loopadmin supervisor persistence: out-of-scope (same engine, separate schema and no Go dependency on this foundation)"
 - "forgeread/mirror: out-of-scope (pure kernel keeps its injected Store port and no SQL dependency)"
+files:
+    - workflow/go.mod
+    - workflow/go.sum
+    - workflow/README.md
+    - workflow/store/
+    - workflow/store/migrations/
+    - workflow/internal/pgtest/
+    - workflow/testdata/compose.yaml
+    - spec/coordination-store-v1.md
+    - docs/contracts.md
+    - .github/workflows/assay-workflow.yml
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - changelog/graph-execution-36-pg-foundation.md
+checks:
+  - id: "1"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationMigrations$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationMigrations " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Real PostgreSQL fresh creation and reopen retain the same ordered ledger; a failing migration rolls back both its DDL and ledger entry, and a healthy subsequent migration succeeds. Independently removing transaction rollback or recording success before DDL completes makes the named test fail.
+  - id: "2"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationConcurrent$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationConcurrent " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Two independent processes with independent clients race migration through a deterministic barrier; each migration commits once, no partial schema is observable and both return the same compatible version. Removing the upstream PostgreSQL migration lock fails; no shared in-process mutex substitutes.
+  - id: "3"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationCompatibility$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationCompatibility " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Valid reopen succeeds; changed checksum, missing ledger entry, duplicate/out-of-order manifest, unknown mandatory/future version and partial ledger refuse. Independently bypassing checksum or schema-version refusal fails.
+  - id: "4"
+    class: service
+    tags: [dereference, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationSchema$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationSchema " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Resolve implemented foundation contract tables/columns and actual PostgreSQL catalog in both directions. A missing contract column, unexpected migrated table and removed SQL column each fail. Planned /19 domain tables stay explicitly unimplemented and cannot qualify the parent full-schema row.
+  - id: "5"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationNoFallback$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationNoFallback " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Explicit healthy fixture succeeds; unset configuration, unreachable database and cancellation refuse without any alternate backend, environment DSN or external process discovery; errors redact credentials and DSNs. A planted ambient-DSN or embedded fallback makes the named test fail.
+  - id: "6"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationFixture$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationFixture " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Unique fixture creation/reset/teardown affects only owned databases, even after failed setup or cancellation; hostile ambient PostgreSQL variables cannot redirect contact. Missing explicit fixture input fails rather than skipping. Removing the ownership predicate or consulting ambient connection configuration fails.
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: '(cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationBoundary$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationBoundary " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; Module imports no embedded/alternate engine and exposes no execution, claim, admission or outbox domain API. Adding an embedded runtime import fails. CI trigger inputs cover every out-of-module fixture/contract actually read; the check does not treat future parent domain semantics as implemented.
+  - id: "8"
+    class: service
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: (cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: against explicit disposable PostgreSQL; no skipped integration test is credited.
+  - id: "9"
+    class: host
+    tags: [dereference]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief graph-execution/36 --delivery ca29a8a49e7d26dfbd3b892708273461a1de17c1 --base d152c18c9d3bc22eee414e889b5467290f7d0045 > "$o" && cat "$o" && grep -Fx -- ''summary: 11 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and exactly 11 corroborated, 0 disproved, 3 unchecked. The three out-of-scope judgments remain reviewer-owned. Routing alone does not prove producer identity or full parent delivery.
+  - id: "10"
+    class: service
+    tags: [mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && python3 store/testdata/mutations.py > "$o" && cat "$o" && grep -F -- "PASS: all8 production-path fault controls killed; original bytes restored" "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Run in an owned clean linked worktree on an owned feature branch, not main, master or detached HEAD. ; all eight named production fault controls print KILLED, compile/setup-only failures are refused and exact original source bytes are restored. This row executes all eight production fault controls; a baseline-only run cannot supply mutation evidence.
+  - id: "11"
+    class: service
+    tags: [flow]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationDirectivePolicy$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationDirectivePolicy " "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. No-space, repeated-dash and case-insensitive transaction-disabling, environment-substitution, Down, duplicate-Up and unknown annotations refuse before connection. A normalized allowed forward migration executes through Goose on the disposable PostgreSQL fixture.
+  - id: F1
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: A missing contract column, unexpected migrated table and removed SQL column each fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 36 — Canonical PostgreSQL foundation for read-only consumers
@@ -121,19 +224,6 @@ On 2026-11-18 the driver approved [DR-graph-exec-36](../decisions/DR-graph-exec-
 Callers supply explicit PostgreSQL configuration and context; they receive a compatible, closed-on-failure database handle and typed migration/compatibility failures without secrets or connection strings. The package owns migration ordering and the single ledger. It exposes no workflow authority or arbitrary provider operation. Later mirror/domain adapters extend this same manifest and test harness and enforce their own admission, version and completeness predicates independently.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check +flow +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationMigrations$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationMigrations " "$o")` | exit 0; named PASS; Real PostgreSQL fresh creation and reopen retain the same ordered ledger; a failing migration rolls back both its DDL and ledger entry, and a healthy subsequent migration succeeds. Independently removing transaction rollback or recording success before DDL completes makes the named test fail. |
-| 2 | check +flow +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationConcurrent$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationConcurrent " "$o")` | exit 0; named PASS; Two independent processes with independent clients race migration through a deterministic barrier; each migration commits once, no partial schema is observable and both return the same compatible version. Removing the upstream PostgreSQL migration lock fails; no shared in-process mutex substitutes. |
-| 3 | check +flow +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationCompatibility$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationCompatibility " "$o")` | exit 0; named PASS; Valid reopen succeeds; changed checksum, missing ledger entry, duplicate/out-of-order manifest, unknown mandatory/future version and partial ledger refuse. Independently bypassing checksum or schema-version refusal fails. |
-| 4 | check +dereference +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationSchema$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationSchema " "$o")` | exit 0; named PASS; Resolve implemented foundation contract tables/columns and actual PostgreSQL catalog in both directions. A missing contract column, unexpected migrated table and removed SQL column each fail. Planned /19 domain tables stay explicitly unimplemented and cannot qualify the parent full-schema row. |
-| 5 | check +flow +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationNoFallback$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationNoFallback " "$o")` | exit 0; named PASS; Explicit healthy fixture succeeds; unset configuration, unreachable database and cancellation refuse without any alternate backend, environment DSN or external process discovery; errors redact credentials and DSNs. A planted ambient-DSN or embedded fallback makes the named test fail. |
-| 6 | check +flow +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationFixture$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationFixture " "$o")` | exit 0; named PASS; Unique fixture creation/reset/teardown affects only owned databases, even after failed setup or cancellation; hostile ambient PostgreSQL variables cannot redirect contact. Missing explicit fixture input fails rather than skipping. Removing the ownership predicate or consulting ambient connection configuration fails. |
-| 7 | check:ci +mutation |  | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationBoundary$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationBoundary " "$o")` | exit 0; named PASS; Module imports no embedded/alternate engine and exposes no execution, claim, admission or outbox domain API. Adding an embedded runtime import fails. CI trigger inputs cover every out-of-module fixture/contract actually read; the check does not treat future parent domain semantics as implemented. |
-| 8 | check | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)` | exit 0 against explicit disposable PostgreSQL; no skipped integration test is credited. |
-| 9 | check +dereference | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief graph-execution/36 --delivery ca29a8a49e7d26dfbd3b892708273461a1de17c1 --base d152c18c9d3bc22eee414e889b5467290f7d0045 > "$o" && cat "$o" && grep -Fx -- 'summary: 11 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 11 corroborated, 0 disproved, 3 unchecked. The three out-of-scope judgments remain reviewer-owned. Routing alone does not prove producer identity or full parent delivery. |
-| 10 | check +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 store/testdata/mutations.py > "$o" && cat "$o" && grep -F -- "PASS: all8 production-path fault controls killed; original bytes restored" "$o")` | Run in an owned clean linked worktree on an owned feature branch, not main, master or detached HEAD. Exit 0; all eight named production fault controls print KILLED, compile/setup-only failures are refused and exact original source bytes are restored. This row executes all eight production fault controls; a baseline-only run cannot supply mutation evidence. |
-| 11 | check +flow | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationDirectivePolicy$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationDirectivePolicy " "$o")` | Exit 0; named PASS. No-space, repeated-dash and case-insensitive transaction-disabling, environment-substitution, Down, duplicate-Up and unknown annotations refuse before connection. A normalized allowed forward migration executes through Goose on the disposable PostgreSQL fixture. |
 
 The real PostgreSQL rows are explicitly environment-bound (`check`), so the independent verifier uses the selected disposable-container profile rather than an isolated namespace that cannot reach its fixture. The dedicated CI job still runs them with its own disposable service. No original /19 Class/Command is changed.
 
@@ -148,25 +238,10 @@ The real PostgreSQL rows are explicitly environment-bound (`check`), so the inde
 ## Evidence
 <!-- A NON-implementer supplies independent Verify evidence; no prospective row is claimed passed here. -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationMigrations$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationMigrations " "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
-| 2 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationConcurrent$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationConcurrent " "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
-| 3 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationCompatibility$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationCompatibility " "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
-| 4 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationSchema$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationSchema " "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
-| 5 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationNoFallback$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationNoFallback " "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
-| 6 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationFixture$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationFixture " "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
-| 8 | `(cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)` | fail exit=1 | sha256:f4009cd33531 | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b red rc=1 · head=034614a8c462 · delivering=ca29a8a49e7d output=sha256:37408d02d42ab39d9d4da410c66e9a8913d12f693fabfc42ebd5520844b7bdf2 log=row-000001.log |
-| 9 | `statusgen --root . --consumers --brief graph-execution/36 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=2 | sha256:448bc943b19b | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b red rc=2 · head=034614a8c462 · delivering=ca29a8a49e7d output=sha256:819ce5578a30206805dd32da046b429610fe6a7e4ac38da136e396bcb23fe378 log=row-000002.log |
-| 10 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 store/testdata/mutations.py > "$o" && cat "$o" && grep -F -- "PASS: all8 production-path fault controls killed; original bytes restored" "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
-| 11 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationDirectivePolicy$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationDirectivePolicy " "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
 Verification-Attestation: medici-finance/assay#7554 run=794479ac1ad584ee6c4da8fb6ad9c5ae421b86322a756e2a5d338ba76b2ada59 source=034614a8c462b094fa7ec9396c4d70f6e6595a80 brief=docs/streams/graph-execution/brief-36-canonical-postgresql-foundation-for-read-only-consumers.md model=claude-opus-5-5 tier=strong
 
 Container lane, row 7 (`check:ci`). The darwin host cannot sandbox a row with `unshare --net`, so row 7 ran inside a closed container-netns admission bracket with installed statusgen v1.0.92: open-bracket exit 0 at 2026-11-24T16:32:53Z, the verify-runner v1.0.92 image named by digest, `--network none`, a read-only tree, a read-only module cache and `GOPROXY=off`; close-bracket exit 0 at 2026-11-24T16:39:12Z; `--bracket-digest` reports `verdict=match`. The row's own guard reads ASSAY_TEST_POSTGRES_DSN, which admission removes, so row 7 is could-not-run in the bracket as on the host. The witness file's bytes follow verbatim.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 7 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGFoundationBoundary$" ./store/... > "$o" && grep -F -- "--- PASS: TestPGFoundationBoundary " "$o")` | could-not-run exit=- sandbox=container-netns — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (on-behalf-of human:ian) (forge-identity) | base=d152c18c9d3b unproven · head=034614a8c462 |
 Tree-Digest: sha256:d4d2a33395262730e607e326d77810bb696ffea7f79ac1d5e955d42b5e5fec4d
 Container-Image: sha256:d3d958719dea47fc611e096612c1478bcc07376b7f9783f92433ac8faeeee380
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

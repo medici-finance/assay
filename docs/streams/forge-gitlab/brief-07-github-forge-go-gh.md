@@ -34,6 +34,46 @@ consumers:
   - "tools/desk/cmd/deskpr, deskfile, deskclose: fixed-here (forge-op call sites move off shelled gh onto the go-gh-backed backend)"
 version: 2
 id: e6344fc6-7d65-4972-9db5-a0596f802298
+files:
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_github_test.go
+    - tools/desk/cmd/deskpr/exec.go
+    - tools/desk/cmd/deskfile/exec.go
+    - tools/desk/cmd/deskclose/exec.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+checks:
+  - id: "1"
+    class: host
+    run: go build ./... && go test ./tools/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: grep -rl "github.com/cli/go-gh" tools/desk/internal/deskkit --include='*.go' | grep -v _test.go | wc -l
+    expect:
+      - {kind: stdout, op: contains, value: ≥ 1}
+    text: the GitHub backend is built on the official library
+  - id: "3"
+    class: host
+    run: test -d tools/desk/cmd/deskpr -a -d tools/desk/cmd/deskfile -a -d tools/desk/cmd/deskclose && { grep -rnE 'exec\.Command(Context)?\([^)]*"gh"' tools/desk/cmd/deskpr tools/desk/cmd/deskfile tools/desk/cmd/deskclose --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — the re-seated tools no longer shell `gh` for forge operations. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGithubGolden -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "10"}
+    text: exit 0; output contains `PASS` and lists ≥ 10 golden-pinned operations — the brief-01 corpus passes unchanged against the go-gh backend
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGithubAuth -v \&\& go test ./internal/deskkit/ -run TestForgeGithubTierErrors -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on both; a test proves the backend authenticates from the injected token and refuses (not silently falls back to ambient gh identity) when unset, and that a 403 fixture surfaces `could-not-check` distinct from empty
 ---
 
 # Brief 07 — GitHub forge backend on go-gh
@@ -103,13 +143,6 @@ claims as *stronger* than the controls it must match — a claim that costs noth
    affected tool's existing tests green unmodified.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `go build ./... && go test ./tools/...` | exit 0 |
-| 2 | `grep -rl "github.com/cli/go-gh" tools/desk/internal/deskkit --include='*.go' \| grep -v _test.go \| wc -l` | `≥ 1` — the GitHub backend is built on the official library |
-| 3 | `test -d tools/desk/cmd/deskpr -a -d tools/desk/cmd/deskfile -a -d tools/desk/cmd/deskclose && { grep -rnE 'exec\.Command(Context)?\([^)]*"gh"' tools/desk/cmd/deskpr tools/desk/cmd/deskfile tools/desk/cmd/deskclose --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — the re-seated tools no longer shell `gh` for forge operations. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | exit 0; output contains `PASS` and lists ≥ 10 golden-pinned operations — the brief-01 corpus passes unchanged against the go-gh backend |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGithubAuth -v \&\& go test ./internal/deskkit/ -run TestForgeGithubTierErrors -v` | exit 0 on both; a test proves the backend authenticates from the injected token and refuses (not silently falls back to ambient gh identity) when unset, and that a 403 fixture surfaces `could-not-check` distinct from empty |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
@@ -117,13 +150,6 @@ claims as *stronger* than the controls it must match — a claim that costs noth
 
 Target: merged `origin/main` @ `48b978bb08c468fec52c015d280285698fc362bd` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer. gate: model, risk all=no. Module layout: the only Go module is `tools/desk` (no root `go.mod`), so the brief's literal `go build ./... && go test ./tools/...` root form does not resolve — all Go rows run from inside `tools/desk` (documented adaptation).
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | 0 | build clean; all ~60 packages `ok` incl. `internal/deskkit` (34.0s) | PASS |
-| 2 | `grep -rl "github.com/cli/go-gh" tools/desk/internal/deskkit --include='*.go' \| grep -v _test.go \| wc -l` | — | `1` (`forge_github.go`, imports `github.com/cli/go-gh/v2/pkg/api`, uses `ghapi.NewRESTClient`) | PASS |
-| 3 | `grep -rnE 'exec\.Command(Context)?\([^)]*"gh"' cmd/deskpr cmd/deskfile cmd/deskclose --include='*.go' \| grep -v _test.go \| wc -l` | — | `0` — no `"gh"` exec in the three re-seated tools | PASS |
-| 4 | `go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | 0 | `PASS`; **42** golden-pinned sub-scenarios (get_pull_request, reviews_walk_two_pages, create_draft_change, mark_ready_for_review, error_forbidden, …) | PASS |
-| 5 | `go test ./internal/deskkit/ -run TestForgeGithubAuth -v && … -run TestForgeGithubTierErrors -v` | 0 | Auth: `authenticates_from_injected_token`, `refuses_unset_token_no_ambient_fallback`; TierErrors: 403 permission / 401 credential / 404 visibility | PASS |
 
 **Anti-gaming (auth crux) — genuine, not happy-path:** the refusal-on-unset test sets `Token: ""`, asserts `err != nil`, exit `ExitUnverifiable`, AND `hitCount == 0` on an httptest capture server — proving an unset token NEVER reaches the network (no ambient gh-keyring attempt). Backed by `forge_github.go:68-93`: `restClient()` refuses when fields unset and sets Host+AuthToken+Transport all non-empty so go-gh's `optionsNeedResolution` is false — ambient lookup provably never runs, not merely unused. The 403→could-not-check test asserts `err != nil`, `pr == nil` (nil distinct from empty), a `*ForgeAPIError{Status:403}`, and `ExitUnverifiable`; `authenticates_from_injected_token` captures the actual Authorization header.
 

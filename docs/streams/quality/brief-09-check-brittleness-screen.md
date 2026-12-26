@@ -23,6 +23,53 @@ sources:
   - "docs/streams/quality/spec.md §3.2 — three-state; §9.2 advisory-first (hard gating is a later, separate decision)"
 version: 2
 id: 5249dc83-3fb7-4c3c-a833-39474be3bf64
+files:
+    - qualgen/check.go
+    - qualgen/check_test.go
+    - qualgen/features.go
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run 'Check'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: check-mode tests pass
+  - id: 3 (DEREFERENCING — hotspot file draws the stronger-tier advisory)
+    class: host
+    run: cd qualgen && go test ./... -run TestCheck_HotspotFileFlaggedStrongerTier -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The test builds a fixture repo with one heavily-churned complex file and one quiet file, runs `check` over both, and asserts the churned file's screen result contains the stronger-execution-tier advisory and the quiet file does NOT.
+  - id: 4 (DEREFERENCING — coupling partner named)
+    class: host
+    run: cd qualgen && go test ./... -run TestCheck_CouplingPartnerNamed -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Fixture: files A and B are historically coupled; `check A` (B not in the set) asserts the result''s coupling-partner advisory names B specifically.'
+  - id: 5 (DEREFERENCING — advisory posture, exit 0 on a flag)
+    class: host
+    run: cd qualgen && go test ./... -run TestCheck_AdvisoryPostureExitsZeroOnFlag -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The test runs `check` over a fixture hotspot file and asserts the output contains the stronger-tier advisory AND that the mode returned exit 0 — it flags but does not fail (advisory NOTICE posture, spec §9.2).
+  - id: 6 (three-state — unmeasurable file)
+    class: host
+    run: cd qualgen && go test ./... -run TestCheck_NoHistoryIsCouldNotScreen -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`check` on a brand-new file asserts a `could-not-screen` note, not an all-clear.'
+  - id: 7 (no hard gate leaked)
+    class: host
+    run: cd qualgen && grep -icE -e 'os.Exit\(1\)' -e 'os.Exit\(2\)' -e 'fail.*ci' -e block check.go
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+      - {kind: exit, op: ==, value: "1"}
+    text: exit 1 (grep exits 1 when nothing matches); output is `0` (advisory posture — no failing/blocking exit path in this mode). Expect re-written 2026-10-03 (#1862).
 ---
 
 # Brief 09 — `check <paths>` mode — brittleness screen for a named file set
@@ -81,15 +128,6 @@ the layer that stops an unmeasurable file from reading as "safe."
    with the reason, never an implied all-clear.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run 'Check'` | exit 0; check-mode tests pass |
-| 3 (DEREFERENCING — hotspot file draws the stronger-tier advisory) | `cd qualgen && go test ./... -run TestCheck_HotspotFileFlaggedStrongerTier -v` | exit 0. The test builds a fixture repo with one heavily-churned complex file and one quiet file, runs `check` over both, and asserts the churned file's screen result contains the stronger-execution-tier advisory and the quiet file does NOT. |
-| 4 (DEREFERENCING — coupling partner named) | `cd qualgen && go test ./... -run TestCheck_CouplingPartnerNamed -v` | exit 0. Fixture: files A and B are historically coupled; `check A` (B not in the set) asserts the result's coupling-partner advisory names B specifically. |
-| 5 (DEREFERENCING — advisory posture, exit 0 on a flag) | `cd qualgen && go test ./... -run TestCheck_AdvisoryPostureExitsZeroOnFlag -v` | exit 0. The test runs `check` over a fixture hotspot file and asserts the output contains the stronger-tier advisory AND that the mode returned exit 0 — it flags but does not fail (advisory NOTICE posture, spec §9.2). |
-| 6 (three-state — unmeasurable file) | `cd qualgen && go test ./... -run TestCheck_NoHistoryIsCouldNotScreen -v` | exit 0. `check` on a brand-new file asserts a `could-not-screen` note, not an all-clear. |
-| 7 (no hard gate leaked) | `cd qualgen && grep -icE -e 'os.Exit\(1\)' -e 'os.Exit\(2\)' -e 'fail.*ci' -e block check.go` | exit 1 (grep exits 1 when nothing matches); output is `0` (advisory posture — no failing/blocking exit path in this mode). Expect re-written 2026-10-03 (#1862). |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -99,15 +137,6 @@ the layer that stops an unmeasurable file from reading as "safe."
 
 Runner ≠ implementer. Own temporary worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); `qualgen` is a nested module — rows run from inside `qualgen/`. All files present at the merged SHA (`check.go`, `check_test.go`, `features.go`).
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | 0 | build + vet clean |
-| 2 | `cd qualgen && go test ./... -run 'Check'` | 0 | `ok github.com/medici-finance/assay/qualgen`; adapters no tests |
-| 3 | `cd qualgen && go test ./... -run TestCheck_HotspotFileFlaggedStrongerTier -v` | 0 | `--- PASS` — churned file gets stronger-tier advisory, quiet file does not |
-| 4 | `cd qualgen && go test ./... -run TestCheck_CouplingPartnerNamed -v` | 0 | `--- PASS` — coupling-partner advisory names B |
-| 5 | `cd qualgen && go test ./... -run TestCheck_AdvisoryPostureExitsZeroOnFlag -v` | 0 | `--- PASS` — flags but returns exit 0 |
-| 6 | `cd qualgen && go test ./... -run TestCheck_NoHistoryIsCouldNotScreen -v` | 0 | `--- PASS` — new file screens as could-not-screen (three-state) |
-| 7 | `grep -icE -e 'os.Exit\(1\)' -e 'os.Exit\(2\)' -e 'fail.*ci' -e block check.go` (from `qualgen/`) | 1 (grep no-match) | prints `0` — no hard-gate/blocking exit path in check.go. Independently: `grep -nE 'os\.Exit' check.go` finds nothing. (Brief's literal row-7 path `qualgen/check.go` while already in `qualgen/` is a self-inconsistent path typo; run against `check.go` it prints `0`.) |
 
 `RISK-VALUE: DERIVED — hotspotAdvisoryPercentile = 0.5 @ qualgen/check.go:38` — a self-relative median split (fires strictly above the median of the other screened files), documented as "not a fixed numeric cutoff": a definitional median, not a named brittleness threshold. No risk-bearing guard stands between a fault and damage — the screen is advisory-only and always exits 0; brief SPOF is "none".
 

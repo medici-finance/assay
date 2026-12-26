@@ -40,6 +40,63 @@ consumers:
   - "docs/cell-api-retirement.md: follow-up cell-api/07"
   - "changelog/cell-api-handover.md: follow-up cell-api/07"
   - "legacy source consumers: out-of-scope (private source owner retains their exact crosswalk; this brief records public dispositions and does not edit them)"
+files:
+    - tools/desk/cmd/deskmigrate/
+    - tools/desk/internal/cellapi/
+    - tools/desk/testdata/cellapi/
+    - migrations/
+    - docs/cell-api-handoff.md
+    - docs/cell-api-retirement.md
+    - changelog/cell-api-handover.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, neighbour]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellHandover$'' ./cmd/deskmigrate/... > "$o" && grep -F -- ''--- PASS: TestCellHandover '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real migration plan/receipt flow uses scoped old/new snapshots and owner receipts; an unlisted consumer, active claim or missing independent acceptance blocks retirement. Missing/stale/mismatched 05 image/profile/grants-bound service qualification blocks handover, including substitution of the desk-only qualification receipt.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellRollback$'' ./cmd/deskmigrate/... > "$o" && grep -F -- ''--- PASS: TestCellRollback '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Disposable old/new executor fixture tests crashes before/after provider submission, unknown effects and restore; fenced old incarnation cannot write and rollback never produces dual authority.
+  - id: "3"
+    class: ci
+    tags: [dereference, mutation, neighbour]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellRetirement$'' ./cmd/deskmigrate/... > "$o" && grep -F -- ''--- PASS: TestCellRetirement '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Last-consumer decision dereferences every inventory disposition and retained-history receipt. A planted second image pin/consumer and stale credential receipt hold; eligibility cannot execute deletion.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/07 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review.
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited.
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./internal/cellapi/integration/... -run ''^TestDeskInstanceCutover$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceCutover '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceCutover \('}
+    text: 'Named test executes (zero matching tests is not a pass); Paused/draining/unknown legacy instance or unsupported required consumer holds retirement; rollback preserves reservations and operator incarnation. Mutation: inventory only one member per role makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a paused, draining or unknown legacy instance, or an unsupported required consumer, holds retirement; rollback keeps reservations and the operator incarnation'
+      - 'Mutation, not run by this command: inventory only one member per role; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: inventory only one member per role makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 07 — Qualify handover rollback and last-consumer retirement
@@ -156,14 +213,6 @@ snapshot. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. R
 exact corroborated/disproved/unchecked counts; unchecked required consumers remain held
 and omitted consumers remain a review obligation. These are future delivery inputs.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +neighbour | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellHandover$' ./cmd/deskmigrate/... > "$o" && grep -F -- '--- PASS: TestCellHandover ' "$o")` | exit 0; named PASS. Real migration plan/receipt flow uses scoped old/new snapshots and owner receipts; an unlisted consumer, active claim or missing independent acceptance blocks retirement. Missing/stale/mismatched 05 image/profile/grants-bound service qualification blocks handover, including substitution of the desk-only qualification receipt. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellRollback$' ./cmd/deskmigrate/... > "$o" && grep -F -- '--- PASS: TestCellRollback ' "$o")` | exit 0; named PASS. Disposable old/new executor fixture tests crashes before/after provider submission, unknown effects and restore; fenced old incarnation cannot write and rollback never produces dual authority. |
-| 3 | check:ci +dereference +mutation +neighbour | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellRetirement$' ./cmd/deskmigrate/... > "$o" && grep -F -- '--- PASS: TestCellRetirement ' "$o")` | exit 0; named PASS. Last-consumer decision dereferences every inventory disposition and retained-history receipt. A planted second image pin/consumer and stale credential receipt hold; eligibility cannot execute deletion. |
-| 4 | check:ci +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/07 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review. |
-| 5 | check | `statusgen --root . --lint` | exit 0; no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited. |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./internal/cellapi/integration/... -run '^TestDeskInstanceCutover$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceCutover ' "$o")` | Named test executes (zero matching tests is not a pass); Paused/draining/unknown legacy instance or unsupported required consumer holds retirement; rollback preserves reservations and operator incarnation. Mutation: inventory only one member per role makes the test fail. |
 
 ## Threat model and detection
 

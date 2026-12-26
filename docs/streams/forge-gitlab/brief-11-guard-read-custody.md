@@ -68,6 +68,143 @@ consumers:
   - "GitLab hardening kinds (protected branches, protected tags, push rules, approvals) + per-forge checklist rows: follow-up forge-gitlab/12"
 version: 2
 id: 20cb61a4-6f57-4722-8d52-812b6dd8c989
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_github_golden_test.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forge_gitlab_test.go
+    - tools/desk/cmd/repohardenguard/check.go
+    - tools/desk/cmd/repohardenguard/checklist.go
+    - tools/desk/cmd/repohardenguard/main.go
+    - tools/desk/cmd/repohardenguard/repohardenguard_test.go
+    - tools/desk/cmd/repohardenguard/forge.go
+    - tools/desk/cmd/desktoken/desktoken.go
+    - tools/desk/cmd/desktoken/adopterdocs_test.go
+    - tools/desk/internal/forgeban/allowlist.go
+    - tools/desk/internal/deskkit/echocoverage_test.go
+    - docs/streams/forge-gitlab/inventory.md
+    - docs/adopting-assay.md
+    - docs/adopting-assay-gitlab.md
+    - tools/desk/cmd/deskroster/roster.go
+    - tools/desk/cmd/deskroster/forge.go
+holds:
+    - id: Q1
+      ask: The auditor's GitHub access is read-only on paper, but nobody has tried whether GitHub refuses a settings change with it. Do you accept that untried?
+      why: 'auditor GitHub grant = `Metadata: read`, `Contents: read`, `Administration: read`, no write @ docs/adopting-assay.md:358 — two derivations are missing. (a) That this set is SUFFICIENT for the six kinds plus ReadFile, with each endpoint''s permission requirement checked against GitHub''s own permission reference. (b) That no member of it grants a settings write, checked on a provisioned App (row 8''s 403).'
+      state: could-not-check
+      on-card: true
+    - id: Q2
+      ask: Nobody has tested that GitLab refuses writes with the auditor's read-only token, whatever the account's role. Do you accept that untested?
+      why: 'auditor GitLab grant = scope `read_api`, role `Reporter (20)` @ docs/adopting-assay-gitlab.md:142 — missing: a live check that a `read_api` PAT is refused on a write whatever the project role (it matters more now that the same row lists `Maintainer (40)`).'
+      state: could-not-check
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    tags: [neighbour]
+    run: test -d tools/desk && { grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e 'exec\.Command(Context)?\([^)]*"glab"' tools/desk --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — fg/08 row 3, verbatim, now closed. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGithubGolden|TestForgeGitlabCoverage|TestForgeNoPassthrough|TestNoForgeCLIShellout)$' ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestNoForgeCLIShellout ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeNoPassthrough ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabCoverage ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_actions_fork_pr_approval ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_actions_private_fork_pr ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_actions_workflow_permissions ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_repo ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_rulesets ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_unknown_kind ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_vulnerability_reporting ('}
+    text: exit 0; output contains `PASS` — the ratchet reconciles at the lowered ceiling, op 40 passes the name and no-endpoint-argument checks, the inventory reflects 40 methods, every kind has a golden
+  - id: "4"
+    class: host
+    run: 'f=tools/desk/internal/forgeban/allowlist.go; test -f $f && ! grep -E -e ''Key: +"cmd/repohardenguard/'' -e ''Key: +"cmd/deskroster/'' $f && test "$(grep -oE ''allowedInvocationCeiling = [0-9]+'' $f | grep -oE ''[0-9]+$'')" -le 6'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: first line `0`; — no permit row for either tool, ceiling at or below 6
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGithubGolden)$' ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/hardening_read_unknown_kind ('}
+    text: exit 0; output contains `PASS` (`hardening_read_unknown_kind` (planned)) and the golden records ZERO requests — the kind validator refuses before a request exists
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/repohardenguard/ -run TestChecklistRefusesGhApiCell -v && go test ./cmd/repohardenguard/ -run TestAdminNullIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestForbiddenIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestPublicNotFoundIsAbsent -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — the old Read grammar is refused by name; the three-state verdicts survive the seam (`TestChecklistRefusesGhApiCell` (planned), `TestAdminNullIsCouldNotCheck` (planned), `TestForbiddenIsCouldNotCheck` (planned), `TestPublicNotFoundIsAbsent` (planned) — names the re-plumbed suite creates; the four verdict classes are the contract)
+  - id: "7"
+    class: human
+    tags: [dereference]
+    run: repohardenguard --repo "$(git config --get remote.origin.url | sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" --json | jq -e '(.identity | test("\\[bot\\]$")) and ([.rows[] | select(.state=="could-not-check" and .gated!="admin")] | length == 0)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the run names the auditor App as its identity (never a human login), and every could-not-check row is an admin-gated one (a public row never goes could-not-check under the auditor)
+  - id: "8"
+    class: human
+    tags: [mutation]
+    run: 'curl -sS -o /dev/null -w ''%{http_code}'' -X PATCH -H "Authorization: Bearer $(cat "$(desktoken auditor --repo "$(git config --get remote.origin.url | sed -E ''s#.*[:/]([^/]+)/[^/]+?(\.git)?$#\1#'')")")" -H ''Accept: application/vnd.github+json'' "https://api.github.com/repos/$(git config --get remote.origin.url | sed -E ''s#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#'')" -d ''{}'''
+    expect:
+      - {kind: stdout, op: ==, value: "403"}
+    text: a settings WRITE attempted with the guard's token, bypassing the guard entirely, is refused by the FORGE (an empty PATCH changes nothing even where it would succeed, so the probe is side-effect-free)
+  - id: "9"
+    class: host
+    run: desktoken --version | grep -c 'auditor=auditor-app'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the role resolves through the existing binding echo
+  - id: "10"
+    class: host
+    run: git merge-base --is-ancestor 7288a6d198329ae6ab2d57f2bbb3588a42631a99 HEAD && statusgen --root . --consumers --brief forge-gitlab/11 --delivery 7288a6d198329ae6ab2d57f2bbb3588a42631a99 --base 174fb7cd3ca5e3b1a043c8f457890fefa38c9e40
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: every `follow-up forge-gitlab/11` routing has flipped to `fixed-here` and the diff corroborates it
+  - id: "11"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/desktoken/ -run TestAdopterDocsEnumerateEveryRole -v -timeout 60s -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAdopterDocsEnumerateEveryRole[A-Za-z0-9_]* '}
+    text: 'exit 0; output contains `PASS` — every `validRoles` entry, `auditor` included, is enumerated by BOTH adopter pages, and the auditor''s documented GitHub grant carries no `: write` (`TestAdopterDocsEnumerateEveryRole` (planned)). This is the anti-drift guard the #857 ruling''s docs half needs: deleting the auditor from either page reddens it'
+  - id: "12"
+    class: host
+    run: 'test "$(grep -c ''Administration: read'' docs/adopting-assay.md)" -ge 1 && grep -qE ''^[|] *auditor *[|].*read_api'' docs/adopting-assay-gitlab.md && sed -n ''s/.*for r in \(.*\); do.*/\1/p'' docs/adopting-assay-gitlab.md | grep -qw auditor'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the GitHub page names the auditor App's read-only grant, the GitLab role table carries the `auditor` / Reporter (20) / `read_api` row, and the per-role `gitlab-<role>.token` list includes `auditor`. An adopter who reads only the pages can provision the identity
+  - id: "13"
+    class: host
+    tags: [mutation]
+    run: 'A=docs/adopting-assay.md; B=docs/adopting-assay-gitlab.md; W=$(mktemp -d) && trap ''rm -rf "$W"'' 0; test -s "$A" && test -s "$B" && sed ''/^| \*\*cell-issues GitHub App\*\* |/s/the model the auditor role above follows//'' "$A" "$B" > "$W/docs" && echo "auditor lines: $(grep -ciE auditor "$W/docs")" && { grep -niE auditor "$W/docs" | grep -viE -e ''no write'' -e read-only -e ''never writes'' -e could-not-check | grep -E -e '': write'' -e write_repository -e ''`api`'' -e ''Developer \(30\)'' -e Maintainer; [ "${PIPESTATUS[2]}" -eq 1 ]; } && echo ''no write grant documented'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^auditor lines: [1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: no write grant documented}
+    text: |-
+      `grep -hniE auditor docs/adopting-assay.md docs/adopting-assay-gitlab.md | grep -viE -e 'no write' -e read-only -e 'never writes' -e could-not-check | grep -E -e ': write' -e write_repository -e '`api`' -e 'Developer \(30\)' -e Maintainer; test $? -eq 1`
+      NEGATIVE control on the docs half: NO line that names the auditor also documents a write permission or a write-capable scope for it (`grep` exits 1 on no match, which is the pass). A documented grant an adopter copies is the grant the forge ends up enforcing, so row 8's runtime `403` is only as good as this row
+  - id: F2
+    class: model
+    target: 'Does check 11 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 11: This is the anti-drift guard the #857 ruling''s docs half needs: deleting the auditor from either page reddens it. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 11 — Guard-read custody: the last `gh` shell-outs onto the Forge seam
@@ -314,21 +451,6 @@ recorded ruling).
    here); run `statusgen --root . --consumers` before pushing.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 | check:ci |
-| 2 | `test -d tools/desk && { grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e 'exec\.Command(Context)?\([^)]*"glab"' tools/desk --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — fg/08 row 3, verbatim, now closed. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. | check +neighbour |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | exit 0; output contains `PASS` — the ratchet reconciles at the lowered ceiling, op 40 passes the name and no-endpoint-argument checks, the inventory reflects 40 methods, every kind has a golden | check:ci |
-| 4 | `grep -cE -e 'Key: +"cmd/repohardenguard/' -e 'Key: +"cmd/deskroster/' tools/desk/internal/forgeban/allowlist.go; test "$(grep -oE 'allowedInvocationCeiling = [0-9]+' tools/desk/internal/forgeban/allowlist.go \| grep -oE '[0-9]+$')" -le 6` | first line `0`; exit 0 — no permit row for either tool, ceiling at or below 6 | check |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden/hardening_read_unknown_kind -v` | exit 0; output contains `PASS` (`hardening_read_unknown_kind` (planned)) and the golden records ZERO requests — the kind validator refuses before a request exists | check +mutation |
-| 6 | `cd tools/desk && go test ./cmd/repohardenguard/ -run TestChecklistRefusesGhApiCell -v && go test ./cmd/repohardenguard/ -run TestAdminNullIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestForbiddenIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestPublicNotFoundIsAbsent -v` | exit 0; output contains `PASS` — the old Read grammar is refused by name; the three-state verdicts survive the seam (`TestChecklistRefusesGhApiCell` (planned), `TestAdminNullIsCouldNotCheck` (planned), `TestForbiddenIsCouldNotCheck` (planned), `TestPublicNotFoundIsAbsent` (planned) — names the re-plumbed suite creates; the four verdict classes are the contract) | check +flow |
-| 7 | `repohardenguard --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" --json \| jq -e '(.identity \| test("\\[bot\\]$")) and ([.rows[] \| select(.state=="could-not-check" and .gated!="admin")] \| length == 0)'` | exit 0 — the run names the auditor App as its identity (never a human login), and every could-not-check row is an admin-gated one (a public row never goes could-not-check under the auditor) | gate:human +dereference |
-| 8 | `curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $(cat "$(desktoken auditor --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+)/[^/]+?(\.git)?$#\1#')")")" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" -d '{}'` | `403` — a settings WRITE attempted with the guard's token, bypassing the guard entirely, is refused by the FORGE (an empty PATCH changes nothing even where it would succeed, so the probe is side-effect-free) | gate:human +mutation |
-| 9 | `desktoken --version \| grep -c 'auditor=auditor-app'` | `1` — the role resolves through the existing binding echo | check |
-| 10 | `statusgen --root . --consumers` | exit 0 — every `follow-up forge-gitlab/11` routing has flipped to `fixed-here` and the diff corroborates it | check |
-| 11 | `cd tools/desk && go test ./cmd/desktoken/ -run TestAdopterDocsEnumerateEveryRole -v -timeout 60s` | exit 0; output contains `PASS` — every `validRoles` entry, `auditor` included, is enumerated by BOTH adopter pages, and the auditor's documented GitHub grant carries no `: write` (`TestAdopterDocsEnumerateEveryRole` (planned)). This is the anti-drift guard the #857 ruling's docs half needs: deleting the auditor from either page reddens it | check +mutation |
-| 12 | `test "$(grep -c 'Administration: read' docs/adopting-assay.md)" -ge 1 && grep -qE '^[\|] *auditor *[\|].*read_api' docs/adopting-assay-gitlab.md && sed -n 's/.*for r in \(.*\); do.*/\1/p' docs/adopting-assay-gitlab.md \| grep -qw auditor` | exit 0 — the GitHub page names the auditor App's read-only grant, the GitLab role table carries the `auditor` / Reporter (20) / `read_api` row, and the per-role `gitlab-<role>.token` list includes `auditor`. An adopter who reads only the pages can provision the identity | check |
-| 13 | `grep -hniE auditor docs/adopting-assay.md docs/adopting-assay-gitlab.md \| grep -viE -e 'no write' -e read-only -e 'never writes' -e could-not-check \| grep -E -e ': write' -e write_repository -e '`api`' -e 'Developer \(30\)' -e Maintainer; test $? -eq 1` | exit 0 — NEGATIVE control on the docs half: NO line that names the auditor also documents a write permission or a write-capable scope for it (`grep` exits 1 on no match, which is the pass). A documented grant an adopter copies is the grant the forge ends up enforcing, so row 8's runtime `403` is only as good as this row | check +mutation |
 
 ### Pre-mortem → detection map
 | Failure mode of the work | Caught by |
@@ -368,21 +490,6 @@ recorded ruling).
 
 Runner ≠ implementer. Own detached temp worktree off `medici-finance/assay` origin/main at `57509073b9b7c989b850c7e5d251f7443ef3794c`.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `go build ./... && go test ./...` | exit 0 | exit 0, all ~55 packages ok | 2026-09-17 | sonnet-5-verifier |
-| 2 | grep for gh/glab exec.Command shell-outs | `0` | `0` | 2026-09-17 | sonnet-5-verifier |
-| 3 | `TestNoForgeCLIShellout`, `TestForgeNoPassthrough`, `TestForgeGitlabCoverage`, `TestForgeGithubGolden` | exit 0 | exit 0 all — ratchet ceiling 5, frozen surface 46 ops, coverage reconciles | 2026-09-17 | sonnet-5-verifier |
-| 4 | permit-row grep + ceiling check | first line `0`, ceiling ≤6 | `0`; `allowedInvocationCeiling = 5` | 2026-09-17 | sonnet-5-verifier |
-| 5 | `TestForgeGithubGolden/hardening_read_unknown_kind` | exit 0, zero requests | exit 0 PASS; golden fixture directly confirms `"requests": []` | 2026-09-17 | sonnet-5-verifier |
-| 6 | 4 named repohardenguard tests | exit 0 | exit 0, all 4 PASS | 2026-09-17 | sonnet-5-verifier |
-| 7 | live `repohardenguard --json` run (needs auditor token) | exit 0 | **could-not-check: `auditor` App not provisioned in this environment** (see finding below) | 2026-09-17 | sonnet-5-verifier |
-| 8 | live PATCH probe with auditor token | `403` | **could-not-check: same reason as row 7** — `desktoken auditor` fails to mint (no `AUDITOR_APP_ID`, no `auditor-app.pem`) | 2026-09-17 | sonnet-5-verifier |
-| 9 | `desktoken --version \| grep -c 'auditor=auditor-app'` | `1` | `1` — binding exists even though the App itself isn't provisioned | 2026-09-17 | sonnet-5-verifier |
-| 10 | `statusgen --root . --consumers` | exit 0 | exit 0 — no pending diff (post-merge); frontmatter itself already shows every consumer `fixed-here` | 2026-09-17 | sonnet-5-verifier |
-| 11 | `TestAdopterDocsEnumerateEveryRole` | exit 0 | exit 0 PASS | 2026-09-17 | sonnet-5-verifier |
-| 12 | 3-part adopter-docs grep | exit 0 | exit 0 — GitHub page names the read-only grant; GitLab role table has the auditor/Reporter(20)/read_api row; per-role token list includes auditor | 2026-09-17 | sonnet-5-verifier |
-| 13 | negative control — no auditor+write line | exit 1 (no match) | **exit 1 expected, got a match (exit 0)** — `docs/adopting-assay.md:329` names `auditor` on the same line as a `: write` reference, but on inspection the write belongs to the UNRELATED `cell-issues` App ("a narrower... `write-issues` identity... the model **the auditor role above** follows") — a control-precision false-positive, not an actual write grant to auditor. Flagged for human judgment, not resolved by this verifier | 2026-09-17 | sonnet-5-verifier |
 
 **Finding, filed separately (tracked internally — not resolvable from this repo):** the `auditor` App is not provisioned in this house environment. This means rows 7/8 — the actual runtime proof of the security boundary this brief exists to establish — cannot be independently verified by ANY verify-desk session until the App is provisioned, not just this one.
 
@@ -395,21 +502,6 @@ Runner ≠ implementer. Own detached temp worktree off `medici-finance/assay` or
 
 **Gate statement:** `gate: human` + `sensitive-data: yes` — Evidence only, no verdict/flip made or attempted.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e 'exec\.Command(Context)?\([^)]*"glab"' tools/desk --include='*.go' \| grep -v _test.go \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE -e 'Key: +"cmd/repohardenguard/' -e 'Key: +"cmd/deskroster/' tools/desk/internal/forgeban/allowlist.go; test "$(grep -oE 'allowedInvocationCeiling = [0-9]+' tools/desk/internal/forgeban/allowlist.go \| grep -oE '[0-9]+$')" -le 6` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden/hardening_read_unknown_kind -v` | pass exit=0 | sha256:693497cf08a1 | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./cmd/repohardenguard/ -run TestChecklistRefusesGhApiCell -v && go test ./cmd/repohardenguard/ -run TestAdminNullIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestForbiddenIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestPublicNotFoundIsAbsent -v` | pass exit=0 | sha256:186f7c45d8c3 | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `repohardenguard --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" --json \| jq -e '(.identity \| test("\\[bot\\]$")) and ([.rows[] \| select(.state=="could-not-check" and .gated!="admin")] \| length == 0)'` | fail exit=4 | sha256:0087b96b601c | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $(cat "$(desktoken auditor --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+)/[^/]+?(\.git)?$#\1#')")")" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" -d '{}'` | fail exit=6 | sha256:9a07e914d95b | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `desktoken --version \| grep -c 'auditor=auditor-app'` | fail exit=1 | sha256:6acc4612d178 | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --root . --consumers` | pass exit=0 | sha256:1156598a8008 | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && go test ./cmd/desktoken/ -run TestAdopterDocsEnumerateEveryRole -v -timeout 60s` | pass exit=0 | sha256:3d2ce09219a2 | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `test "$(grep -c 'Administration: read' docs/adopting-assay.md)" -ge 1 && grep -qE '^[\|] *auditor *[\|].*read_api' docs/adopting-assay-gitlab.md && sed -n 's/.*for r in \(.*\); do.*/\1/p' docs/adopting-assay-gitlab.md \| grep -qw auditor` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `grep -hniE auditor docs/adopting-assay.md docs/adopting-assay-gitlab.md \| grep -viE -e 'no write' -e read-only -e 'never writes' -e could-not-check \| grep -E -e ': write' -e write_repository -e '` | fail exit=2 | sha256:3b4acfef4ecb | 2026-09-27 | assay-verifier-app[bot] @ e70bc86474f9 (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier re-run — 2026-09-27 claude-opus-5-5-verifier (verify-desk dispatch) — gate: human, risk.sensitive-data: yes — Evidence only, HELD at `implemented`
 
@@ -520,21 +612,6 @@ real write grant). Rows 7 and 8, the forge-side proof this gate exists for, are 
 provisioned auditor App and a human-run probe with an explicit repo slug. Rows 1 and 3 are check:ci
 could-not-run on darwin (#1800). Evidence only; status stays `implemented`; no flip made or attempted.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e 'exec\.Command(Context)?\([^)]*"glab"' tools/desk --include='*.go' \| grep -v _test.go \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE -e 'Key: +"cmd/repohardenguard/' -e 'Key: +"cmd/deskroster/' tools/desk/internal/forgeban/allowlist.go; test "$(grep -oE 'allowedInvocationCeiling = [0-9]+' tools/desk/internal/forgeban/allowlist.go \| grep -oE '[0-9]+$')" -le 6` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden/hardening_read_unknown_kind -v` | fail exit=1 | sha256:b356dfa9eded | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./cmd/repohardenguard/ -run TestChecklistRefusesGhApiCell -v && go test ./cmd/repohardenguard/ -run TestAdminNullIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestForbiddenIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestPublicNotFoundIsAbsent -v` | pass exit=0 | sha256:186f7c45d8c3 | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `repohardenguard --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" --json \| jq -e '(.identity \| test("\\[bot\\]$")) and ([.rows[] \| select(.state=="could-not-check" and .gated!="admin")] \| length == 0)'` | fail exit=4 | sha256:0087b96b601c | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $(cat "$(desktoken auditor --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+)/[^/]+?(\.git)?$#\1#')")")" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" -d '{}'` | fail exit=6 | sha256:9a07e914d95b | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `desktoken --version \| grep -c 'auditor=auditor-app'` | fail exit=1 | sha256:6acc4612d178 | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --root . --consumers` | pass exit=0 | sha256:3b363364f3f0 | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && go test ./cmd/desktoken/ -run TestAdopterDocsEnumerateEveryRole -v -timeout 60s` | pass exit=0 | sha256:3d2ce09219a2 | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `test "$(grep -c 'Administration: read' docs/adopting-assay.md)" -ge 1 && grep -qE '^[\|] *auditor *[\|].*read_api' docs/adopting-assay-gitlab.md && sed -n 's/.*for r in \(.*\); do.*/\1/p' docs/adopting-assay-gitlab.md \| grep -qw auditor` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `grep -hniE auditor docs/adopting-assay.md docs/adopting-assay-gitlab.md \| grep -viE -e 'no write' -e read-only -e 'never writes' -e could-not-check \| grep -E -e ': write' -e write_repository -e '` | fail exit=2 | sha256:3b4acfef4ecb | 2026-09-27 | assay-verifier-app[bot] @ b857f792d2d3 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-run 2026-09-27 at the #1801 merge tree b857f792, after #1684 changed forgeban/allowlist.go**
 (claude-opus-5-5-verifier, verify-desk dispatch; runner is not the implementer). The witness table
@@ -600,21 +677,6 @@ witness pass to the loopback deny and still passes out of witness. Rows 7 and 8 
 provisioned auditor App and a human-run probe, and row 13 still needs a row fix or a human ruling.
 Evidence only; status stays `implemented`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e 'exec\.Command(Context)?\([^)]*"glab"' tools/desk --include='*.go' \| grep -v _test.go \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE -e 'Key: +"cmd/repohardenguard/' -e 'Key: +"cmd/deskroster/' tools/desk/internal/forgeban/allowlist.go; test "$(grep -oE 'allowedInvocationCeiling = [0-9]+' tools/desk/internal/forgeban/allowlist.go \| grep -oE '[0-9]+$')" -le 6` | pass exit=0 | sha256:9a271f2a916b | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden/hardening_read_unknown_kind -v` | fail exit=1 | sha256:ce391305ecdf | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./cmd/repohardenguard/ -run TestChecklistRefusesGhApiCell -v && go test ./cmd/repohardenguard/ -run TestAdminNullIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestForbiddenIsCouldNotCheck -v && go test ./cmd/repohardenguard/ -run TestPublicNotFoundIsAbsent -v` | pass exit=0 | sha256:e9581cfbef81 | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `repohardenguard --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" --json \| jq -e '(.identity \| test("\\[bot\\]$")) and ([.rows[] \| select(.state=="could-not-check" and .gated!="admin")] \| length == 0)'` | fail exit=4 | sha256:0087b96b601c | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $(cat "$(desktoken auditor --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+)/[^/]+?(\.git)?$#\1#')")")" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')" -d '{}'` | fail exit=6 | sha256:9a07e914d95b | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `desktoken --version \| grep -c 'auditor=auditor-app'` | fail exit=1 | sha256:6acc4612d178 | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --root . --consumers` | pass exit=0 | sha256:c53bb5f05568 | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && go test ./cmd/desktoken/ -run TestAdopterDocsEnumerateEveryRole -v -timeout 60s` | pass exit=0 | sha256:286a22766366 | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `test "$(grep -c 'Administration: read' docs/adopting-assay.md)" -ge 1 && grep -qE '^[\|] *auditor *[\|].*read_api' docs/adopting-assay-gitlab.md && sed -n 's/.*for r in \(.*\); do.*/\1/p' docs/adopting-assay-gitlab.md \| grep -qw auditor` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `grep -hniE auditor docs/adopting-assay.md docs/adopting-assay-gitlab.md \| grep -viE -e 'no write' -e read-only -e 'never writes' -e could-not-check \| grep -E -e ': write' -e write_repository -e '` | fail exit=2 | sha256:3b4acfef4ecb | 2026-09-28 | assay-verifier-app[bot] @ 25fb2a4b3ea3 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-run (round 2) 2026-09-27 at the #1801 merge tree 25fb2a4b, after #1685 added the ExpectedSHA conditional-write precondition to forge.go / forge_github.go / forge_gitlab.go**
 (claude-opus-5-5-verifier, verify-desk dispatch; runner is not the implementer). The witness table

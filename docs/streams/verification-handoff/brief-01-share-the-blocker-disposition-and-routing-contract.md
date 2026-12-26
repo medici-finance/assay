@@ -37,6 +37,36 @@ consumers:
   - "docs/contracts.md: follow-up verification-handoff/01 (this delivery; existing owner or planned extension)"
   - "statusgen/testdata/verification-handoff/01-mutations.json: follow-up verification-handoff/01 (this delivery; existing owner or planned extension)"
   - "changelog/verification-handoff-01.md: follow-up verification-handoff/01 (this delivery; existing owner or planned extension)"
+files:
+    - deskcore/issueflow/
+    - tools/desk/internal/issueflow/
+    - statusgen/go.mod
+    - statusgen/go.sum
+    - statusgen/scanissues.go
+    - tools/desk/go.mod
+    - spec/intake-exit-v1.md
+    - spec/verification-handoff-v1.md
+    - docs/contracts.md
+    - statusgen/testdata/verification-handoff/01-mutations.json
+    - changelog/verification-handoff-01.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestHandoffPolicyParity$'' ./issueflow/... > "$handoff_out" && grep -q -- ''--- PASS: TestHandoffPolicyParity '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; scanner/reader consumer fixtures agree on ordinary trusted repair, addressed role, absent disposition, human hold and unreadable facts; bypassing the shared addressed predicate fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestHandoffModuleImports$'' ./issueflow/... > "$handoff_out" && grep -q -- ''--- PASS: TestHandoffModuleImports '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual statusgen and desk-tools module consumer builds with GOWORK=off call the same public library; an internal import, duplicated predicate or hidden process/env dependency fails.
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: bypassing the shared addressed predicate fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 01 — Share the blocker disposition and routing contract
@@ -150,20 +180,12 @@ DoD: deliver the production behavior, regression and fault-injection coverage na
 
 These named tests and mutation manifests are FUTURE DELIVERABLES, not authoring-time evidence. Each exercises the actual entrypoint/adapter, with the wrong-but-plausible mutation named in Expect. Implement executable mutation commands in the declared manifest and record fail-first/red/green observations. The named PASS assertion prevents an absent test selector from passing.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffPolicyParity$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffPolicyParity ' "$handoff_out")` | exit 0 and named PASS; scanner/reader consumer fixtures agree on ordinary trusted repair, addressed role, absent disposition, human hold and unreadable facts; bypassing the shared addressed predicate fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffModuleImports$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffModuleImports ' "$handoff_out")` | exit 0 and named PASS; actual statusgen and desk-tools module consumer builds with GOWORK=off call the same public library; an internal import, duplicated predicate or hidden process/env dependency fails. |
 
 ## Evidence
 
 <!-- Empty by design. A non-implementer records actual command/exit/output, Date and Runner, admitted source, evidence links and remaining coverage. No current test or acceptance result is claimed. -->
 **VERIFY: BLOCKED** — both required rows could-not-run; base proof unproven.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffPolicyParity$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffPolicyParity ' "$handoff_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4a4b8e4f3248 (on-behalf-of human:ian) (forge-identity) | base=254a8fb3d5b1 unproven · head=4a4b8e4f3248 |
-| 2 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffModuleImports$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffModuleImports ' "$handoff_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4a4b8e4f3248 (on-behalf-of human:ian) (forge-identity) | base=254a8fb3d5b1 unproven · head=4a4b8e4f3248 |
 Verification-Attestation: medici-finance/assay#4231 run=ca6c0ea6b39dff629c3ce40ed424debeeaa6824ebfdc8d3136b3a8e373713acf source=4a4b8e4f324834ba75aa2f211c14655dda4d4bfd brief=docs/streams/verification-handoff/brief-01-share-the-blocker-disposition-and-routing-contract.md model=gpt-6-astra tier=strong
 
 
@@ -183,10 +205,6 @@ The run above closed at VERIFY: BLOCKED; this block is a separate run under a fr
 
 Admission: medici-finance/assay#4254 (run 1e7f8131), source cb17e8f99a550ce4b08a6d61030c3f9d0d1f310a, checked with deskdispatch --check-verifier before any row (exit 0) and re-checked by the close step. Installed host tools: statusgen v1.0.58; deskdispatch releaseTag=v1.0.58 sourceSHA=832f9c8f; git 2.56.0. Runner image ghcr.io/medici-finance/verify-runner:v1.0.58 pinned by digest sha256:be2d252957e0a5f152b42cd21860c13ed02c63d4bb98ad4234ca3e1d5e800204, image Id sha256:767f6a3545748b57a85f85dc80216e97203a39aa07e2ef137483d197dd60b175, linux/amd64 (run with --platform linux/amd64 and --network none; the home was mounted read-only; no gitdir mount, no identity injection, released in-image statusgen v1.0.58 only). Both rows are check:ci and ran in this one bracketed table.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffPolicyParity$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffPolicyParity ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-24 | assay-verifier-app[bot] @ cb17e8f99a55 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffModuleImports$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffModuleImports ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-24 | assay-verifier-app[bot] @ cb17e8f99a55 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:02c3cffe5a0ce6e37a9c7ddda5941024f04ab4eba05b05c2549c10a2d595f40c
 Container-Image: sha256:be2d252957e0a5f152b42cd21860c13ed02c63d4bb98ad4234ca3e1d5e800204
 Verification-Attestation: medici-finance/assay#4254 run=1e7f81311c7da592756c115e4415eb61538c53636d6df319906e1e8bcbea0d83 source=cb17e8f99a550ce4b08a6d61030c3f9d0d1f310a brief=docs/streams/verification-handoff/brief-01-share-the-blocker-disposition-and-routing-contract.md model=claude-opus-5-5 tier=strong
@@ -221,10 +239,6 @@ Admission: medici-finance/assay#6081 (run 2365f771), source fcc9289faeb96dcca9d6
 
 Fail-first base: 254a8fb3d5b13187f1fa35bfb3ed158c16fcd899. Derivation: on the first-parent chain of the verified source fcc9289faeb96dcca9d664b92b0283ea317e3659, the merge that introduced deskcore/issueflow and both named tests is 9d9f603ef2d23e0eec09c9800a8603f46579b7a9 ("Merge pull request #4225"). Its first parent is 254a8fb3d5b13187f1fa35bfb3ed158c16fcd899, which matches the base named in the 2026-10-23 run above. git ls-tree finds no deskcore/issueflow at that base. That base holds this brief, and its two Verify rows are byte-identical to the rows at the source. The later merges that touched deskcore/issueflow (#4237, #4413) are after the delivery and leave the delivering merge unchanged. The base rows ran from the history pack exported at the open step (--history-out / --history-pack) in private scratch inside the container. The head rows ran on the admitted home mount.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffPolicyParity$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffPolicyParity ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ fcc9289faeb9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=254a8fb3d5b1 red rc=1 · head=fcc9289faeb9 |
-| 2 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffModuleImports$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffModuleImports ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ fcc9289faeb9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=254a8fb3d5b1 red rc=1 · head=fcc9289faeb9 |
 Tree-Digest: sha256:0c52b03fa4ed04fe0003dd3fbd67ee268ac4c40816a437ca33f1c8139936d03b
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -257,10 +271,6 @@ Admission: medici-finance/assay#8276 (run aa1346f0), source e1f766e3573c235264b2
 
 Fail-first base: 254a8fb3d5b13187f1fa35bfb3ed158c16fcd899. Delivering commit: 9d9f603ef2d23e0eec09c9800a8603f46579b7a9 ("Merge pull request #4225"), the merge of PR 4225 on 2026-10-23T19:17:29Z, read from the forge. Derivation: statusgen --consumers --brief verification-handoff/01 could not derive the delivery on its own (no first-parent commit names the brief), so the delivery came from the brief's prior outcome records and the forge, and was then confirmed with statusgen --consumers --delivery 9d9f603ef2d2 --base 254a8fb3d5b1, which corroborates the deskcore/issueflow/, tools/desk/internal/issueflow/, statusgen and spec sites from that diff. The delivering commit is on the first-parent chain of the source e1f766e3573c, and its first parent is 254a8fb3d5b1. The brief exists at that base with a byte-identical Verify section, and deskcore/issueflow does not exist there, so both rows are expected to go red at the base. Later commits that touch deskcore/issueflow are after the delivery.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffPolicyParity$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffPolicyParity ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=254a8fb3d5b1 red rc=1 · head=e1f766e3573c · delivering=9d9f603ef2d2 |
-| 2 | `(cd deskcore && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffModuleImports$' ./issueflow/... > "$handoff_out" && grep -q -- '--- PASS: TestHandoffModuleImports ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ e1f766e3573c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=254a8fb3d5b1 red rc=1 · head=e1f766e3573c · delivering=9d9f603ef2d2 |
 Tree-Digest: sha256:0b99c8363398fe575194fd50c673516b074c0524567831658d4559144ea8fe0e
 Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

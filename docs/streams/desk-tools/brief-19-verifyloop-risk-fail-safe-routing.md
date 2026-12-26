@@ -33,6 +33,72 @@ consumers:
   - "tools/desk/cmd/verifyloop/land.go: out-of-scope (the irreversible Evidence-without-flip path is deliberately kept as the Evidence-only lane and is not modified)."
 version: 1
 id: 30e33995-765b-4d05-a3bf-200656eb4fc3
+files:
+    - tools/desk/cmd/verifyloop/tier.go
+    - tools/desk/cmd/verifyloop/queueclass.go
+    - tools/desk/cmd/verifyloop/main.go
+    - tools/desk/internal/loopengine/engine.go
+    - tools/desk/cmd/verifyloop/queueclass_test.go
+    - tools/desk/internal/loopengine/engine_test.go
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && go test ./cmd/verifyloop/ -run ''^TestClassifyItemRiskGateTable$'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e ''^--- PASS: TestClassifyItemRiskGateTable '' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the table over risk-key × gate-form; every risk-yes row is awaiting-human, and the tier computed for the same row agrees
+  - id: "3"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && go test ./cmd/verifyloop/ -run ''^TestIrreversibleBriefIsRouteHumanNotDispatch$'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e ''^--- PASS: TestIrreversibleBriefIsRouteHumanNotDispatch '' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'an irreversible `gate: model` brief prints under the ROUTE-HUMAN heading and its ID never appears after `=== DISPATCH`'
+  - id: "4"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && go test ./cmd/verifyloop/ -run ''^TestRouteHumanLineCarriesEvidenceOnlyMarker$'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e ''^--- PASS: TestRouteHumanLineCarriesEvidenceOnlyMarker '' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the member line carries the risk reason and the literal `Evidence-only (never flip-eligible)`
+  - id: "5"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && go test ./cmd/verifyloop/ -run ''^TestRiskClearBriefStillDispatches$'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e ''^--- PASS: TestRiskClearBriefStillDispatches '' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: an all-`no`, `gate: model` brief is still a DISPATCH candidate at tier local, and no previously-dispatchable shape was swept into the bucket'
+  - id: "6"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && go test ./cmd/verifyloop/ -run ''^TestDormantReversibleFlagNeverDivertsIrreversible$'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e ''^--- PASS: TestDormantReversibleFlagNeverDivertsIrreversible '' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the test of that name passes: a dormant flag for reversible work never moves an irreversible brief'
+  - id: "7"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && go test ./internal/loopengine/ -count=1 -v > "$o" 2>&1; s=$?; tail -n 40 "$o"; test $s -eq 0 && grep -q -E -e ''^--- PASS: TestRiskFlags_Flagged_GateVariants '' "$o" && grep -q -E -e ''^--- PASS: TestRiskFlags_Any_AllSixteen '' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`Flagged` gate-value variants and `Any()` over all sixteen combinations'
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole suite, including the untouched landing tests
+  - id: "9"
+    class: ci
+    run: gofmt -l tools/desk/cmd/verifyloop tools/desk/internal/loopengine > /tmp/b19-fmt.out; test ! -s /tmp/b19-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "10"
+    class: ci
+    run: h=$(mktemp -d) && mkdir -p -m 700 "$h/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$h/.config/assay/roster.env" && chmod 600 "$h/.config/assay/roster.env" && (cd statusgen && GOWORK=off go build -o "$h/statusgen" .) && HOME="$h" "$h/statusgen" --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the scan of the whole board, by the statusgen of this tree, finds no problem
 ---
 
 # Brief 19 — `verifyloop plan`: fail safe on risk
@@ -143,18 +209,6 @@ decision respectively.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestClassifyItemRiskGateTable$' -count=1` | exit 0 — the table over risk-key × gate-form; every risk-yes row is awaiting-human, and the tier computed for the same row agrees |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestIrreversibleBriefIsRouteHumanNotDispatch$' -count=1` | exit 0 — an irreversible `gate: model` brief prints under the ROUTE-HUMAN heading and its ID never appears after `=== DISPATCH` |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestRouteHumanLineCarriesEvidenceOnlyMarker$' -count=1` | exit 0 — the member line carries the risk reason and the literal `Evidence-only (never flip-eligible)` |
-| 5 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestRiskClearBriefStillDispatches$' -count=1` | exit 0 — the NEGATIVE control: an all-`no`, `gate: model` brief is still a DISPATCH candidate at tier local, and no previously-dispatchable shape was swept into the bucket |
-| 6 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestDormantReversibleFlagNeverDivertsIrreversible$' -count=1` | exit 0 |
-| 7 | check:ci | `cd tools/desk && go test ./internal/loopengine/ -count=1` | exit 0 — `Flagged` gate-value variants and `Any()` over all sixteen combinations |
-| 8 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 — the whole suite, including the untouched landing tests |
-| 9 | check:ci | `gofmt -l tools/desk/cmd/verifyloop tools/desk/internal/loopengine > /tmp/b19-fmt.out; test ! -s /tmp/b19-fmt.out` | exit 0 |
-| 10 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -189,33 +243,9 @@ routing note after the tables.
 
 Execution witness (tool-generated, verbatim):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestClassifyItemRiskGateTable$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestIrreversibleBriefIsRouteHumanNotDispatch$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestRouteHumanLineCarriesEvidenceOnlyMarker$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestRiskClearBriefStillDispatches$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestDormantReversibleFlagNeverDivertsIrreversible$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/loopengine/ -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 9 | `gofmt -l tools/desk/cmd/verifyloop tools/desk/internal/loopengine > /tmp/b19-fmt.out; test ! -s /tmp/b19-fmt.out` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd statusgen && go run . --root .. --lint; echo $?` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03+dirty (on-behalf-of human:ian) (forge-identity) |
 
 Direct non-hermetic run (hand-written; separate from the witness above):
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0 (build and vet both silent across the module) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestClassifyItemRiskGateTable$' -count=1` | exit 0 — risk-key × gate-form table, disposition and tier agree | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0 (25 of 25 subtests PASS = 5 risk rows × 5 gate forms; the table asserts the TierPolicy tier and the classifyItem disposition for the same input) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestIrreversibleBriefIsRouteHumanNotDispatch$' -count=1` | exit 0 | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0 (--- PASS: TestIrreversibleBriefIsRouteHumanNotDispatch) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestRouteHumanLineCarriesEvidenceOnlyMarker$' -count=1` | exit 0 | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0 (--- PASS: TestRouteHumanLineCarriesEvidenceOnlyMarker) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestRiskClearBriefStillDispatches$' -count=1` | exit 0 — negative control | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0 (--- PASS: TestRiskClearBriefStillDispatches) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestDormantReversibleFlagNeverDivertsIrreversible$' -count=1` | exit 0 | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0 (--- PASS: TestDormantReversibleFlagNeverDivertsIrreversible) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `cd tools/desk && go test ./internal/loopengine/ -count=1` | exit 0 — Flagged gate variants and Any() over sixteen combinations | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: attempts 1 and 2 exit 1 at host load average ~124, only in deadline-timing tests outside this brief's diff (TestDrain "engine did not stop within deadline" and "max concurrency observed 1", TestRun_PoolRefillAfterCompletion), the known open flakes #1232 and #612; attempt 3 at load ~34: exit 0 (ok loopengine 9.976s). The brief's own TestRiskFlags_Flagged_GateVariants and TestRiskFlags_Any_AllSixteen PASS on every attempt | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | `cd tools/desk && go test ./... -count=1` | exit 0 — whole suite including the untouched landing tests | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 1 on both attempts (84 packages ok on attempt 2), failing only in deadline-timing tests outside this brief's diff at host load average 45–124: loopengine TestDrain and TestRun_PoolRefillAfterCompletion (both attempts), TestRun_IsDoneCallsOnIdleNeverExits and TestRun_LandFailureFilesAndContinues (attempt 1), and commsloop TestRunDoesNotBusySpinOnEmptyQueue (attempt 1). All are "did not stop within deadline" shapes, the known open flakes #1232 and #612. commsloop re-run alone: exit 0. loopengine re-run alone: exit 0. verifyloop, including the landing tests: ok on both attempts | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | `gofmt -l tools/desk/cmd/verifyloop tools/desk/internal/loopengine > /tmp/b19-fmt.out; test ! -s /tmp/b19-fmt.out` | exit 0 | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0, empty gofmt listing (output file redirected to the session scratch directory instead of the shared /tmp) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 | COULD-NOT-CHECK — hermetic witness owed (darwin); direct run: exit 0, LINT: PASS, zero PROBLEM lines (NOTICEs only) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **Risk-bearing values** (enumeration over the diff of the implementing commit 635f8bde6 across
 the verifyloop and loopengine packages, plus the values named in this brief's Task and facts):

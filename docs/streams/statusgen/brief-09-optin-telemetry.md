@@ -26,6 +26,45 @@ why: >
   feeding future features and, eventually, risk-gate defaults.
 version: 1
 id: ff2ec63d-f6f6-4cfa-a37e-c5f7aaba1caa
+files:
+    - statusgen/
+    - docs/telemetry.md
+    - README.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (incl. payload-leak test)
+  - id: "2"
+    class: host
+    run: 'cd statusgen && d=$(mktemp -d) && go build -o "$d/sg" . && { env -u ASSAY_TELEMETRY "$d/sg" --root .. --lint > "$d/out" 2>&1; c=$?; test "$c" -ne 5 || exit 5; } && grep -E ''^LINT: (PASS|FAIL)'' "$d/out" && { n=$(grep -c ''^telemetry:'' "$d/out"); echo "telemetry-lines=$n"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: (PASS|FAIL)'}
+      - {kind: lines, op: contains, value: telemetry-lines=0}
+      - {kind: exit, op: unknown, value: "5"}
+    text: no telemetry output (default off)
+    unmatched:
+      - The board's own lint problems do not count here; the text asks only for no telemetry output.
+  - id: "3"
+    class: host
+    run: 'cd statusgen && d=$(mktemp -d) && ASSAY_TELEMETRY=1 go run . --root .. --telemetry --telemetry-dry-run > "$d/p" && sed 1d "$d/p" | jq -e ''.brief_count > 0'' && { for f in ../docs/streams/*/brief-*.md; do basename "$f" .md; sed -n ''s/^title: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'' "$f" | head -1; done | awk ''length($0) >= 12'' | sort -u > "$d/s"; } && test -s "$d/s" && ! grep -F -f "$d/s" "$d/p" && ! grep -e ''docs/'' -e ''\.md'' -e "$(cd .. && pwd)" "$d/p" && head -1 "$d/p" && echo "strings-checked=$(wc -l < "$d/s" | tr -d '' '')"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^telemetry: payload \(schema '}
+      - {kind: stdout, op: regex, value: '(?m)^strings-checked=[1-9][0-9]*$'}
+    text: prints payload; payload contains no path/title strings
+    unmatched:
+      - Titles shorter than 12 characters are not compared.
+  - id: "4"
+    class: host
+    run: grep -i "off by default" docs/telemetry.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?i)off by default'}
+    text: match
 ---
 
 # Brief 09 — Opt-in statusgen telemetry — anonymized fleet-drift corpus
@@ -52,12 +91,6 @@ consumers: docs/distribution.md (install story must mention the default-off post
    distribution.md line.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd statusgen && go test ./...` | exit 0 (incl. payload-leak test) |
-| 2 | `cd statusgen && go run . --root .. --lint` | no telemetry output (default off) |
-| 3 | `cd statusgen && ASSAY_TELEMETRY=1 go run . --root .. --telemetry --telemetry-dry-run` | prints payload; payload contains no path/title strings |
-| 4 | `grep -i "off by default" docs/telemetry.md` | match |
 
 ## Evidence
 <!-- filled at implementation time by a non-implementer -->
@@ -65,12 +98,6 @@ consumers: docs/distribution.md (install story must mention the default-off post
 
 Runner: `assay-verifier-app[bot] / claude-opus-4.8[1m]` (non-implementer). Merged main `f48d4ed17d80223d3f4ec875acd1fd05784f3f2a`. Offline (`KUBECONFIG=/dev/null`; `go test`/`go run` direct, no network). Implementing commit c7e1715ac confirmed ancestor of HEAD.
 
-| # | Command | Expect | Observed (exit → key output) | Date | Runner |
-|---|---------|--------|------------------------------|------|--------|
-| 1 | `cd statusgen && go test ./...` | exit 0 incl payload-leak test | exit 0 — `ok .../statusgen 32.124s`; PASS: TestTelemetryEndpointEmptyByDefault, TestTelemetryDefaultOff (6 subcases), TestClassifyLintProblemNeverEchoes, TestNormalizeStatusFixedVocabulary, TestBuildPayloadNoLeak_InMemory, TestCollectTelemetryPayload_FixtureTreeNoLeak | 2026-09-22 | opus-4.8-verifier |
-| 2 | `cd statusgen && go run . --root .. --lint` | no telemetry output (default off) | exit 0, LINT: PASS; no telemetry feature output (grep `^telemetry:`/banner → RC 1) | 2026-09-22 | opus-4.8-verifier |
-| 3 | `ASSAY_TELEMETRY=1 go run . --root .. --telemetry --telemetry-dry-run` | prints payload; no path/title strings | exit 0 — counts-only JSON (schema telemetry-v1, stream_count 22, brief_count 260, status counts by fixed vocab, empty lint/lifecycle), then `telemetry: dry-run — nothing sent.`; path/title grep over payload → RC 1 (none) | 2026-09-22 | opus-4.8-verifier |
-| 4 | `grep -i "off by default" docs/telemetry.md` | match | exit 0 — 3 matches | 2026-09-22 | opus-4.8-verifier |
 
 Scope traceability: every Evidence row maps 1:1 to its Verify row. Deliverables present: docs/telemetry.md (fields table + mechanics + retention + promise), README index row, docs/distribution.md default-off (:14-16).
 

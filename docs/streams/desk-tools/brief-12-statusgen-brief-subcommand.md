@@ -28,6 +28,89 @@ sources:
   - "Brief and Verify shape: `spec/brief-v1.md`; status semantics: `spec/lifecycle-v1.md`."
 version: 1
 id: da063591-bdf4-4dca-aec2-6a3f633ad27b
+files:
+    - statusgen/main.go
+    - statusgen/briefinfo.go
+    - statusgen/briefinfo_test.go
+    - statusgen/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams/sample"; mkdir -p "$d/h/.config/assay" "$s" && (umask 077; echo '# nobody is trusted' > "$d/h/.config/assay/roster.env") || exit 1
+      printf '%s\n' --- 'stream: sample' 'status: active' 'priority: P1' 'track: platform' --- '' '# Sample' '' '| # | Brief | Wave | Status | Verified | Reviewed | Effort |' '|---|-------|------|--------|----------|----------|--------|' '| 01 | [First](brief-01-first.md) | 1 | implemented | — | [#7](https://example/pull/7) | M |' > "$s/README.md"
+      printf '%s\n' --- 'brief: sample/01' 'title: First sample brief' 'wave: 1' 'depends: [sample/00]' 'unblocks: [sample/09]' 'effort: M' 'gate: model' 'risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}' 'issues: [42]' 'schema: brief-v1' 'authored: 2026-09-02 by fixture' 'sources: ["made up"]' 'exec-tier: strong' 'exec-tier-why: needs careful cross-file reasoning' --- '' '# Brief 01 - first sample brief' '' '## Verify' '| # | Command | Expect |' '|---|---------|--------|' '| 1 | `go test ./...` | exit 0 |' > "$s/brief-01-first.md"
+      git init -q -b main "$d/r" && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm start || exit 1
+      env HOME="$d/h" "$d/sg" --root "$d/r" brief sample/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: '  "key": "sample/01",'}
+      - {kind: lines, op: contains, value: '  "file": "docs/streams/sample/brief-01-first.md",'}
+      - {kind: lines, op: contains, value: '  "schema": "brief-v1",'}
+      - {kind: lines, op: contains, value: '  "wave": 1,'}
+      - {kind: lines, op: contains, value: '  "effort": "M",'}
+      - {kind: lines, op: contains, value: '  "gate": "model",'}
+      - {kind: stdout, op: regex, value: '(?m)^  "risk": \{\n    "customer": "no",\n    "irreversible": "no",\n    "regulatory": "no",\n    "sensitive-data": "no"\n  \},$'}
+      - {kind: lines, op: contains, value: '  "exec_tier": "strong",'}
+      - {kind: lines, op: contains, value: '  "exec_tier_why": "needs careful cross-file reasoning",'}
+      - {kind: stdout, op: regex, value: '(?m)^  "depends": \[\n    "sample/00"\n  \],$'}
+      - {kind: stdout, op: regex, value: '(?m)^  "unblocks": \[\n    "sample/09"\n  \],$'}
+      - {kind: stdout, op: regex, value: '(?m)^  "issues": \[\n    "42"\n  \],$'}
+      - {kind: stdout, op: regex, value: '(?m)^  "row": \{\n    "status": "implemented",\n(    .*\n)*    "effort": "M"\n  \}$'}
+    text: gate, risk, exec-tier, effort and the row's status match the sample brief; so do its key, its path without a machine path, schema, wave, edges and issue
+  - id: "3"
+    class: ci
+    run: cd statusgen && go test . -run '^TestBriefInfoDuplicatePrefixIsAnError$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: For two files with one number the command answers for one of them, and only the lint reports the pair.
+    text: two `brief-03-*` files → exit 2 naming both, no JSON body
+  - id: "4"
+    class: ci
+    run: cd statusgen && go test . -run '^TestBriefInfoLegacyAndMissingRow$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: For a brief in the oldest format the command no longer says legacy.
+    text: 'legacy → `schema: legacy`; no row → `row: null`; both exit 0'
+  - id: "5"
+    class: ci
+    run: cd statusgen && go test . -run '^TestBriefInfoMultiKeyPartialFailure$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: When one of three briefs can't be found, the command no longer reports on the other two.
+    text: one bad key among three → exit 2, every key reported
+  - id: "6"
+    class: ci
+    tags: [risk-bearing]
+    run: 'cd statusgen && go run . brief desk-tools/12 --root .. --json > /tmp/bi.json; rc=$?; grep -q ''"gate": *"model"'' /tmp/bi.json; g=$?; grep -q ''"status"'' /tmp/bi.json; h=$?; [ "$rc" -eq 0 ] && [ "$g" -eq 0 ] && [ "$h" -eq 0 ]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: this brief resolves against the live tree with its own gate and a board row
+  - id: "7"
+    class: ci
+    run: cd statusgen && go test . -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the full statusgen suite, including the unknown-subcommand test with `brief` added to the known list
+  - id: "8"
+    class: ci
+    run: gofmt -l statusgen/briefinfo.go statusgen/briefinfo_test.go > /tmp/sg-fmt.out; test ! -s /tmp/sg-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The files it searches are gone with the switch, so it finds nothing and would pass. The check has to look at the files that do this work now. That is put right in the next pull request.
+    text: the brief's touched files only; the unrelated pre-existing `statusgen` files flag only under a newer local gofmt, not the CI toolchain (#555's module-wide drift), and are out of scope.
+  - id: "9"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 12 — `statusgen brief <stream/NN>`: resolve an item key to its file, frontmatter and board row
@@ -86,17 +169,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd statusgen && go test . -run '^TestBriefInfoResolvesFrontmatterAndRow$' -count=1` | exit 0 — gate, risk, exec-tier, effort and the row's status match the fixture |
-| 3 | check:ci | `cd statusgen && go test . -run '^TestBriefInfoDuplicatePrefixIsAnError$' -count=1` | exit 0 — two `brief-03-*` files → exit 2 naming both, no JSON body |
-| 4 | check:ci | `cd statusgen && go test . -run '^TestBriefInfoLegacyAndMissingRow$' -count=1` | exit 0 — legacy → `schema: legacy`; no row → `row: null`; both exit 0 |
-| 5 | check:ci | `cd statusgen && go test . -run '^TestBriefInfoMultiKeyPartialFailure$' -count=1` | exit 0 — one bad key among three → exit 2, every key reported |
-| 6 | check:ci | `cd statusgen && go run . brief desk-tools/12 --root .. --json > /tmp/bi.json; rc=$?; grep -q '"gate": *"model"' /tmp/bi.json; g=$?; grep -q '"status"' /tmp/bi.json; h=$?; [ "$rc" -eq 0 ] && [ "$g" -eq 0 ] && [ "$h" -eq 0 ]` | exit 0 — this brief resolves against the live tree with its own gate and a board row |
-| 7 | check:ci | `cd statusgen && go test . -count=1` | exit 0 — the full statusgen suite, including the unknown-subcommand test with `brief` added to the known list |
-| 8 | check:ci | `gofmt -l statusgen/briefinfo.go statusgen/briefinfo_test.go > /tmp/sg-fmt.out; test ! -s /tmp/sg-fmt.out` | exit 0 — the brief's touched files only; the unrelated pre-existing `statusgen` files flag only under a newer local gofmt, not the CI toolchain (#555's module-wide drift), and are out of scope. |
-| 9 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -112,17 +184,6 @@ Pre-mortem → detection map:
 ### Non-implementer verifier run — VERIFY: PASS on brief-attributable rows (1-7,9); HELD on row 8 (too-broad whole-dir gofmt, external pre-existing files + go1.26-vs-CI-go1.25 toolchain drift) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5d20ff9`
 Runner ≠ implementer (first non-implementer run; prior Evidence was implementer-only). Isolated worktree off origin/main. Offline; statusgen built from this worktree's source, not PATH. `gate: model`, all risk `no`.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | statusgen go build+vet | exit 0 | exit 0 clean | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | go test -run brief-info-resolves-frontmatter-and-row | exit 0 | exit 0, ok | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | go test -run brief-info-duplicate-prefix-is-an-error | exit 0 | exit 0 — two brief-03-* → exit 2 naming both, no JSON | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | go test -run brief-info-legacy-and-missing-row | exit 0 | exit 0 — legacy→schema:legacy; no row→row:null | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | go test -run brief-info-multi-key-partial-failure | exit 0 | exit 0 — 1 bad key of 3 → exit 2, every key reported | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | statusgen brief desk-tools/12 --json (+gate/status greps) | exit 0 | exit 0 — gate:model, status:implemented, file relative | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | go test . (whole statusgen suite) | exit 0 | exit 0, ok 24.7s (incl. leaves-fixture-byte-identical) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | gofmt -l statusgen empty | exit 0 | COULD-NOT-CHECK (attribute-not-blame) — go1.26 gofmt flags 6 pre-existing files, ALL outside brief-12's diff (git-proven; land in other commits); brief-12's own briefinfo.go + briefinfo_test.go are gofmt-clean. CI-faithful re-run needs go1.25 gofmt (offline-unavailable); no CI workflow enforces gofmt. Too-broad row — re-baseline to the brief's files | 2026-09-06 | opus-4.8[1m]-verifier |
-| 9 | statusgen --lint | exit 0 | exit 0 — LINT: PASS | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — briefInfoExitResolve = 2 @ statusgen/briefinfo.go:44 — matches the brief's exit contract (zero/duplicate/unresolvable → exit 2) and statusgen's standing usage/refusal=2 convention; proven by rows 3 and 5. Remaining literals (exit-0, default root ".", key grammar, "legacy" sentinel, 2-part split) are reversible operational constants, rank last.`
 **VERIFY: PASS on all brief-attributable rows (1-7,9); HELD on row 8 only.** Row 8's whole-dir gofmt flags 6 external pre-existing files under a go1.26/go1.25 toolchain drift; brief-12's own files are gofmt-clean. Not a brief-12 defect (no CFR row); held pending a row-8 re-baseline (scope to the brief's diff) and/or the whole-dir gofmt drift being fixed. Side finding: the whole-dir gofmt drift is growing (4 files 2026-09-04 → 6 now) — worth a one-time `gofmt -w statusgen` under go1.25 or a pinned-gofmt CI check.
@@ -130,32 +191,10 @@ Runner ≠ implementer (first non-implementer run; prior Evidence was implemente
 <!-- appended at implementation time: one witness row per Verify row —
      (command, exit code, output line(s), date, runner). -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `cd statusgen && go build ./... && go vet ./...` | 0 | clean build + vet | 2026-09-04 | opus-4.8[1m] |
-| 2 | `cd statusgen && go test . -run '^TestBriefInfoResolvesFrontmatterAndRow$' -count=1` | 0 | PASS — gate=model, risk all no, exec-tier=strong, effort=M, row.status=implemented; file path relative (no leading `/`) | 2026-09-04 | opus-4.8[1m] |
-| 3 | `cd statusgen && go test . -run '^TestBriefInfoDuplicatePrefixIsAnError$' -count=1` | 0 | PASS — two `brief-03-*` files → exit 2 naming both, empty stdout | 2026-09-04 | opus-4.8[1m] |
-| 4 | `cd statusgen && go test . -run '^TestBriefInfoLegacyAndMissingRow$' -count=1` | 0 | PASS — legacy → `schema: legacy`; no row → `"row": null`; both exit 0 | 2026-09-04 | opus-4.8[1m] |
-| 5 | `cd statusgen && go test . -run '^TestBriefInfoMultiKeyPartialFailure$' -count=1` | 0 | PASS — one bad key among three → exit 2, every key reported, no partial array | 2026-09-04 | opus-4.8[1m] |
-| 6 | `cd statusgen && go run . brief desk-tools/12 --root .. --json` | 0 | resolves live: `"gate": "model"`, `"status": "todo"` present, `"file"` relative | 2026-09-04 | opus-4.8[1m] |
-| 7 | `cd statusgen && go test . -count=1` | 0 | full suite ok (incl. unknown-subcommand test with `brief` in the known list) | 2026-09-04 | opus-4.8[1m] |
-| 8 | `gofmt -l statusgen/briefinfo.go statusgen/briefinfo_test.go` | 0 | empty — the brief's touched files (`briefinfo.go`, `briefinfo_test.go`) are gofmt-clean under both go1.25 (CI pin) and go1.26; the unrelated pre-existing `statusgen` files that flag only under a newer local gofmt (not the CI toolchain) are #555's module-wide drift, out of scope | 2026-09-04 / re-scoped 2026-09-06 | opus-4.8[1m] |
-| 9 | `cd statusgen && go run . --root .. --lint` | 0 | `LINT: PASS` | 2026-09-04 | opus-4.8[1m] |
 ### Non-implementer verifier re-run — 2026-09-16 verify-desk (desk-tools/12 dispatched verifier) — **VERIFY: PASS**
 
 Runner ≠ implementer. Own detached temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). Fresh, independent run — not a duplicate: the prior 2026-09-06 `opus-4.8[1m]-verifier` pass recorded PASS on rows 1-7/9 but HELD row 8, so the item never advanced past `implemented`. Merged main `a4700d2b`.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd statusgen && go build ./... && go vet ./...` | exit 0 | exit 0, clean | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 2 | `go test . -run '^TestBriefInfoResolvesFrontmatterAndRow$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 3 | `go test . -run '^TestBriefInfoDuplicatePrefixIsAnError$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 4 | `go test . -run '^TestBriefInfoLegacyAndMissingRow$' -count=1` | exit 0 | exit 0 — PASS (legacy + missing_row subtests) | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 5 | `go test . -run '^TestBriefInfoMultiKeyPartialFailure$' -count=1` | exit 0 | exit 0 — PASS (all-good + one-bad-key subtests) | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 6 | `go run . brief desk-tools/12 --root .. --json` + greps | exit 0 | exit 0; JSON has `"gate": "model"`, `"status": "implemented"`; `"file"` relative, no leading `/` | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 7 | `go test . -count=1` | exit 0 | exit 0 — full suite `ok`, incl. `TestUnknownSubcommandFailsClosed`, `TestBriefInfoLeavesFixtureByteIdentical` | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 8 | `gofmt -l statusgen/briefinfo.go statusgen/briefinfo_test.go` (brief's own scoped command, not a whole-dir sweep) | empty | exit 0, empty. **Was HELD 2026-09-06** — that verifier ran a broader, non-brief-specified whole-directory `gofmt -l statusgen` and hit 6 unrelated pre-existing go1.26/go1.25 drift files, out of this row's actual scope. Run exactly as the brief specifies, it's clean | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
-| 9 | `go run . --root .. --lint` | rc 0 | rc 0 — LINT: PASS | 2026-09-16 | verify-desk (desk-tools/12 dispatched verifier) |
 
 No invented scope, no unrun rows. The row-8 HELD from the prior pass is corrected here: the brief's literal command scopes `gofmt -l` to the two touched files only, never a whole-dir sweep — run as written, it passes. `main.go:1233` intercepts `brief` before flag parsing (verifyrun pattern); `main.go:1316` known-subcommand list includes it. README usage paragraph at `statusgen/README.md:167`; verifyloop usage note at `tools/desk/cmd/verifyloop/main.go:215`. Duplicate-prefix fixture confirmed at `statusgen/testdata/briefinfo/docs/streams/sample/brief-03-{alpha,beta}.md`. `TestBriefInfoLeavesFixtureByteIdentical` covers the byte-identical pre-mortem requirement.
 

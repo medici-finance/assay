@@ -34,6 +34,43 @@ consumers:
   - "tools/desk/cmd/*: fixed-here (residual gh call sites route through the interface or are removed)"
 version: 2
 id: 932f1239-5355-4be2-9f61-bcd7682931a4
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forge_surface_test.go
+    - tools/desk/cmd/
+checks:
+  - id: "1"
+    class: host
+    run: go build ./... && go test ./tools/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./... -run TestNoForgeCLIShellout -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `PASS` — the ban test passes because every remaining invocation is allowlisted under the shrinking ratchet (see the matching Evidence entry''s `RISK-VALUE: NAMED` line for the current ceiling), not because zero invocations remain'
+  - id: "3"
+    class: host
+    run: test -d tools/desk && { grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e 'exec\.Command(Context)?\([^)]*"glab"' tools/desk --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — independent cross-check of the ban across the whole desk tree. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeNoPassthrough -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the test reflects `deskkit.Forge`'s method set against `inventory.md` and FAILS on any generic/arbitrary-endpoint method (`Do`/`Raw`/`api`) on the interface or either backend
+  - id: "5"
+    class: host
+    run: out=$(cd tools/desk && go doc ./internal/deskkit Forge) && printf '%s\n' "$out" | grep 'type Forge interface' >/dev/null && printf '%s\n' "$out" | { grep -cE -e 'Do\(' -e 'Raw\(' -e 'APIRequest\(' -e 'Call\(' || [ $? -eq 1 ]; }
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — no arbitrary-request method surfaces in the interface''s godoc. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. `go doc` runs inside `tools/desk` (the module root) and must succeed, and the output must carry `type Forge interface`, before the method count is read. That positive leg reads all its input (`grep ''...'' >/dev/null`, not `grep -q`): `grep -q` exits at its first match while the writer is still writing, the writer can then die of SIGPIPE, and under `pipefail` the row exits 141 although the property holds (intermittent on Linux; found at review).'
 ---
 
 # Brief 08 — Close the forge surface
@@ -106,13 +143,6 @@ stream (edition-matrix.md, tables A and C6).
 4. Keep every affected tool's existing tests green unmodified.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `go build ./... && go test ./tools/...` | exit 0 |
-| 2 | `cd tools/desk && GOWORK=off go test ./... -run TestNoForgeCLIShellout -v` | exit 0; output contains `PASS` — the ban test passes because every remaining invocation is allowlisted under the shrinking ratchet (see the matching Evidence entry's `RISK-VALUE: NAMED` line for the current ceiling), not because zero invocations remain |
-| 3 | `test -d tools/desk && { grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e 'exec\.Command(Context)?\([^)]*"glab"' tools/desk --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — independent cross-check of the ban across the whole desk tree. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeNoPassthrough -v` | exit 0; the test reflects `deskkit.Forge`'s method set against `inventory.md` and FAILS on any generic/arbitrary-endpoint method (`Do`/`Raw`/`api`) on the interface or either backend |
-| 5 | `out=$(cd tools/desk && go doc ./internal/deskkit Forge) && printf '%s\n' "$out" \| grep 'type Forge interface' >/dev/null && printf '%s\n' "$out" \| { grep -cE -e 'Do\(' -e 'Raw\(' -e 'APIRequest\(' -e 'Call\(' \|\| [ $? -eq 1 ]; }` | output is `0` — no arbitrary-request method surfaces in the interface's godoc. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. `go doc` runs inside `tools/desk` (the module root) and must succeed, and the output must carry `type Forge interface`, before the method count is read. That positive leg reads all its input (`grep '...' >/dev/null`, not `grep -q`): `grep -q` exits at its first match while the writer is still writing, the writer can then die of SIGPIPE, and under `pipefail` the row exits 141 although the property holds (intermittent on Linux; found at review). |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
@@ -120,13 +150,6 @@ stream (edition-matrix.md, tables A and C6).
 
 Target: merged `origin/main` @ `48b978bb08c468fec52c015d280285698fc362bd` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer. gate: model, risk all=no. Go rows run from `tools/desk` (the sole module).
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | 0 | all packages `ok`; no FAIL/panic | PASS |
-| 2 | `go test ./... -run TestNoForgeCLIShellout -v` | 0 | PASS — but log: "13 shipped call site(s) still invoke a forge CLI, across 9 registered declarations… ratchet ceiling 9; 19 could-not-check". Passes because residuals are ALLOWLISTED, not because none remain | PASS (literal) / rationale FALSE |
-| 3 | `grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e '…"glab"' tools/desk --include='*.go' \| grep -v _test.go \| wc -l` | — | **`4`** (expected `0`): `tools/desk/cmd/repohardenguard/check.go:46` (ghRun), `tools/desk/cmd/deskroster/roster.go:229` (ghViewPR), `tools/desk/cmd/deskroster/roster.go:246` (ghListOpenPRs) — 3 REAL `gh` invocations — + 1 comment in `tools/desk/internal/forgeban/forgeban.go:173` | **FAIL** |
-| 4 | `go test ./internal/deskkit/ -run TestForgeNoPassthrough -v` | 0 | all 5 subtests PASS; the frozen surface is **37 operations**, every one tabulated in inventory.md (reflection vs inventory + endpoint-param AST check + both-backends-export-nothing-extra + `ValidateRefPath` 17 refusal cases) | PASS |
-| 5 | `go doc ./internal/deskkit Forge \| grep -cE -e 'Do\(' -e 'Raw\(' -e 'APIRequest\(' -e 'Call\('` | — | `0` — no arbitrary-request method in the interface godoc | PASS |
 
 **Two halves, split outcome:**
 - **No-passthrough half (rows 4/5): PASS, robustly.** `deskkit.Forge` is a genuinely closed enumerated interface (37 ops, all in inventory.md), no generic/arbitrary-endpoint escape hatch by four independent mechanisms; row 5 godoc grep = 0 is a second instrument. No escape hatch.
@@ -147,13 +170,6 @@ in an isolated worktree; runner ≠ implementer. gate: model, risk all=no. Go ro
 entry above and a known open verifier finding, row 3) — this run finds the previously-cited gap
 CLOSED, not reproduced; see "Divergence from the 2026-09-10 run" below.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | 0 | all packages `ok` on repeat runs; build clean. One transient `FAIL` was observed in `internal/loopengine` on a single `go test ./...` pass (a claim/liveness-recovery race, unrelated to any forge/`gh`/`glab` file this brief touches) — reproduced as flaky, not stable: 3/3 targeted re-runs of `./internal/loopengine/...` alone passed, and a second full `-count=1` full-suite run passed clean. Not chased per this brief's scope (out-of-scope package; C4 could-not-check would apply if it were in scope, but it is not) | PASS |
-| 2 | `GOWORK=off go test ./... -run TestNoForgeCLIShellout -v` | 0 | `PASS`; log: "forge-CLI ban: 5 shipped call site(s) still invoke a forge CLI, across 5 registered declarations… ratchet ceiling 5; 19 exec site(s)… could-not-check" — ceiling down from 9 (2026-09-10) to 5 | PASS |
-| 3 | `grep -rnE -e 'exec\.Command(Context)?\([^)]*"gh"' -e '…"glab"' tools/desk --include='*.go' \| grep -v _test.go \| wc -l` | 0 | **`0`** (2026-09-10 observed `4`: 3 real invocations in `deskroster`/`repohardenguard` + 1 comment). Cross-checked against the documented grep-shim false-clean risk: reran with the unaliased binary (`command grep`) — same `0` — and with a planted canary (`exec.Command("gh", "pr")`) inside a multi-file recursive directory tree processed through the same shim path, which the shim correctly reported. The `0` is real, not a shim false-clean | **PASS** |
-| 4 | `go test ./internal/deskkit/ -run TestForgeNoPassthrough -v` | 0 | all 5 subtests PASS; frozen surface is now **45 operations** (up from 37 on 2026-09-10), all tabulated in `docs/streams/forge-gitlab/inventory.md` | PASS |
-| 5 | `go doc ./internal/deskkit Forge \| grep -cE -e 'Do\(' -e 'Raw\(' -e 'APIRequest\(' -e 'Call\('` | — | `0` | PASS |
 
 **Divergence from the 2026-09-10 run — the row-3 gap in the known finding appears closed, not
 re-baselined.** The prior FAIL (Evidence entry above, filed as a known open verifier finding —

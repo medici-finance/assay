@@ -45,6 +45,67 @@ consumers:
   - "ci/staged-workflows/ (staging area to remove/reduce): follow-up desk-supervision/12 (this brief; flips to fixed-here when the implementation removes or reduces it to a pointer)"
   - "the PR-discipline / adoption docs that instruct the hand-copy step: follow-up desk-supervision/12 (this brief; flips to fixed-here when the implementation rewrites them to the App path)"
   - "the release/changelog-fragment handling (#722): out-of-scope (the release-automation bug is separately tracked; this brief must not re-strand fragment handling but does not own its fix)"
+files:
+    - tools/ci-load/activation/
+    - ci/staged-workflows/
+    - docs/adopting-assay.md
+checks:
+  - id: "1"
+    class: human
+    tags: [flow, dereference]
+    run: tools/workflowpr --dry-run
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      PRECONDITION + FLOW: [command] on a real prepared workflow change opens a workflow-only PR that carries the change end to end
+      a workflow-only diff (proves the replacement path carries a change before anything is removed)
+  - id: "2"
+    class: host
+    run: test ! -d tools/ci-load/activation -o -f tools/ci-load/activation/POINTER.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (removed, or reduced to a pointer)
+  - id: "3"
+    class: host
+    run: test ! -d ci/staged-workflows -o -f ci/staged-workflows/POINTER.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: '{ grep -rEn -e ''cp tools/ci-load/[a]ctivation'' -e ''cp ci/[s]taged-workflows'' docs/ ci/ tools/ 2>/dev/null || [ $? -eq 1 ]; } | wc -l'
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` (no hand-copy runbook remains). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `[a]`/`[s]` bracket classes keep this row''s own text from matching itself.'
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: git diff $(git merge-base refs/remotes/origin/main HEAD)..HEAD -- .github/workflows/leaksweep-control.yml .github/workflows/leaksweep-pattern.yml
+    expect:
+      - {kind: stdout, op: ==, value: ""}
+    text: 'empty (security/required workflows untouched) — base spelled `refs/remotes/origin/main` in full: git resolves `refs/heads/` before `refs/remotes/`, so a checkout that ever acquired a local branch literally named `origin/main` would silently compare against the stale one'
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: tools/workflowpr --check
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    waits: The guard that this check runs has to be written first. After that the check has to plant the mixed change itself, and the output has to name the path that isn't allowed.
+    text: |-
+      on a fixture mixing a workflow file with a source file (the brief-11 guard)
+      exit non-zero (the guard still fires mid/post cutover)
+  - id: "7"
+    class: ci
+    run: statusgen --consumers --root . --brief desk-supervision/12
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (consumers routing corroborated against the diff)
+  - id: "8"
+    class: ci
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '(only pre-existing PROBLEMs — covers the #722 lint-red class)'
 ---
 
 # Brief 12 — Retire the staged-copy hand-landing
@@ -116,16 +177,6 @@ unruled DR — it stays `blocked` until 11 reaches `done`.
 5. Confirm the release/changelog-fragment handling (#722) still works after the change.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | PRECONDITION + FLOW: `tools/workflowpr --dry-run` on a real prepared workflow change opens a workflow-only PR that carries the change end to end | exit 0; a workflow-only diff (proves the replacement path carries a change before anything is removed) | gate:human +flow +dereference |
-| 2 | `test ! -d tools/ci-load/activation -o -f tools/ci-load/activation/POINTER.md` | exit 0 (removed, or reduced to a pointer) | check |
-| 3 | `test ! -d ci/staged-workflows -o -f ci/staged-workflows/POINTER.md` | exit 0 | check |
-| 4 | `{ grep -rEn -e 'cp tools/ci-load/[a]ctivation' -e 'cp ci/[s]taged-workflows' docs/ ci/ tools/ 2>/dev/null \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` (no hand-copy runbook remains). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `[a]`/`[s]` bracket classes keep this row's own text from matching itself. | check +dereference |
-| 5 | `git diff $(git merge-base refs/remotes/origin/main HEAD)..HEAD -- .github/workflows/leaksweep-control.yml .github/workflows/leaksweep-pattern.yml` | empty (security/required workflows untouched) — base spelled `refs/remotes/origin/main` in full: git resolves `refs/heads/` before `refs/remotes/`, so a checkout that ever acquired a local branch literally named `origin/main` would silently compare against the stale one | check +neighbour |
-| 6 | `tools/workflowpr --check` on a fixture mixing a workflow file with a source file (the brief-11 guard) | exit non-zero (the guard still fires mid/post cutover) | check:ci +mutation |
-| 7 | `statusgen --consumers --root . --brief desk-supervision/12` | exit 0 (consumers routing corroborated against the diff) | check:ci |
-| 8 | `statusgen --root . --lint` | exit 0 (only pre-existing PROBLEMs — covers the #722 lint-red class) | check:ci |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

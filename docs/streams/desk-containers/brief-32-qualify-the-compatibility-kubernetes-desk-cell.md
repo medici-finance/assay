@@ -41,6 +41,58 @@ consumers:
   - "docs/cellctl.md: follow-up desk-containers/32 (this brief; qualified operations and reconnect semantics)"
   - "managed-profile qualification: out-of-scope (desk-containers/29 retains its own scope, dependencies and evidence)"
 outcome: none
+files:
+    - containers/k8s/compatibility/qualify.sh
+    - containers/k8s/compatibility/testdata/qualification/
+    - tools/desk/cmd/cellctl/kube_compat_qualification_test.go
+    - docs/kubernetes-compatibility-qualification.md
+    - containers/k8s/README.md
+    - docs/docker.md
+    - docs/cellctl.md
+    - changelog/kubernetes-compatibility-qualification.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: sh containers/k8s/compatibility/qualify.sh --offline --suite interaction
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: five real CLI role paths perform useful synthetic work and I/O/resize; detach, reconnect, repeated up and operator-client loss preserve the current process with zero attach-triggered agent/model requests; expected files/results and exact invocation counts retained
+  - id: "2"
+    class: host
+    tags: [flow, mutation, risk-bearing]
+    run: sh containers/k8s/compatibility/qualify.sh --offline --suite controlled-restart --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only when controlled stop/start retains files and reports new execution identity honestly; planted duplicate-start, model-call-on-attach, reconnect-launch, stop-on-stream-close, absent receipt, old UID, same-UID new container/restartCount, dirty/unclean/missing-stamp boot, live detached/reparented descendant, stale stream, wrong candidate image and unknown-stop replacement defects fail their specific assertions, including the image boot gate with cellctl bypassed; no unsupported conversation claim
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: sh containers/k8s/compatibility/qualify.sh --offline --suite custody-target --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: opt-in/endpoint/TLS/context/namespace/profile/receipt mismatches make zero API calls; planted broader terminal/log grant, shared credential material, transcript collector, egress and privilege mutations are rejected, including checks bypassing upper CLI validation
+  - id: "4"
+    class: human
+    tags: [flow, mutation, dereference]
+    run: CELL_KUBERNETES_CONFIG="$ASSAY_COMPATIBILITY_CONFIG" sh containers/k8s/compatibility/qualify.sh --kubeconfig "$ASSAY_DISPOSABLE_KUBECONFIG" --context "$ASSAY_DISPOSABLE_CONTEXT" --allow-cluster-queries --suite real-profile
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the authorized run-owned target at accepted compatibility config/image versions, with independent five-role useful work/I/O/resize/reconnect, controlled stop/start, retained files, unknown-old-execution hold, denied unauthorized terminals/logs, actual node/downstream custody and effective network policy; missing acceptance/target/evidence holds; no ambient/production target
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: sh containers/k8s/check.sh --base --self-test && sh containers/k8s/check.sh --source-secrets --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing package and its hostile/secret controls remain effective; this row checks package behaviour, while preservation of managed-profile assets and historical Evidence remains a Task/Review obligation
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/32 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the implementation's immutable delivery and first parent; record exact counts, 0 disproved, and separately resolve every unchecked required consumer
 ---
 
 # Brief 32 — Qualify the compatibility Kubernetes desk cell
@@ -217,14 +269,6 @@ immutable commits available. They never default to HEAD, origin/main or this aut
 change. Retain exact corroborated/disproved/unchecked counts; an unchecked required
 consumer remains held.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `sh containers/k8s/compatibility/qualify.sh --offline --suite interaction` | exit 0; five real CLI role paths perform useful synthetic work and I/O/resize; detach, reconnect, repeated up and operator-client loss preserve the current process with zero attach-triggered agent/model requests; expected files/results and exact invocation counts retained |
-| 2 | check +flow +mutation | `sh containers/k8s/compatibility/qualify.sh --offline --suite controlled-restart --self-test` | exit 0 only when controlled stop/start retains files and reports new execution identity honestly; planted duplicate-start, model-call-on-attach, reconnect-launch, stop-on-stream-close, absent receipt, old UID, same-UID new container/restartCount, dirty/unclean/missing-stamp boot, live detached/reparented descendant, stale stream, wrong candidate image and unknown-stop replacement defects fail their specific assertions, including the image boot gate with cellctl bypassed; no unsupported conversation claim |
-| 3 | check +flow +mutation | `sh containers/k8s/compatibility/qualify.sh --offline --suite custody-target --self-test` | exit 0; opt-in/endpoint/TLS/context/namespace/profile/receipt mismatches make zero API calls; planted broader terminal/log grant, shared credential material, transcript collector, egress and privilege mutations are rejected, including checks bypassing upper CLI validation |
-| 4 | gate:human +flow +mutation +dereference | `CELL_KUBERNETES_CONFIG="$ASSAY_COMPATIBILITY_CONFIG" sh containers/k8s/compatibility/qualify.sh --kubeconfig "$ASSAY_DISPOSABLE_KUBECONFIG" --context "$ASSAY_DISPOSABLE_CONTEXT" --allow-cluster-queries --suite real-profile` | exit 0 only for the authorized run-owned target at accepted compatibility config/image versions, with independent five-role useful work/I/O/resize/reconnect, controlled stop/start, retained files, unknown-old-execution hold, denied unauthorized terminals/logs, actual node/downstream custody and effective network policy; missing acceptance/target/evidence holds; no ambient/production target |
-| 5 | check +neighbour | `sh containers/k8s/check.sh --base --self-test && sh containers/k8s/check.sh --source-secrets --self-test` | exit 0; existing package and its hostile/secret controls remain effective; this row checks package behaviour, while preservation of managed-profile assets and historical Evidence remains a Task/Review obligation |
-| 6 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/32 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the implementation's immutable delivery and first parent; record exact counts, 0 disproved, and separately resolve every unchecked required consumer |
 
 ## Definition of Done
 

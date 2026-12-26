@@ -40,6 +40,49 @@ consumers:
   - "docs/streams/desktools-v2/cli-migration.json: follow-up tool-refactoring/07 (this brief; source implementation is still owed)"
 gate-why: "Changes admission, process/environment isolation or conditional publication of adopter records. Human acceptance confirms that custody and lower-boundary refusals survive the migration; no live cutover is included."
 decision-trigger: start
+files:
+    - tools/desk/cmd/cellctl/lifecycleintegration_test.go
+    - tools/desk/cmd/cellctl/shellfloor_test.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/shims.go
+    - tools/cellctl/tests/
+    - docs/streams/desktools-v2/cli-migration.json
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-07.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -v ./cmd/cellctl -run '^TestCellLifecycleBinaryRoundTrip$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCellLifecycleBinaryRoundTrip'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCellLifecycleBinaryRoundTrip"; real binary round trip'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: cd tools/desk && GOWORK=off go test -v ./cmd/cellctl -run '^TestCellLifecycleEnvironmentClassGuard$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCellLifecycleEnvironmentClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCellLifecycleEnvironmentClassGuard"; ambient sentinel and second launch-path plant'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: cd tools/desk && GOWORK=off go test -v ./cmd/cellctl -run '^TestCellShellFloorCoverage$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCellShellFloorCoverage'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCellShellFloorCoverage"; shell suite accounting and cleanup'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: statusgen --root . --consumers --brief tool-refactoring/07 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 
 # Brief 07 — Qualify the real cellctl binary with isolated lifecycle and environment fixtures
@@ -120,12 +163,6 @@ Row 4 runs only in a clean isolated checkout of the independently resolved imple
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test -v ./cmd/cellctl -run '^TestCellLifecycleBinaryRoundTrip$' -count=1` | exit 0; output contains "--- PASS: TestCellLifecycleBinaryRoundTrip"; real binary round trip | check:ci +flow |
-| 2 | `cd tools/desk && GOWORK=off go test -v ./cmd/cellctl -run '^TestCellLifecycleEnvironmentClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestCellLifecycleEnvironmentClassGuard"; ambient sentinel and second launch-path plant | check:ci +mutation +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./cmd/cellctl -run '^TestCellShellFloorCoverage$' -count=1` | exit 0; output contains "--- PASS: TestCellShellFloorCoverage"; shell suite accounting and cleanup | check:ci +dereference |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/07 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done
 

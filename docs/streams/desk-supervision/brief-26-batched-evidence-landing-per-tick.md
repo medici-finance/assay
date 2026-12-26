@@ -43,6 +43,122 @@ consumers:
   - "tools/desk/README.md (deskevidence section): follow-up desk-supervision/26 (this brief; flips to fixed-here when the implementation edits it)"
   - "statusgen PR-link derivation (singleBriefTrailer, statusgen/ghfetch.go:256): out-of-scope (a batch carries no `Brief:` trailer and no status flip, so derivation is untouched; a multi-brief trailer for flips is deferred to an unauthored brief, because flips were 5 of 40 landings in the 2026-09-27 queue and the trailer is a shared value every PR-link reader consumes)"
   - ".github/workflows/evidence-automerge.yml: out-of-scope (a batch is a verifier-App PR touching only docs/streams/; the lane admits it unchanged, and #1576 merged through it)"
+files:
+    - tools/desk/cmd/deskevidence/
+    - tools/desk/internal/deskkit/
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - tools/desk/README.md
+    - tools/desk/cmd/deskflip/
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchIsolatesRefusedEntry$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r1-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchIsolatesRefusedEntry'' "${TMPDIR:-/tmp}/b26-r1-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchIsolatesRefusedEntry'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchIsolatesRefusedEntry`. Three entries, one refused by a gate: two land, the result manifest names the refused one and its gate, exit 0. Every entry refused: exit 5 and nothing written. One entry whose brief cannot be read: it is `could-not-check` and the other two land'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchSingleAtomicCommit$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r2-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchSingleAtomicCommit'' "${TMPDIR:-/tmp}/b26-r2-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchSingleAtomicCommit'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchSingleAtomicCommit`. The stub forge sees exactly one commit carrying every admitted file; a branch that moved before the ref update gives exit 6 and no commit'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchCombinedGate$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r3-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchCombinedGate'' "${TMPDIR:-/tmp}/b26-r3-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchCombinedGate'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchCombinedGate`. Two entries clean alone but introducing a lint problem together: the later one is excluded with the interaction named; the earlier one lands'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchNoAppendUnderReview$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r4-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchNoAppendUnderReview'' "${TMPDIR:-/tmp}/b26-r4-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchNoAppendUnderReview'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchNoAppendUnderReview`. A batch branch with an open PR gives exit 5 and nothing written'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchRefusesFlipEntry$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r5-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchRefusesFlipEntry'' "${TMPDIR:-/tmp}/b26-r5-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchRefusesFlipEntry'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchRefusesFlipEntry`. An entry that flips a status cell is excluded with "single-brief PR required"; the rest land'
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchDropEntry$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r6-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchDropEntry'' "${TMPDIR:-/tmp}/b26-r6-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchDropEntry'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchDropEntry`. `--drop` restores exactly that entry''s files to main''s blobs in one commit; the other entries'' files are unchanged'
+  - id: "7"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchWindowConfig$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r7-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchWindowConfig'' "${TMPDIR:-/tmp}/b26-r7-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchWindowConfig'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchWindowConfig`. Window and cap come from configuration; entries over the cap are reported deferred, not dropped'
+  - id: "8"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestBatchBody$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r8-1.out" 2>&1 && grep -F -e ''--- PASS: TestBatchBody'' "${TMPDIR:-/tmp}/b26-r8-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBatchBody'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBatchBody`. The body lists every landed entry with its record path, carries the `Verify-Batch:` line, and no line of it starts with `Brief:`'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestCommitFiles$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r9-1.out" 2>&1 && grep -F -e ''--- PASS: TestCommitFiles'' "${TMPDIR:-/tmp}/b26-r9-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCommitFiles'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestCommitFiles`. GitHub and GitLab goldens: one commit with every file; a moved branch is refused with nothing written'
+  - id: "10"
+    class: host
+    tags: [dereference, flow]
+    run: 'p=$(gh pr list -R medici-finance/assay --state merged --limit 1000 --json number,headRefName,mergedAt --jq ''map(select(.headRefName | startswith("verify-desk/batch-"))) | min_by(.mergedAt) // empty | .number'') || exit 3; { test -n "$p" || { echo "could-not-check: no batch pull request has merged yet"; exit 3; }; } && echo "batch pull request #$p" && gh pr view "$p" -R medici-finance/assay --json state,headRefName,files,reviews --jq ''"state=\(.state)", "head=\(.headRefName)", "entries=\([.files[].path | select(test("^docs/streams/.+/brief-[^/]+[.]md$"))] | unique | length)", (.reviews | group_by(.author.login)[] | "reviews by \(.[0].author.login): \(length)")'' || exit 3'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^state=MERGED$'}
+      - {kind: stdout, op: regex, value: '(?m)^entries=([2-9]|[1-9][0-9]+)$'}
+      - {kind: stdout, op: regex, value: '(?m)^reviews by \S+: [1-9][0-9]*$'}
+      - {kind: stdout, op: regex, value: '(?m)^head=verify-desk/batch-\S+$'}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [forge]
+    text: |-
+      After the first real batch PR merges, with `BATCH_PR` exported as its number: `gh pr view "$BATCH_PR" -R medici-finance/assay --json files,reviews --jq '{files: (.files | length), reviews: (.reviews | length)}'`
+      one PR carrying k ≥ 2 entries' files, and a review count per lane that does not grow with k. If no batch has merged yet, record could-not-check with the date; never a pass
+    unmatched:
+      - 'That the review count per lane does not grow with the number of entries: the reviewer compares the printed counts with a single-entry pull request.'
+      - 'That it is the first real batch: the command takes the oldest among the last 1000 merged pull requests.'
+  - id: "11"
+    class: ci
+    run: cd tools/skillslint && go run . --root ../..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "12"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskflip/ -run ''^TestFlipRefusesBatchHoldingFlaggedEntry$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r12-1.out" 2>&1 && grep -F -e ''--- PASS: TestFlipRefusesBatchHoldingFlaggedEntry'' "${TMPDIR:-/tmp}/b26-r12-1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestFlipRefusesBatchHoldingFlaggedEntry'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestFlipRefusesBatchHoldingFlaggedEntry`. A batch PR whose reviewer verdict at head is CHANGES_REQUESTED naming an entry is refused by the flip gate; after the `--drop` commit it is refused as STALE until a re-review at the new head; the approved re-review at the drop head flips'
+  - id: "13"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every routing token above corroborated against the branch diff
 ---
 
 # Brief 26 — One Evidence PR per verify tick
@@ -158,21 +274,6 @@ entry.
    - Keep every skill body neutral: no values, no names.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchIsolatesRefusedEntry$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r1-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchIsolatesRefusedEntry' "${TMPDIR:-/tmp}/b26-r1-1.out"` | exit 0; output contains `--- PASS: TestBatchIsolatesRefusedEntry`. Three entries, one refused by a gate: two land, the result manifest names the refused one and its gate, exit 0. Every entry refused: exit 5 and nothing written. One entry whose brief cannot be read: it is `could-not-check` and the other two land | check:ci +mutation |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchSingleAtomicCommit$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r2-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchSingleAtomicCommit' "${TMPDIR:-/tmp}/b26-r2-1.out"` | exit 0; output contains `--- PASS: TestBatchSingleAtomicCommit`. The stub forge sees exactly one commit carrying every admitted file; a branch that moved before the ref update gives exit 6 and no commit | check:ci +mutation |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchCombinedGate$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r3-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchCombinedGate' "${TMPDIR:-/tmp}/b26-r3-1.out"` | exit 0; output contains `--- PASS: TestBatchCombinedGate`. Two entries clean alone but introducing a lint problem together: the later one is excluded with the interaction named; the earlier one lands | check:ci +mutation |
-| 4 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchNoAppendUnderReview$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r4-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchNoAppendUnderReview' "${TMPDIR:-/tmp}/b26-r4-1.out"` | exit 0; output contains `--- PASS: TestBatchNoAppendUnderReview`. A batch branch with an open PR gives exit 5 and nothing written | check:ci +mutation |
-| 5 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchRefusesFlipEntry$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r5-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchRefusesFlipEntry' "${TMPDIR:-/tmp}/b26-r5-1.out"` | exit 0; output contains `--- PASS: TestBatchRefusesFlipEntry`. An entry that flips a status cell is excluded with "single-brief PR required"; the rest land | check:ci +mutation |
-| 6 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchDropEntry$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r6-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchDropEntry' "${TMPDIR:-/tmp}/b26-r6-1.out"` | exit 0; output contains `--- PASS: TestBatchDropEntry`. `--drop` restores exactly that entry's files to main's blobs in one commit; the other entries' files are unchanged | check:ci +mutation |
-| 7 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchWindowConfig$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r7-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchWindowConfig' "${TMPDIR:-/tmp}/b26-r7-1.out"` | exit 0; output contains `--- PASS: TestBatchWindowConfig`. Window and cap come from configuration; entries over the cap are reported deferred, not dropped | check:ci |
-| 8 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestBatchBody$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r8-1.out" 2>&1 && grep -F -e '--- PASS: TestBatchBody' "${TMPDIR:-/tmp}/b26-r8-1.out"` | exit 0; output contains `--- PASS: TestBatchBody`. The body lists every landed entry with its record path, carries the `Verify-Batch:` line, and no line of it starts with `Brief:` | check:ci |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCommitFiles$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r9-1.out" 2>&1 && grep -F -e '--- PASS: TestCommitFiles' "${TMPDIR:-/tmp}/b26-r9-1.out"` | exit 0; output contains `--- PASS: TestCommitFiles`. GitHub and GitLab goldens: one commit with every file; a moved branch is refused with nothing written | check:ci +mutation |
-| 10 | After the first real batch PR merges, with `BATCH_PR` exported as its number: `gh pr view "$BATCH_PR" -R medici-finance/assay --json files,reviews --jq '{files: (.files \| length), reviews: (.reviews \| length)}'` | one PR carrying k ≥ 2 entries' files, and a review count per lane that does not grow with k. If no batch has merged yet, record could-not-check with the date; never a pass | check +dereference +flow |
-| 11 | `cd tools/skillslint && go run . --root ../..` | exit 0 | check:ci |
-| 12 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlipRefusesBatchHoldingFlaggedEntry$' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b26-r12-1.out" 2>&1 && grep -F -e '--- PASS: TestFlipRefusesBatchHoldingFlaggedEntry' "${TMPDIR:-/tmp}/b26-r12-1.out"` | exit 0; output contains `--- PASS: TestFlipRefusesBatchHoldingFlaggedEntry`. A batch PR whose reviewer verdict at head is CHANGES_REQUESTED naming an entry is refused by the flip gate; after the `--drop` commit it is refused as STALE until a re-review at the new head; the approved re-review at the drop head flips | check:ci +mutation |
-| 13 | `statusgen --consumers --root .` | exit 0 — every routing token above corroborated against the branch diff | check:ci +dereference |
 
 Pre-mortem (failure mode → row):
 

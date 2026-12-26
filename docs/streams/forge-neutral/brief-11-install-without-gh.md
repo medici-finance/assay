@@ -48,6 +48,156 @@ consumers:
   - "tools/cellctl/cellctl: out-of-scope (a cell is not an install; its per-forge prerequisites are forge-neutral/09's)"
 version: 1
 id: 12da22af-27f5-4953-9fc4-ccbb008def48
+files:
+    - plugins/assay/skills/install/SKILL.md
+    - plugins/assay/skills/adopt/SKILL.md
+    - docs/adopting-assay.md
+    - docs/adopting-assay-gitlab.md
+holds:
+    - id: Q1
+      ask: May the list shipped inside the plugin be the only source for a program's expected checksum?
+      why: confirm that a manifest in the plugin bundle is an acceptable single source of truth for a digest
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: for f in plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md; do test -s "$f" || exit 1; echo "$f:$(grep -c 'gh release download' "$f")"; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'plugins/assay/skills/install/SKILL.md:0'}
+      - {kind: lines, op: contains, value: 'plugins/assay/skills/adopt/SKILL.md:0'}
+      - {kind: lines, op: ==, value: "2"}
+    text: prints `0` for both files — the CLI acquisition step is gone, not merely supplemented
+  - id: "2"
+    class: host
+    run: test "$(grep -c -i -e 'gitlab' plugins/assay/skills/install/SKILL.md)" -ge 6
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: ≥ 3 — the prerequisite table, the per-forge primitives and the optional-CLI note all mention it
+  - id: "3"
+    class: host
+    run: test -f plugins/assay/skills/install/SKILL.md && ! grep -n -F -e 'two GitHub accounts' plugins/assay/skills/install/SKILL.md && grep -E -i -e 'two (distinct |separate )?principals' plugins/assay/skills/install/SKILL.md && grep -E '^[|] Principal [|] GitHub mechanism [|] GitLab mechanism [|]' plugins/assay/skills/install/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `0` — the prerequisite is stated as two principals with a per-forge mechanism, not as two accounts on one forge
+  - id: "4"
+    class: host
+    run: grep -c '^[|] ' plugins/assay/skills/install/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+    text: ≥ 2 — the per-forge prerequisite table and the primitives table are tables, not prose
+  - id: "5"
+    class: host
+    run: bash plugins/assay/scripts/assay-install.test.sh --real 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   A0 the no-CLI PATH really has no gh/glab'}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   R1 rehearse: GitLab-remote target, no forge CLI, acquired \+ verified \+ scaffolded \+ proven'}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   REAL rehearse: real statusgen acquired \+ verified, init scaffolded \.gitlab-ci\.yml'}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]* passed, 0 failed$'}
+    text: |-
+      **GitLab-only dry run**: on a box (or container) with **no `gh` and no `glab` on `PATH`**, against a GitLab-remote repo, run the install skill's flow in its dry/rehearsal mode end to end; capture the transcript
+      the transcript shows the binary acquired and sha256-verified, `statusgen init` scaffolding `.gitlab-ci.yml`, and no step attempting a CLI. `command -v gh; command -v glab` in the same shell must both print nothing — recorded in the transcript
+    unmatched:
+      - The release is a local fixture server, not the real release home.
+      - That someone following the skill body itself is led through this same rehearsal, with the transcript recorded.
+  - id: "6"
+    class: host
+    run: bash plugins/assay/scripts/assay-install.test.sh 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   N1 a digest MISMATCH refuses and installs nothing$'}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]* passed, 0 failed$'}
+    text: |-
+      on the same box, with the pin file's digest deliberately altered, re-run the acquisition step
+      negative path**: the step REFUSES, installs nothing, and names the mismatch. The row fails if the binary lands or if the mismatch is reported as a warning
+    unmatched:
+      - It runs on a fixture, not on the box of row 5.
+  - id: "7"
+    class: host
+    run: bash plugins/assay/scripts/assay-install.test.sh 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   N2 the platform''s pin line REMOVED refuses \(digest unreadable\)$'}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]* passed, 0 failed$'}
+    text: |-
+      on the same box, with the digest entry for the platform REMOVED from the pin file, re-run the acquisition step
+      negative path**: the step REFUSES because the expected digest could not be read. This is the distinct failure from row 6, and it is the one a "verification unavailable, continuing" fallback would pass
+    unmatched:
+      - It runs on a fixture, not on the box of row 5.
+  - id: 8a
+    class: host
+    run: bash plugins/assay/scripts/assay-install.test.sh 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   C4 streams \+ a real pin classifies adopted and REFUSES$'}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   R2 rehearse on an already-adopted repo REFUSES before acquiring anything$'}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]* passed, 0 failed$'}
+    text: on an already-adopted repo the shipped install script refuses before it fetches anything
+  - id: 8b
+    class: model
+    target: 'run the install skill against an already-adopted repo: it refuses rather than clobbering'
+    text: 'What to look at: Follow the install skill body on a throwaway already-adopted repository. Pass: it stops with the already-adopted refusal and `git status` shows no change.'
+  - id: "9"
+    class: host
+    run: 'A=plugins/assay/skills/install/SKILL.md; B=plugins/assay/skills/adopt/SKILL.md; test -s "$A" && test -s "$B" && { grep -n -e ''gh '' -e ''glab '' "$A" "$B" | grep -v -e optional -e convenience; echo "hits outside the optional-CLI wording: $(cat "$A" "$B" | grep -e ''gh '' -e ''glab '' | grep -vc -e optional -e convenience)"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'hits outside the optional-CLI wording: 0'}
+      - {kind: lines, op: ==, value: "1"}
+    text: every remaining hit is inside the optional-CLI note; a CLI invocation presented as the sanctioned path for a primitive is a FAIL — read as a list
+    unmatched:
+      - A hit inside the note but on a line without those words fails here although the text would allow it; then a reader decides.
+  - id: "10"
+    class: host
+    run: bash plugins/assay/scripts/assay-install.test.sh --real 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   REAL rehearse: .*--version == v0\.0\.0-rehearsal'}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   R3 a digest-verified binary that does not name the pinned tag fails the proof'}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]* passed, 0 failed$'}
+    text: |-
+      after the dry run's acquisition step
+      prints the tag pinned in `.assay-versions` — the independent second layer: a binary that is wrong in a way the digest missed cannot name itself correctly
+    unmatched:
+      - It runs on a fixture tag, not on the tag a real adopter pinned.
+  - id: "11"
+    class: host
+    run: grep -c 'adopting-assay-gitlab' docs/adopting-assay.md && grep -c 'adopting-assay.md' docs/adopting-assay-gitlab.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '\A[1-9][0-9]*\n[1-9][0-9]*\n?\z'}
+    text: |-
+      `grep -c 'adopting-assay-gitlab' docs/adopting-assay.md` and `grep -c 'adopting-assay.md' docs/adopting-assay-gitlab.md`
+      ≥ 1 each — the two profiles cross-link in both directions
+    unmatched:
+      - That the mentions are working links.
+  - id: "12"
+    class: host
+    run: git merge-base --is-ancestor 3439807d08ddf47969a5eb623298b75cf530a7ba HEAD && statusgen --root . --consumers --brief forge-neutral/11 --delivery 3439807d08ddf47969a5eb623298b75cf530a7ba --base 76971f520aabb6bcd7608cca5b39a741adc2aa45
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
+  - id: "13"
+    class: host
+    run: bash plugins/assay/scripts/assay-install.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   H1 a redirect to http:// is REFUSED, nothing written$'}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   H2 a file:// URL is REFUSED$'}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   H3 a cross-host HTTPS redirect is followed and the asset still verified$'}
+      - {kind: stdout, op: regex, value: '(?m)^  ok   H4 HTTPS is not a substitute for the digest: an https-served mismatch still refuses$'}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]* passed, 0 failed$'}
+    text: |-
+      — cases H1–H4 (added by the #1554 ruling: refuse any non-HTTPS URL or redirect during the download)
+      negative path**: against a local HTTPS fixture server whose redirect lands on a plain-`http://` server holding the SAME good asset, the acquisition REFUSES (exit 5) and writes nothing to the destination (H1); a `file://` URL is refused (H2); a cross-host HTTPS redirect is followed and the asset still digest-verified (H3); an HTTPS-served asset whose digest does not match the pin is still refused (H4) — HTTPS never substitutes for the pinned sha256. The row fails if H1's binary lands
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: H1 expects exit 5'
+  - id: Q2
+    class: model
+    target: 'Can a person without gh follow every step of the setup guide docs/adopting-assay.md? Three places gave only a gh command: the check of the first draft pull request, the check of the reviewer App, and the offline download of checksums.txt. A good answer names each gh and glab command in the guide, and beside it the way without it or the words that mark it as optional.'
 ---
 
 # Brief 11 — Install without `gh`
@@ -131,21 +281,6 @@ facts:
    flow, cross-linked in both directions.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `grep -c 'gh release download' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md \|\| true` | prints `0` for both files — the CLI acquisition step is gone, not merely supplemented |
-| 2 | `grep -ci 'gitlab' plugins/assay/skills/install/SKILL.md` | ≥ 3 — the prerequisite table, the per-forge primitives and the optional-CLI note all mention it |
-| 3 | `grep -c 'two GitHub accounts' plugins/assay/skills/install/SKILL.md \|\| true` | prints `0` — the prerequisite is stated as two principals with a per-forge mechanism, not as two accounts on one forge |
-| 4 | `grep -c '^[\|] ' plugins/assay/skills/install/SKILL.md` | ≥ 2 — the per-forge prerequisite table and the primitives table are tables, not prose |
-| 5 | **GitLab-only dry run**: on a box (or container) with **no `gh` and no `glab` on `PATH`**, against a GitLab-remote repo, run the install skill's flow in its dry/rehearsal mode end to end; capture the transcript | exit 0; the transcript shows the binary acquired and sha256-verified, `statusgen init` scaffolding `.gitlab-ci.yml`, and no step attempting a CLI. `command -v gh; command -v glab` in the same shell must both print nothing — recorded in the transcript |
-| 6 | on the same box, with the pin file's digest deliberately altered, re-run the acquisition step | **negative path**: the step REFUSES, installs nothing, and names the mismatch. The row fails if the binary lands or if the mismatch is reported as a warning |
-| 7 | on the same box, with the digest entry for the platform REMOVED from the pin file, re-run the acquisition step | **negative path**: the step REFUSES because the expected digest could not be read. This is the distinct failure from row 6, and it is the one a "verification unavailable, continuing" fallback would pass |
-| 8 | run the install skill against an already-adopted repo | **negative path**: it REFUSES rather than clobbering, exactly as today — the pre-existing property survives the rewrite |
-| 9 | `grep -rn -e 'gh ' -e 'glab ' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md \| grep -v -e optional -e convenience` | every remaining hit is inside the optional-CLI note; a CLI invocation presented as the sanctioned path for a primitive is a FAIL — read as a list |
-| 10 | `statusgen --version` after the dry run's acquisition step | prints the tag pinned in `.assay-versions` — the independent second layer: a binary that is wrong in a way the digest missed cannot name itself correctly |
-| 11 | `grep -c 'adopting-assay-gitlab' docs/adopting-assay.md` and `grep -c 'adopting-assay.md' docs/adopting-assay-gitlab.md` | ≥ 1 each — the two profiles cross-link in both directions |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/11` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
-| 13 | `bash plugins/assay/scripts/assay-install.test.sh` — cases H1–H4 (added by the #1554 ruling: refuse any non-HTTPS URL or redirect during the download) | **negative path**: against a local HTTPS fixture server whose redirect lands on a plain-`http://` server holding the SAME good asset, the acquisition REFUSES (exit 5) and writes nothing to the destination (H1); a `file://` URL is refused (H2); a cross-host HTTPS redirect is followed and the asset still digest-verified (H3); an HTTPS-served asset whose digest does not match the pin is still refused (H4) — HTTPS never substitutes for the pinned sha256. The row fails if H1's binary lands |
 
 ## Pre-mortem → detection map
 
@@ -168,21 +303,6 @@ facts:
      "verified" status in the stream README requires this section filled
      by someone who did NOT implement. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c 'gh release download' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md \|\| true` | pass exit=0 | sha256:1e06514522cb | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -ci 'gitlab' plugins/assay/skills/install/SKILL.md` | pass exit=0 | sha256:a5331f18877e | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -c 'two GitHub accounts' plugins/assay/skills/install/SKILL.md \|\| true` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -c '^[\|] ' plugins/assay/skills/install/SKILL.md` | pass exit=0 | sha256:9a92adbc0cee | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 5 | `gh` | pass exit=0 | sha256:5665cc62dabe | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 6 | `on the same box, with the pin file's digest deliberately altered, re-run the acquisition step` | fail exit=2 | sha256:80dd39947a6e | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 7 | `on the same box, with the digest entry for the platform REMOVED from the pin file, re-run the acquisition step` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:2125358ffdab | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 8 | `run the install skill against an already-adopted repo` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:8e39eaae81a7 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -rn -e 'gh ' -e 'glab ' plugins/assay/skills/install/SKILL.md plugins/assay/skills/adopt/SKILL.md \| grep -v -e optional -e convenience` | fail exit=1 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --version` | pass exit=0 | sha256:ea233f8d0995 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -c 'adopting-assay-gitlab' docs/adopting-assay.md` | pass exit=0 | sha256:e6c21e8d260f | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/11` | fail exit=2 | sha256:170dddf43758 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 13 | `bash plugins/assay/scripts/assay-install.test.sh` | fail exit=0 | sha256:fb2930c98ed1 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
 
 **Verifier notes — 2026-09-27, non-implementer verifier (opus-5.5), merged main b227b40768db;
 implementing change 3439807d08dd (PR #1560).** Every row was also run by hand; the witness

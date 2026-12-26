@@ -35,6 +35,41 @@ consumers:
   - "spec/brief-v1.md: follow-up fresh-views/05 (this brief; freshen the header to the current tag as the gate lands — flips to fixed-here when implemented)"
   - "tools/desk/cmd/deskrelease: follow-up fresh-views/05 (this brief; the release step gains the header-vs-tag assertion — flips to fixed-here when implemented)"
   - "plugins/assay/references/codex.md: out-of-scope (the vendor re-measurement in #859 needs a live Codex this brief cannot reach; this brief aligns the mirror-stamp/leash MECHANISM, and routes the data re-measurement to #859's own resolution)"
+files:
+    - tools/desk/cmd/deskrelease/cut.go
+    - tools/desk/cmd/deskrelease/main.go
+    - tools/desk/cmd/deskrelease/manifest.go
+    - spec/brief-v1.md
+    - plugins/assay/references/codex.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskrelease/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation, flow]
+    run: cd tools/desk && go test ./cmd/deskrelease/... -run TestHeaderVersionMatchesTag -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a header version NOT equal to the cut tag makes the assertion exit non-zero with a named diagnostic
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: grep -n "Describes reference implementation" ../../spec/brief-v1.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      (from tools/desk)
+      the version equals the current released tag, not `v0.22.0`
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the diff-aware consumers gate corroborates every routing token against the branch diff
 ---
 
 # Brief 05 — mirror-freshness gate for stamped values
@@ -64,12 +99,6 @@ facts:
 4. In the PR body, cite #859 as the sibling instance and state that its vendor re-measurement is routed to #859 (out-of-scope here) — this brief delivers the mechanism, not the codex.md data fix.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/deskrelease/...` | exit 0 | check:ci |
-| 2 | `cd tools/desk && go test ./cmd/deskrelease/... -run TestHeaderVersionMatchesTag -v` | exit 0; a header version NOT equal to the cut tag makes the assertion exit non-zero with a named diagnostic | check:ci +mutation +flow |
-| 3 | `grep -n "Describes reference implementation" ../../spec/brief-v1.md` (from tools/desk) | exit 0; the version equals the current released tag, not `v0.22.0` | check:ci +dereference |
-| 4 | `statusgen --consumers --root .` | exit 0 — the diff-aware consumers gate corroborates every routing token against the branch diff | check:ci +dereference |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

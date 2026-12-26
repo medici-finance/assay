@@ -31,6 +31,68 @@ consumers:
   - "workflow/store/: follow-up forge-neutral/58 (durable demand and wake after commit through the canonical PostgreSQL path)"
   - "tools/desk/internal/forgeservice/server/: follow-up forge-neutral/58 (explicit subscriber composition)"
   - "plugins/assay/skills/pr-review-desk: out-of-scope (existing bounded tick, trust checks and claims consume the wake without changes to review authority)"
+files:
+    - forgeread/events/
+    - forgeread/refresh/
+    - workflow/store/
+    - tools/desk/internal/forgeservice/server/
+    - tools/desk/internal/deskkit/
+    - .github/workflows/assay-workflow.yml
+    - docs/forge-service.md
+    - changelog/forge-cache-ci-hints.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCIHintPublishers$'' ./internal/forgeservice/server > "$o" && grep -F -- ''--- PASS: TestCIHintPublishers '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCIHintPublishers \('}
+    text: Both sample publishers deliver bounded metadata for supported events. Foreign project, wrong audience or issuer, and fork-controlled CI config fail before any durable demand. Removing the scope binding fails the witness.
+    unmatched:
+      - 'Only inside the test, not in its output: each foreign project, audience, issuer and fork refused before any demand.'
+      - 'Not run by this command: removing the scope binding.'
+      - 'Only inside the test: both sample publishers deliver bounded metadata for the supported events.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation, neighbour]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorCIHints$'' ./internal/deskkit > "$o" && grep -F -- ''--- PASS: TestMirrorCIHints '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorCIHints \('}
+    text: Both forges traverse the admitted source, Gate and disposable PostgreSQL store. A fresh-by-age stale snapshot refreshes, a newer hint survives an older in-flight fill, and a duplicate or restarted subscriber produces one effective fill per satisfied generation. The desk wakes after commit and a reader reuses the result. Bypassing the hint freshness check or acknowledging before durable intake fails the witness.
+    unmatched:
+      - 'Only inside the test, not in its output: one fill per generation, the newer hint kept, the wake after commit.'
+      - 'Not run by this command: bypassing the freshness check, or acknowledging before durable intake.'
+      - 'Only inside the test: both forges go through the admitted source, the gate and the real store, a stale snapshot that is fresh by age is refreshed, and a reader reuses the result.'
+  - id: "3"
+    class: host
+    tags: [flow, neighbour]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorCIHintRepair$'' ./internal/deskkit > "$o" && grep -F -- ''--- PASS: TestMirrorCIHintRepair '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorCIHintRepair \('}
+    text: Missing permission, partial reads and retry holds preserve the prior watermark and wake no desk for unconfirmed state. A skipped pipeline or missed delivery converges through normal read-through or inventory repair. A warm reader after convergence makes zero further source calls.
+    unmatched:
+      - 'Only inside the test, not in its output: the kept watermark, no wake for unconfirmed state, zero later source calls.'
+      - 'Only inside the test: a skipped pipeline or missed delivery is repaired by a normal read or inventory, and a partial read or retry hold wakes no desk.'
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: test -n "$ASSAY_DELIVERY_COMMIT" && test -n "$ASSAY_DELIVERY_BASE" && statusgen --root . --consumers --brief forge-neutral/58 --delivery "$ASSAY_DELIVERY_COMMIT" --base "$ASSAY_DELIVERY_BASE"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Set both variables from independently recorded immutable delivery bounds. Confirm the declared consumers against the actual diff. Unchecked and disproved routes require separate review evidence before acceptance.
+    unmatched:
+      - The text lets a disproved route pass with separate review evidence; here it fails and a person decides.
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+  - id: F1
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Removing the scope binding fails the witness. Check 2: Bypassing the hint freshness check or acknowledging before durable intake fails the witness. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 58 — Refresh the forge cache from GitHub and GitLab CI hints
@@ -70,12 +132,6 @@ After pilot evidence and the offline delivery checks exist, select the first pro
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCIHintPublishers$' ./internal/forgeservice/server > "$o" && grep -F -- '--- PASS: TestCIHintPublishers ' "$o")` | Both sample publishers deliver bounded metadata for supported events. Foreign project, wrong audience or issuer, and fork-controlled CI config fail before any durable demand. Removing the scope binding fails the witness. |
-| 2 | check:ci +flow +mutation +neighbour | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorCIHints$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorCIHints ' "$o")` | Both forges traverse the admitted source, Gate and disposable PostgreSQL store. A fresh-by-age stale snapshot refreshes, a newer hint survives an older in-flight fill, and a duplicate or restarted subscriber produces one effective fill per satisfied generation. The desk wakes after commit and a reader reuses the result. Bypassing the hint freshness check or acknowledging before durable intake fails the witness. |
-| 3 | check:ci +flow +neighbour | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorCIHintRepair$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorCIHintRepair ' "$o")` | Missing permission, partial reads and retry holds preserve the prior watermark and wake no desk for unconfirmed state. A skipped pipeline or missed delivery converges through normal read-through or inventory repair. A warm reader after convergence makes zero further source calls. |
-| 4 | check +dereference | `test -n "$ASSAY_DELIVERY_COMMIT" && test -n "$ASSAY_DELIVERY_BASE" && statusgen --root . --consumers --brief forge-neutral/58 --delivery "$ASSAY_DELIVERY_COMMIT" --base "$ASSAY_DELIVERY_BASE"` | Set both variables from independently recorded immutable delivery bounds. Confirm the declared consumers against the actual diff. Unchecked and disproved routes require separate review evidence before acceptance. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

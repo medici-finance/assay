@@ -35,6 +35,50 @@ consumers:
   - "tools/desk/cmd/deskboard/throughput.go: fixed-here (this implementation brief)"
   - "tools/desk/cmd/verifyloop/main.go: fixed-here (this implementation brief)"
   - "changelog/verify-landing-capacity.md: fixed-here (this implementation brief)"
+files:
+    - tools/desk/internal/deskkit/ratelimit.go
+    - tools/desk/internal/deskkit/ratelimitread.go
+    - tools/desk/internal/deskkit/width.go
+    - tools/desk/cmd/deskroster/main.go
+    - tools/desk/cmd/deskboard/throughput.go
+    - tools/desk/cmd/verifyloop/main.go
+    - changelog/verify-landing-capacity.md
+    - tools/desk/cmd/deskboard/flow_48_test.go
+    - tools/desk/cmd/deskroster/flow_48_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/deskroster -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestFlowCapacity'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestFlowCapacity`. Cases: report and enforced meter agree; breaker/reset/race boundaries; partial provider evidence remains unknown; held/human-only depth cannot produce widen advice'
+  - id: "2"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/deskboard -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestFlowCapacity'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestFlowCapacity`. Cases: report and enforced meter agree; breaker/reset/race boundaries; partial provider evidence remains unknown; held/human-only depth cannot produce widen advice'
+  - id: "3"
+    class: host
+    tags: [flow, dereference]
+    run: git merge-base --is-ancestor a3c678dee039d0e0adff3ea87311562b6e02890d HEAD && test -f tools/desk/cmd/deskroster/flow_48_test.go && test -f tools/desk/cmd/deskboard/flow_48_test.go && git cat-file -e "a3c678dee039d0e0adff3ea87311562b6e02890d:docs/streams/desk-tools/brief-48-report-remaining-landing-capacity-from-the-enforced-budget-owners.md" && echo "follow-ups=$(git show "a3c678dee039d0e0adff3ea87311562b6e02890d:docs/streams/desk-tools/brief-48-report-remaining-landing-capacity-from-the-enforced-budget-owners.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/48 --delivery "a3c678dee039d0e0adff3ea87311562b6e02890d" --base "5638ed549a0c3074046a77d708d9f1d4fb31099c"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 9 corroborated, 0 disproved, 0 unchecked\b'}
+    text: exact delivering head/base, no deferred route, and all 9 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass
+  - id: "4"
+    class: ci
+    tags: [mutation, dereference]
+    run: 'cd tools/desk && go test ./internal/deskkit -run "^TestReadMetersAgreesWithGate$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-readmeters.log" 2>&1 && grep -F -e "--- PASS: TestReadMetersAgreesWithGate " "${TMPDIR:-/tmp}/flow-48-readmeters.log"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestReadMetersAgreesWithGate'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestReadMetersAgreesWithGate`. Negative control on the read model against the enforcing gate, for four budget tiers (per-repo, repo-wide, new-PR, tool-wide): one write below the limit the gate admits and the meter reads 1 remaining; at the limit the gate refuses and the meter reads 0 remaining, exhausted and not admitting. On those four tiers, a meter that reports room the gate refuses, or overstates the remainder, fails the row. The per-PR tier, the breaker and the backstop are not driven to their limits by this row; without the delivery the test does not exist and the row is red'
 ---
 
 # Brief 48 — Report remaining landing capacity from the enforced budget owners
@@ -97,12 +141,6 @@ New test names below are planned contracts. The named PASS assertion must fail i
 
 Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVERY_BASE` from this brief's actual delivering PR; the base is its reviewed merge-base, not whichever main happens to be current. Record both SHAs and the command output in Evidence. After merge, use the delivery merge's second parent as the head and the merge-base of its two parents as the base, as described in `docs/brief-rules.md`. Run the consumer row in a separate checkout at that exact head, with those variables set; never move an already admitted verifier home to satisfy it. An absent delivery binding or empty/unrelated diff is could-not-check, never acceptance. The literal coverage summary accounts for every entry; no unchecked residue is accepted by this authored contract.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/deskroster -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log"` | exit 0; output contains `--- PASS: TestFlowCapacity`. Cases: report and enforced meter agree; breaker/reset/race boundaries; partial provider evidence remains unknown; held/human-only depth cannot produce widen advice | check:ci +mutation +flow +dereference |
-| 2 | `cd tools/desk && go test ./cmd/deskboard -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log"` | exit 0; output contains `--- PASS: TestFlowCapacity`. Cases: report and enforced meter agree; breaker/reset/race boundaries; partial provider evidence remains unknown; held/human-only depth cannot produce widen advice | check:ci +mutation +flow +dereference |
-| 3 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-48-report-remaining-landing-capacity-from-the-enforced-budget-owners.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/48 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 9 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; exact delivering head/base, no deferred route, and all 9 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
-| 4 | `cd tools/desk && go test ./internal/deskkit -run "^TestReadMetersAgreesWithGate$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-readmeters.log" 2>&1 && grep -F -e "--- PASS: TestReadMetersAgreesWithGate " "${TMPDIR:-/tmp}/flow-48-readmeters.log"` | exit 0; output contains `--- PASS: TestReadMetersAgreesWithGate`. Negative control on the read model against the enforcing gate, for four budget tiers (per-repo, repo-wide, new-PR, tool-wide): one write below the limit the gate admits and the meter reads 1 remaining; at the limit the gate refuses and the meter reads 0 remaining, exhausted and not admitting. On those four tiers, a meter that reports room the gate refuses, or overstates the remainder, fails the row. The per-PR tier, the breaker and the backstop are not driven to their limits by this row; without the delivery the test does not exist and the row is red | check:ci +mutation +dereference |
 
 
 ## Evidence
@@ -115,11 +153,6 @@ Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVER
 - Delivery: PR #5842, merge a3c678dee039d0e0adff3ea87311562b6e02890d. DELIVERY_HEAD (second parent) is 5e0a1ea12729e12b0926deeaa5c56ff74f24738f. DELIVERY_BASE (merge-base of the parents) is 9e563e164e7a89c53d32e90e29a8ed91cff58d71. The Verify table is unchanged from the delivery: re-derivation found 4 rows, 0 author-added.
 - Rows 1, 2 and 4 (check:ci) ran in one container-netns admission bracket, with `--fail-first --delivering-commit a3c678dee039` (base 5638ed549a0c, the merge's first parent) and the history pack imported read-only. Bracket-digest verdict=match. The closed witness bytes follow verbatim.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && go test ./cmd/deskroster -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskroster.log"` | pass exit=0 sandbox=container-netns | sha256:f1ba8a5976c0 | 2026-11-18 | assay-verifier-app[bot] @ 443583e3e956 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=5638ed549a0c red rc=1 · head=443583e3e956 · delivering=a3c678dee039 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 2 | `cd tools/desk && go test ./cmd/deskboard -run "^TestFlowCapacity$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowCapacity " "${TMPDIR:-/tmp}/flow-48-tools-desk-cmd-deskboard.log"` | pass exit=0 sandbox=container-netns | sha256:e791ab1a63cc | 2026-11-18 | assay-verifier-app[bot] @ 443583e3e956 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=5638ed549a0c red rc=1 · head=443583e3e956 · delivering=a3c678dee039 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
-| 4 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-48-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-48-consumer-negative.log"` | pass exit=0 sandbox=container-netns | sha256:99a686106f74 | 2026-11-18 | assay-verifier-app[bot] @ 443583e3e956 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=5638ed549a0c green rc=0 · head=443583e3e956 · delivering=a3c678dee039 output=sha256:99a686106f7428bce301267e363c901ec2da3ee99d995d3af6d9dd0d7a34b038 log=row-000003.log |
 Tree-Digest: sha256:fe8e8e618266a6b13d0cec5919807607574915bbe6dd6e796b77328e06eed723
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -128,14 +161,6 @@ Admission-Bracket: run=79a49d837d5e2bd0ebe63cfc7a2f6eaafbc0c8715481eaa53657febc4
 
 Verifier accounting, one line per original row. The supplemental observations below get no acceptance credit.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | row 1 as in the Verify table | exit 0 with the named PASS line, red at base | Pass at head with exit 0 and the named PASS line; container-netns witness above. Fail-first: red at base 5638ed549a0c (rc=1; the test does not exist there). Discriminating. | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | row 2 as in the Verify table | exit 0 with the named PASS line, red at base | Pass at head with exit 0 and the named PASS line; container-netns witness above. Fail-first: red at base 5638ed549a0c (rc=1). Discriminating. | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | row 3 as in the Verify table, with DELIVERY_HEAD=5e0a1ea12729 and DELIVERY_BASE=9e563e164e7a | exit 0 at the exact delivery head; summary 9 corroborated, 0 disproved, 0 unchecked | could-not-run. The row requires HEAD equal to DELIVERY_HEAD, and the brief forbids moving the admitted home, which sits at 443583e3e956. In a separate checkout at DELIVERY_HEAD, host verifyrun refused before any row: "pre-work verifier admission failed; no Verify rows executed ... missing original pre-work verifier record". This is a check-definition / lane gap, not a deliverable failure. No fail-first witness is possible. | 2026-11-18 | assay-verifier-app[bot] (observed the refusal) (on-behalf-of human:ian) |
-| 4 | row 4 as in the Verify table | exit 0 with the named PASS line, red at base | Pass at head with exit 0 and the named PASS line, but **non-discriminating**. The row is green at base 5638ed549a0c (rc=0; the base log holds "--- PASS: TestConsumersGateFiresOnFalseFixedHere"). The named test and the statusgen consumers code are byte-identical between base and the verified source, so the row passes with or without the delivery. Under risk `customer: yes` this is a row-strength FAIL (check-definition). | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3-supp-head | the row 3 command by hand, in a separate checkout at DELIVERY_HEAD (no acceptance credit) | diagnostic only | rc=0; "summary: 9 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" (all 9 consumer sites CORROBORATED) | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3-supp-base | the row 3 command by hand, in a separate checkout at DELIVERY_BASE (no acceptance credit) | diagnostic only | rc=1; the HEAD precondition fails, and the consumers gate reports COULD-NOT-CHECK (brief not in the diff) | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Risk-bearing values: the enumeration covered the delivering diff of PR #5842 (deskkit ratelimit, ratelimitread and width; the deskroster capacity view; deskboard throughput; verifyloop help). No cap was introduced or changed: RateLimitPerPRPerHour = 20, RateLimitPerRepoPerHour = 100 and BreakerTrip = 5 are untouched, and the capacity view reads them from the gate plan. All entries below are reversible, read-only reporting knobs.
 

@@ -43,6 +43,108 @@ consumers:
   - "an external cell service implementing the same API: out-of-scope (it lives outside this tree; this brief publishes the API it would implement)"
 version: 1
 id: 83a44057-bb03-4c92-9024-c280d958493e
+files:
+    - tools/desk/internal/deskkit/claimstore_service.go
+    - tools/desk/cmd/deskclaim-ref/serve.go
+    - tools/desk/cmd/deskclaim-ref/serve_test.go
+    - docs/desk-tools/claim-service-api.md
+    - tools/desk/internal/deskkit/mutations.json
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `service` backend (client against an in-process serve mode) passes every row (spec V1)
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskclaim-ref/ -run 'TestServeRefusals' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'distinct typed refusals for: no token, wrong token, unknown verb, bad key, repo not allowed, unknown field — and no audit line leaks the token'
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskclaim-ref/ -run 'TestServeBindRules' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: default bind is loopback; non-loopback without TLS refuses to start
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestServiceClientOutcomeMapping' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: refused connection, timeout, malformed reply each → unverifiable (spec V6)
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for p in "claimserve-token-after-parse|go test ./cmd/deskclaim-ref/ -run '^TestServeRefusals$' -count=1" "claimclient-timeout-reads-as-acquired|go test ./internal/deskkit/ -run '^TestServiceClientOutcomeMapping$' -count=1" "claimserve-open-bind-without-tls|go test ./cmd/deskclaim-ref/ -run '^TestServeBindRules$' -count=1"; do n=${p%%|*}; t=${p#*|}; f=$(grep -rlF --include='*mutations.json' -e "\"$n\"" .) && m=$(mktemp) && jq -e --arg n "$n" --arg t "$t" '.mutations |= map(select(.name==$n)) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' "$f" > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +claimserve-token-after-parse$'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +claimclient-timeout-reads-as-acquired$'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +claimserve-open-bind-without-tls$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: excludes, value: NOT_CAUGHT}
+      - {kind: stdout, op: excludes, value: COULD_NOT_MUTATE}
+      - {kind: stdout, op: regex, value: '(?s)(Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){3}'}
+    text: |-
+      the three `mutations.json` entries named `claimserve-token-after-parse`, `claimclient-timeout-reads-as-acquired`, `claimserve-open-bind-without-tls`
+      each reddens its row (3, 5, 4)
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskclaim-ref/ -run 'TestServeLinksNoForgeCredentialCode' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the serve mode's import graph excludes the token mint, custody and forge backends
+  - id: "8"
+    class: human
+    tags: [flow]
+    target: 'Start the serve mode on loopback with a temp token; with a config home whose reviewer grant records repository **read**: run a review dispatch against a fixture repository; then stop the service and repeat'
+    text: 'first run: `store service`, claim visible to `deskclaim-ref show` and `desksupervise status`, no ref written to the fixture (spec V5); second run: exit 6 before any worktree, message names the service as unreachable, no other store used (spec V6)'
+  - id: "9"
+    class: ci
+    tags: [dereference]
+    run: 'cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test ./cmd/deskclaim-ref/ -run ''^TestServeMatchesAPIDocument$'' -count=1 -timeout 120s -v > "$o" 2>&1; rc=$?; grep -E ''^--- PASS: TestServeMatchesAPIDocument '' "$o"; echo "compared=$(grep -c -E ''^    --- PASS: TestServeMatchesAPIDocument/'' "$o") not-passed=$(grep -c -E ''^ *--- (FAIL|SKIP): TestServeMatchesAPIDocument'' "$o")"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestServeMatchesAPIDocument \('}
+      - {kind: stdout, op: regex, value: '(?m)^compared=(1[2-9]|[2-9][0-9]|[1-9][0-9]{2,}) not-passed=0$'}
+    text: |-
+      Compare each operation and refusal in `docs/desk-tools/claim-service-api.md` (planned) with a real request to the running serve mode
+      every documented status code and refusal token matches what the service returns
+    unmatched:
+      - The document must hold one table `operation | request | status | token`; the test fails on a line it cannot send, and on a status code or refusal token that stands in the document outside the table.
+  - id: "10"
+    class: host
+    run: (cd statusgen && go build -o /tmp/statusgen-fn24 .) && /tmp/statusgen-fn24 --root . --consumers --brief forge-neutral/24
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 11a
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && o=$(mktemp) && go test ./internal/deskkit/ -run ''^TestClaimStoreConformance$'' -count=1 -timeout 300s -v > "$o" 2>&1 && a=$(sed -n ''s,^=== RUN   TestClaimStoreConformance/file/,,p'' "$o" | sort) && b=$(sed -n ''s,^=== RUN   TestClaimStoreConformance/service/,,p'' "$o" | sort) && test -n "$a" && test "$a" = "$b" && grep -e ''^--- PASS: TestClaimStoreConformance ('' "$o" && echo "cases=$(printf ''%s\n'' "$a" | wc -l | tr -d '' '') on each carrier"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestClaimStoreConformance \('}
+      - {kind: stdout, op: regex, value: '(?m)^cases=[1-9][0-9]* on each carrier$'}
+    text: The same conformance cases run for the file store and for the served store, at least one of them.
+    unmatched:
+      - 'That this number is the number of table cases: a case skipped on both carriers does not show.'
+  - id: 11b
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && test -s internal/deskkit/claimstore_conformance_test.go && ! grep -n -i -e 'http' -e 'net/' internal/deskkit/claimstore_conformance_test.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ""}
+    text: The conformance table names no transport.
 ---
 
 # Brief 24 — Served claim store
@@ -139,19 +241,6 @@ Default if no answer: none — blocks until answered.
 6. README: running it, the placement rule, what an outage looks like to a member.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s -v` | exit 0; the `service` backend (client against an in-process serve mode) passes every row (spec V1) |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskclaim-ref/ -run 'TestServeRefusals' -count=1 -timeout 120s -v` | exit 0; distinct typed refusals for: no token, wrong token, unknown verb, bad key, repo not allowed, unknown field — and no audit line leaks the token |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskclaim-ref/ -run 'TestServeBindRules' -count=1 -timeout 120s -v` | exit 0; default bind is loopback; non-loopback without TLS refuses to start |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestServiceClientOutcomeMapping' -count=1 -timeout 120s -v` | exit 0; refused connection, timeout, malformed reply each → unverifiable (spec V6) |
-| 6 | check:ci +mutation | the three `mutations.json` entries named `claimserve-token-after-parse`, `claimclient-timeout-reads-as-acquired`, `claimserve-open-bind-without-tls` | each reddens its row (3, 5, 4) |
-| 7 | check:ci | `cd tools/desk && go test ./cmd/deskclaim-ref/ -run 'TestServeLinksNoForgeCredentialCode' -count=1 -timeout 120s` | exit 0 — the serve mode's import graph excludes the token mint, custody and forge backends |
-| 8 | check +flow | Start the serve mode on loopback with a temp token; with a config home whose reviewer grant records repository **read**: run a review dispatch against a fixture repository; then stop the service and repeat | first run: `store service`, claim visible to `deskclaim-ref show` and `desksupervise status`, no ref written to the fixture (spec V5); second run: exit 6 before any worktree, message names the service as unreachable, no other store used (spec V6) |
-| 9 | check +dereference | Compare each operation and refusal in `docs/desk-tools/claim-service-api.md` (planned) with a real request to the running serve mode | every documented status code and refusal token matches what the service returns |
-| 10 | check | `(cd statusgen && go build -o /tmp/statusgen-fn24 .) && /tmp/statusgen-fn24 --root . --consumers --brief forge-neutral/24` | exit 0 |
-| 11 | check:ci +neighbour | `cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s -v 2>&1 \| grep -c -e '^=== RUN   TestClaimStoreConformance/file/' -e '^=== RUN   TestClaimStoreConformance/service/'` and `cd tools/desk && ! grep -n -i -e 'http' -e 'net/' internal/deskkit/claimstore_conformance_test.go` (planned) | the count is twice the number of table cases — every case ran once per carrier, the in-process `file` store and the served store, from one table; the second command exits 0 and prints nothing — the table itself names no transport, so the six-verb contract is proven independent of its carrier (spec §4.2, §10 M) |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

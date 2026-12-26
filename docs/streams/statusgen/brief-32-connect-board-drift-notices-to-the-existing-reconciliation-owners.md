@@ -31,6 +31,36 @@ consumers:
   - "tools/desk/cmd/deskevidence/flip.go: follow-up statusgen/32 (this brief; change is owed at implementation)"
   - "changelog/notice-loop-closure.md: follow-up statusgen/32 (this brief; change is owed at implementation)"
 decision-issue: 5836
+files:
+    - statusgen/boardhonesty.go
+    - statusgen/boardhonesty_test.go
+    - statusgen/mergedstatus.go
+    - statusgen/registerlinks.go
+    - statusgen/verifiedrunneragree.go
+    - tools/desk/cmd/deskevidence/flip.go
+    - changelog/notice-loop-closure.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestNoticeLoopClosure$" -count=1 -v > "${TMPDIR:-/tmp}/notice-32.log" 2>&1 && grep -F -e "--- PASS: TestNoticeLoopClosure " "${TMPDIR:-/tmp}/notice-32.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: foreign-owned/already-delivered rows cannot dispatch; authoring-only PR does not advance status; absent forge state remains unknown; Verified actor follows accepted run; unique register link repairs once; ambiguous link does not change'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 32 — Connect board drift notices to the existing reconciliation owners
@@ -85,11 +115,6 @@ Hold the change; no sign-off is inferred.
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestNoticeLoopClosure$" -count=1 -v > "${TMPDIR:-/tmp}/notice-32.log" 2>&1 && grep -F -e "--- PASS: TestNoticeLoopClosure " "${TMPDIR:-/tmp}/notice-32.log"` | exit 0; output contains the named PASS line. Matrix: foreign-owned/already-delivered rows cannot dispatch; authoring-only PR does not advance status; absent forge state remains unknown; Verified actor follows accepted run; unique register link repairs once; ambiguous link does not change | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 

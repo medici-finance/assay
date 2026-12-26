@@ -35,6 +35,40 @@ consumers:
   - "statusgen/notice_report_test.go: follow-up statusgen/28 (this brief; change is owed at implementation)"
   - "changelog/historical-notices.md: follow-up statusgen/28 (this brief; change is owed at implementation)"
 decision-issue: 5855
+files:
+    - statusgen/main.go
+    - statusgen/verifyrows.go
+    - statusgen/linkcheck.go
+    - statusgen/riskfilescrossread.go
+    - statusgen/orderinggate.go
+    - statusgen/lifecyclelint.go
+    - statusgen/consumers.go
+    - statusgen/brieffile.go
+    - statusgen/notice_report.go
+    - statusgen/notice_report_test.go
+    - changelog/historical-notices.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestHistoricalNoticeReport$" -count=1 -v > "${TMPDIR:-/tmp}/notice-28.log" 2>&1 && grep -F -e "--- PASS: TestHistoricalNoticeReport " "${TMPDIR:-/tmp}/notice-28.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: active, pre-existing done, pre-existing verified, unknown-status and newly closed briefs; every included emitter; text/JSON total agreement; detail mode restores individual historical lines; closure and witness failures retain nonzero exit'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 28 — Separate frozen historical notices from actionable lint findings
@@ -89,11 +123,6 @@ Hold the change; no sign-off is inferred.
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestHistoricalNoticeReport$" -count=1 -v > "${TMPDIR:-/tmp}/notice-28.log" 2>&1 && grep -F -e "--- PASS: TestHistoricalNoticeReport " "${TMPDIR:-/tmp}/notice-28.log"` | exit 0; output contains the named PASS line. Matrix: active, pre-existing done, pre-existing verified, unknown-status and newly closed briefs; every included emitter; text/JSON total agreement; detail mode restores individual historical lines; closure and witness failures retain nonzero exit | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 

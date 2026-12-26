@@ -35,6 +35,77 @@ exec-tier-why: "(c) a security classifier — a rule widened to clear a negative
   credential shape the positive corpus does not yet carry, and every test stays green."
 version: 1
 id: 8541ee6f-356e-47bf-90a2-2e1a8770b852
+files:
+    - tools/desk/internal/deskkit/bodycheck.go
+    - tools/desk/internal/deskkit/testdata/corpus/neg-doc-path-hex-segment.txt
+    - tools/desk/internal/deskkit/testdata/corpus/neg-issue-number-slash-list.txt
+    - tools/desk/internal/deskkit/testdata/corpus/neg-k8s-secret-template-in-fence.txt
+    - tools/desk/internal/deskkit/testdata/corpus/pos-hex-token-wearing-a-doc-path.txt
+    - tools/desk/internal/deskkit/testdata/corpus/pos-digit-token-wearing-slashes.txt
+    - tools/desk/internal/deskkit/testdata/corpus/pos-k8s-secret-literal-in-fence.txt
+    - tools/desk/internal/deskkit/corpus_test.go
+    - tools/desk/cmd/deskpr/
+    - tools/desk/cmd/deskpost/
+    - tools/desk/cmd/deskreply/
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestBodycheckCorpus$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `neg-*` including the three new ones is clean
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestBodycheckPositives$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `pos-*` including the three paired ones is refused
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestBodycheckCorpusCanFail$' -count=1 && go test ./internal/deskkit/ -run '^TestBodycheckCorpusCoversEveryCataloguedShape$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the harness can still fail, and the three shapes are catalogued
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestHexPathSegmentBoundaries$' -count=1 && go test ./internal/deskkit/ -run '^TestIssueNumberSlashListBoundaries$' -count=1 && go test ./internal/deskkit/ -run '^TestK8sSecretTemplateBoundaries$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE controls: 31/33-hex, a bare 32-hex run, an 8-digit group, one literal among placeholders — each still refused'
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestExplainNamesRuleAndLineNeverSpan$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: rule id and line number present; the offending bytes absent from the explain text
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskpr/ -run '^TestExplainFlagPrintsFinding$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with `--explain` the refusal carries the finding; without it the message is byte-identical to today's
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole module including every other scan-site test
+  - id: "9"
+    class: ci
+    run: gofmt -l tools/desk/internal/deskkit tools/desk/cmd/deskpr tools/desk/cmd/deskpost tools/desk/cmd/deskreply > /tmp/bc-fmt.out; test ! -s /tmp/bc-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "10"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 14 — bodycheck: three measured false-positive classes into the negative corpus, plus `--explain`
@@ -137,18 +208,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestBodycheckCorpus$' -count=1` | exit 0 — every `neg-*` including the three new ones is clean |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestBodycheckPositives$' -count=1` | exit 0 — every `pos-*` including the three paired ones is refused |
-| 4 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestBodycheckCorpusCanFail$' -count=1 && go test ./internal/deskkit/ -run '^TestBodycheckCorpusCoversEveryCataloguedShape$' -count=1` | exit 0 — the harness can still fail, and the three shapes are catalogued |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestHexPathSegmentBoundaries$' -count=1 && go test ./internal/deskkit/ -run '^TestIssueNumberSlashListBoundaries$' -count=1 && go test ./internal/deskkit/ -run '^TestK8sSecretTemplateBoundaries$' -count=1` | exit 0 — the NEGATIVE controls: 31/33-hex, a bare 32-hex run, an 8-digit group, one literal among placeholders — each still refused |
-| 6 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestExplainNamesRuleAndLineNeverSpan$' -count=1` | exit 0 — rule id and line number present; the offending bytes absent from the explain text |
-| 7 | check:ci | `cd tools/desk && go test ./cmd/deskpr/ -run '^TestExplainFlagPrintsFinding$' -count=1` | exit 0 — with `--explain` the refusal carries the finding; without it the message is byte-identical to today's |
-| 8 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 — the whole module including every other scan-site test |
-| 9 | check:ci | `gofmt -l tools/desk/internal/deskkit tools/desk/cmd/deskpr tools/desk/cmd/deskpost tools/desk/cmd/deskreply > /tmp/bc-fmt.out; test ! -s /tmp/bc-fmt.out` | exit 0 |
-| 10 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -170,18 +229,6 @@ Pre-mortem → detection map:
 
 Runner ≠ implementer (fresh dispatched verifier). Isolated detached read-only worktree off `refs/remotes/origin/main`, offline (`KUBECONFIG=/dev/null`). Verified against merged main **f0be382452a40f452ffc7bb52330b26507fe8d12** (the brief's deliverable **cea8ebb** confirmed as an ancestor). Frontmatter: gate model, risk all no, irreversible no.
 
-| # | Command | Exit | Key observed output |
-|---|---------|------|---------------------|
-| 1 | go build ./... && go vet ./... (tools/desk) | 0 | build exit 0, vet exit 0 (no output) |
-| 2 | go test ./internal/deskkit/ -run '^TestBodycheckCorpus$' -count=1 | 0 | ok .../deskkit 0.288s — every neg-* incl. the three new ones clean |
-| 3 | go test ./internal/deskkit/ -run '^TestBodycheckPositives$' -count=1 | 0 | ok .../deskkit 0.275s — every pos-* incl. the three paired ones refused |
-| 4 | go test ./internal/deskkit/ -run '^TestBodycheckCorpusCanFail$' then '^TestBodycheckCorpusCoversEveryCataloguedShape$' -count=1 | 0 / 0 | ok 0.289s / ok 0.263s — harness can still fail; three shapes catalogued |
-| 5 | go test ./internal/deskkit/ -run each of '^TestHexPathSegmentBoundaries$' / '^TestIssueNumberSlashListBoundaries$' / '^TestK8sSecretTemplateBoundaries$' -count=1 | 0/0/0 | all ok .../deskkit — the negative controls (31/33-hex, bare 32-hex run, 8-digit group, one literal among placeholders) each still refused |
-| 6 | go test ./internal/deskkit/ -run '^TestExplainNamesRuleAndLineNeverSpan$' -count=1 | 0 | PASS — rule id + line present; offending bytes absent from explain text |
-| 7 | go test ./cmd/deskpr/ -run '^TestExplainFlagPrintsFinding$' -count=1 | 0 | PASS — with --explain the refusal carries the finding; without it byte-identical to today's |
-| 8 | go test ./... -count=1 (whole tools/desk module) | 0 | ok on re-run — see note (a) |
-| 9 | gofmt -l over the brief's touched packages; test ! -s | 0 on brief scope | see note (b) — all 15 brief-owned .go files gofmt-clean |
-| 10 | statusgen (built from merged-main source) --root .. --lint | 0 | LINT: PASS (NOTICEs only) |
 
 Notes (both out-of-scope, pre-existing main conditions — not this brief's deliverable):
 - (a) Row 8's first whole-module run tripped a single internal/loopengine failure; loopengine is not in this brief's diff scope, passed 5/5 in isolation, and the whole-module re-run was clean (exit 0). A load-induced timing flake, not a deliverable defect.

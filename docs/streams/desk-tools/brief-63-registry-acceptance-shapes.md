@@ -50,6 +50,71 @@ consumers:
   - "docs/contracts.md: fixed-here (R-body-secret-scan's tests column names the new tests)"
   - "tools/desk/cmd/deskpr/deskpr.go: fixed-here (the branch-diff scan passes the file-anchored admitted lines)"
 id: 1d39514d-4cea-4416-8f87-84af9eecf4cb
+files:
+    - tools/desk/internal/deskkit/benignshapes.go
+    - tools/desk/internal/deskkit/benignshapes_test.go
+    - tools/desk/internal/deskkit/testdata/benign-golden.txt
+    - tools/desk/internal/deskkit/testdata/benign-golden-delta.txt
+    - tools/desk/internal/deskkit/testdata/corpus/
+    - tools/desk/internal/deskkit/mutations.json
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskpr/armoranchor_test.go
+    - tools/desk/cmd/deskpr/armoranchor-mutations.json
+    - tools/desk/README.md
+    - docs/contracts.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestShape'' -count=1 -v > "${TMPDIR:-/tmp}/dt63-shape.log" 2>&1 && go test ./internal/deskkit/ -run ''^TestBenignEntriesBounded$'' -count=1 -v >> "${TMPDIR:-/tmp}/dt63-shape.log" 2>&1 && grep -F -e ''--- PASS: TestShapeGoBuildInfo '' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e ''--- PASS: TestShapeDigestKeyArch '' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e ''--- PASS: TestShapeK8sQualifiedKey '' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e ''--- PASS: TestShapePlusJoinedIdent '' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e ''--- PASS: TestShapeMd5StaysRefused '' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e ''--- PASS: TestShapeWordSaladCap '' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e ''--- PASS: TestShapePairedRefusals '' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e ''--- PASS: TestBenignEntriesBounded '' "${TMPDIR:-/tmp}/dt63-shape.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt63-shape.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'every named PASS line and no FAIL: each entry admits its shape, keeps its paired refusals, and widening any entry flips a refusal'
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskpr -run ''^TestDiffArmor'' -count=1 -v > "${TMPDIR:-/tmp}/dt63-anchor.log" 2>&1 && grep -F -e ''--- PASS: TestDiffArmorAnchor '' "${TMPDIR:-/tmp}/dt63-anchor.log" && grep -F -e ''--- PASS: TestDiffArmorFailsClosed '' "${TMPDIR:-/tmp}/dt63-anchor.log" && grep -F -e ''--- PASS: TestDiffArmorLiteralArms '' "${TMPDIR:-/tmp}/dt63-anchor.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'three named PASS lines: an armor line in a sanctioned sops file''s diff is admitted, an unreadable or unsanctioned file anchors nothing, and a provider token on an anchored line still refuses'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: 'test -n "${ASSAY_DELIVERY_BASE_SHA:-}" && b=$(mktemp) && trap ''rm -f "$b"'' 0 && git show "$ASSAY_DELIVERY_BASE_SHA:tools/desk/internal/deskkit/testdata/benign-golden.txt" > "$b" && cd tools/desk && BENIGN_GOLDEN_BASE="$b" go test ./internal/deskkit/ -run ''^TestShapeGoldenDelta$'' -count=1 -v > "${TMPDIR:-/tmp}/dt63-delta.log" 2>&1 && grep -F -e ''--- PASS: TestShapeGoldenDelta '' "${TMPDIR:-/tmp}/dt63-delta.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'one PASS line: every verdict that changed is named in the delta file by the entry or the cap that changed it, and no corpus input became refused'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'O=$(mktemp) && P=$(mktemp) && trap ''rm -f "$O" "$P"'' 0 && cd tools/desk && grep -F -e ''word-salad cap removed'' internal/deskkit/mutations.json && grep -F -e ''platform suffix set opened'' internal/deskkit/mutations.json && go run ./cmd/muhar -j 2 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e '' 0 NOT CAUGHT, 0 could-not-mutate.'' "$O" && go run ./cmd/muhar -spec cmd/deskpr/armoranchor-mutations.json > "$P" 2>&1 && grep -F -e ''Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.'' "$P"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the two named scan mutations exist, every scan mutation is caught, and all four anchor mutants are caught
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: test -n "${ASSAY_DELIVERY_BASE_SHA:-}" && test -n "${ASSAY_DELIVERY_SHA:-}" && test -f tools/desk/internal/deskkit/testdata/benign-golden-delta.txt && git diff --quiet --diff-filter=MDR "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" -- tools/desk/internal/deskkit/testdata/corpus && a=$(mktemp) && trap 'rm -f "$a"' 0 && git diff --name-only --diff-filter=A "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" -- tools/desk/internal/deskkit/testdata/corpus > "$a" && n=$(grep -c -e '/pos-' -e '/neg-' "$a") && [ "$n" -ge 9 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no existing fixture was modified, deleted or renamed, and at least nine fixtures were added
+  - id: "6"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && test -f internal/deskkit/testdata/benign-golden-delta.txt && go test ./internal/deskkit/ -count=1 -v > "${TMPDIR:-/tmp}/dt63-all.log" 2>&1 && grep -F -e ''--- PASS: TestBodycheckPositives '' "${TMPDIR:-/tmp}/dt63-all.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt63-all.log" && go test ./cmd/deskpr -count=1 && go test ./cmd/muhar -run ''^TestSpecAnchorsLand$'' -count=1 -v > "${TMPDIR:-/tmp}/dt63-anch.log" 2>&1 && grep -F -e ''--- PASS: TestSpecAnchorsLand '' "${TMPDIR:-/tmp}/dt63-anch.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every positive fixture still refuses, the rest of deskkit and deskpr pass, and every mutation anchor lands
+  - id: "7"
+    class: host
+    tags: [flow, dereference]
+    run: grep -F -e 'TestShapePairedRefusals' docs/contracts.md && git cat-file -e "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-63-registry-acceptance-shapes.md" && echo "follow-ups=$(git show "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-63-registry-acceptance-shapes.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/63 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: TestShapePairedRefusals}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 3 corroborated, 0 disproved, 0 unchecked\b'}
+    text: the contract row, the README table and deskpr are in the delivering diff
 ---
 
 # Brief 63 — Admit the open false-positive shapes as registry entries
@@ -223,15 +288,6 @@ widening of a credential control is never adopted by silence.
     rendered from the registry (desk-tools/61). Change every consumer entry to `fixed-here`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `cd tools/desk && go test ./internal/deskkit/ -run '^TestShape' -count=1 -v > "${TMPDIR:-/tmp}/dt63-shape.log" 2>&1 && go test ./internal/deskkit/ -run '^TestBenignEntriesBounded$' -count=1 -v >> "${TMPDIR:-/tmp}/dt63-shape.log" 2>&1 && grep -F -e '--- PASS: TestShapeGoBuildInfo ' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e '--- PASS: TestShapeDigestKeyArch ' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e '--- PASS: TestShapeK8sQualifiedKey ' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e '--- PASS: TestShapePlusJoinedIdent ' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e '--- PASS: TestShapeMd5StaysRefused ' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e '--- PASS: TestShapeWordSaladCap ' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e '--- PASS: TestShapePairedRefusals ' "${TMPDIR:-/tmp}/dt63-shape.log" && grep -F -e '--- PASS: TestBenignEntriesBounded ' "${TMPDIR:-/tmp}/dt63-shape.log" && ! grep -F -e '--- FAIL' "${TMPDIR:-/tmp}/dt63-shape.log"` | exit 0; every named PASS line and no FAIL: each entry admits its shape, keeps its paired refusals, and widening any entry flips a refusal |
-| 2 | check:ci +flow | `cd tools/desk && go test ./cmd/deskpr -run '^TestDiffArmor' -count=1 -v > "${TMPDIR:-/tmp}/dt63-anchor.log" 2>&1 && grep -F -e '--- PASS: TestDiffArmorAnchor ' "${TMPDIR:-/tmp}/dt63-anchor.log" && grep -F -e '--- PASS: TestDiffArmorFailsClosed ' "${TMPDIR:-/tmp}/dt63-anchor.log" && grep -F -e '--- PASS: TestDiffArmorLiteralArms ' "${TMPDIR:-/tmp}/dt63-anchor.log"` | exit 0; three named PASS lines: an armor line in a sanctioned sops file's diff is admitted, an unreadable or unsanctioned file anchors nothing, and a provider token on an anchored line still refuses |
-| 3 | check:ci +flow | `test -n "${DELIVERY_BASE:-}" && b=$(mktemp) && trap 'rm -f "$b"' 0 && git show "$DELIVERY_BASE:tools/desk/internal/deskkit/testdata/benign-golden.txt" > "$b" && cd tools/desk && BENIGN_GOLDEN_BASE="$b" go test ./internal/deskkit/ -run '^TestShapeGoldenDelta$' -count=1 -v > "${TMPDIR:-/tmp}/dt63-delta.log" 2>&1 && grep -F -e '--- PASS: TestShapeGoldenDelta ' "${TMPDIR:-/tmp}/dt63-delta.log"` | exit 0; one PASS line: every verdict that changed is named in the delta file by the entry or the cap that changed it, and no corpus input became refused |
-| 4 | check:ci +mutation | `O=$(mktemp) && P=$(mktemp) && trap 'rm -f "$O" "$P"' 0 && cd tools/desk && grep -F -e 'word-salad cap removed' internal/deskkit/mutations.json && grep -F -e 'platform suffix set opened' internal/deskkit/mutations.json && go run ./cmd/muhar -j 2 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e 'Harness healthy: baseline GREEN, positive control CAUGHT.' "$O" && grep -F -e ' 0 NOT CAUGHT, 0 could-not-mutate.' "$O" && go run ./cmd/muhar -spec cmd/deskpr/armoranchor-mutations.json > "$P" 2>&1 && grep -F -e 'Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$P"` | exit 0; the two named scan mutations exist, every scan mutation is caught, and all four anchor mutants are caught |
-| 5 | check +flow | `test -n "${DELIVERY_BASE:-}" && test -n "${DELIVERY_HEAD:-}" && test -f tools/desk/internal/deskkit/testdata/benign-golden-delta.txt && git diff --quiet --diff-filter=MDR "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit/testdata/corpus && a=$(mktemp) && trap 'rm -f "$a"' 0 && git diff --name-only --diff-filter=A "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit/testdata/corpus > "$a" && n=$(grep -c -e '/pos-' -e '/neg-' "$a") && [ "$n" -ge 9 ]` | exit 0; no existing fixture was modified, deleted or renamed, and at least nine fixtures were added |
-| 6 | check:ci +neighbour | `cd tools/desk && test -f internal/deskkit/testdata/benign-golden-delta.txt && go test ./internal/deskkit/ -count=1 -v > "${TMPDIR:-/tmp}/dt63-all.log" 2>&1 && grep -F -e '--- PASS: TestBodycheckPositives ' "${TMPDIR:-/tmp}/dt63-all.log" && ! grep -F -e '--- FAIL' "${TMPDIR:-/tmp}/dt63-all.log" && go test ./cmd/deskpr -count=1 && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt63-anch.log" 2>&1 && grep -F -e '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt63-anch.log"` | exit 0; every positive fixture still refuses, the rest of deskkit and deskpr pass, and every mutation anchor lands |
-| 7 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-63-registry-acceptance-shapes.md && grep -F -e 'TestShapePairedRefusals' docs/contracts.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/63 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 3 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; the contract row, the README table and deskpr are in the delivering diff |
 
 ## Threat model and detection
 

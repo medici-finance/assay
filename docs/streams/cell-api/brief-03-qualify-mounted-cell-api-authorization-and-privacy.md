@@ -38,6 +38,61 @@ consumers:
   - "docs/cell-api-security.md: follow-up cell-api/03"
   - "changelog/cell-api-ingress.md: follow-up cell-api/03"
   - "legacy source consumers: out-of-scope (private source owner retains their exact crosswalk; this brief records public dispositions and does not edit them)"
+files:
+    - tools/desk/internal/cellapi/
+    - tools/desk/cmd/deskd/
+    - tools/desk/testdata/cellapi/
+    - docs/cell-api-security.md
+    - changelog/cell-api-ingress.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, neighbour]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellMountedAuth$'' ./cmd/deskd/... > "$o" && grep -F -- ''--- PASS: TestCellMountedAuth '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real mux rejects unauthenticated, forged operator, wrong audience/cell, expired/revoked and direct apply calls; inserting an unguarded sibling mount fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellPrivateViews$'' ./internal/cellapi/... > "$o" && grep -F -- ''--- PASS: TestCellPrivateViews '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Two-cell/private fixtures filter counts, joins, errors, ETags and cached/SSE events before response; mid-stream revocation and false zero coverage fail independent expectations.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellLowerBounds$'' ./internal/cellapi/... > "$o" && grep -F -- ''--- PASS: TestCellLowerBounds '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Bypassed ingress still meets store admission and separate executor role/epoch checks. Agent direct human-act calls, unsanitized terminal output and unavailable reader are refused.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/03 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review.
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited.
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./internal/cellapi/... -run ''^TestDeskInstanceAuth$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceAuth '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceAuth \('}
+    text: 'Named test executes (zero matching tests is not a pass); With UI bypassed, wrong cell/instance scope and stale generation reveal no object/count/log data or lifecycle authority. Mutation: authorize only from the descriptive name makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: with the UI bypassed, a wrong cell or instance scope and a stale generation reveal no object, count or log data and no lifecycle authority'
+      - 'Mutation, not run by this command: authorize only from the descriptive name; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: authorize only from the descriptive name makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 03 — Qualify mounted cell API authorization and privacy
@@ -152,14 +207,6 @@ snapshot. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. R
 exact corroborated/disproved/unchecked counts; unchecked required consumers remain held
 and omitted consumers remain a review obligation. These are future delivery inputs.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +neighbour | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellMountedAuth$' ./cmd/deskd/... > "$o" && grep -F -- '--- PASS: TestCellMountedAuth ' "$o")` | exit 0; named PASS. Real mux rejects unauthenticated, forged operator, wrong audience/cell, expired/revoked and direct apply calls; inserting an unguarded sibling mount fails. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellPrivateViews$' ./internal/cellapi/... > "$o" && grep -F -- '--- PASS: TestCellPrivateViews ' "$o")` | exit 0; named PASS. Two-cell/private fixtures filter counts, joins, errors, ETags and cached/SSE events before response; mid-stream revocation and false zero coverage fail independent expectations. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellLowerBounds$' ./internal/cellapi/... > "$o" && grep -F -- '--- PASS: TestCellLowerBounds ' "$o")` | exit 0; named PASS. Bypassed ingress still meets store admission and separate executor role/epoch checks. Agent direct human-act calls, unsanitized terminal output and unavailable reader are refused. |
-| 4 | check:ci +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/03 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review. |
-| 5 | check | `statusgen --root . --lint` | exit 0; no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited. |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./internal/cellapi/... -run '^TestDeskInstanceAuth$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceAuth ' "$o")` | Named test executes (zero matching tests is not a pass); With UI bypassed, wrong cell/instance scope and stale generation reveal no object/count/log data or lifecycle authority. Mutation: authorize only from the descriptive name makes the test fail. |
 
 ## Threat model and detection
 

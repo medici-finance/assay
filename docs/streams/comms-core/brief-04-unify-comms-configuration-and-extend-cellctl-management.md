@@ -27,6 +27,44 @@ consumers:
   - "tools/desk/cmd/commsgw: fixed-here"
   - "tools/desk/cmd/commsloop: fixed-here"
   - "docs/cellctl-comms.md: fixed-here"
+files:
+    - tools/desk/cmd/cellctl/comms.go
+    - tools/desk/cmd/cellctl/comms_init.go
+    - tools/desk/cmd/cellctl/comms_startup.go
+    - tools/desk/cmd/cellctl/
+    - tools/desk/cmd/commsgw/config.go
+    - tools/desk/cmd/commsloop/main.go
+    - docs/cellctl-comms.md
+    - changelog/comms-config.md
+    - comms/config/
+    - comms/server/
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: 'cd comms && GOWORK=off go test -count=1 -v ./... -run ''^TestCommsConfigFlow$'' > ${TMPDIR:-/tmp}/comms-core-04-flow.log 2>&1 && grep -F -- ''--- PASS: TestCommsConfigFlow '' ${TMPDIR:-/tmp}/comms-core-04-flow.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`TestCommsConfigFlow` runs the manifest/environment precedence and explicit-empty fixture matrix through `comms/config` and shows missing, invalid, disabled and unsupported modes as distinct results with provenance; the pure module performs no I/O beyond reading its inputs'
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/cellctl -run ''^TestCommsConfigCustodyAndNoActivation$'' > ${TMPDIR:-/tmp}/comms-core-04-boundary.log 2>&1 && grep -F -- ''--- PASS: TestCommsConfigCustodyAndNoActivation '' ${TMPDIR:-/tmp}/comms-core-04-boundary.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the test runs where cellctl owns operator effects: `config set` replaces the file atomically under custody checks, refuses inline key material, argv secrets and unknown keys, and starts, reloads and enables nothing'
+  - id: "3"
+    class: host
+    run: (cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl/... ./cmd/commsgw/... ./cmd/commsloop/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing and moved tests pass
+  - id: "4"
+    class: host
+    run: (cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop ./cmd/cellctl)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Windows compile/vet only, not a native-runtime witness
 ---
 
 # Brief 04 — Unify comms configuration and extend cellctl management
@@ -95,12 +133,6 @@ test names below are deliverables, not claims they already exist.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestCommsConfigFlow$' > ${TMPDIR:-/tmp}/comms-core-04-flow.log 2>&1 && grep -F -- '--- PASS: TestCommsConfigFlow ' ${TMPDIR:-/tmp}/comms-core-04-flow.log` | exit 0; `TestCommsConfigFlow` runs the manifest/environment precedence and explicit-empty fixture matrix through `comms/config` and shows missing, invalid, disabled and unsupported modes as distinct results with provenance; the pure module performs no I/O beyond reading its inputs |
-| 2 | check +flow | `cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestCommsConfigCustodyAndNoActivation$' > ${TMPDIR:-/tmp}/comms-core-04-boundary.log 2>&1 && grep -F -- '--- PASS: TestCommsConfigCustodyAndNoActivation ' ${TMPDIR:-/tmp}/comms-core-04-boundary.log` | exit 0; the test runs where cellctl owns operator effects: `config set` replaces the file atomically under custody checks, refuses inline key material, argv secrets and unknown keys, and starts, reloads and enables nothing |
-| 3 | check | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl/... ./cmd/commsgw/... ./cmd/commsloop/...)` | exit 0; existing and moved tests pass |
-| 4 | check | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop ./cmd/cellctl)` | exit 0; Windows compile/vet only, not a native-runtime witness |
 
 ## Pre-mortem
 

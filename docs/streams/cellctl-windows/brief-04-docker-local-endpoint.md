@@ -29,6 +29,71 @@ consumers:
   - "tools/desk/internal/cellcontainer/config.go, engine.go: fixed-here"
   - "docs/cellctl.md: fixed-here"
   - "cellctl-windows/05: follow-up cellctl-windows/05"
+files:
+    - tools/desk/internal/cellcontainer/endpoint.go
+    - tools/desk/internal/cellcontainer/config.go
+    - docs/cellctl.md
+    - tools/desk/internal/cellcontainer/endpoint_windows.go
+    - tools/desk/internal/cellcontainer/endpoint_unix.go
+    - tools/desk/internal/cellcontainer/engine.go
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellcontainer -run "^TestLocalEndpointSelection$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLocalEndpointSelection \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: Unix and Windows local endpoints resolve; remote contexts/endpoints and ambiguous selectors refuse without contact
+    unmatched:
+      - 'Only inside the test, not in its output: Unix and Windows local endpoints resolve; remote contexts/endpoints and ambiguous selectors refuse without contact.'
+  - id: "2"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellcontainer -run "^TestDockerWindowsInvocation$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDockerWindowsInvocation \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: compiled docker fixture receives exact argv and Windows runtime environment; dry-run contacts nothing
+    unmatched:
+      - 'Only inside the test, not in its output: compiled docker fixture receives exact argv and Windows runtime environment; dry-run contacts nothing.'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellcontainer -run "^TestDaemonAndEndpointIdentity$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDaemonAndEndpointIdentity \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: wrong daemon OS and changed endpoint refuse; stopped/running identity semantics remain intact
+    unmatched:
+      - 'Only inside the test, not in its output: wrong daemon OS and changed endpoint refuse; stopped/running identity semantics remain intact.'
+  - id: "4"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/cellctl ./internal/cellcontainer -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/cellctl\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/cellcontainer\s'}
+    text: pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform
+    unmatched:
+      - 'that no old assertion was taken out, and which tests skip themselves on this machine: a few of cmd/cellctl always do, because they wait for a switch'
+  - id: "5"
+    class: host
+    tags: ['shell:pwsh']
+    run: statusgen --root ../.. --consumers cellctl-windows/04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer routing corroborates the implementation diff
 ---
 
 # Brief 04 — Windows-local Docker endpoint and runtime selection
@@ -77,13 +142,6 @@ must run on Windows; Unix regression rows run separately. The Shell column is ex
 Windows witnesses use pwsh, not the row runner's default sh. Each PowerShell command
 asserts the exact selected PASS line and rejects skips as well as a nonzero exit. No live credentials are needed.
 
-| # | Command | Expect | Class | Shell |
-|---|---------|--------|-------|-------|
-| 1 | `$log = New-TemporaryFile; go test ./internal/cellcontainer -run '^TestLocalEndpointSelection$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestLocalEndpointSelection ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; Unix and Windows local endpoints resolve; remote contexts/endpoints and ambiguous selectors refuse without contact | check +flow +dereference | pwsh |
-| 2 | `$log = New-TemporaryFile; go test ./internal/cellcontainer -run '^TestDockerWindowsInvocation$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestDockerWindowsInvocation ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; compiled docker fixture receives exact argv and Windows runtime environment; dry-run contacts nothing | check +flow | pwsh |
-| 3 | `$log = New-TemporaryFile; go test ./internal/cellcontainer -run '^TestDaemonAndEndpointIdentity$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestDaemonAndEndpointIdentity ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; wrong daemon OS and changed endpoint refuse; stopped/running identity semantics remain intact | check +flow | pwsh |
-| 4 | `go test ./cmd/cellctl ./internal/cellcontainer -count=1` | exit 0; pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform | check +neighbour | sh |
-| 5 | `statusgen --root ../.. --consumers cellctl-windows/04` | exit 0; declared consumer routing corroborates the implementation diff | check | pwsh |
 
 ## Threat model / pre-mortem
 

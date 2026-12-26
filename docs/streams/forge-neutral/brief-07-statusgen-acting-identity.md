@@ -42,6 +42,122 @@ consumers:
   - "docs/streams/forge-neutral/identity.md: fixed-here (the per-forge commit-address table gains statusgen's two consumers)"
 version: 1
 id: 0128a67b-af4f-4d25-9dd2-1b53e603c99d
+files:
+    - statusgen/evidenceactor.go
+    - statusgen/verifyrun.go
+    - statusgen/rosterconfig.go
+    - docs/streams/forge-neutral/identity.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go build ./... && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd statusgen && GOWORK=off go test ./tree ./gate -run '^(TestRoleAddresses|TestAForgeThatSignsNothing|TestATypedAddressRunsNothing|TestNobodyVerifiesTheirOwnWork)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleAddresses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAForgeThatSignsNothing \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestATypedAddressRunsNothing \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNobodyVerifiesTheirOwnWork \('}
+    text: 'named PASS of all four: the address that a GitLab verifier account commits with leads to its number in the roster, and one that is bound to two accounts, or to one of the other forge, leads to nobody. On a forge that signs nothing, evidence committed by the verifier counts once the verifier''s own account has said so in the change; a comment of the worker or of a stranger, or one for another record, doesn''t count, and neither does evidence that the worker committed'
+  - id: "3"
+    class: host
+    run: cd statusgen && GOWORK=off go test ./tree ./gate -run '^(TestWhoWroteACommit|TestRoleAddresses|TestTheForgeConfirmsTheRunner|TestOnlyAVerifierOrAPersonMayRun|TestNobodyVerifiesTheirOwnWork)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWhoWroteACommit \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleAddresses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTheForgeConfirmsTheRunner \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOnlyAVerifierOrAPersonMayRun \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNobodyVerifiesTheirOwnWork \('}
+    text: 'named PASS of all five: on GitHub an account is read from the noreply address with its number, for an app and for a person; evidence of the listed verifier or of a listed person counts; the verifier''s name with another number, another role, whoever did the work, and a commit without a number all count for nothing. A regression here would silently retire the control on the forge it already worked on'
+  - id: "4"
+    class: host
+    run: (cd statusgen && GOWORK=off go test ./gate -count=1 -v -run '^(TestHonestPaths|TestNobodyVerifiesTheirOwnWork|TestTheForgeConfirmsTheRunner)$')
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHonestPaths \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNobodyVerifiesTheirOwnWork \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestNobodyVerifiesTheirOwnWork/plainly \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestNobodyVerifiesTheirOwnWork/under_the_verifier''s_name \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTheForgeConfirmsTheRunner \('}
+      - {kind: output, op: excludes, value: '--- FAIL'}
+    text: 'negative path**: Evidence committed by the IMPLEMENTER''s identity is reported unbacked on BOTH forges. Without this row the brief could ship a check that reports everything backed and pass rows 2 and 3'
+    unmatched:
+      - No case is about GitLab by name. GitLab confirms no commit, so there every run needs a comment by the account; the cases without a confirmation stand for it.
+  - id: "5"
+    class: host
+    run: d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf 'ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; "$d/statusgen" lint --root "$d/r"; echo "control rc=$?"; echo 'ASSAY_TRUSTED_BOT_SLUGS=verifier=bitbucket:some-verifier:12345' >> "$R"; "$d/statusgen" lint --root "$d/r" > "$d/o" 2>&1; echo "unknown forge rc=$?"; grep bitbucket "$d/o"; exit 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: control rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^.*could-not-check.*bitbucket.*$'}
+    text: 'negative path**: an entry naming an unrecognised forge yields could-not-check naming the forge — asserted on the message text, not merely on a non-zero result, so a "clean" answer fails the row'
+  - id: "6"
+    class: host
+    run: cd statusgen && go test ./... -run TestVerifyrunRunnerFromForgeIdentity -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The record no longer says where the runner's name came from.
+    text: with a role identity bound for the repo's forge, the witness `Runner` is that identity and the recorded source says so
+  - id: "7"
+    class: host
+    run: cd statusgen && go test ./... -run TestVerifyrunFallbackOrder -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: Without a known account the runner is now unknown, and no other source is tried.
+    text: with no bound identity the CI-env path is used, and with neither the git-config path — each recording its own source
+  - id: "8"
+    class: host
+    run: |-
+      d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf 'ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; printf '#!/bin/sh
+      exit 9
+      ' > "$d/deskread" && chmod +x "$d/deskread" || exit 1; for b in "$d"/r/docs/streams/*/brief-01-*.md; do sed 's/^    run: .*/    run: "true"/;s/^    class: ci/    class: host/' "$b" > "$d/b" && cat "$d/b" > "$b" || exit 1; done; c || exit 1; "$d/statusgen" verifyrun --sandbox none --root "$d/r" --brief r/01 --runner=someone > "$d/o" 2>&1; echo "supplied rc=$?"; cat "$d/o"; echo "written: $(git -C "$d/r" status --porcelain | wc -l)"; "$d/statusgen" verifyrun --sandbox none --root "$d/r" --brief r/01 > "$d/o" 2>&1; echo "nobody rc=$?"; cat "$d/o"; cat "$d"/r/docs/streams/r/records/01/*-run-*.json; exit 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: supplied rc=2}
+      - {kind: stdout, op: regex, value: '(?m)^statusgen: who runs the checks is read from the forge token, never from a flag$'}
+      - {kind: lines, op: contains, value: 'written: 0'}
+      - {kind: stdout, op: regex, value: '(?m)^NOTICE: who ran this is unknown, so it does not count as an independent verification'}
+      - {kind: lines, op: contains, value: '    "kind": "unknown"'}
+    text: 'negative path**: a runner supplied on the command line is still a usage error, and with no identity available at all the tool still refuses to write a witness — both pre-existing properties survive'
+    unmatched:
+      - 'That nothing is written when there is no identity: the new statusgen writes the run with an unknown runner.'
+  - id: "9"
+    class: host
+    run: (cd statusgen && GOWORK=off go test ./tree -run '^(TestRosterVectors|TestRoleAddresses|TestConfig)$' -count=1 -v) && cd tools/desk && GOWORK=off go test ./internal/deskkit -run '^(TestRosterForgeQualifiedEntry|TestRosterUnqualifiedEntryDefaultsToGitHub|TestRosterBareSlugStillRejected)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRosterVectors \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleAddresses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestConfig \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRosterForgeQualifiedEntry \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRosterUnqualifiedEntryDefaultsToGitHub \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRosterBareSlugStillRejected \('}
+    text: 'named PASS of all six: statusgen reads the roster file that the desk tools'' tests also read (statusgen/testdata/roster_coupling.json) with the same answers, refuses the rosters it says to refuse and knows the same keys; entries with `gitlab:` and entries without a forge are both read; and in the shared reader a qualified entry gives its forge, one without gives GitHub, and a bare name without a number is refused'
+  - id: "10"
+    class: host
+    run: f=docs/streams/forge-neutral/identity.md; grep -E -e '^[|] .statusgen/evidenceactor.go' $f && grep -E -e '^[|] .statusgen/verifyrun.go' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: statusgen's two consumers appear in the per-forge table rather than being re-derived here
+  - id: "11"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: this repo's own board still lints with the changed checks
+  - id: "12"
+    class: host
+    run: statusgen --root . --consumers --brief forge-neutral/07 --delivery b93380bb5af0920c1c3263f390e2dd06fa3dd4f8 --base 39ec71f0c7aded876ee4914f384170f976e3f14f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: 5 corroborated, 0 disproved, 0 unchecked'}
+    text: every `consumers:` routing claim is corroborated against the delivery's own diff
 ---
 
 # Brief 07 — statusgen acting identity
@@ -128,20 +244,6 @@ facts:
    of requiring a pilot to notice it.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd statusgen && go build ./... && go test ./... -count=1` | exit 0 |
-| 2 | `cd statusgen && go test ./... -run TestEvidenceActorGitLabVerifier -count=1 -v` | exit 0; Evidence committed by a `gitlab:`-qualified verifier account is reported BACKED — the row the pilot reported as unbacked |
-| 3 | `cd statusgen && go test ./... -run TestEvidenceActorGitHubVerifierUnchanged -count=1 -v` | exit 0; the existing GitHub id-pinned path behaves exactly as before — a regression here would silently retire the control on the forge it already worked on |
-| 4 | `cd statusgen && go test ./... -run TestEvidenceActorSelfAttestedStillUnbacked -count=1 -v` | **negative path**: Evidence committed by the IMPLEMENTER's identity is reported unbacked on BOTH forges. Without this row the brief could ship a check that reports everything backed and pass rows 2 and 3 |
-| 5 | `cd statusgen && go test ./... -run TestEvidenceActorUnknownForgeIsCouldNotCheck -count=1 -v` | **negative path**: an entry naming an unrecognised forge yields could-not-check naming the forge — asserted on the message text, not merely on a non-zero result, so a "clean" answer fails the row |
-| 6 | `cd statusgen && go test ./... -run TestVerifyrunRunnerFromForgeIdentity -count=1 -v` | exit 0; with a role identity bound for the repo's forge, the witness `Runner` is that identity and the recorded source says so |
-| 7 | `cd statusgen && go test ./... -run TestVerifyrunFallbackOrder -count=1 -v` | exit 0; with no bound identity the CI-env path is used, and with neither the git-config path — each recording its own source |
-| 8 | `cd statusgen && go test ./... -run TestVerifyrunStillRefusesSuppliedRunner -count=1 -v` | **negative path**: a runner supplied on the command line is still a usage error, and with no identity available at all the tool still refuses to write a witness — both pre-existing properties survive |
-| 9 | `cd statusgen && go test ./... -run TestRosterGrammarParity -count=1 -v` | exit 0; the same roster fixture used by the desk-tools suite loads identically here, including legacy unqualified entries |
-| 10 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | ≥ 2 — statusgen's two consumers appear in the per-forge table rather than being re-derived here |
-| 11 | `statusgen --root . --lint` | `LINT: PASS`, exit 0 — this repo's own board still lints with the changed checks |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/07` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
 
 ## Pre-mortem → detection map
 
@@ -166,20 +268,6 @@ facts:
 
 Target: merged `origin/main` @ `fc9001a7ab48ee9c859dd7e52f7543dec5f86c50` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer (delivering commit `b93380bb`, PR #825). Rows 1–9 from the nested `statusgen` module; rows 11–12 via a worktree-built binary (`--root <worktree>`) to sidestep the shared-home writeguard. gate: human + sensitive-data — table RUN for Evidence; no model sign-off.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `cd statusgen && go build ./... && go test ./... -count=1` | 0 | `ok … 28.6s` | PASS |
-| 2 | `-run TestEvidenceActorGitLabVerifier -v` | 0 | gitlab: verifier service-account Evidence BACKED; worker-committed twin still flagged | PASS |
-| 3 | `-run TestEvidenceActorGitHubVerifierUnchanged -v` | 0 | GitHub id-pin unchanged incl. impostor (wrong id + right login → `actorImpostor`) | PASS |
-| 4 (neg) | `-run TestEvidenceActorSelfAttestedStillUnbacked -v` | 0 | implementer identity → `actorRejected` on BOTH forges; verifier's own commit → `actorVerifier`; non-SA addr under verifier name → rejected | PASS |
-| 5 (neg) | `-run TestEvidenceActorUnknownForgeIsCouldNotCheck -v` | 0 | `bitbucket:` → policy Unavailable; message asserted to contain "bitbucket" AND "does not understand"; exactly one could-not-check notice | PASS |
-| 6 | `-run TestVerifyrunRunnerFromForgeIdentity -v` | 0 | Runner = bound identity, source `runnerSourceForge`, rendered `(forge-…)`; both forges | PASS |
-| 7 | `-run TestVerifyrunFallbackOrder -v` | 0 | no bound id → CI-env (ci-env source); neither → git-config source | PASS |
-| 8 (neg) | `-run TestVerifyrunStillRefusesSuppliedRunner -v` | 0 | `--runner/--as/--identity/--who` → usage error; no identity → refuses to write a witness | PASS |
-| 9 | `-run TestRosterGrammarParity -v` | 0 | shared roster loads identically (legacy unqualified → github/inferred); bare slug never accepted | PASS |
-| 10 | `grep -c '^[|] ' docs/streams/forge-neutral/identity.md` | 0 | `9` (≥2); both statusgen consumers (`evidenceactor.go`, `verifyrun.go`) in the per-forge table (rows 132-133) | PASS |
-| 11 | `statusgen --root <wt> --lint` | 0 | `LINT: PASS` (advisory NOTICEs only) | PASS |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/07` | 2 | COULD-NOT-CHECK — `no brief-v1 file` (statusgen v1.0.6 brief-v2 gap). Manual corroboration (`git show --stat b93380bb`): touches `evidenceactor.go`(+140), `verifyrun.go`(+139), `rosterconfig.go`(+37), `identity.md`(+13) — all `fixed-here`; `autoflip.go` NOT touched (matches its `follow-up forge-neutral/08` routing) | COULD-NOT-CHECK |
 
 **Risk-bearing value (sensitive-data: yes — ENUMERATE → RANK → DERIVE):**
 - Enumerated literals are TEST-FIXTURE ids only (gitlab 41987969/66, github 300000004/5/6) — not risk-bearing bindings; grep of shipped source (`evidenceactor.go`, `verifyrun.go`, `rosterconfig.go`, `forgeidentity.go`) for baked numeric ids is EMPTY (no real house bot USER id compiled in).
@@ -194,20 +282,6 @@ Target: merged `origin/main` @ `fc9001a7ab48ee9c859dd7e52f7543dec5f86c50` (two-p
 
 **VERDICT: PASS** on rows 1–11; row 12 COULD-NOT-CHECK (brief-v2/`--consumers` gap, hand-corroborated) — **HELD at `implemented` (human sign-off owed via the verify-gate).**
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go build ./... && go test ./... -count=1` | pass exit=0 | sha256:7b398161e40a | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test ./... -run TestEvidenceActorGitLabVerifier -count=1 -v` | pass exit=0 | sha256:99996ef7f95a | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test ./... -run TestEvidenceActorGitHubVerifierUnchanged -count=1 -v` | pass exit=0 | sha256:8be5f2bbcb32 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test ./... -run TestEvidenceActorSelfAttestedStillUnbacked -count=1 -v` | pass exit=0 | sha256:db14edcfd3aa | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && go test ./... -run TestEvidenceActorUnknownForgeIsCouldNotCheck -count=1 -v` | pass exit=0 | sha256:ba9516ca83af | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && go test ./... -run TestVerifyrunRunnerFromForgeIdentity -count=1 -v` | pass exit=0 | sha256:155a1f224187 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test ./... -run TestVerifyrunFallbackOrder -count=1 -v` | pass exit=0 | sha256:2629b993dcbb | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd statusgen && go test ./... -run TestVerifyrunStillRefusesSuppliedRunner -count=1 -v` | pass exit=0 | sha256:92cf499adf04 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd statusgen && go test ./... -run TestRosterGrammarParity -count=1 -v` | pass exit=0 | sha256:b7bf0a23f23e | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --lint` | pass exit=0 | sha256:ae47fe3dbc48 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/07` | fail exit=2 | sha256:75fd6f72e40d | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
 
 ### Re-verify notes — 2026-09-27, non-implementer dispatched verifier (claude-opus-5-5, local) — gate: human, HELD at `implemented`
 
@@ -252,20 +326,6 @@ Observations for the human gate:
 
 VERIFY: PASS — rows 1–11 pass on merged main d034d39f; row 12 could-not-check (merged-main `--consumers` has nothing to corroborate, #1281; hand-corroborated). gate: human + sensitive-data — Evidence only, status stays `implemented`; sign-off is the human's.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go build ./... && go test ./... -count=1` | pass exit=0 | sha256:c87e6412d3f3 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test ./... -run TestEvidenceActorGitLabVerifier -count=1 -v` | pass exit=0 | sha256:ea300518b5c3 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test ./... -run TestEvidenceActorGitHubVerifierUnchanged -count=1 -v` | pass exit=0 | sha256:b5ed30cee57c | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test ./... -run TestEvidenceActorSelfAttestedStillUnbacked -count=1 -v` | pass exit=0 | sha256:b5bd5c4e1970 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && go test ./... -run TestEvidenceActorUnknownForgeIsCouldNotCheck -count=1 -v` | pass exit=0 | sha256:81be5c6542f0 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && go test ./... -run TestVerifyrunRunnerFromForgeIdentity -count=1 -v` | pass exit=0 | sha256:e8b1cd7c79f3 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test ./... -run TestVerifyrunFallbackOrder -count=1 -v` | pass exit=0 | sha256:d748fa44ebdc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd statusgen && go test ./... -run TestVerifyrunStillRefusesSuppliedRunner -count=1 -v` | pass exit=0 | sha256:fa6ab42d2dde | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd statusgen && go test ./... -run TestRosterGrammarParity -count=1 -v` | pass exit=0 | sha256:817d9c3e9796 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --lint` | pass exit=0 | sha256:2997f4db3d75 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/07` | pass exit=0 | sha256:7741ac4bfdd0 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-run 2026-09-28 at batch tree e1afb99a after main changed `statusgen/rosterconfig.go`** — the witness table directly above. Tree: e1afb99aca990bbdb14ef44eb65fceb0610b18e8 = merged main 02a2f75fb532af2bf7bc6284e3f5f4c6e9337f48 (read with the verifier App token at run time; main had not moved) plus this batch's Evidence commit, clean stamp. Non-implementer dispatched verifier (claude-opus-5-5, local). Envelope: pinned statusgen v1.0.27 called directly (sha256 matches the darwin-arm64 pin); `sandbox-exec` network-denied with loopback-only allowance; `env -i` with the real HOME; PATH = system dirs plus a scratch dir holding only go and statusgen; `KUBECONFIG=/dev/null`, `GOFLAGS=-count=1`, a fresh empty GOCACHE, `GOPROXY=off` over a pre-populated module cache, `GOTOOLCHAIN=local` (go1.27.1). Scratch files outside the checkout.
 

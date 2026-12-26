@@ -1,3 +1,7 @@
+---
+status: routed
+---
+
 # Tool refactoring — class-level scope
 
 **Status:** routed — the maintainer’s merge of the activation PR routes this scope to the eleven existing briefs under lifecycle §8.4.

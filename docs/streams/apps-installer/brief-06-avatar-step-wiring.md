@@ -23,6 +23,46 @@ sources:
 exec-tier: any
 version: 1
 id: 722f8aa0-51fa-4201-9fb7-e4501c03a913
+files:
+    - tools/desk/cmd/deskapps/avatar.go
+    - tools/desk/cmd/deskapps/page/
+    - docs/desk-tools/deskapps.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./cmd/deskapps/ -run 'Avatar' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestInitWritesAvatars' -count=1 -v 2>&1 | grep -cE -e 'avatars/example-read\.png' -e 'avatars/example-act\.png'
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestAvatarCellLinksSettings' -count=1 -v 2>&1 | grep -cE -e 'organizations/example/settings/apps/example-read' -e 'Drag this file'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestUnconfirmedAvatarDoesNotBlockInstall' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestRegenResetsConfirmed' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestInitRefusesFailingProof' -count=1 -v 2>&1 | grep -cE -e 'exit 5' -e 'no form served'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "7"
+    class: host
+    run: grep -cE -e '^## Avatar' docs/desk-tools/deskapps.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
 ---
 
 # Brief 06 — The avatar step
@@ -58,15 +98,6 @@ facts:
 5. Docs § Avatar.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./cmd/deskapps/ -run 'Avatar' -count=1` | exit 0 |
-| 2 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestInitWritesAvatars' -count=1 -v 2>&1 \| grep -cE -e 'avatars/example-read\.png' -e 'avatars/example-act\.png'` | 2 |
-| 3 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestAvatarCellLinksSettings' -count=1 -v 2>&1 \| grep -cE -e 'organizations/example/settings/apps/example-read' -e 'Drag this file'` | ≥ 2 |
-| 4 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestUnconfirmedAvatarDoesNotBlockInstall' -count=1` | exit 0 |
-| 5 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestRegenResetsConfirmed' -count=1` | exit 0 |
-| 6 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestInitRefusesFailingProof' -count=1 -v 2>&1 \| grep -cE -e 'exit 5' -e 'no form served'` | ≥ 1 |
-| 7 | `grep -cE -e '^## Avatar' docs/desk-tools/deskapps.md` | 1 |
 
 ## Evidence
 <!-- appended at implementation time -->

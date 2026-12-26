@@ -18,6 +18,7 @@ accepted:
   - "A cell whose role windows share one OS user binds no dev-env file, and rows that declare names stay could-not-check. A cell that cannot both keep the file away from every holder and prove the coordinator-only writer on its surface binds no file."
   - "Role secrets bind on the container surface only today. Before any host surface binds a role secret, the file must also be made unreadable to every holder identity on that host by mode or access-control list; withholding the path alone is not enough there."
   - "The pin is kept in one install file, never compiled in. The install file holds the launcher identity and the launcher anchor directory's fixed absolute path, and is the one source both the verifier and the launcher read. Its own path is fixed and compiled into both from one definition: /etc/assay/launcher-pin on Linux, and /private/etc/assay/launcher-pin on macOS, where /etc is a symlink. On a container cell it reaches only the verifier container, as a read-only file mount at /run/assay/launcher-pin. A platform this record names no path for binds no dev-env file. The file must pass every install-file check in brief 35's Interface contract; one that fails, or is missing, refuses. The filesystem allow-list stays compiled in."
+status: routed
 ---
 
 **Status:** routed — approved by the driver in their own login on 2026-12-10, on #8642, and

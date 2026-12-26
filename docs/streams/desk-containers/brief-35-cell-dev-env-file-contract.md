@@ -50,6 +50,170 @@ consumers:
   - "docs/brief-rules.md, spec/brief-v1.md, docs/brief-template.md: follow-up desk-containers/35 (Env grammar gains declared names)"
   - "statusgen/rowclass.go: follow-up desk-containers/35 (lint accepts and checks the declared-names form)"
   - "docs/cellctl.md: follow-up desk-containers/35 (the CELL_DEV_ENV_FILE key, documented; launcher behaviour lands in desk-containers/37)"
+files:
+    - containers/secrets.md
+    - docs/brief-rules.md
+    - spec/brief-v1.md
+    - docs/brief-template.md
+    - docs/cellctl.md
+    - statusgen/rowclass.go
+    - statusgen/rowenv_test.go
+    - changelog/cell-dev-env-contract.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    env: tree
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; f=$(ls "$d"/r/docs/streams/*/brief-01-*.md) && sed ''/^checks:/,$d'' "$f" > "$d/top" && sed -n ''/^authored:/,$p'' "$f" > "$d/end" || exit 1; t() { { cat "$d/top"; printf ''checks:\n  - {id: "1", class: %s, env: "%s", run: "true", expect: [{kind: exit, op: "==", value: "0"}]}\n'' "${2:-host}" "$1"; cat "$d/end"; } > "$f"; "$d/statusgen" lint check-schema --root "$d/r" > "$d/o" 2>&1; echo "$1 rc=$?"; grep "check-schema" "$d/o"; }; t service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT; t service:pg-local:DEVENV_PGHOST,devenv-port; t service:pg-local:devenv-host,DEVENV_PGPORT; t service:pg-local:DEVENV_PGUSER,DEVENV_PGUSER; t host:windows:DEVENV_PGDATA; t cluster:devnet:DEVENV_PGPASS cluster; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT rc=0'}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST,devenv-port rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "devenv-port": .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:devenv-host,DEVENV_PGPORT rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "devenv-host": .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGUSER,DEVENV_PGUSER rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .*DEVENV_PGUSER.*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'host:windows:DEVENV_PGDATA rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "DEVENV_PGDATA": .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'cluster:devnet:DEVENV_PGPASS rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .*\[check-schema\]$'}
+    text: Named PASS; `service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT` resolves to the service and two names; a malformed name, a duplicate name and names on a non-`service` kind are each a PROBLEM.
+  - id: "2"
+    class: host
+    env: tree
+    run: grep -F '### 4.5 Cell dev-env file' containers/secrets.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "1"}
+      - {kind: lines, op: contains, value: '### 4.5 Cell dev-env file'}
+    text: One match.
+  - id: "3"
+    class: host
+    env: tree
+    run: grep -F 'CELL_DEV_ENV_FILE' docs/cellctl.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "4"
+    class: host
+    env: tree
+    run: grep -F 'service:<name>:<NAME>' docs/brief-rules.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "5"
+    class: host
+    tags: [flow]
+    env: host
+    run: statusgen --root . --lint --acceptance-forge
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [forge]
+    text: 'exit 0; output contains "LINT: PASS"; the lint reads the grammar in the documents and the briefs together. Reads the forge, so it runs on a host with forge read access.'
+  - id: "6"
+    class: host
+    env: tree
+    run: git merge-base --is-ancestor 82134ac4750e98630f6c75cef505f910e3099b09 HEAD && statusgen --root . --consumers --brief desk-containers/35 --delivery 82134ac4750e98630f6c75cef505f910e3099b09 --base ae32b8d3e1e321221527ee4ff7ab8bd6376c3886
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+  - id: "7"
+    class: human
+    env: tree
+    target: 'Human review: section 4.5 of the runtime credential contract against this brief''s Human decision'
+    text: |-
+      What to look at: Read section 4.5 of `containers/secrets.md` beside the brief's Human decision. Pass: every ruled rule and the chosen surface option appear, and no rule loosens section 4.4.
+      The ruled rules and the chosen surface option each appear, and no rule loosens §4.4.
+  - id: "8"
+    class: host
+    env: tree
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; f=$(ls "$d"/r/docs/streams/*/brief-01-*.md) && sed ''/^checks:/,$d'' "$f" > "$d/top" && sed -n ''/^authored:/,$p'' "$f" > "$d/end" || exit 1; t() { { cat "$d/top"; printf ''checks:\n  - {id: "1", class: %s, env: "%s", run: "true", expect: [{kind: exit, op: "==", value: "0"}]}\n'' "${2:-host}" "$1"; cat "$d/end"; } > "$f"; "$d/statusgen" lint check-schema --root "$d/r" > "$d/o" 2>&1; echo "$1 rc=$?"; grep "check-schema" "$d/o"; }; for n in DEVENV_PGHOST PATH HOME XDG_CONFIG_HOME; do t "service:pg-local:$n"; done; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST rc=0'}
+      - {kind: lines, op: contains, value: 'service:pg-local:PATH rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "PATH": it is of the path-and-home class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:HOME rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "HOME": it is of the path-and-home class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:XDG_CONFIG_HOME rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "XDG_CONFIG_HOME": it is of the path-and-home class, .*\[check-schema\]$'}
+    text: Named PASS; declaring `PATH`, `HOME` or `XDG_CONFIG_HOME` is a PROBLEM naming the path class.
+  - id: "9"
+    class: host
+    env: tree
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; f=$(ls "$d"/r/docs/streams/*/brief-01-*.md) && sed ''/^checks:/,$d'' "$f" > "$d/top" && sed -n ''/^authored:/,$p'' "$f" > "$d/end" || exit 1; t() { { cat "$d/top"; printf ''checks:\n  - {id: "1", class: %s, env: "%s", run: "true", expect: [{kind: exit, op: "==", value: "0"}]}\n'' "${2:-host}" "$1"; cat "$d/end"; } > "$f"; "$d/statusgen" lint check-schema --root "$d/r" > "$d/o" 2>&1; echo "$1 rc=$?"; grep "check-schema" "$d/o"; }; for n in DEVENV_PGHOST LD_PRELOAD LD_LIBRARY_PATH DYLD_INSERT_LIBRARIES; do t "service:pg-local:$n"; done; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST rc=0'}
+      - {kind: lines, op: contains, value: 'service:pg-local:LD_PRELOAD rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "LD_PRELOAD": it is of the dynamic-loader class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:LD_LIBRARY_PATH rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "LD_LIBRARY_PATH": it is of the dynamic-loader class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:DYLD_INSERT_LIBRARIES rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "DYLD_INSERT_LIBRARIES": it is of the dynamic-loader class, .*\[check-schema\]$'}
+    text: Named PASS; declaring `LD_PRELOAD`, `LD_LIBRARY_PATH` or `DYLD_INSERT_LIBRARIES` is a PROBLEM naming the loader class.
+  - id: "10"
+    class: host
+    env: tree
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; f=$(ls "$d"/r/docs/streams/*/brief-01-*.md) && sed ''/^checks:/,$d'' "$f" > "$d/top" && sed -n ''/^authored:/,$p'' "$f" > "$d/end" || exit 1; t() { { cat "$d/top"; printf ''checks:\n  - {id: "1", class: %s, env: "%s", run: "true", expect: [{kind: exit, op: "==", value: "0"}]}\n'' "${2:-host}" "$1"; cat "$d/end"; } > "$f"; "$d/statusgen" lint check-schema --root "$d/r" > "$d/o" 2>&1; echo "$1 rc=$?"; grep "check-schema" "$d/o"; }; for n in DEVENV_PGHOST NODE_OPTIONS PYTHONPATH; do t "service:pg-local:$n"; done; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST rc=0'}
+      - {kind: lines, op: contains, value: 'service:pg-local:NODE_OPTIONS rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "NODE_OPTIONS": it is of the interpreter-options class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:PYTHONPATH rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "PYTHONPATH": it is of the interpreter-options class, .*\[check-schema\]$'}
+    text: Named PASS; declaring `NODE_OPTIONS` or `PYTHONPATH` is a PROBLEM naming the interpreter class.
+  - id: "11"
+    class: host
+    env: tree
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; f=$(ls "$d"/r/docs/streams/*/brief-01-*.md) && sed ''/^checks:/,$d'' "$f" > "$d/top" && sed -n ''/^authored:/,$p'' "$f" > "$d/end" || exit 1; t() { { cat "$d/top"; printf ''checks:\n  - {id: "1", class: %s, env: "%s", run: "true", expect: [{kind: exit, op: "==", value: "0"}]}\n'' "${2:-host}" "$1"; cat "$d/end"; } > "$f"; "$d/statusgen" lint check-schema --root "$d/r" > "$d/o" 2>&1; echo "$1 rc=$?"; grep "check-schema" "$d/o"; }; for n in DEVENV_PGHOST GH_CONFIG_DIR GH_TOKEN GIT_DIR GIT_SSH_COMMAND BASH_ENV; do t "service:pg-local:$n"; done; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST rc=0'}
+      - {kind: lines, op: contains, value: 'service:pg-local:GH_CONFIG_DIR rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "GH_CONFIG_DIR": it is of the tool-configuration class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:GH_TOKEN rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "GH_TOKEN": it is of the tool-configuration class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:GIT_DIR rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "GIT_DIR": it is of the tool-configuration class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:GIT_SSH_COMMAND rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "GIT_SSH_COMMAND": it is of the tool-configuration class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:BASH_ENV rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "BASH_ENV": it is of the tool-configuration class, .*\[check-schema\]$'}
+    text: Named PASS; declaring `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is a PROBLEM naming the tool-configuration class.
+  - id: "12"
+    class: host
+    env: tree
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; f=$(ls "$d"/r/docs/streams/*/brief-01-*.md) && sed ''/^checks:/,$d'' "$f" > "$d/top" && sed -n ''/^authored:/,$p'' "$f" > "$d/end" || exit 1; t() { { cat "$d/top"; printf ''checks:\n  - {id: "1", class: %s, env: "%s", run: "true", expect: [{kind: exit, op: "==", value: "0"}]}\n'' "${2:-host}" "$1"; cat "$d/end"; } > "$f"; "$d/statusgen" lint check-schema --root "$d/r" > "$d/o" 2>&1; echo "$1 rc=$?"; grep "check-schema" "$d/o"; }; for n in DEVENV_PGHOST SSH_AUTH_SOCK; do t "service:pg-local:$n"; done; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST rc=0'}
+      - {kind: lines, op: contains, value: 'service:pg-local:SSH_AUTH_SOCK rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "SSH_AUTH_SOCK": it is of the agent-socket class, .*\[check-schema\]$'}
+    text: Named PASS; declaring `SSH_AUTH_SOCK` is a PROBLEM naming the agent-socket class.
+  - id: "13"
+    class: host
+    env: tree
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; f=$(ls "$d"/r/docs/streams/*/brief-01-*.md) && sed ''/^checks:/,$d'' "$f" > "$d/top" && sed -n ''/^authored:/,$p'' "$f" > "$d/end" || exit 1; t() { { cat "$d/top"; printf ''checks:\n  - {id: "1", class: %s, env: "%s", run: "true", expect: [{kind: exit, op: "==", value: "0"}]}\n'' "${2:-host}" "$1"; cat "$d/end"; } > "$f"; "$d/statusgen" lint check-schema --root "$d/r" > "$d/o" 2>&1; echo "$1 rc=$?"; grep "check-schema" "$d/o"; }; for n in DEVENV_PGHOST ASSAY_ROLE_SECRET_PG_FILE ASSAY_CELL_DEV_ENV_FILE ASSAY_OTHER PGHOST; do t "service:pg-local:$n"; done; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'service:pg-local:DEVENV_PGHOST rc=0'}
+      - {kind: lines, op: contains, value: 'service:pg-local:ASSAY_ROLE_SECRET_PG_FILE rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "ASSAY_ROLE_SECRET_PG_FILE": it is of the Assay class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:ASSAY_CELL_DEV_ENV_FILE rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "ASSAY_CELL_DEV_ENV_FILE": it is of the Assay class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:ASSAY_OTHER rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "ASSAY_OTHER": it is of the Assay class, .*\[check-schema\]$'}
+      - {kind: lines, op: contains, value: 'service:pg-local:PGHOST rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: .* asks for "PGHOST": no check is given any but .*\[check-schema\]$'}
+    text: Named PASS; declaring an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is a PROBLEM naming the Assay class; a name outside every class and outside `DEVENV_` is still a PROBLEM (deny by default).
 ---
 
 # Brief 35 — Cell dev-env file contract
@@ -333,21 +497,6 @@ rows 1 and 4.
 All tests below are implementation deliverables, not results claimed by this authoring PR.
 Named tests must execute; zero matches or a skip fails independent verification.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check +dereference | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvDeclaredNames$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvDeclaredNames ' "$o")` | Named PASS; `service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT` resolves to the service and two names; a malformed name, a duplicate name and names on a non-`service` kind are each a PROBLEM. |
-| 2 | check | tree | `grep -F '### 4.5 Cell dev-env file' containers/secrets.md` | One match. |
-| 3 | check | tree | `grep -F 'CELL_DEV_ENV_FILE' docs/cellctl.md` | At least one match. |
-| 4 | check | tree | `grep -F 'service:<name>:<NAME>' docs/brief-rules.md` | At least one match. |
-| 5 | check +flow | host | `statusgen --root . --lint --acceptance-forge` | exit 0; output contains "LINT: PASS"; the lint reads the grammar in the documents and the briefs together. Reads the forge, so it runs on a host with forge read access. |
-| 6 | check | tree | `statusgen --consumers --brief desk-containers/35 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
-| 7 | gate:human | tree | Human review: section 4.5 of the runtime credential contract against this brief's Human decision | The ruled rules and the chosen surface option each appear, and no rule loosens §4.4. |
-| 8 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^path$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/path ' "$o")` | Named PASS; declaring `PATH`, `HOME` or `XDG_CONFIG_HOME` is a PROBLEM naming the path class. |
-| 9 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^loader$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/loader ' "$o")` | Named PASS; declaring `LD_PRELOAD`, `LD_LIBRARY_PATH` or `DYLD_INSERT_LIBRARIES` is a PROBLEM naming the loader class. |
-| 10 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^interpreter$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/interpreter ' "$o")` | Named PASS; declaring `NODE_OPTIONS` or `PYTHONPATH` is a PROBLEM naming the interpreter class. |
-| 11 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^toolconfig$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/toolconfig ' "$o")` | Named PASS; declaring `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is a PROBLEM naming the tool-configuration class. |
-| 12 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^socket$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/socket ' "$o")` | Named PASS; declaring `SSH_AUTH_SOCK` is a PROBLEM naming the agent-socket class. |
-| 13 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^assay$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/assay ' "$o")` | Named PASS; declaring an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is a PROBLEM naming the Assay class; a name outside every class and outside `DEVENV_` is still a PROBLEM (deny by default). |
 
 ## Threat model / pre-mortem
 
@@ -401,21 +550,6 @@ Verification-Attestation: medici-finance/assay#8648 run=df2eab1336abdc9357d692a7
 
 Rows run by hand by the non-implementer verifier on merged main at ddd39f06d28b. Merge 2c7bfb0712cb (#7093) delivered the lint, the grammar and the first section 4.5 text in commit 82134ac4750e; merge 36e5ce92faef (#8645) delivered the follow-up documents. Host darwin arm64, go 1.27.4, git 2.56.1, installed statusgen and deskdispatch v1.0.99 (the installed statusgen carries the declared-names lint). Each row ran on the host in the declared verifier Git environment with KUBECONFIG=/dev/null. No row is class check:ci, so no container bracket applies. Row 5 read the forge with a run-scoped read-only verifier App credential. The table is unprotected: deskpathguard rederive reports 13 rows, all from-base, 0 author-added. deskdispatch --check-verifier returned exit 0 before the first row.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvDeclaredNames$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvDeclaredNames ' "$o")` | Named PASS; `service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT` resolves to the service and two names; a malformed name, a duplicate name and names on a non-`service` kind are each a PROBLEM. | exit 0; output `--- PASS: TestEnvDeclaredNames (0.01s)`. Dereferenced: the test parses `service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT` to env service:pg-local, kind service, names DEVENV_PGHOST and DEVENV_PGPORT (t.Fatalf otherwise), and requires exactly one PROBLEM for each of the subtests malformed, empty, duplicate, on host and on cluster. The full verbose run (S1) shows all five subtests PASS. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 2 | `grep -F '### 4.5 Cell dev-env file' containers/secrets.md` | One match. | exit 0; exactly one line: `### 4.5 Cell dev-env file` | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 3 | `grep -F 'CELL_DEV_ENV_FILE' docs/cellctl.md` | At least one match. | exit 0; two lines, the first ``**Reserved key, not yet a lever: `CELL_DEV_ENV_FILE`.** It is kept out of the table above`` | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 4 | `grep -F 'service:<name>:<NAME>' docs/brief-rules.md` | At least one match. | exit 0; one line: ``(desk-containers/35): `service:<name>:<NAME>[,<NAME>…]`, for example`` | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 5 | `statusgen --root . --lint --acceptance-forge` | exit 0; output contains "LINT: PASS"; the lint reads the grammar in the documents and the briefs together. Reads the forge, so it runs on a host with forge read access. | exit 0; last line `LINT: PASS`; 2357 output lines, 0 lines starting PROBLEM; 2297 actionable and 652 historical notices. One notice names this brief: declared-files, the Context entry changelog/cell-dev-env-contract.md (planned) differs from the changelog fragment that landed. Output sha256 d43e010f7e1e. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 6 | `statusgen --consumers --brief desk-containers/35 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. | exit 2, could-not-check: origin/main, HEAD and the merge base are all ddd39f06d28b, so the tool reports `COULD-NOT-CHECK: assay:assay:desk-containers:35 is not in the diff against ddd39f06d28b…`. The row is pre-merge only by its own Expect. The delivery-pinned form (S2, no credit) corroborates all four consumer routes with 0 disproved. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 7 | Human review: section 4.5 of the runtime credential contract against this brief's Human decision | The ruled rules and the chosen surface option each appear, and no rule loosens §4.4. | unrun by this model verifier: a gate:human judgment row, routed to the driver on the decision issue #6615. One input for that review: section 4.5 says statusgen --lint refuses every ASSAY_* name, and the lint on merged main admits ASSAY_TEST_* names (row 13, S3). | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 8 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^path$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/path ' "$o")` | Named PASS; declaring `PATH`, `HOME` or `XDG_CONFIG_HOME` is a PROBLEM naming the path class. | exit 0; `--- PASS: TestEnvNameAllowList/path (0.00s)`. The subtest declares PATH, HOME and XDG_CONFIG_HOME and requires one PROBLEM naming the path-and-home class for each. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 9 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^loader$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/loader ' "$o")` | Named PASS; declaring `LD_PRELOAD`, `LD_LIBRARY_PATH` or `DYLD_INSERT_LIBRARIES` is a PROBLEM naming the loader class. | exit 0; `--- PASS: TestEnvNameAllowList/loader (0.00s)`. All three names are declared, each requiring one PROBLEM naming the dynamic-loader class. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 10 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^interpreter$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/interpreter ' "$o")` | Named PASS; declaring `NODE_OPTIONS` or `PYTHONPATH` is a PROBLEM naming the interpreter class. | exit 0; `--- PASS: TestEnvNameAllowList/interpreter (0.00s)`. NODE_OPTIONS, PYTHONPATH and PERL5LIB are declared, each requiring one PROBLEM naming the interpreter-options class. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 11 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^toolconfig$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/toolconfig ' "$o")` | Named PASS; declaring `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is a PROBLEM naming the tool-configuration class. | exit 0; `--- PASS: TestEnvNameAllowList/toolconfig (0.00s)`. GH_CONFIG_DIR, GH_TOKEN, GITHUB_TOKEN, GIT_DIR and BASH_ENV are declared, each requiring one PROBLEM naming the tool-configuration class. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 12 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^socket$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/socket ' "$o")` | Named PASS; declaring `SSH_AUTH_SOCK` is a PROBLEM naming the agent-socket class. | exit 0; `--- PASS: TestEnvNameAllowList/socket (0.00s)`. SSH_AUTH_SOCK is declared and requires one PROBLEM naming the agent-socket class. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
-| 13 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^assay$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/assay ' "$o")` | Named PASS; declaring an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is a PROBLEM naming the Assay class; a name outside every class and outside `DEVENV_` is still a PROBLEM (deny by default). | FAIL on the Expect, command exit 0. The command printed `--- PASS: TestEnvNameAllowList/assay (0.00s)`; the subtest declares ASSAY_ROLE_SECRET_PG_FILE, ASSAY_CELL_DEV_ENV_FILE and ASSAY_DELIVERY_SHA, each a PROBLEM naming the Assay class, and PGHOST, a deny-by-default PROBLEM. The clause "any other ASSAY_* name is a PROBLEM" is false on merged main: a declared ASSAY_TEST_FOO or ASSAY_TEST_POSTGRES_DSN yields no PROBLEM (S3). rowEnvAllowedNameRe at statusgen/rowclass.go:445 is now ^(DEVENV_[A-Z0-9_]+\|ASSAY_TEST_[A-Z0-9_]+)$, widened by 59421e1bfb3c (verifyrun-services/02, merge 8e2d03dbac, #8562) from the delivered ^DEVENV_[A-Z0-9_]+$. The test names no ASSAY_TEST_ case, so it does not discriminate the clause. | 2026-12-11 | assay-verifier-app[bot] @ ddd39f06d28b (model verifier) (on-behalf-of human:ian) |
 
 Supplemental observations, no acceptance credit (same host, same Git environment, outputs kept outside the home):
 
@@ -434,21 +568,6 @@ Ranked last, as labels only: the class prefix sets in rowEnvNameClass at statusg
 
 **VERIFY: FAIL** — row 13: its Expect says any other ASSAY_* name is a PROBLEM. On merged main, declared ASSAY_TEST_* names other than ASSAY_TEST_DOCKER_* are admitted, after 59421e1bfb3c (verifyrun-services/02, #8562) widened rowEnvAllowedNameRe. The row's test passes but does not cover that case, and rule 45, the brief template, the spec and section 4.5 still state DEVENV_ only. Rows 1 to 5 and 8 to 12 pass (10 of 13). Row 6 is pre-merge only and is could-not-check on merged main; its delivery-pinned form corroborates. Row 7 is gate:human and stays with the driver. The widening was ruled for another brief on #8271, so the next actor is the driver: either amend this brief's Task 3, row 13 and the four documents to carry the ASSAY_TEST_ exception, or narrow the lint.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvDeclaredNames$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvDeclaredNames ' "$o")` | pass exit=0 | sha256:e1c0f91da1f1 | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -F '### 4.5 Cell dev-env file' containers/secrets.md` | pass exit=0 | sha256:22ea9f2617d8 | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -F 'CELL_DEV_ENV_FILE' docs/cellctl.md` | pass exit=0 | sha256:8c48ea3cedab | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -F 'service:<name>:<NAME>' docs/brief-rules.md` | pass exit=0 | sha256:356c41c8c542 | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --lint --acceptance-forge` | pass exit=0 | sha256:65c817fa579c | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --consumers --brief desk-containers/35 --base $(git merge-base origin/main HEAD)` | fail exit=2 | sha256:ca674ba0275d | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `Human review: section 4.5 of the runtime credential contract against this brief's Human decision` | fail exit=2 | sha256:80dd39947a6e | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^path$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/path ' "$o")` | pass exit=0 | sha256:7e23e9d3b04a | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^loader$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/loader ' "$o")` | pass exit=0 | sha256:d65316fc4171 | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^interpreter$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/interpreter ' "$o")` | pass exit=0 | sha256:0cc8b4d41ff0 | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^toolconfig$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/toolconfig ' "$o")` | pass exit=0 | sha256:60568021a280 | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^socket$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/socket ' "$o")` | pass exit=0 | sha256:a43c74741463 | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^assay$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/assay ' "$o")` | pass exit=0 | sha256:7dbfc2cca26d | 2026-12-13 | assay-verifier-app[bot] @ 5b46ac046508 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8760 run=a968906861587538cc47d330647864a3a8cf92129fe80e7ecd9e85288b0a714c source=5b46ac046508d668765a7370936934d85fde5a7c brief=docs/streams/desk-containers/brief-35-cell-dev-env-file-contract.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main

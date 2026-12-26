@@ -1,3 +1,7 @@
+---
+status: approved
+---
+
 # Reviewer write boundary — the claim store resolved in the tool layer, and duties that follow it
 
 **Status:** approved

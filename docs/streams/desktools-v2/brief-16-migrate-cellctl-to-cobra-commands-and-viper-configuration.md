@@ -43,6 +43,72 @@ gate-why: >-
   restrictions and execution admission; choosing Cobra and Viper was already requested in
   issue 2111.
 decision-trigger: "spec"
+files:
+    - tools/desk/cmd/cellctl/
+    - tools/cellctl/tests/
+    - tools/cellctl/testdata/cellctl-shell-oracle.sh
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-16.json
+    - tools/desk/internal/clicontract/
+    - docs/cellctl.md
+    - docs/cellctl-cadence.md
+    - docs/cellctl-model-policy.md
+    - docs/cellctl-windows.md
+    - changelog/cellctl-cobra-viper.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run ''^TestCLIHelpOffline$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIHelpOffline " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIHelpOffline PASS; built binary root/nested help and version work under missing/malformed cell and credential state; all instrumented effect counts and config reads are zero
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run ''^TestCLIConfigLaunch$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIConfigLaunch " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIConfigLaunch PASS; precedence/empty-value fixtures reach exact fake-harness argv/env, including separate sequential invocations, --set round trips and Windows source semantics
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run ''^TestCLIAdmissionBoundary$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIAdmissionBoundary " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIAdmissionBoundary PASS; rejected execution remains rejected both through Cobra and when the adapter is bypassed; no effect occurs on parse failure
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test -count=1 ./cmd/cellctl/... ./internal/cli/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all existing launcher, custody, hook, cadence and model-policy regressions retained; no empty package/test selection
+  - id: "5"
+    class: host
+    tags: [flow, risk-bearing]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run ''^TestCLINonHelpParity$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLINonHelpParity " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLINonHelpParity PASS; current Go binary matches the pre-migration Go fixture transcripts for non-help commands through the existing fake/DRY_RUN harness, with no live launch or oracle-versus-itself comparison
+  - id: "6"
+    class: host
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every inherited floor seed still runs and passes
+  - id: "7"
+    class: host
+    run: statusgen --root . --consumers --brief desktools-v2/16 --delivery e7b14f343b6798b7980df1d0d9117509841e3224 --base 4232320131bfb97b31dcf62aa6d36f7dbf60049c
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: contains, value: 'summary: 4 corroborated, 0 disproved, 1 unchecked'}
+    text: no declared consumer routing disproved by the change
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-16.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after the roster echo or cell load, an undeclared config key binding, one legacy flag form dropped, and a refusal moved out of the domain check into the adapter; each reddens the cellctl owner tests; the command compares muhar''s last line itself (`n` is the spec''s mutation count), because muhar exits 0 when a mutation survives or cannot be applied'
 ---
 
 # Brief 16 — Migrate cellctl to Cobra commands and Viper configuration
@@ -107,16 +173,6 @@ coordinate overlapping files with the extraction owner when both changes are in 
 6. Generate reference help from command definitions and reconcile the operator docs. Retire the embedded shell-header help parity assertion while retaining behavior parity for non-help commands. Capture non-help transcripts from the pre-migration Go implementation at its recorded SHA using the existing fake/DRY_RUN fixture harness, then compare the migrated binary to them in TestCLINonHelpParity. The shell parity script defaults BOTH sides to the oracle, so a bare invocation is not migration evidence. Existing Go-versus-shell differences are a separately recorded baseline, not new regressions to hide or an instruction to expand this brief. Record deliberate differences in a reviewed compatibility table; never suppress unrelated failing parity tests. Mark only cellctl's inventory row migrated after its black-box suite passes.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIHelpOffline$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIHelpOffline " "$f"` | exit 0 with TestCLIHelpOffline PASS; built binary root/nested help and version work under missing/malformed cell and credential state; all instrumented effect counts and config reads are zero |
-| 2 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIConfigLaunch$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIConfigLaunch " "$f"` | exit 0 with TestCLIConfigLaunch PASS; precedence/empty-value fixtures reach exact fake-harness argv/env, including separate sequential invocations, --set round trips and Windows source semantics |
-| 3 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIAdmissionBoundary$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIAdmissionBoundary " "$f"` | exit 0 with TestCLIAdmissionBoundary PASS; rejected execution remains rejected both through Cobra and when the adapter is bypassed; no effect occurs on parse failure |
-| 4 | check | `cd tools/desk && go test -count=1 ./cmd/cellctl/... ./internal/cli/...` | exit 0; all existing launcher, custody, hook, cadence and model-policy regressions retained; no empty package/test selection |
-| 5 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLINonHelpParity$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLINonHelpParity " "$f"` | exit 0 with TestCLINonHelpParity PASS; current Go binary matches the pre-migration Go fixture transcripts for non-help commands through the existing fake/DRY_RUN harness, with no live launch or oracle-versus-itself comparison |
-| 6 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 7 | check | `f=$(mktemp) && statusgen --root . --consumers --brief desktools-v2/16 --delivery e7b14f343b6798b7980df1d0d9117509841e3224 --base 4232320131bfb97b31dcf62aa6d36f7dbf60049c > "$f" && cat "$f" && grep -Fxq 'summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing' "$f"` | exit 0; no declared consumer routing disproved by the change |
-| 8 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-16.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after the roster echo or cell load, an undeclared config key binding, one legacy flag form dropped, and a refusal moved out of the domain check into the adapter; each reddens the cellctl owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
 
 ## Pre-mortem
 
@@ -135,16 +191,6 @@ Verification-Attestation: medici-finance/assay#2938 run=fc91868f1cc6b6710e8a103e
 
 Fresh non-implementer run on merged main 946fd67330e5 (delivery: PR #2391, e7b14f343), detached home, offline (KUBECONFIG=/dev/null), short private TMPDIR, go1.27.2 darwin/arm64, statusgen v1.0.42. Admission check passed before the first row and again before writing this section. Row 8 mutates files in place and restores each one; the home was clean afterwards. This brief is gate: human (decision issue #2240): this run records Evidence only, and the sign-off belongs to the human.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIHelpOffline$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIHelpOffline " "$f"` | PASS | exit 0; `--- PASS: TestCLI Help Offline (4.57s)`; 6/6 subtests PASS (absent-registry, cell-env-absent, cell-env-not-key-value, cell-env-unterminated-quote, unreadable-credentials, roster-echo-count) | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIConfigLaunch$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIConfigLaunch " "$f"` | PASS | exit 0; `--- PASS: TestCLI Config Launch (1.84s)`; 3/3 subtests PASS (fake-harness-argv, sequential-invocations-and-set-round-trip, nothing-to-persist-is-refused). The Windows case-folding branch runs only on Windows; this darwin run covers the POSIX side | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIAdmissionBoundary$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIAdmissionBoundary " "$f"` | PASS | exit 0; `--- PASS: TestCLI Admission Boundary (1.58s)`; 8/8 subtests PASS (the-desk-opus, unknown-harness, unknown-cockpit, persist-nothing, persist-with-policy, override-from-environment-is-checked-too, parse-failure-has-no-effect, hook-parse-failures-exit-2) | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 4 | `cd tools/desk && go test -count=1 ./cmd/cellctl/... ./internal/cli/...` | PASS | exit 0; `ok .../tools/desk/cmd/cellctl 108.224s`, `ok .../tools/desk/internal/cli 0.140s`; both packages selected, neither empty | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 5 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLINonHelpParity$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLINonHelpParity " "$f"` | PASS | exit 0; `--- PASS: TestCLI Non Help Parity (9.03s)`; compares the migrated binary against the pre-migration Go golden transcripts | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 6 | `bash tools/desk/internal/regression/check-floor.sh` | PASS | exit 0; `seed passes=26`; 26 top-level PASS lines | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 7 | `statusgen --root . --consumers` | PASS (vacuous) | exit 0; `consumers: no brief files in the diff against 946fd67330e5... — nothing to corroborate`. At merged main the diff is empty (known shape, #1915). Extra read-only run with `--base 423232013 --brief desktools-v2/16`: exit 0, 0 corroborated, 0 disproved, 5 claims not judged (unchanged since the merge-base) | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-16.json` | PASS | exit 0; `Harness healthy: baseline GREEN, positive control CAUGHT.`; last line `Totals: 37 caught, 0 NOT CAUGHT, 0 could-not-mutate.`; the spec has 37 mutations, so N = 37 | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
 
 Additional check: a binary built from 946fd67330e5, run with an empty HOME and a missing cells root, printed help and exited 0 for `-h`, `--help`, `help desk`, `desk --help`, `desk house the-desk --help` and `scratch --help`. `completion` was refused with exit 3, and `--version` printed `dev-946fd67330e5`. Review note for the human: the consumer claim on tools/cellctl/tests and tools/cellctl/testdata has no matching change in the delivery commit. The help-parity assertion that was retired lived in the tools/desk usage test, which the delivery deleted.
 

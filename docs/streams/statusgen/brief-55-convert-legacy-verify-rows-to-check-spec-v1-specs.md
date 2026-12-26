@@ -40,6 +40,76 @@ consumers:
   - "statusgen/main.go: follow-up statusgen/55 (this brief; dispatch for `statusgen checks convert`)"
   - "spec/check-spec-v1.md: follow-up statusgen/55 (this brief; a Conversion section documenting the recognisers and the closed reason-code set)"
   - "briefs whose rows are converted with `--write`: out-of-scope (this brief ships the verb and runs it dry; writing specs into a stream is that stream's own reviewed change)"
+files:
+    - statusgen/checksconvert.go
+    - statusgen/checksconvert_test.go
+    - statusgen/checksconvert-mutations.json
+    - statusgen/testdata/checksconvert/
+    - statusgen/main.go
+    - spec/check-spec-v1.md
+    - changelog/statusgen-55-checks-convert.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference, risk-bearing]
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertGolden$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r1.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertGolden'' "${TMPDIR:-/tmp}/sg55-r1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertGolden'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestChecksConvertGolden" — every golden brief converts to byte-identical expected specs and report; every emitted spec passes statusgen/54''s validator; the corpus covers each Class value, each Shell value, each Env kind, a script row, a `cmd:` marker row, and each decided Expect clause kind, and the test fails if any of those is missing from the corpus. A `gate:model` golden row emits `lane: model`, `witness: non-implementer` and `environment: {kind: tree}`, and that spec passes the validator. Golden rows contain no row that resolves to a reason code; those live under `negative/` (row 2)'
+  - id: "2"
+    class: ci
+    tags: [mutation, risk-bearing]
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertRefusals$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r2.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertRefusals'' "${TMPDIR:-/tmp}/sg55-r2.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertRefusals'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestChecksConvertRefusals" — each negative brief''s malformed rows are listed with exactly their reason code and none is counted convertible; a `credential-reference` row produces no spec text; an undecided Expect produces a `TODO(convert:expect-undecided)` field, never a guessed matcher; a `check:ci` row with a `host` Env is listed under `class-env-conflict`; a classed `check` row with no Env cell, and every row of a legacy table with no Class column, are listed under `environment-unstated`; an unwitnessed `live`-tagged row, and an unwitnessed row of a brief answering a risk question yes, are both listed under `risk-bearing-unwitnessed` and never carry a guard. Golden asserts in the same test: a `check` row with Env `service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT` converts to `lane: env` with both declared names; no emitted spec from a `host` or `service` Env row has `lane: offline`'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertReasonSet$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r3.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertReasonSet'' "${TMPDIR:-/tmp}/sg55-r3.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertReasonSet'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestChecksConvertReasonSet" — the reason codes listed in the spec''s Conversion section equal the Go constant list, in order, and every code is produced by at least one negative fixture'
+  - id: "4"
+    class: ci
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertNoExec$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r4.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertNoExec'' "${TMPDIR:-/tmp}/sg55-r4.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertNoExec'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestChecksConvertNoExec" — after a dry run and a `--write` over the golden corpus with `CONVERT_MARKER` set to a temporary path, the marker file does not exist; `checksconvert.go` imports neither `os/exec` nor `syscall`'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertWrite$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r5.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertWrite'' "${TMPDIR:-/tmp}/sg55-r5.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertWrite'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestChecksConvertWrite" — a dry run writes no file; `--write` writes the expected paths; a second `--write` exits 1 naming the existing path and changes nothing; `--write --overwrite` rewrites byte-identical files; two dry runs print identical bytes'
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg55-cv.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" checks convert --root . --root statusgen/testdata/checksconvert/root-b > "$d/out" 2>&1 && grep -qE ''^convertible: [0-9]+/[0-9]+ \([0-9.]+%\)$'' "$d/out" && grep -qE ''^remainder [a-z-]+: [0-9]+$'' "$d/out" && grep -qE ''^root statusgen/testdata/checksconvert/root-b: [0-9]+/[0-9]+$'' "$d/out" && test -z "$(git status --porcelain -- docs statusgen/testdata)" && grep -E ''^convertible: '' "$d/out" && grep -E ''^remainder '' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a dry run over this repository's tree and a second root prints the convertible fraction, at least one remainder line, and the per-root line, writes nothing, and the last lines show the fraction and remainder by reason
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg55-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec checksconvert-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: 1[1-3] caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out"'
+    expect:
+      - {kind: stdout, op: contains, value: '0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "0 NOT CAUGHT, 0 could-not-mutate" — the eleven Task 7 mutants are each caught (the positive control is reported on its own line, not in `Totals`)
+  - id: "8"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg55-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/55 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the out-of-scope entry stays a review judgment'
 ---
 
 # Brief 55 — Convert legacy Verify rows to check-spec-v1 specs
@@ -135,16 +205,6 @@ Default if no answer: none — blocks until answered.
 8. Add the Conversion section to `spec/check-spec-v1.md` (planned). Write the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +dereference | `cd statusgen && go test . -run '^TestChecksConvertGolden$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r1.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertGolden' "${TMPDIR:-/tmp}/sg55-r1.out"` | exit 0; output contains "--- PASS: TestChecksConvertGolden" — every golden brief converts to byte-identical expected specs and report; every emitted spec passes statusgen/54's validator; the corpus covers each Class value, each Shell value, each Env kind, a script row, a `cmd:` marker row, and each decided Expect clause kind, and the test fails if any of those is missing from the corpus. A `gate:model` golden row emits `lane: model`, `witness: non-implementer` and `environment: {kind: tree}`, and that spec passes the validator. Golden rows contain no row that resolves to a reason code; those live under `negative/` (row 2) |
-| 2 | check:ci +mutation | `cd statusgen && go test . -run '^TestChecksConvertRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r2.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertRefusals' "${TMPDIR:-/tmp}/sg55-r2.out"` | exit 0; output contains "--- PASS: TestChecksConvertRefusals" — each negative brief's malformed rows are listed with exactly their reason code and none is counted convertible; a `credential-reference` row produces no spec text; an undecided Expect produces a `TODO(convert:expect-undecided)` field, never a guessed matcher; a `check:ci` row with a `host` Env is listed under `class-env-conflict`; a classed `check` row with no Env cell, and every row of a legacy table with no Class column, are listed under `environment-unstated`; an unwitnessed `live`-tagged row, and an unwitnessed row of a brief answering a risk question yes, are both listed under `risk-bearing-unwitnessed` and never carry a guard. Golden asserts in the same test: a `check` row with Env `service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT` converts to `lane: env` with both declared names; no emitted spec from a `host` or `service` Env row has `lane: offline` |
-| 3 | check:ci +dereference | `cd statusgen && go test . -run '^TestChecksConvertReasonSet$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r3.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertReasonSet' "${TMPDIR:-/tmp}/sg55-r3.out"` | exit 0; output contains "--- PASS: TestChecksConvertReasonSet" — the reason codes listed in the spec's Conversion section equal the Go constant list, in order, and every code is produced by at least one negative fixture |
-| 4 | check:ci | `cd statusgen && go test . -run '^TestChecksConvertNoExec$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r4.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertNoExec' "${TMPDIR:-/tmp}/sg55-r4.out"` | exit 0; output contains "--- PASS: TestChecksConvertNoExec" — after a dry run and a `--write` over the golden corpus with `CONVERT_MARKER` set to a temporary path, the marker file does not exist; `checksconvert.go` imports neither `os/exec` nor `syscall` |
-| 5 | check:ci +mutation | `cd statusgen && go test . -run '^TestChecksConvertWrite$' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r5.out" 2>&1 && grep -q -- '--- PASS: TestChecksConvertWrite' "${TMPDIR:-/tmp}/sg55-r5.out"` | exit 0; output contains "--- PASS: TestChecksConvertWrite" — a dry run writes no file; `--write` writes the expected paths; a second `--write` exits 1 naming the existing path and changes nothing; `--write --overwrite` rewrites byte-identical files; two dry runs print identical bytes |
-| 6 | check +flow | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg55-cv.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" checks convert --root . --root statusgen/testdata/checksconvert/root-b > "$d/out" 2>&1 && grep -qE '^convertible: [0-9]+/[0-9]+ \([0-9.]+%\)$' "$d/out" && grep -qE '^remainder [a-z-]+: [0-9]+$' "$d/out" && grep -qE '^root statusgen/testdata/checksconvert/root-b: [0-9]+/[0-9]+$' "$d/out" && test -z "$(git status --porcelain -- docs statusgen/testdata)" && grep -E '^convertible: ' "$d/out" && grep -E '^remainder ' "$d/out"` | exit 0 — a dry run over this repository's tree and a second root prints the convertible fraction, at least one remainder line, and the per-root line, writes nothing, and the last lines show the fraction and remainder by reason |
-| 7 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg55-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec checksconvert-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: 1[1-3] caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0; output contains "0 NOT CAUGHT, 0 could-not-mutate" — the eleven Task 7 mutants are each caught (the positive control is reported on its own line, not in `Totals`) |
-| 8 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg55-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/55 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the out-of-scope entry stays a review judgment |
 
 Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 

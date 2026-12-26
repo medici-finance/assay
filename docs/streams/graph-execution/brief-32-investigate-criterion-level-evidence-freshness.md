@@ -27,6 +27,34 @@ sources:
 exec-tier: strong
 exec-tier-why: Requires semantic coverage judgments across requirements, Verify rows, source revisions and execution witnesses.
 domain: complicated
+files:
+    - docs/research/criterion-evidence-freshness/README.md
+    - docs/research/criterion-evidence-freshness/cases.json
+    - docs/research/criterion-evidence-freshness/replay.py
+    - docs/research/criterion-evidence-freshness/results.json
+    - changelog/criterion-evidence-freshness-study.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference, flow]
+    run: python3 docs/research/criterion-evidence-freshness/replay.py --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: fresh actual baseline replay matches committed results for every declared case; source revision, commands and execution observations resolve; report-only predictions are distinguishable from measured outcomes
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: python3 docs/research/criterion-evidence-freshness/replay.py --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: controls demonstrate nonzero rejection of tampered saved observations, skipped cases and a fabricated execution claim; unavailable source remains an explicit unknown rather than current acceptance
+  - id: "3"
+    class: host
+    tags: [dereference, neighbour]
+    run: 'o=$(mktemp) || exit 1; trap ''rm -f "$o"'' 0; (cd statusgen && GOWORK=off go test ./gate ./fact -run ''^(TestPassIsBoundToCheckAndCode|TestCheckCannotBeWeakened|TestStoredRecordsKeepTheirMeaning)$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 25 "$o"; test $s -eq 0 && for t in TestPassIsBoundToCheckAndCode TestCheckCannotBeWeakened TestStoredRecordsKeepTheirMeaning; do grep -q -e "^--- PASS: $t " "$o" || exit 1; done && for t in TestPassIsBoundToCheckAndCode/another_version_of_the_check TestCheckCannotBeWeakened/silently TestCheckCannotBeWeakened/by_the_matcher; do grep -q -e "^    --- PASS: $t " "$o" || exit 1; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'A pass doesn''t count for a check whose command or expected result has changed since: the named tests run and pass. The report credits this protection as existing before, and doesn''t present it as new'
 ---
 
 # Brief 32 — Investigate criterion-level evidence freshness
@@ -137,11 +165,6 @@ The replay driver and artifacts below are future deliverables, not commands clai
 at authoring. The driver must execute each declared case, reject skipped/duplicate cases and
 retain could-not-check rather than silently certifying unavailable evidence.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference +flow | `python3 docs/research/criterion-evidence-freshness/replay.py --check` | exit 0; fresh actual baseline replay matches committed results for every declared case; source revision, commands and execution observations resolve; report-only predictions are distinguishable from measured outcomes |
-| 2 | check +mutation | `python3 docs/research/criterion-evidence-freshness/replay.py --self-test` | exit 0; controls demonstrate nonzero rejection of tampered saved observations, skipped cases and a fabricated execution claim; unavailable source remains an explicit unknown rather than current acceptance |
-| 3 | check +dereference +neighbour | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCoverageAcceptanceDigestChanged$' . > "$out" && GOWORK=off go test -count=1 -v -run '^TestCoverageExpectChangedSinceWitnessRan$' . >> "$out" && grep -F -- '--- PASS: TestCoverageAcceptanceDigestChanged ' "$out" && grep -F -- '--- PASS: TestCoverageExpectChangedSinceWitnessRan ' "$out")` | exit 0; both named baseline controls run and pass; report credits their existing protection rather than presenting it as a new criterion-freshness mechanism |
 
 ## Definition of Done
 
@@ -170,11 +193,6 @@ Verification-Attestation: medici-finance/assay#3862 run=524386b83e92546447a90179
 
 Run against merged main at the attested source, offline (KUBECONFIG=/dev/null), go1.27.2 darwin/arm64, python3; replay scratch under the runner's TMPDIR, outside the worktree.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `python3 docs/research/criterion-evidence-freshness/replay.py --check` | exit 0; fresh actual baseline replay matches committed results for every declared case; report-only predictions distinguishable | exit 0; "CLI JSON byte commitments: 17/42 identical; semantic replay matches"; "14 declared cases executed; original witnesses retain their subjects"; validate() enforces source revision, one executed verifyrun witness per case and kind=report-only for every experimental_prediction; unavailable case reports numeric=could-not-check | 2026-10-21 | assay-verifier-app[bot] @ e16c3ed49c1ea518b5c131335dc5d926505410a2 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `python3 docs/research/criterion-evidence-freshness/replay.py --self-test` | exit 0; nonzero rejection of tampered observations, skipped cases and fabricated execution; unavailable source stays unknown | exit 0; "identical-observations: accepted exit=0"; 8 planted controls each "rejected exit=1": tampered-observation, skipped-case, duplicate-case, fabricated-execution, unknown-as-pass ("unavailable governing source is not current acceptance"), prediction-as-measured, wrong-raw-commitment, changed-decoded-value | 2026-10-21 | assay-verifier-app[bot] @ e16c3ed49c1ea518b5c131335dc5d926505410a2 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCoverageAcceptanceDigestChanged$' . > "$out" && GOWORK=off go test -count=1 -v -run '^TestCoverageExpectChangedSinceWitnessRan$' . >> "$out" && grep -F -- '--- PASS: TestCoverageAcceptanceDigestChanged ' "$out" && grep -F -- '--- PASS: TestCoverageExpectChangedSinceWitnessRan ' "$out")` | exit 0; both baseline controls run and pass; report credits existing protection | exit 0; "--- PASS: TestCoverageAcceptanceDigestChanged (0.02s)"; "--- PASS: TestCoverageExpectChangedSinceWitnessRan (0.45s)"; research README section "Source inventory and the actual chain" credits these as the brief's row-3 existing controls, not a new mechanism | 2026-10-21 | assay-verifier-app[bot] @ e16c3ed49c1ea518b5c131335dc5d926505410a2 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Rows: 3/3 passed, 0 could-not-check.
 
@@ -186,11 +204,6 @@ RISK-VALUE: DERIVED — minimum declared cases = 12 @ docs/research/criterion-ev
 
 ### 2026-10-22 verify pass (source 05dc9fbc88f2, witnessed)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `python3 docs/research/criterion-evidence-freshness/replay.py --check` | pass exit=0 | sha256:b688f1510c3a | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `python3 docs/research/criterion-evidence-freshness/replay.py --self-test` | pass exit=0 | sha256:0e10d12bd0ad | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCoverageAcceptanceDigestChanged$' . > "$out" && GOWORK=off go test -count=1 -v -run '^TestCoverageExpectChangedSinceWitnessRan$' . >> "$out" && grep -F -- '--- PASS: TestCoverageAcceptanceDigestChanged ' "$out" && grep -F -- '--- PASS: TestCoverageExpectChangedSinceWitnessRan ' "$out")` | pass exit=0 | sha256:d3d75f410e8f | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4031 run=0501d7379d0d35ebed3798c61a787a7dd2064c1e4e82b487ecc182b8e40ec085 source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/graph-execution/brief-32-investigate-criterion-level-evidence-freshness.md model=claude-opus-5-5 tier=strong
 
 The table above is the `statusgen verifyrun` execution witness (write mode, statusgen
@@ -229,11 +242,6 @@ RISK-VALUE: DERIVED — len(ids) < 12 minimum = 12 @ docs/research/criterion-evi
 
 **VERIFY: PASS** — 3/3 rows pass on the `statusgen verifyrun` witness at 05dc9fbc88f2; no row rests only on a hand run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `python3 docs/research/criterion-evidence-freshness/replay.py --check` | pass exit=0 | sha256:b688f1510c3a | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 2 | `python3 docs/research/criterion-evidence-freshness/replay.py --self-test` | pass exit=0 | sha256:0e10d12bd0ad | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCoverageAcceptanceDigestChanged$' . > "$out" && GOWORK=off go test -count=1 -v -run '^TestCoverageExpectChangedSinceWitnessRan$' . >> "$out" && grep -F -- '--- PASS: TestCoverageAcceptanceDigestChanged ' "$out" && grep -F -- '--- PASS: TestCoverageExpectChangedSinceWitnessRan ' "$out")` | pass exit=0 | sha256:c10dfb9f8ae7 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4574 run=04153b3d34e372ccacadf2b126a0922a97a699b806c3de242eb4b45e36cfa458 source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/graph-execution/brief-32-investigate-criterion-level-evidence-freshness.md model=claude-opus-5-5 tier=strong
 
 The table above is the `statusgen verifyrun` execution witness (write mode, statusgen
@@ -287,11 +295,6 @@ RISK-VALUE: DERIVED — len(ids) < 12 minimum = 12 @ docs/research/criterion-evi
 
 **VERIFY: PASS** — 3/3 rows pass on the `statusgen verifyrun` witness at 47ef38f961aa; no row rests only on a hand run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `python3 docs/research/criterion-evidence-freshness/replay.py --check` | pass exit=0 | sha256:b688f1510c3a | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `python3 docs/research/criterion-evidence-freshness/replay.py --self-test` | pass exit=0 | sha256:0e10d12bd0ad | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCoverageAcceptanceDigestChanged$' . > "$out" && GOWORK=off go test -count=1 -v -run '^TestCoverageExpectChangedSinceWitnessRan$' . >> "$out" && grep -F -- '--- PASS: TestCoverageAcceptanceDigestChanged ' "$out" && grep -F -- '--- PASS: TestCoverageExpectChangedSinceWitnessRan ' "$out")` | pass exit=0 | sha256:29f0115d0940 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5272 run=de34c1d00ee4faf339224efe5192e73ea86e8f4eaf75a82f6dafff99a40a2ecd source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-32-investigate-criterion-level-evidence-freshness.md model=claude-opus-5-5 tier=strong
 
 The table above is the `statusgen verifyrun` execution witness (write mode, statusgen

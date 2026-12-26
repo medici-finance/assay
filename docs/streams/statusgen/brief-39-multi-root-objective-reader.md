@@ -34,6 +34,133 @@ consumers:
   - "deskd roadmap and portfolio reads (deskd/internal/mcp/query.go, deskd/internal/serve/v1.go): follow-up cell-api/10 (this brief ships the call, the filesystem-root form and the fields those reads name; that brief links them into the service)"
   - "statusgen/25 portfolio projections and milestone-support/11 stream views: out-of-scope (each composes its own records and neither is edited here; both may read the board view once it ships)"
   - "parsers that edit text in place or read a git revision instead of a working tree (tools/desk/internal/deskkit/briefstable.go, tools/desk/cmd/deskevidence, tools/desk/cmd/deskpathguard, tools/desk/cmd/deskpushguard, tools/desk/internal/loopengine/reconcile.go, qualgen/regressionlink.go): out-of-scope (they need a shared parser function on bytes, which is the brief-document unit of the shared-policy consolidation plan, not a loaded view)"
+files:
+    - statusgen/board/
+    - statusgen/board/tree/
+    - statusgen/board_adapter.go
+    - statusgen/model.go
+    - statusgen/parse.go
+    - statusgen/load.go
+    - statusgen/brieffile.go
+    - statusgen/eligibility.go
+    - statusgen/multiroot.go
+    - statusgen/main.go
+    - statusgen/testdata/board/
+    - statusgen/testdata/board-plant/
+    - schemas/board-view-v1.json
+    - statusgen/README.md
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/statusgen-board-library.md
+checks:
+  - id: "1"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardLoadParity$" . > "$check_output" && grep -F -- "--- PASS: TestBoardLoadParity " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. On the fixture roots the `statusgen board` output equals the library's encoded view byte for byte, and the streams the command package's `loadHydratedStreams` returns equal the view's rows field for field
+  - id: "2"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardStitchRoots$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestBoardStitchRoots " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'PASS line printed. Two fixture roots: a cross-root `depends:`, a cross-root `gates:` and a cross-root `feathers:` edge each appear with canonical identifiers, and every brief of both roots is present'
+  - id: "3"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardCouldNotCheck$" . > "$check_output" && grep -F -- "--- PASS: TestBoardCouldNotCheck " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. An `#<issue>` edge, an unpublished alias and an unreadable second root each produce a could-not-check node or an unreadable root entry with a reason, and the command exits 3; an unreadable home root exits 2
+  - id: "4"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardRowFields$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestBoardRowFields " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. A fixture brief's row carries every field Task step 2 lists, including its Verify row identifiers and its Evidence-empty flag, each equal to the value in the fixture file; a fixture stream's row carries its `tiering` value, and a stream with no `tiering` key has the field absent; a root handed in as an in-memory filesystem with a sibling missing from the root map yields a could-not-check node, not a directory lookup
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardPurity$" . > "$check_output" && grep -F -- "--- PASS: TestBoardPurity " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. A structural check over `statusgen/board` and `statusgen/board/tree` finds no package-level mutable variable, no environment read, no process launch and no exit call; the pure core imports no filesystem package; and the command package holds no second body of the moved functions
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardPurityFlagsPlant$" . > "$check_output" && grep -F -- "--- PASS: TestBoardPurityFlagsPlant " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Run over `testdata/board-plant/` (a package with one planted package-level variable written by a load), the same structural check reports that variable
+  - id: "7"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -race -count=1 -v -run "^TestBoardReentrant$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestBoardReentrant " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Two loads of different roots run at once under the race detector and each equals its serial result; a second load after a brief file is edited reports the edited value; a two-root load opens each README once
+  - id: "8"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardExternalConsumer$" . > "$check_output" && grep -F -- "--- PASS: TestBoardExternalConsumer " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. A module outside this repository's module graph imports `statusgen/board/tree` through a local proxy, builds, and loads a fixture root handed in as an in-memory `fs.FS` with no directory behind it, as the evaluator's external-consumer test does; the test also asserts the two board packages import no sibling module other than `deskcore`
+  - id: "9"
+    class: ci
+    tags: [neighbour]
+    run: (cd statusgen && { [ ! -r /proc/net/route ] || [ "$(wc -l < /proc/net/route)" -gt 1 ] || export SG_SEALED=1; GOWORK=off go test -count=1 ./...; })
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/board\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/cards\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/cli\s'}
+    text: every existing test of statusgen still passes, among them those of statusgen/board, statusgen/cards and statusgen/cli, which hold what `--gate-scores`, `--eligibility`, `--graph`, `--next-up`, `brief --json` and `--launch` print
+  - id: "10"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardSchemaGolden$" . > "$check_output" && grep -F -- "--- PASS: TestBoardSchemaGolden " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. The command output on the two-root fixture validates against `schemas/board-view-v1.json`, equals the checked-in golden, and is byte-identical across two runs
+  - id: "11"
+    class: host
+    tags: [flow, dereference]
+    run: (cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-39" .) && { "${TMPDIR:-/tmp}/sg-39" board --root . > "${TMPDIR:-/tmp}/board-39.json"; rc=$?; } ; test "$rc" -ne 2 && test "$rc" -ne 1 && grep -qF '"schema":"board-view-v1"' "${TMPDIR:-/tmp}/board-39.json" && grep -F -o '"id":"assay:statusgen/39"' "${TMPDIR:-/tmp}/board-39.json"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the command runs on this repository's own tree and exits 0, or 3 (partial) when the tree holds an edge to a forge-only or unpublished target the offline reader cannot resolve; the document carries the schema tag and this brief's own row (flow row; dereferences this brief's own file). Record the exit code and the count of could-not-check nodes
+  - id: "12"
+    class: host
+    tags: [flow]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestBoardLoadBudget$" . > "$check_output" && grep -F -- "--- PASS: TestBoardLoadBudget " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed (a skipped test prints no PASS line and fails the row). A library load of this repository's tree stays within the budget statusgen/44 set
+  - id: "13"
+    class: model
+    tags: [dereference]
+    run: grep -n -F -e "statusgen board" statusgen/README.md && grep -n -F "board-view-v1" docs/contracts.md && grep -n -F "statusgen/board" docs/library-first.md && test -f schemas/board-view-v1.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the reviewer then reads the matched sections: the README documents the library call, the command, its roots, output and exit codes; `docs/contracts.md` names statusgen as owner of `board-view-v1`; the schema and the README agree on every top-level key'
+  - id: "14"
+    class: host
+    run: '"${TMPDIR:-/tmp}/sg-39" --root . --lint'
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "LINT: PASS" (the binary built in row 11). If the run reports a problem on a brief this delivery did not touch, the row is could-not-check for that reason, never passed: record the problem lines and re-run where the tree lints clean'
+  - id: "15"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-39" --root . --consumers --brief statusgen/39 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts'
+  - id: "16"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardLoadAdmission$" ./board/tree/ > "$check_output" && grep -F -- "--- PASS: TestBoardLoadAdmission " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. On a two-root fixture, built once from directory paths and once as in-memory `fs.FS` roots, a brief record in the second root that declares an unsupported reader requirement makes `Load` return the typed refusal and no view; an unreadable requirement record leaves that root could-not-check with no rows; options with no advertisement are refused; a symbolic-link record is refused. `statusgen board` on the planted fixture exits 5 and prints no document. With the admission call removed by the test's hook, the same assertions fail
 ---
 
 # Brief 39 — Board reader library: importable multi-root loader and the whole-board view
@@ -229,24 +356,6 @@ Output (`board-view-v1`, abridged and wrapped here for reading; the command prin
 Commands run from this repository root. The named tests are planned deliverables. Each row greps
 the exact PASS line, so a selector that matches nothing fails the row.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardLoadParity$" . > "$check_output" && grep -F -- "--- PASS: TestBoardLoadParity " "$check_output")` | exit 0; PASS line printed. On the fixture roots the `statusgen board` output equals the library's encoded view byte for byte, and the streams the command package's `loadHydratedStreams` returns equal the view's rows field for field |
-| 2 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardStitchRoots$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestBoardStitchRoots " "$check_output")` | exit 0; PASS line printed. Two fixture roots: a cross-root `depends:`, a cross-root `gates:` and a cross-root `feathers:` edge each appear with canonical identifiers, and every brief of both roots is present |
-| 3 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardCouldNotCheck$" . > "$check_output" && grep -F -- "--- PASS: TestBoardCouldNotCheck " "$check_output")` | exit 0; PASS line printed. An `#<issue>` edge, an unpublished alias and an unreadable second root each produce a could-not-check node or an unreadable root entry with a reason, and the command exits 3; an unreadable home root exits 2 |
-| 4 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardRowFields$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestBoardRowFields " "$check_output")` | exit 0; PASS line printed. A fixture brief's row carries every field Task step 2 lists, including its Verify row identifiers and its Evidence-empty flag, each equal to the value in the fixture file; a fixture stream's row carries its `tiering` value, and a stream with no `tiering` key has the field absent; a root handed in as an in-memory filesystem with a sibling missing from the root map yields a could-not-check node, not a directory lookup |
-| 5 | check:ci +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardPurity$" . > "$check_output" && grep -F -- "--- PASS: TestBoardPurity " "$check_output")` | exit 0; PASS line printed. A structural check over `statusgen/board` and `statusgen/board/tree` finds no package-level mutable variable, no environment read, no process launch and no exit call; the pure core imports no filesystem package; and the command package holds no second body of the moved functions |
-| 6 | check:ci +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardPurityFlagsPlant$" . > "$check_output" && grep -F -- "--- PASS: TestBoardPurityFlagsPlant " "$check_output")` | exit 0; PASS line printed. Run over `testdata/board-plant/` (a package with one planted package-level variable written by a load), the same structural check reports that variable |
-| 7 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -race -count=1 -v -run "^TestBoardReentrant$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestBoardReentrant " "$check_output")` | exit 0; PASS line printed. Two loads of different roots run at once under the race detector and each equals its serial result; a second load after a brief file is edited reports the edited value; a two-root load opens each README once |
-| 8 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardExternalConsumer$" . > "$check_output" && grep -F -- "--- PASS: TestBoardExternalConsumer " "$check_output")` | exit 0; PASS line printed. A module outside this repository's module graph imports `statusgen/board/tree` through a local proxy, builds, and loads a fixture root handed in as an in-memory `fs.FS` with no directory behind it, as the evaluator's external-consumer test does; the test also asserts the two board packages import no sibling module other than `deskcore` |
-| 9 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | exit 0; every existing statusgen test still passes, including `TestFlowQueue`, `TestEvaluationLibraryCLIParity`, `TestGraphJSONLDeterministic`, `TestDispatchView*`, `TestBriefInfo*`, `TestLaunch*` and `TestMultiRoot*`, so `--gate-scores`, `--eligibility`, `--graph`, `--next-up`, `brief --json` and `--launch` output is unchanged |
-| 10 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardSchemaGolden$" . > "$check_output" && grep -F -- "--- PASS: TestBoardSchemaGolden " "$check_output")` | exit 0; PASS line printed. The command output on the two-root fixture validates against `schemas/board-view-v1.json`, equals the checked-in golden, and is byte-identical across two runs |
-| 11 | check +flow +dereference | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-39" .) && { "${TMPDIR:-/tmp}/sg-39" board --root . > "${TMPDIR:-/tmp}/board-39.json"; rc=$?; } ; test "$rc" -ne 2 && test "$rc" -ne 1 && grep -qF '"schema":"board-view-v1"' "${TMPDIR:-/tmp}/board-39.json" && grep -F -o '"id":"assay:statusgen/39"' "${TMPDIR:-/tmp}/board-39.json"` | exit 0; the command runs on this repository's own tree and exits 0, or 3 (partial) when the tree holds an edge to a forge-only or unpublished target the offline reader cannot resolve; the document carries the schema tag and this brief's own row (flow row; dereferences this brief's own file). Record the exit code and the count of could-not-check nodes |
-| 12 | check +flow | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestBoardLoadBudget$" . > "$check_output" && grep -F -- "--- PASS: TestBoardLoadBudget " "$check_output")` | exit 0; PASS line printed (a skipped test prints no PASS line and fails the row). A library load of this repository's tree stays within the budget statusgen/44 set |
-| 13 | gate:model +dereference | `grep -n -F -e "statusgen board" statusgen/README.md && grep -n -F "board-view-v1" docs/contracts.md && grep -n -F "statusgen/board" docs/library-first.md && test -f schemas/board-view-v1.json` | exit 0; the reviewer then reads the matched sections: the README documents the library call, the command, its roots, output and exit codes; `docs/contracts.md` names statusgen as owner of `board-view-v1`; the schema and the README agree on every top-level key |
-| 14 | check | `"${TMPDIR:-/tmp}/sg-39" --root . --lint` | exit 0; output contains "LINT: PASS" (the binary built in row 11). If the run reports a problem on a brief this delivery did not touch, the row is could-not-check for that reason, never passed: record the problem lines and re-run where the tree lints clean |
-| 15 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-39" --root . --consumers --brief statusgen/39 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts |
-| 16 | check:ci +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestBoardLoadAdmission$" ./board/tree/ > "$check_output" && grep -F -- "--- PASS: TestBoardLoadAdmission " "$check_output")` | exit 0; PASS line printed. On a two-root fixture, built once from directory paths and once as in-memory `fs.FS` roots, a brief record in the second root that declares an unsupported reader requirement makes `Load` return the typed refusal and no view; an unreadable requirement record leaves that root could-not-check with no rows; options with no advertisement are refused; a symbolic-link record is refused. `statusgen board` on the planted fixture exits 5 and prints no document. With the admission call removed by the test's hook, the same assertions fail |
 
 | Failure mode of the work | Caught by |
 |---|---|
