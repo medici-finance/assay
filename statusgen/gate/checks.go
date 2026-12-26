@@ -95,6 +95,18 @@ func (s *subject) answer(c fact.Check) []Reason {
 // settles the question whoever recorded it; a pass that cannot be credited is passed over, never
 // counted. A run that failed as a whole without saying where has answered every check.
 func (s *subject) found(c fact.Check) ([]Reason, *fact.Event) {
+	k := strings.Join([]string{c.ID, c.Hash(), c.Class, c.Waits, c.Text}, "\x00")
+	f, known := s.outcomes[k]
+	if !known {
+		if f.why, f.run = s.outcome(c); s.outcomes == nil {
+			s.outcomes = map[string]outcome{}
+		}
+		s.outcomes[k] = f
+	}
+	return slices.Clone(f.why), f.run
+}
+
+func (s *subject) outcome(c fact.Check) ([]Reason, *fact.Event) {
 	runs := s.runs()
 	why, e := s.latest(c, runs)
 	if len(why) == 0 || c.Class == "human" || c.Waits != "" {

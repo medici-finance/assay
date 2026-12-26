@@ -303,7 +303,7 @@ func (s *subject) named(ids []fact.ID) bool {
 // deliveries are the merges that hold this brief's work, and what is wrong with the claims.
 func (s *subject) deliveries() ([]merge, []Reason) {
 	if s.mergesRead {
-		return s.merges, s.mergeWhy
+		return slices.Clip(s.merges), slices.Clip(s.mergeWhy)
 	}
 	s.mergesRead = true
 	for i := range s.b.Events {
@@ -324,7 +324,7 @@ func (s *subject) deliveries() ([]merge, []Reason) {
 			s.merges = append(s.merges, *m)
 		}
 	}
-	return s.merges, s.mergeWhy
+	return slices.Clip(s.merges), slices.Clip(s.mergeWhy)
 }
 
 func (s *subject) native() bool { return s.b.Stream == nil || s.b.Stream.Native }

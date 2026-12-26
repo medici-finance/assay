@@ -64,7 +64,7 @@ func (s *subject) ruledOn(h tree.Hold) bool {
 	if !h.OnCard {
 		return false
 	}
-	was := &subject{Gate: s.Gate, b: s.was, was: s.was, state: fact.Reduce(s.was.Checks, s.was.Events), ids: s.ids, flags: flagsOf(s.was)}
+	was := &subject{Gate: s.Gate, b: s.was, was: s.was, state: fact.Reduce(s.was.Checks, s.was.Events), ids: s.ids, flags: flagsOf(s.was), looked: &looked{}}
 	p, _ := was.accepted(func(p proven) []Reason {
 		if why := s.coversWork(p); why != nil {
 			return why

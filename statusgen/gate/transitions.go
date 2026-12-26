@@ -640,7 +640,7 @@ func (c *change) dropped() {
 		if c.kept[b] {
 			continue
 		}
-		gone := &subject{Gate: c.Gate, b: b, was: b, ids: []fact.ID{b.ID}, flags: flagsOf(b)}
+		gone := &subject{Gate: c.Gate, b: b, was: b, ids: []fact.ID{b.ID}, flags: flagsOf(b), looked: &looked{}}
 		switch {
 		case gone.flags.guarded(), len(b.Holds) > 0:
 			c.add(b, "", gone.needHuman(scopeDrop, "drop", nil))

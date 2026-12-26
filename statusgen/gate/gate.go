@@ -87,6 +87,7 @@ type Gate struct {
 
 	signOffs []signOff
 	counted  map[*tree.Brief]Counted
+	subjects map[*tree.Brief]*subject
 	pages    *pages
 
 	// Proposed is for the conversion alone: the earlier pages that it is about to put on record.
@@ -94,7 +95,7 @@ type Gate struct {
 }
 
 func New(t *tree.Tree) *Gate {
-	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]Counted{}}
+	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]Counted{}, subjects: map[*tree.Brief]*subject{}}
 	if t.Base != nil {
 		g.base, g.people = index(t.Base), t.Base.Config
 	}
@@ -146,7 +147,7 @@ func (g *Gate) BeforeYes(b *tree.Brief) []Reason {
 	if _, why := g.only(b.ID); why != nil {
 		return why
 	}
-	s := g.subject(b)
+	s := *g.subject(b)
 	s.yes = true
 	why := verdict(append(s.reasons(fact.Done), s.saidNo()...)).Reasons
 	if g.t.Forge == nil {
@@ -165,6 +166,12 @@ type subject struct {
 	flags flags
 	yes   bool // take it that a person said yes to the delivery and all that the card asks
 
+	*looked
+}
+
+// looked is what was looked up about a brief, whoever asks and whatever a person would say to it. It is
+// worked out once, when it is first asked for.
+type looked struct {
 	merges     []merge
 	mergeWhy   []Reason
 	mergesRead bool
@@ -182,6 +189,26 @@ type subject struct {
 	unapproved    []Reason
 	agentsRead    bool      // another agent's word on its checks is enough
 	seconded      time.Time // when the approval came that second found
+	settledAt     time.Time // when the one came that settled them
+	compared      *compared
+	editors       *editors
+	outcomes      map[string]outcome
+}
+
+type compared struct {
+	out []Unsettled
+	why []Reason
+}
+
+type editors struct {
+	who []fact.Actor
+	by  []*tree.Commit
+	err error
+}
+
+type outcome struct {
+	why []Reason
+	run *fact.Event
 }
 
 // requirement is one row of what a state needs. It binds every state from From on.
@@ -214,7 +241,17 @@ func (g *Gate) judge(b *tree.Brief, to fact.Status) Verdict {
 }
 
 func (g *Gate) subject(b *tree.Brief) *subject {
-	s := &subject{Gate: g, b: b, was: g.before(b), state: fact.Reduce(b.Checks, b.Events), ids: []fact.ID{b.ID}}
+	s := g.subjects[b]
+	if s == nil {
+		if s = g.newSubject(b); g.Proposed == nil && g.subjects != nil { // the conversion changes what it judges
+			g.subjects[b] = s
+		}
+	}
+	return s
+}
+
+func (g *Gate) newSubject(b *tree.Brief) *subject {
+	s := &subject{Gate: g, b: b, was: g.before(b), state: fact.Reduce(b.Checks, b.Events), ids: []fact.ID{b.ID}, looked: &looked{}}
 	s.flags = flagsOf(b)
 	if s.was != nil {
 		if normID(s.was.ID) != normID(b.ID) {
