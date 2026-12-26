@@ -77,7 +77,7 @@ esac
 		if got := r.read(timingLog); got != c.log+c.adds || !strings.Contains(said, c.says) {
 			t.Errorf("%s: the log is\n%s\nwant\n%s\n%s", c.what, got, c.log+c.adds, said)
 		}
-		if strings.Contains(asked, "app#4") || strings.Contains(asked, "app#5") || strings.Contains(asked, "app#6") || strings.Contains(asked, "app#3") != strings.Contains(c.says, "#3") {
+		if strings.Contains(asked, "app#4") || strings.Contains(asked, "app#5") == strings.Contains(c.log, `"pr":5`) || strings.Contains(asked, "app#6") || strings.Contains(asked, "app#3") != strings.Contains(c.says, "#3") {
 			t.Errorf("%s: not what is needed was asked: %s", c.what, asked)
 		}
 	}
