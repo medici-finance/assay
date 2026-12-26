@@ -155,38 +155,45 @@ func TestWaitThenSendHoldsTheLockAcrossWaitAndWrite(t *testing.T) {
 // was composed against. A session that changes while it waits, a stale epoch
 // at arrival, and a restarted registry all refuse — the input is never
 // delivered to a replacement session.
+//
+// A session that changes under a waiting send has two shapes. One session per
+// desk (the service contract, ErrAlreadyAttached) means the old session goes away
+// and only then does a new one attach, so a poll can see the gap between them
+// ([ErrNotWritable]) or only the replacement ([ErrEpochChanged]). Each gets its
+// own case, forced, so neither rests on where a poll happens to land.
+//
+// regression: #9744
 func TestWaitThenSendEpochChanged(t *testing.T) {
-	t.Run("session replaced during the wait", func(t *testing.T) {
-		f := newSendFixture(t)
+	// waiting starts a send on a desk that stays busy, so the wait itself is
+	// never satisfied: only the session change can cancel it before its
+	// deadline. It returns once the send is admitted.
+	waiting := func(t *testing.T, f *sendFixture) <-chan error {
+		t.Helper()
 		f.busy(t)
-		old := f.epoch()
-		oldSess := f.tgt.sess
+		epoch := f.epoch()
 		done := make(chan error, 1)
 		go func() {
-			_, err := f.r.WaitThenSend(context.Background(), sendDesk, []byte("deploy\n"), contract.SendWaitPrompt, 2*time.Second, bind("assay", old, "q1"))
+			_, err := f.r.WaitThenSend(context.Background(), sendDesk, []byte("deploy\n"), contract.SendWaitPrompt, 2*time.Second, bind("assay", epoch, "q1"))
 			done <- err
 		}()
 		waitUntil(t, func() bool { h := f.r.handle(sendDesk); h.mu.Lock(); defer h.mu.Unlock(); return h.send.pending == 1 })
-		// A re-attach: a new session (and a new epoch) replaces the old one.
-		// The desk stays busy, so the wait itself is never satisfied: the
-		// waiting send must be CANCELLED by the epoch change at once, not
-		// discovered at its deadline (and never delivered to the new session).
-		// One session per desk (the service contract, ErrAlreadyAttached): a
-		// replacement is the old session going away, then a new attach —
-		// the only shape the attach lifecycle can produce.
-		replacedAt := time.Now()
-		f.r.handle(sendDesk).markUnreachable()
-		if err := f.r.Attach(context.Background(), sendDesk, f.tgt, Size{Cols: 80, Rows: 24}); err != nil {
-			t.Fatal(err)
+		return done
+	}
+	// cancelled requires the waiting send to end with want at once, not at its
+	// deadline.
+	cancelled := func(t *testing.T, done <-chan error, changedAt time.Time, want error) {
+		t.Helper()
+		if err := <-done; !errors.Is(err, want) {
+			t.Fatalf("err = %v, want %v", err, want)
 		}
-		if err := <-done; !errors.Is(err, ErrEpochChanged) {
-			t.Fatalf("err = %v, want ErrEpochChanged", err)
+		if took := time.Since(changedAt); took > time.Second {
+			t.Fatalf("the session change cancelled the waiting send only after %s — it must cancel at once", took)
 		}
-		if took := time.Since(replacedAt); took > time.Second {
-			t.Fatalf("the epoch change cancelled the waiting send only after %s — it must cancel at once", took)
-		}
-		// Now the NEW session reaches its prompt: the cancelled send stays
-		// cancelled.
+	}
+	// stayedCancelled lets the NEW session reach its prompt: neither session
+	// has received the input.
+	stayedCancelled := func(t *testing.T, f *sendFixture, old string, oldSess *fakeSession) {
+		t.Helper()
 		f.atPrompt(t)
 		time.Sleep(20 * time.Millisecond)
 		if f.epoch() == old {
@@ -195,6 +202,41 @@ func TestWaitThenSendEpochChanged(t *testing.T) {
 		if len(oldSess.writes) != 0 || len(f.writes()) != 0 {
 			t.Fatalf("queued input reached a session: old %q new %q", oldSess.writes, f.writes())
 		}
+	}
+
+	t.Run("session gone during the wait", func(t *testing.T) {
+		f := newSendFixture(t)
+		old, oldSess := f.epoch(), f.tgt.sess
+		done := waiting(t, f)
+		// The old session's stream ends and no replacement attaches until the
+		// send has answered: every poll after the change sees the gap.
+		goneAt := time.Now()
+		oldSess.endStream()
+		cancelled(t, done, goneAt, ErrNotWritable)
+		if err := f.r.Attach(context.Background(), sendDesk, f.tgt, Size{Cols: 80, Rows: 24}); err != nil {
+			t.Fatal(err)
+		}
+		stayedCancelled(t, f, old, oldSess)
+	})
+	t.Run("session replaced during the wait", func(t *testing.T) {
+		f := newSendFixture(t)
+		old, oldSess := f.epoch(), f.tgt.sess
+		done := waiting(t, f)
+		// Both steps land between two polls. The registry has no one-step
+		// swap, so the test makes the change under the handle's lock: the
+		// waiter sees the old session, then the new one, never the gap.
+		next, err := f.tgt.Attach(context.Background(), nil, Size{Cols: 80, Rows: 24})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := f.r.handle(sendDesk)
+		replacedAt := time.Now()
+		h.mu.Lock()
+		h.session = next
+		h.bumpEpochLocked()
+		h.mu.Unlock()
+		cancelled(t, done, replacedAt, ErrEpochChanged)
+		stayedCancelled(t, f, old, oldSess)
 	})
 	t.Run("stale epoch at arrival", func(t *testing.T) {
 		f := newSendFixture(t)
