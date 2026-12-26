@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -54,9 +56,28 @@ func TestLandedWorkWithoutItsRecordIsOwed(t *testing.T) {
 	if code, out, errs := r.run("--next-up"); code != Yes || !strings.Contains(out, `"brief":"rec/04"`) || strings.Count(out, `"brief":"rec/`) != 1 {
 		t.Errorf("offered as work: exit %d\n%s%s", code, out, errs)
 	}
+	told := func(when string) { // the job's list says which change delivered each brief it holds
+		_, out, errs := r.run("reconcile", "--json")
+		var got struct {
+			Held []struct {
+				ID, Merge string
+				PR        int
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Held) != 3 {
+			t.Fatalf("%s: %v\n%s%s", when, err, out, errs)
+		}
+		for i, h := range got.Held {
+			if want := r.git("rev-parse", "HEAD~"+strconv.Itoa(2-i)); h.ID != "rec/0"+strconv.Itoa(i+1) || h.PR != 7+i || h.Merge != strings.TrimSpace(want) {
+				t.Errorf("%s: %+v, want the merge %s", when, h, want)
+			}
+		}
+	}
+	told("found now")
 	if code, out, errs := r.run("reconcile", "--apply"); code != Yes || !strings.Contains(out, "held 3 brief(s)") {
 		t.Errorf("the job: exit %d\n%s%s", code, out, errs)
 	}
+	told("on record")
 	r.run("regen", "--readmes")
 	if now := r.read(readme); now != was {
 		t.Errorf("the table changed\n%s\nto\n%s", was, now)
