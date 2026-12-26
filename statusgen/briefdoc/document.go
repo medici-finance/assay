@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"gopkg.in/yaml.v3"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -126,6 +128,7 @@ var textRiskAnswer = func() map[string]*regexp.Regexp {
 // read as answering a risk question yes when the parsed answer is not yes, so
 // the parser never reads a brief as less risky than that classifier did.
 func textRiskBackstop(block string, r Risk) error {
+	block = withoutProse(block)
 	answers := r.answers()
 	for _, k := range riskKeys {
 		if textRiskAnswer[k].MatchString(block) && !*answers[k] {
@@ -133,6 +136,29 @@ func textRiskBackstop(block string, r Risk) error {
 		}
 	}
 	return nil
+}
+
+// withoutProse drops the checks and the holds of a brief. They were sections of the page, which
+// that classifier never read, and a check may well say "sensitive-data: yes" of another brief.
+// A risk key among them is still refused as misplaced.
+func withoutProse(block string) string {
+	if strings.ContainsAny(block, "\r\u0085\u2028\u2029") {
+		return block // YAML ends a line at these too, so its line numbers are not ours
+	}
+	lines := topLevelKeyLines(block)
+	var out []string
+	drop := false
+	for i, l := range strings.Split(block, "\n") {
+		if i+1 == lines["checks"] && strings.HasPrefix(l, "checks:") || i+1 == lines["holds"] && strings.HasPrefix(l, "holds:") {
+			drop = true
+		} else if slices.Contains(slices.Collect(maps.Values(lines)), i+1) || strings.HasPrefix(l, "#") || strings.HasPrefix(l, "...") {
+			drop = false
+		}
+		if !drop {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // lineReader is one of the first-match column-0 line readers the desk tools
