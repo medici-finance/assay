@@ -92,8 +92,8 @@ type Gate struct {
 	signOffs []signOff
 	counted  map[*tree.Brief]Counted
 	subjects map[*tree.Brief]*subject
-	pages    *pages
-	titles   map[string]map[*tree.Commit]bool
+	pages    func() *pages // read when somebody asks first
+	titles   func() map[string]map[*tree.Commit]bool
 
 	// Proposed is for the conversion alone: the earlier pages that it is about to put on record.
 	Proposed map[fact.ID]*fact.Earlier
@@ -101,6 +101,7 @@ type Gate struct {
 
 func New(t *tree.Tree) *Gate {
 	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]Counted{}, subjects: map[*tree.Brief]*subject{}}
+	g.pages, g.titles = sync.OnceValue(g.readPages), sync.OnceValue(g.byTitle)
 	if t.Base != nil {
 		g.base, g.people = index(t.Base), t.Base.Config
 	}
@@ -118,8 +119,6 @@ func (g *Gate) Each(n int, do func(own *Gate, i int)) {
 		g.t.Base.Share()
 	}
 	g.lane()
-	g.readPages()
-	g.byTitle()
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	each := make([]Gate, min(runtime.GOMAXPROCS(0), n))

@@ -419,7 +419,7 @@ func (s *subject) namedBy(parts bool, over func(merge) bool) (out []merge, unsur
 	}
 	titled := map[*tree.Commit]bool{}
 	for _, id := range append(slices.Clone(s.ids), fact.ID(s.b.UUID)) {
-		maps.Copy(titled, s.byTitle()[titleKey(string(id))])
+		maps.Copy(titled, s.titles()[titleKey(string(id))])
 	}
 	declares := slices.ContainsFunc(s.declaring().Delivers, func(d tree.Delivers) bool { return d.Covers == "full" })
 	for _, c := range s.t.Git.Chain() {
@@ -524,21 +524,20 @@ func (s *subject) declaring() *tree.Brief {
 
 // byTitle are the changes on the first-parent line by the brief that their title starts with.
 func (g *Gate) byTitle() map[string]map[*tree.Commit]bool {
-	if g.titles == nil {
-		g.titles = map[string]map[*tree.Commit]bool{}
-		if g.t.Git != nil {
-			for _, c := range g.t.Git.Chain() {
-				if name, _ := g.local(string(c.Title)); c.Title != "" {
-					k := titleKey(name)
-					if g.titles[k] == nil {
-						g.titles[k] = map[*tree.Commit]bool{}
-					}
-					g.titles[k][c] = true
-				}
+	out := map[string]map[*tree.Commit]bool{}
+	if g.t.Git == nil {
+		return out
+	}
+	for _, c := range g.t.Git.Chain() {
+		if name, _ := g.local(string(c.Title)); c.Title != "" {
+			k := titleKey(name)
+			if out[k] == nil {
+				out[k] = map[*tree.Commit]bool{}
 			}
+			out[k][c] = true
 		}
 	}
-	return g.titles
+	return out
 }
 
 func titleKey(name string) string { return strings.ToLower(string(normID(fact.ID(name)))) }

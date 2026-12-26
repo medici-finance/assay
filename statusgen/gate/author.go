@@ -31,30 +31,27 @@ func (p *pages) origin(page string) *tree.Commit {
 }
 
 func (g *Gate) readPages() *pages {
-	if g.pages != nil {
-		return g.pages
-	}
-	g.pages = &pages{first: map[string]*tree.Commit{}}
+	p := &pages{first: map[string]*tree.Commit{}}
 	if g.t.Git == nil || g.t.Git.Shallow {
-		return g.pages
+		return p
 	}
 	for _, c := range slices.Backward(g.t.Git.Commits) {
 		for _, f := range c.Files {
-			if g.pages.first[f] == nil {
-				g.pages.first[f] = c
+			if p.first[f] == nil {
+				p.first[f] = c
 			}
 		}
 	}
 	see := func(a fact.Actor) {
-		if a != (fact.Actor{}) && !slices.ContainsFunc(g.pages.known, func(k fact.Actor) bool { return k.Same(a) == fact.Pass }) {
-			g.pages.known = append(g.pages.known, a)
+		if a != (fact.Actor{}) && !slices.ContainsFunc(p.known, func(k fact.Actor) bool { return k.Same(a) == fact.Pass }) {
+			p.known = append(p.known, a)
 		}
 	}
 	for _, b := range g.head.all {
 		if b.State.Status.Rank() < fact.Verified.Rank() {
 			continue
 		}
-		if c := g.pages.origin(b.Path); c != nil {
+		if c := p.origin(b.Path); c != nil {
 			see(c.Author)
 		}
 		for i := range b.Events {
@@ -63,7 +60,7 @@ func (g *Gate) readPages() *pages {
 			}
 		}
 	}
-	return g.pages
+	return p
 }
 
 // madeBy is who a run is by: the runner on record, and on a table, where anybody can type a name,
@@ -148,7 +145,7 @@ func (s *subject) ownPage() (is fact.Result, author fact.Actor, runs []*fact.Eve
 	if runs = s.proofs(); len(runs) == 0 {
 		return fact.Fail, author, nil, nil
 	}
-	p := s.readPages()
+	p := s.pages()
 	c := p.origin(s.b.Path)
 	if c == nil {
 		return fact.Unknown, author, runs, nil
