@@ -220,6 +220,38 @@ func TestTheColourOfAStream(t *testing.T) {
 	}
 }
 
+// The exceptions stand above all streams: each stream that is not green, with its colour and why.
+func TestRoadmapListsTheExceptionsFirst(t *testing.T) {
+	late := []Brief{path("b/01", "M", fact.InProgress, 8.0), path("c/01", "M", fact.Implemented, 4.0), path("c/02", "M", fact.Implemented, 4.0), path("d/01", "M", fact.Todo, 1.0)}
+	streams := []Stream{{Name: "d", Status: "active", Priority: "P0"}, {Name: "c", Status: "active", Priority: "P1"}, {Name: "b", Status: "active", Priority: "P2"}, {Name: "past", Archived: true}}
+	const moved, waited = "red work in progress has not moved for a week", "amber two or more delivered briefs have waited over three days"
+	for name, c := range map[string]struct {
+		x    Export
+		want []string
+		says string
+	}{
+		"two of three":   {Export{Streams: streams, Briefs: late}, []string{"c " + waited, "b " + moved}, `<td><a href="#c">c</a><td class="amber">amber<td>two or more`},
+		"none":           {Export{Streams: streams, Briefs: late[3:]}, nil, "No exceptions: every stream is green."},
+		"unread":         {Export{Streams: streams[:1], Unread: map[string]string{partBriefs: "cut off"}}, []string{"d unknown it could not be read in full"}, `class="unknown">unknown`},
+		"without any":    {Export{}, nil, "No stream was read."},
+		"only past ones": {Export{Streams: streams[3:]}, nil, "No stream was read."},
+	} {
+		c.x.V, c.x.Now = 1, now
+		o, page := Find("roadmap").Ask(Q{Export: &c.x})
+		var got []string
+		for _, e := range o.Get("exceptions").([]Obj) {
+			got = append(got, fmt.Sprintf("%v %v %v", e.Get("stream"), e.Get("health"), e.Get("why")))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+		top, _, _ := strings.Cut(page, "<h2>Streams</h2>")
+		if !strings.Contains(top, c.says) {
+			t.Errorf("%s: above the streams the page says\n%s", name, top)
+		}
+	}
+}
+
 func finds(x *Export) { x.Findings = []Entry{{ID: "F-a", Affects: []string{"one/01"}}} }
 
 // The page lists the streams by priority and name, whatever order they were read in, says what moved
