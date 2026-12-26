@@ -4,6 +4,8 @@ package sandboxtest
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -27,4 +29,21 @@ func Need(t testing.TB, ready func(context.Context) error) {
 	default:
 		t.Skipf("no sandbox on this machine: %v", err)
 	}
+}
+
+// ShowGo puts the whole folder of Go on PATH, for TestMain. Of what is no system folder a check in
+// a sandbox sees only the folders on PATH, and go looks for its library beside its own folder bin.
+func ShowGo() error {
+	path := os.Getenv("PATH")
+	for _, bin := range filepath.SplitList(path) {
+		if _, err := os.Stat(filepath.Join(bin, "go")); err != nil {
+			continue
+		}
+		root := filepath.Dir(bin)
+		if _, err := os.Stat(filepath.Join(root, "src", "runtime")); err != nil {
+			return nil // the first go counts, and this one has its library elsewhere
+		}
+		return os.Setenv("PATH", strings.Join([]string{root, path}, string(filepath.ListSeparator)))
+	}
+	return nil
 }
