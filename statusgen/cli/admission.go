@@ -27,8 +27,12 @@ type admission struct {
 func (c *Call) admitted(root, ref string) (admission, error) {
 	if !strings.Contains(strings.ToLower(c.env("DESK_LOOP")), "verify") {
 		file, err := c.git(root, "rev-parse", "--path-format=absolute", "--git-path", "assay-verifier-attestation.json")
+		file = strings.TrimRight(file, "\r\n")
+		if err == nil && (!filepath.IsAbs(file) || strings.ContainsAny(file, "\r\n")) { // an old git repeats an option that it doesn't know
+			err = errors.New("git did not answer with one absolute path")
+		}
 		if err == nil {
-			if _, err = os.Stat(strings.TrimSpace(file)); errors.Is(err, os.ErrNotExist) {
+			if _, err = os.Stat(file); errors.Is(err, os.ErrNotExist) {
 				return admission{}, nil
 			}
 		}
