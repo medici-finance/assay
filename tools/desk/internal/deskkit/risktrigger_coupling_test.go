@@ -8,7 +8,7 @@ import (
 
 // risktrigger_coupling_test.go — the deskkit half of the risk×files cross-read
 // cross-tree binding. The SAME vector file the statusgen lint reads in-module
-// (TestTriggerCoupling in statusgen/risktrigger_coupling_test.go) is read HERE
+// (TestTriggerCoupling in statusgen/tree/coupling_test.go) is read HERE
 // cross-module and run through the desk classifier's POLICY half —
 // RiskPathTriggersFor + matchTrigger, the exact reading patternClassifier.Classify
 // dispatches to. If statusgen's duplicate (riskpathtriggers.go) drifts from this

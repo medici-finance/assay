@@ -402,7 +402,7 @@ func TrustedAuthorID(login string, id int64) bool {
 // trustedContentAuthor is the STRICT id-aware trust check for surfaces where the
 // numeric id is ALWAYS available (GraphQL databaseId) — used inside Blessed's
 // untrusted-content loop, the same surface statusgen's evalIssueBlessing guards
-// with its own strict trustedAuthorID (statusgen/trustgate.go). Bot accounts stay
+// with its own strict trustedAuthorID. Bot accounts stay
 // trusted by login alone (Apps cannot be recycled); a HUMAN login with id==0 is
 // untrusted here, unlike the general-purpose TrustedAuthorID above, which
 // deliberately falls back to login-only for surfaces (gh CLI list JSON) that
@@ -410,7 +410,6 @@ func TrustedAuthorID(login string, id int64) bool {
 // #315 review found: before this, a trusted-human GraphQL event
 // carrying no id was treated as trusted content and did not re-quarantine, while
 // statusgen's analogous check (post-T10) already failed closed on the same input.
-// KEEP IN SYNC with statusgen/trustgate.go's trustedAuthorID.
 func trustedContentAuthor(login string, id int64) bool {
 	c := EffectiveConfig()
 	pin, _ := expectedID(login)

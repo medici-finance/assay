@@ -11,9 +11,9 @@ The step-by-step install runbook lives in [`adopting-assay.md`](adopting-assay.m
 distribution model those steps implement. The two are one story with one mechanism, not two
 implementations.
 
-Installing changes nothing about what leaves your machine: `statusgen` collects **no telemetry by
-default** — an anonymized, counts-only ping exists but stays off unless you opt in twice
-(`--telemetry` plus `ASSAY_TELEMETRY=1`); see [`telemetry.md`](telemetry.md).
+Installing changes nothing about what leaves your machine: `statusgen` and the desk tools send **no
+telemetry**, and there is no switch that makes them. What does leave your machine, and the local
+performance log you may switch on, are in [`telemetry.md`](telemetry.md).
 
 ## The umbrella version
 

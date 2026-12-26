@@ -129,7 +129,7 @@ func TestLintAuditRefusedRead(t *testing.T) {
 			f, _ := setupFake(t)
 			lintDiffFn = lintDiffAt
 			target := "docs/streams/x/a.md"
-			root := rootWithFile(t, target, "# A\n")
+			root := committed(t, rootWithFile(t, target, "# A\n"))
 			f.setFile(target, "old A")
 			calls := filepath.Join(t.TempDir(), "calls")
 			fakeStatusgenOnPath(t, `echo x >> '`+calls+`'

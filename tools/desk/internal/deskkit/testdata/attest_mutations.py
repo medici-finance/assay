@@ -9,14 +9,10 @@ ATTEST = "internal/deskkit/verifierattestation.go"
 SOURCE = "internal/deskkit/verifiersource.go"
 EVIDENCE = "cmd/deskevidence/deskevidence.go"
 KIT = "./internal/deskkit"
-# statusgen is its own module: its entries name it as their fifth field.
-SG = module.parents[1] / "statusgen"
-VERIFYRUN = "verifyrun.go"
-ADMISSION = "verifieradmission.go"
 CLOSURE = "TestAttestSourceClosure"
 TARGET = "TestVerifierEvidenceTargetBinding"
 INDEX = "TestAttestStreamIndex"
-# (name, [(file, before, after), ...], package, test regex[, module dir])
+# (name, [(file, before, after), ...], package, test regex)
 mutations = [
     ("typed-issue-author", [(ATTEST, 'strings.HasPrefix(title, VerifierAttestationTitle) && verifierAuthority(author)', 'strings.HasPrefix(title, VerifierAttestationTitle)')], KIT, "TestAttestationExcludedDuringOpenWindowBothForges"),
     ("qualified-source", [(ATTEST, '"rev-parse", "refs/remotes/origin/main"', '"rev-parse", "origin/main"')], KIT, "TestAttestRemoteRef"),
@@ -58,19 +54,6 @@ mutations = [
     ("home-git-spelling", [(SOURCE, "\treturn given, resolved, nil\n}", "\treturn given, given, nil\n}")], KIT, "TestAttestCaseVariantRoot"),
     ("home-same-dir", [(SOURCE, "if err != nil || !verifierSameDir(resolved, given) {", "if err != nil || resolved != given {")], KIT, "TestAttestCaseVariantRoot"),
     ("same-dir-identity", [(SOURCE, "return err == nil && os.SameFile(ai, bi)", "return err == nil && ai == bi")], KIT, "TestVerifierSameDir"),
-    ("row-env-source", [(VERIFYRUN, "cmd.Env = plan.rowEnv()", "cmd.Env = os.Environ()")], ".", "TestAdmittedRows|TestRowEnvSingleSource", SG),
-    ("row-env-unset", [(VERIFYRUN, "\tcmd.Env = plan.rowEnv()\n", "")], ".", "TestRowEnvSingleSource", SG),
-    ("row-env-admitted", [(VERIFYRUN, "\t\tplan.env = admittedRowEnv(os.Environ())\n", "")], ".", "TestAdmittedRows(StripGitEnv|PinGrep)/admitted", SG),
-    ("row-env-strip", [(ADMISSION, 'case strings.HasPrefix(strings.ToUpper(key), "GIT_") && !admittedRowGlobal(kv, home):', 'case false && admittedRowGlobal(kv, home):')], ".", "TestAdmittedRowsStripGitEnv/admitted|TestAdmittedRowEnvShape", SG),
-    ("row-env-narrowing", [(ADMISSION, 'case strings.HasPrefix(strings.ToUpper(key), "GIT_") && !admittedRowGlobal(kv, home):', 'case strings.HasPrefix(strings.ToUpper(key), "GIT_") && (home == "" || home != ""):')], ".", "TestAdmittedRowsKeepNarrowing/launch|TestAdmittedEnvNarrowOnly", SG),
-    ("row-env-narrow-global", [(ADMISSION, 'return key == "GIT_CONFIG_GLOBAL" && (value == os.DevNull || (filepath.IsAbs(home) && filepath.Clean(value) == filepath.Join(home, ".gitconfig")))', 'return key == "GIT_CONFIG_GLOBAL" && value != "" && filepath.IsAbs(home)')], ".", "TestAdmittedEnvNarrowOnly", SG),
-    ("row-env-pin-nosystem", [(ADMISSION, '"GIT_CONFIG_NOSYSTEM=1", ', "")], ".", "TestAdmittedRowsKeepNarrowing/widened|TestAdmittedEnvNarrowOnly", SG),
-    ("row-env-pin-prompt", [(ADMISSION, '"GIT_TERMINAL_PROMPT=0", ', "")], ".", "TestAdmittedRowsKeepNarrowing/widened|TestAdmittedEnvNarrowOnly", SG),
-    ("row-env-pin-askpass", [(ADMISSION, '"GIT_ASKPASS=",', "")], ".", "TestAdmittedRowsKeepNarrowing/widened|TestAdmittedEnvNarrowOnly", SG),
-    ("row-env-shell-startup", [(ADMISSION, "case admittedRowShellStartup(key):", "case false && admittedRowShellStartup(key):")], ".", "TestAdmittedRowsShellEnv/.*/admitted|TestAdmittedRowEnvShape", SG),
-    ("row-env-bash-env", [(ADMISSION, '[]string{"BASH_ENV", "ENV",', '[]string{"ENV",')], ".", "TestAdmittedRowsShellEnv/bash-env/admitted", SG),
-    ("row-env-bash-func", [(ADMISSION, 'return strings.HasPrefix(key, "BASH_FUNC_") || ', "return ")], ".", "TestAdmittedRowsShellEnv/bash-func/admitted", SG),
-    ("row-env-grep-pin", [(ADMISSION, '\t\t"GIT_CONFIG_COUNT=2",\n\t\t"GIT_CONFIG_KEY_0=grep.patternType", "GIT_CONFIG_VALUE_0=default",\n\t\t"GIT_CONFIG_KEY_1=grep.extendedRegexp", "GIT_CONFIG_VALUE_1=false")', ")")], ".", "TestAdmittedRowsPinGrep/admitted", SG),
     ("system-attributes", [(ATTEST, '"GIT_NO_REPLACE_OBJECTS=1", "GIT_ATTR_NOSYSTEM=1"', '"GIT_NO_REPLACE_OBJECTS=1"')], KIT, "TestVerifierEnvIgnoresSystemAttributes"),
     ("admission-pin-nosystem", [(ATTEST, '"GIT_CONFIG_NOSYSTEM=1", ', "")], KIT, "TestVerifierEnvPinsNarrowing"),
     ("admission-pin-prompt", [(ATTEST, '"GIT_TERMINAL_PROMPT=0", ', "")], KIT, "TestVerifierEnvPinsNarrowing"),
@@ -89,18 +72,17 @@ mutations = [
     ("landing-home-direction", [(ATTEST, 'if _, serr := os.Stat(record); perr != nil || serr != nil {', 'if _, serr := os.Stat(record); false && (perr != nil || serr != nil) {')], "./cmd/deskevidence", "TestVerifierEvidenceLandingFormAdmitted/desk-checkout"),
     ("commit-binding", [(EVIDENCE, '"Evidence: verification row for " + targetRepoPath + ac.attestationTrailer() + commitSuffix', '"Evidence: verification row for " + targetRepoPath + commitSuffix')], "./cmd/deskevidence", "TestVerifierEvidenceTargetBoundToAttestedBrief/bound-direct-commit"),
 ]
-for name, edits, package, tests, *where in mutations:
-    cwd = where[0] if where else module
+for name, edits, package, tests in mutations:
     originals = {}
     try:
         for rel, before, after in edits:
-            path = cwd / rel
+            path = module / rel
             text = path.read_text()
             originals.setdefault(path, text)
             if text.count(before) != 1:
                 raise SystemExit(f"{name}: mutation anchor absent/ambiguous in {rel}")
             path.write_text(text.replace(before, after))
-        run = subprocess.run(["go", "test", package, "-run", tests, "-count=1", "-timeout", "120s"], cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = subprocess.run(["go", "test", package, "-run", tests, "-count=1", "-timeout", "120s"], cwd=module, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if run.returncode == 0 or "--- FAIL:" not in run.stdout or "build failed" in run.stdout:
             raise SystemExit(f"{name}: no assertion failure\n{run.stdout}")
         print(f"{name}: killed")

@@ -221,6 +221,7 @@ func world50SelectedAt(t *testing.T, target string) (*VerifyLoop, *world50Probes
 func world50Item(items []loopengine.Item, id string) (loopengine.Item, bool) {
 	for _, it := range items {
 		if it.ID == id {
+			it.Payload[recordsKey] = "yes"
 			return it, true
 		}
 	}

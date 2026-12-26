@@ -735,7 +735,7 @@ func (a *analysis) statusgen(rest []arg) {
 	has := func(flag string) bool {
 		return slices.ContainsFunc(rest, func(x arg) bool { v, _, _ := strings.Cut(x.one(), "="); return v == flag })
 	}
-	if has("--consumers") {
+	if has("--consumers") || has("consumers") {
 		a.pinned = true
 		if !has("--base") {
 			a.problem("moving-base", "statusgen --consumers without --base compares against a base that moves")

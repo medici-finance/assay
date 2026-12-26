@@ -37,7 +37,7 @@ package deskkit
 //
 // ONE DECLARED SOURCE FOR THE TIER VOCABULARY (derive-or-diff). The tier set is NOT a
 // fresh list invented here. It IS the brief-schema `exec-tier:` value set — the same
-// `{any, strong}` that `statusgen/brieffile.go`'s `validExecTier` enforces on every brief.
+// `{any, strong}` that statusgen enforces on every brief.
 // A second hand-maintained tier list is exactly the drift the `raised-by` reader
 // (raisedby.go) exists to prevent: the metric would keep reporting confidently against a
 // vocabulary nobody was emitting. statusgen and this tool are SEPARATE Go modules with no
@@ -175,7 +175,7 @@ func (k StampKind) LabelDescription() string {
 }
 
 // execTierValues is the tier vocabulary — a MIRROR of the brief-schema `exec-tier:` value
-// set (statusgen/brieffile.go `validExecTier` = {any, strong}). See the file comment for
+// set ({any, strong}). See the file comment for
 // why it is mirrored rather than imported (separate Go modules) and why
 // TestModelStampTierVocabularyIsExecTierSet pins it. It is declared ONCE here and every
 // caller — writer and reader — projects from it, so there is no second in-package list to
@@ -444,7 +444,17 @@ type LabelEvent struct {
 	// (statusgen's label-removal hold) compares login AND this id. Additive: no
 	// existing reader looks at it.
 	AppliedByID int64
+	// Via says how the event was done: LabelByHand, or LabelByApp when an App acted under the
+	// actor's own account (a user-to-server token), which login and id cannot show. "" = the forge
+	// did not say, which is could-not-check and never "by hand". Additive: read by the label
+	// history (op 64) only.
+	Via string `json:",omitempty"`
 }
+
+const (
+	LabelByHand = "hand"
+	LabelByApp  = "app"
+)
 
 // StampTimeline is the applier-aware reader's whole input: the labels CURRENTLY on the PR,
 // and the ordered label events that put them there.

@@ -13,8 +13,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/tree"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
@@ -39,6 +43,14 @@ type briefRow struct {
 	// an unchanged receipt are still runnable, so the brief dispatches for them while the held
 	// rows stay held. Empty when the Verify table is absent or unparseable.
 	verifyRows []deskkit.VerifyRowID
+
+	// Set for a brief of a converted stream: its last run stands where the sidecar and the
+	// Evidence section stood, and covered means every current check passed.
+	record, covered bool
+	doubt           string // why a covering pass may still not count, when only the forge can say
+	checks          []fact.Check
+	git             *gitcore.Repo // reads the run's commit in this process; nil starts git instead
+	run             *fact.Event
 }
 
 // briefFrontmatter is the subset of brief-v1 frontmatter the verify adapter needs. It is
@@ -83,6 +95,8 @@ type briefFrontmatter struct {
 	// (pass, fail, blocked, or empty) read by briefdoc.LastVerdict — the one reader the board
 	// shares (docs/verifyloop-evidence-verdict.md).
 	EvidenceVerdict string
+	// Holds are what a human must rule on before the brief moves.
+	Holds []tree.Hold
 	// OnlineResidual is NOT a frontmatter field: when the Evidence has no live PASS or FAIL,
 	// leaves at least one Verify row could-not-check, and every could-not-check row is an
 	// online-lane row, it names those rows ("<id>: online lane (<lane>); …"). An offline
@@ -168,8 +182,17 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 		return nil, oerr
 	}
 	var rows []briefRow
+	board := &recordBoard{root: root}
 	for _, e := range entries {
 		if !e.IsDir() {
+			continue
+		}
+		if briefstore.StreamConverted(root, e.Name()) {
+			native, err := board.rows(e.Name())
+			if err != nil {
+				return nil, fmt.Errorf("records of %s: %w", e.Name(), err)
+			}
+			rows = append(rows, native...)
 			continue
 		}
 		readme := filepath.Join(streamsDir, e.Name(), "README.md")
@@ -229,8 +252,13 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 		if s := strings.ToLower(strings.TrimSpace(br.Status)); s == "verified" || s == "done" {
 			payload[nonDecisiveKey] = nonDecisiveOutcomeOnly
 		}
+		if br.record {
+			payload[recordsKey] = "yes"
+		}
 		if br.couldNotCheck != "" {
 			payload["could_not_check"] = br.couldNotCheck
+		} else if br.record {
+			deriveRunPayload(payload, br, root, firstNonEmpty(r.Repo, homeRepo), reader, issues, now)
 		} else if futureOutcomes[br.Stream+"/"+br.Num] {
 			// SR-1803-2: a verify-outcome record for this brief carries a `ts` more than
 			// deskkit.MaxClockSkew ahead of now. deskkit.LatestPerBrief already refused to let it
@@ -239,7 +267,7 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 			payload["could_not_check"] = "verify-outcome record for " + br.Stream + "/" + br.Num +
 				" carries a ts more than the clock-skew tolerance ahead of now — could-not-check, never let win (#1803 SR-1803-2)"
 		}
-		if oc, ok := outcomes[br.Stream+"/"+br.Num]; ok {
+		if oc, ok := outcomes[br.Stream+"/"+br.Num]; ok && !br.record {
 			if oc.wakeError != "" && payload["could_not_check"] == "" {
 				payload["could_not_check"] = oc.wakeError
 			}
@@ -251,7 +279,7 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 		// whether re-running is worth a slot. Evaluated here (where the reader + clock live) and
 		// carried onto the payload as strings, so classifyItem reads it exactly like the other
 		// queue-truthfulness markers. A verified receipt is the stuck-flip lane's, not this one.
-		if rec, ok := receipts[br.Stream+"/"+br.Num]; ok && rec.IsFailedOrBlocked() {
+		if rec, ok := receipts[br.Stream+"/"+br.Num]; ok && !br.record && rec.IsFailedOrBlocked() {
 			defaultRepo := rec.Repo
 			if defaultRepo == "" {
 				defaultRepo = r.Repo
@@ -272,6 +300,9 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 			if reason, ok := trustedRecheckReason(rec, rootRepo); ok {
 				payload[recheckReceiptKey] = reason
 			}
+		}
+		if why := briefstore.HoldReason(br.fm.Holds, payload["sidecar_outcome"] == "verified"); why != "" {
+			payload[holdKey] = why
 		}
 		if r.Repo != "" {
 			id = r.Repo + ":" + id
@@ -361,6 +392,15 @@ func yesNo(b bool) string {
 	return "no"
 }
 
+// recordsKey marks an item whose brief keeps records, so a run lands as a record.
+const recordsKey = "records"
+
+// doubtKey says why a pass that covers every check may still not count.
+const doubtKey = "pass_doubt"
+
+// holdKey says why no run can move the brief: a human has to rule first.
+const holdKey = "hold"
+
 // workClass returns 0 for tier-1 (the real verify work: implemented with an EMPTY Evidence
 // section) and 1 for tier-2 (verified free-closes + Evidence-present-but-unpromoted). Tier-1
 // must never be crowded out by tier-2.
@@ -374,7 +414,7 @@ func workClass(r briefRow) int {
 var sepRe = regexp.MustCompile(`^\s*\|?\s*-{2,}`)
 
 // parseStreamTable extracts the stream name (frontmatter `stream:`) and the brief-table rows
-// from a stream README. It mirrors statusgen/parse.go's column-by-header approach: it finds
+// from a stream README. It mirrors statusgen's column-by-header approach: it finds
 // the pipe table whose header carries both "brief" and "status", then reads rows by column
 // name so column order/extra columns do not matter.
 func parseStreamTable(content, dirName string) (string, []briefRow) {

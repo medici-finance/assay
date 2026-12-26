@@ -357,7 +357,7 @@ func composeSkillBugBody(rec deskkit.AckRecord, loop, correction, section, readi
 // METRIC annotation, not a safety gate, and the labels do not exist in any repo yet — 0 of
 // 421 issues on the home repo carry one at the time this shipped. A hard gate against an
 // already-drifted corpus reds everything on day one and teaches the fleet to route around
-// the verb; the fleet precedent is statusgen/mergedstatus.go, which shipped its
+// the verb; the fleet precedent is statusgen's merged-status rule, which shipped its
 // reconciliation at NOTICE severity for exactly this reason and recorded promotion as a
 // later ruling. So an unstampable filing is filed UNSTAMPED with a loud NOTICE, and the
 // issue reads as UNKNOWN provenance — which is a true statement about it.

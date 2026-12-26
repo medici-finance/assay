@@ -23,24 +23,22 @@ class ProofTests(unittest.TestCase):
              'true', 'refusal:requested-sha'),
             ('missing files', 'source_proof.py', 'if seen != set(expected):', 'if False:', 'refusal:missing'),
             ('source bytes', 'source_proof.py', 'if mode != actual_mode or not want:', 'if False:', 'refusal:bytes'),
-            ('delivery head', 'witness.sh', '[ -z "$DELIVERY_SHA" ] || export ASSAY_DELIVERY_SHA="$DELIVERY_SHA"', ':', 'delivery:head'),
-            ('delivery base', 'witness.sh', '[ -z "$DELIVERY_BASE" ] || export ASSAY_DELIVERY_BASE_SHA="$DELIVERY_BASE"', ':', 'delivery:base'),
-            ('ambient delivery', 'witness.sh', 'unset ASSAY_DELIVERY_SHA ASSAY_DELIVERY_BASE_SHA', ':', 'delivery:ambient'),
-            ('receipt gate', 'witness.sh', '[ -f \"$RECEIPT\" ] && [ -r \"$RECEIPT\" ] || die', 'true || die', 'refusal:receipt'),
+            ('order brief', 'witness.sh', ".brief == $key and", 'true and', 'refusal:order-brief'),
+            ('order commit', 'witness.sh', '($sha == "" or .commit == $sha)', 'true', 'refusal:order-commit'),
             ('requested source', 'witness.sh', '--check-clone "$WORK" "$SOURCE_SHA"',
              '--check-clone "$WORK" "$(/usr/bin/git -C "$WORK" rev-parse HEAD)"', 'refusal:requested-sha'),
             ('required source', 'witness.sh', '[ -n "$SOURCE_SHA" ] || usage', ':', 'usage:no-sha'),
-            ('delivery proof guard', 'witness.sh', '[ -z "$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" ] || usage', ':', 'refusal:delivery-without-proof'),
+            ('proof guard', 'witness.sh', 'else\n  [ -z "$SOURCE_SHA" ] || usage', 'else\n  :', 'refusal:sha-without-proof'),
             ('seed mount root', 'witness.sh', 'WORK=${VR_WORK_DIR:-/work/checkout}',
              'WORK=${VR_WORK_DIR:-/work}', 'seed:checkout'),
-            ('seed flags', 'witness.sh', '[ "$SOURCE_PROOF$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" = 0 ] || usage', ':', 'seed:unexpected-copy'),
+            ('seed flags', 'witness.sh', '[ "$SOURCE_PROOF$SOURCE_SHA" = 0 ] || usage', ':', 'seed:unexpected-copy'),
             ('source shape', 'witness.sh', '[[ $SOURCE_SHA =~ ^[0-9a-f]{40}$ ]] || usage', ':', 'usage:malformed-sha'),
             ('probe-only flags', 'witness.sh',
-             'seed|seed-probe|probe) [ "$SOURCE_PROOF$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" = 0 ] || usage ;;',
-             'seed|seed-probe) [ "$SOURCE_PROOF$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" = 0 ] || usage ;;\n  probe) ;;',
+             'seed|seed-probe|probe) [ "$SOURCE_PROOF$SOURCE_SHA" = 0 ] || usage ;;',
+             'seed|seed-probe) [ "$SOURCE_PROOF$SOURCE_SHA" = 0 ] || usage ;;\n  probe) ;;',
              'refusal:seed-flags'),
         ]
-        self.assertEqual(len(mutants), 14)
+        self.assertEqual(len(mutants), 12)
         for name, file, old, new, message in mutants:
             with self.subTest(name=name), tempfile.TemporaryDirectory(prefix='proof-mutant-') as tmp:
                 root = Path(tmp)
@@ -60,8 +58,8 @@ class ProofTests(unittest.TestCase):
     def test_probe_isolation_and_network_detector(self):
         with tempfile.TemporaryDirectory(prefix='proof-seam-red-') as tmp:
             witness = Path(tmp) / 'witness.sh'
-            old = 'seed|seed-probe|probe) [ "$SOURCE_PROOF$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" = 0 ] || usage ;;'
-            new = 'seed|seed-probe) [ "$SOURCE_PROOF$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" = 0 ] || usage ;;\n  probe) ;;'
+            old = 'seed|seed-probe|probe) [ "$SOURCE_PROOF$SOURCE_SHA" = 0 ] || usage ;;'
+            new = 'seed|seed-probe) [ "$SOURCE_PROOF$SOURCE_SHA" = 0 ] || usage ;;\n  probe) ;;'
             text = WITNESS.read_text()
             self.assertEqual(text.count(old), 1)
             text = text.replace(old, new, 1)

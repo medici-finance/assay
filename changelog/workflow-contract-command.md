@@ -1,0 +1,2 @@
+### Changed
+- Workflow patterns, workflow instances and runtime resource records are validated by `assay-workflow` from the `workflow` module, not by `statusgen`. `statusgen patterns`, `statusgen instance` and `statusgen runtime-resource` become `assay-workflow patterns`, `assay-workflow instance` and `assay-workflow runtime-resource`, with the same flags, results and exit codes. `assay-workflow rules` lists their rules. Build it with `cd workflow && go build ./cmd/assay-workflow`.

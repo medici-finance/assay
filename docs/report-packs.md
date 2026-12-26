@@ -33,8 +33,7 @@ checkable, so pack membership is a property a test can assert rather than a clai
    [`.assay-versions`](distribution.md) following the `<artifact>-<platform>` convention
    (e.g. `qualgen-linux-amd64 <tag> <sha256>`). This is acquisition **channel E** — the
    sha256-pinned release binary — and no other channel is sanctioned for an adopter
-   (see [`adopting-assay.md`](adopting-assay.md) and `statusgen/channels.go`, the one declared
-   channel source).
+   (see [`adopting-assay.md`](adopting-assay.md)).
 
 2. **Generated workflow and config.** The tool emits its own CI workflow and any config it
    needs through `<tool> init` — **generated, never a template the adopter copies**. A
@@ -70,14 +69,9 @@ the same tool is installed one way by everyone and self-hosted by exactly one re
 
 ## Conformance
 
-The channel-conformance sweep (`statusgen`'s `--lint` advisory, the one declared channel
-source in `statusgen/channels.go`) reads a pack's adopter-facing surfaces and flags any that
-still teach a non-sanctioned acquisition channel — a vendored copy, a `go install`/`go run` of
-the module, a build-from-source invocation. A conformant pack teaches only channel E on those
-surfaces; the producing-repo self-host is not an adopter surface and is not scanned. A pack
-that has joined the release and teaches channel E therefore **reads as conformant**, while a
-planted build-from-source or `go run` of a released pack tool still reddens the sweep — which
-is what keeps the check load-bearing.
+A conformant pack teaches only channel E on the surfaces an adopter reads: no vendored copy, no
+`go install` or `go run` of the module, no build from source. No tool checks this; a reviewer does. The
+repository that produces the pack is not an adopter surface.
 
 ## The reference pack: `qualgen`
 

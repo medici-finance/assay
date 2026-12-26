@@ -1,8 +1,8 @@
 # project-obligations-v1 — versioned source obligations and project applicability
 
-Status: v1, implemented as a tested library in `statusgen/projectobligations.go`. No lint check,
-command or workflow calls the loader yet: activating it for an adopting project waits on the
-owner decision the source brief names. Descriptive schema:
+Status: v1, implemented as a tested library in `statusgen/obligations`. No lint check,
+command or workflow calls the loader: activating it for an adopting project waits on a separate
+decision ([DR-iso-9001-08](../docs/streams/decisions/DR-iso-9001-08.md)). Descriptive schema:
 [`schemas/project-obligations-v1.json`](../schemas/project-obligations-v1.json). Companion to
 [`registers-v1.md`](./registers-v1.md) §6 (REQUIREMENTS) and §7 (DECISIONS).
 
@@ -108,7 +108,7 @@ replayed onto another while the decision record is unchanged (section 1 states w
 digest to the record, and its limits), and a reason, a decision time or a supersession pointer cannot be
 rewritten in the input after approval. The reference tests compare against digests computed by
 an independent implementation of this section
-(`statusgen/testdata/projectobligations/canonical_digest.py`, written from this text and run by
+(`statusgen/testdata/obligations/canonical_digest.py`, written from this text and run by
 hand, not by CI), not by a second copy of the serializer.
 
 ## 4. Acceptance rules
@@ -135,8 +135,8 @@ A decision is accepted only when every rule holds; the first failures are report
    to the record later (§1).
 9. A trusted corroboration receipt exists for that decision, its reference equals
    `corroborationRef`, and the corroborated closer equals `reviewer`. Receipts are produced only
-   from caller-supplied, pre-fetched decision-issue state through the existing decision-gate
-   corroboration seam; a decoded JSON object is never trusted. With no receipt the result is
+   from caller-supplied, pre-fetched decision-issue state: the first linked issue that the bless login
+   closed, by its forge id and not on anybody's behalf, and that carries the record's decision-gate marker; a decoded JSON object is never trusted. With no receipt the result is
    `unresolved` (`no-trusted-corroboration`), never a default forge fetch.
 10. `reviewRef` names a different admitted DECISIONS record. A missing or ambiguous review
     reference leaves the decision `unresolved`; a reference to the decision itself, or to no
@@ -202,11 +202,9 @@ subject digest and recompute it from current records; require that the decision 
 digest; require trusted corroboration, an approved disposition, a distinct reviewer and a review
 reference before accepting; never accept a decision bound to a stale revision; hold on a
 cross-repo or unreadable reference rather than report an empty result; and never report complete
-coverage for an empty set. The reference implementation's mutation spec
-(`statusgen/projectobligations-mutations.json`) carries at least one single-site mutation for each
-of these obligations, for each refusal reason the authority boundary can return, and for each
-state in §5, and requires the `TestAssurance` suite to catch every one. A test
-(`TestAssuranceReasonsMutated`) fails when a reason the boundary emits is named by no entry. It is a local harness (`muhar`); no workflow runs it.
+coverage for an empty set. The tests of the reference implementation (`TestAssurance…` in
+`statusgen/obligations`) fail when any one of these obligations, any refusal reason of the authority boundary
+or any state in §5 is taken out. `TestAssuranceReasons` fails when the boundary gives a reason that no case asks for.
 
 Out of scope and deliberately absent: a scheduler, a document store, packet preparation
 (iso-9001/09), change-impact propagation (iso-9001/10) and qualification (iso-9001/11).

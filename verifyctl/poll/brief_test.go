@@ -41,6 +41,7 @@ func TestBriefIsVerifiedOnlyWithEveryRow(t *testing.T) {
 	}
 	w.brief(credit.NotVerified, "2 of 3 rows proven; 1 needs a person: 3")
 
+	proven := w.tip(repoA)
 	second := strings.Replace(oneFile, "1.yaml", "2.yaml", 1)
 	third := strings.Replace(oneFile, "1.yaml", "3.yaml", 1)
 	two := md("1|`x`|exit 0", "2|`y`|exit 0")
@@ -53,7 +54,7 @@ func TestBriefIsVerifiedOnlyWithEveryRow(t *testing.T) {
 		{"the list is deleted", map[string]string{uFile: ""}, credit.NotVerified, "2 of 3 rows proven; row 3 has neither"},
 		{"the list is emptied", map[string]string{uFile: "[]"}, credit.NotVerified, "row 3 has neither"},
 		{"the list is a blank file", map[string]string{uFile: "\n"}, credit.NotVerified, "unconverted.json: "},
-		{"the row and the list are gone", map[string]string{uFile: "", mdFile: two}, credit.Verified, "2 of 2 rows proven"},
+		{"the row and the list are gone", map[string]string{uFile: "", mdFile: two}, credit.Verified, "2 of 2 rows proven; every check passed at " + proven + " or later" + notRepeated},
 		{"a row is added later", map[string]string{uFile: "", mdFile: md("1|`x`|exit 0", "2|`y`|exit 0", "4|`new`|exit 0")}, credit.NotVerified, "row 4 has neither"},
 		{"an empty row is added", map[string]string{uFile: "", mdFile: md("1|`x`|exit 0", "2|`y`|exit 0", "4||")}, credit.NotVerified, "row 4 has neither"},
 		{"a row is renumbered", map[string]string{uFile: "", mdFile: md("1|`x`|exit 0", "5|`y`|exit 0")}, credit.NotVerified, "row 2 has a check, but the brief has no such row"},

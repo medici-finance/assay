@@ -1,0 +1,50 @@
+[
+ {
+  "brief": "verification-handoff/03",
+  "src": "A5: observation type comment still says clean quarantine read, omitting overflowed threads. A6: deferred items can coexist with exit 0 because Blind counts degraded/burst reports. A7: retained history has no pruning policy. A8: access-change 404 between poll and probe can retire an event; first pass still records could-not-check. N4: archive copy leaves source companion JSON, and retained history grows. N5: static placeholder classification-needed line can go stale. Current-head security review keeps A5-A8 open advisory; current-head correctness approval keeps N4/N5 nonblocking. No merge or passing run resolves these by implication.",
+  "holds": [
+   {
+    "id": "A5",
+    "why": "observation type comment still says clean quarantine read, omitting overflowed threads.",
+    "state": "open",
+    "ruling": "https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192",
+    "on_card": true
+   },
+   {
+    "id": "A6",
+    "why": "deferred items can coexist with exit 0 because Blind counts degraded/burst reports.",
+    "state": "open",
+    "ruling": "https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192",
+    "on_card": true
+   },
+   {
+    "id": "A7",
+    "why": "retained history has no pruning policy.",
+    "state": "open",
+    "ruling": "https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192",
+    "on_card": true
+   },
+   {
+    "id": "A8",
+    "why": "access-change 404 between poll and probe can retire an event; first pass still records could-not-check.",
+    "state": "open",
+    "ruling": "https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192",
+    "on_card": true
+   },
+   {
+    "id": "N4",
+    "why": "archive copy leaves source companion JSON, and retained history grows.",
+    "state": "open",
+    "ruling": "https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192",
+    "on_card": true
+   },
+   {
+    "id": "N5",
+    "why": "static placeholder classification-needed line can go stale.",
+    "state": "open",
+    "ruling": "https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192",
+    "on_card": true
+   }
+  ]
+ }
+]

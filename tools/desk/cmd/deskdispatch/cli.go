@@ -36,14 +36,14 @@ func modeArgs(args []string) (string, []string) {
 	}
 	if i < len(args) {
 		switch args[i] {
-		case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm", "--signal-gate":
+		case "--stamp-only", "--check-verifier", "--attest-verifier", "--run-checks", "--stage-npm", "--signal-gate":
 			mode = args[i]
 			out := append([]string{}, args[:i]...)
 			return mode, append(out, args[i+1:]...)
 		case "help":
 			if i+1 < len(args) {
 				switch args[i+1] {
-				case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm", "--signal-gate":
+				case "--stamp-only", "--check-verifier", "--attest-verifier", "--run-checks", "--stage-npm", "--signal-gate":
 					mode = args[i+1]
 					out := append([]string{}, args[:i+1]...)
 					return mode, append(out, args[i+2:]...)
@@ -68,6 +68,10 @@ func dispatchBindings(mode string) []cli.Binding {
 	switch mode {
 	case "--check-verifier", "--attest-verifier":
 		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (required for --check-verifier)"), boolean("dry-run", "validate arguments without mutation"))
+	case "--run-checks":
+		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (required)"),
+			str("rows", "", "comma-separated ids of the checks to run (default: all)"), str("sandbox", "", "sandbox statusgen runs them in (default: statusgen's own)"),
+			str("image", "", "container image by digest, for a sandbox that uses one"), str("answers", "", "file outside the worktree with your answers to the checks of class model"), boolean("dry-run", "run the checks and print the questions of class model; record nothing"))
 	case "--stage-npm":
 		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (default: the run's attested brief)"),
 			str("package", "", "home-relative directory holding package.json and package-lock.json (required)"),
@@ -99,8 +103,8 @@ func dispatchBindings(mode string) []cli.Binding {
 			boolean("cross-repo", "brief homed in tracking repo; deliverable in --repo with Cross-repo-brief trailer"),
 			integer("target-change", "verifier kit only: unmerged change whose head the run is admitted at (with --target-head; opted-in repos only)"),
 			str("target-head", "", "verifier kit only: exact 40-hex head of --target-change the reviewer App approved; a moved head voids the run"),
-			str("context-snapshot", "", "statusgen context snapshot DIR; recheck --context-receipt before the claim"),
-			str("context-receipt", "", "context-handoff receipt the brief was authored against (with --context-snapshot)"),
+			str("context-snapshot", "", "no longer used; refused when given"),
+			str("context-receipt", "", "no longer used; refused when given"),
 			str("openshell-proof", "", "supplemental OpenShell observation file for the enrolled worker brief (with --openshell-bundle-sha256)"),
 			str("openshell-bundle-sha256", "", "operator-supplied bundle digest to compare with --openshell-proof"),
 			str(deskkit.ScanOverrideFlag, "", deskkit.OutboundOverrideHelp), boolean("kits", "list embedded prompt kits and exit"))
@@ -116,7 +120,7 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 	}
 	root := cli.NewRoot(use, short)
 	root.Long = short + "\n\nExecution retains domain custody, claims, worktree isolation and rollback.\n" +
-		"Modes: --stamp-only, --check-verifier, --attest-verifier, --stage-npm, --signal-gate. Request each mode's --help.\n" +
+		"Modes: --stamp-only, --check-verifier, --attest-verifier, --run-checks, --stage-npm, --signal-gate. Request each mode's --help.\n" +
 		"Dispatch steps: " + strings.Join(dispatchSteps, ", ") + ".\n" +
 		"Operational reference: docs/desk-tools/deskdispatch.md"
 	if mode == "" || mode == "--check-verifier" || mode == "--attest-verifier" {
@@ -200,6 +204,8 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 		override := ""
 		switch mode {
 		case "--check-verifier", "--attest-verifier":
+		case "--run-checks":
+			o.checks = checkRun{rows: v.String("rows"), sandbox: v.String("sandbox"), image: v.String("image"), answers: v.String("answers")}
 		case "--stage-npm":
 			o.npmPackage = v.String("package")
 			o.npmCache = v.String("cache")
@@ -249,6 +255,8 @@ func executeMode(mode string, o dispatchOpts, override string) error {
 		return executeStampOnly(o)
 	case "--check-verifier", "--attest-verifier":
 		return executeVerifier(mode, o)
+	case "--run-checks":
+		return executeRunChecks(o)
 	case "--stage-npm":
 		return executeStageNpm(o)
 	case "--signal-gate":

@@ -59,3 +59,20 @@ func TestCommentsPageCeiling(t *testing.T) {
 		t.Errorf("the walk read %d pages past a ceiling of 3", pages)
 	}
 }
+
+// A page with room left is not the last one while the forge names another.
+func TestCommentsFollowTheNextPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "1" {
+			w.Header().Set("Link", `<https://example.invalid/?page=2>; rel="next"`)
+		}
+		_, _ = w.Write([]byte(`[{"user":{"login":"a"},"body":"b"}]`))
+	}))
+	t.Cleanup(srv.Close)
+	prev := forgeAPIBase
+	forgeAPIBase = srv.URL
+	t.Cleanup(func() { forgeAPIBase = prev })
+	if cs, err := listIssueComments("example-credential", deskkit.ForgeRepo{Owner: "example-org", Name: "example-repo"}, 1); err != nil || len(cs) != 2 {
+		t.Errorf("%d comments of two pages, %v", len(cs), err)
+	}
+}

@@ -137,7 +137,7 @@ func cmdCheck(args []string, out io.Writer) error {
 	// The file list and diff are read by change number. Spend one metadata
 	// read before either call so an ambiguous comparison can check that
 	// both revisions stayed stable. Clear and exempt cases need no recheck.
-	before := readRevisions(fg, fr, req.number)
+	before, count := readRevisions(fg, fr, req.number)
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
 	var diffText string
 	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
@@ -146,7 +146,7 @@ func cmdCheck(args []string, out io.Writer) error {
 		diffText, cerr = fg.ChangeDiff(fr, req.number)
 	}
 	var entries []FileEntry
-	var pending []pendingBrief
+	var pending, untouched []pendingBrief
 	if cerr == nil {
 		for _, f := range changed {
 			// A brief moved out of the tree loses its entire table, even
@@ -154,8 +154,12 @@ func cmdCheck(args []string, out io.Writer) error {
 			touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)
 			if isBriefPath(f.Filename) {
 				impact := verifyDiff(diffText, f.Filename, f.PreviousFilename)
-				if impact == verifyUnclear {
-					pending = append(pending, pendingBrief{len(entries), f.Filename, f.PreviousFilename})
+				brief := pendingBrief{len(entries), f.Filename, f.PreviousFilename}
+				switch impact {
+				case verifyUnclear:
+					pending = append(pending, brief)
+				case verifyUntouched:
+					untouched = append(untouched, brief)
 				}
 				touched = impact != verifyUntouched
 			}
@@ -182,9 +186,29 @@ func cmdCheck(args []string, out io.Writer) error {
 		ExistingLabels: iss.Labels,
 		Files:          entries,
 		DiffReadable:   cerr == nil,
+		Partial:        len(changed) != count, // GitHub stops at 3000 files without saying so
 	}
 	// Assume uncertain files require review first. Exempt changes need no table reads.
+	mark := func(b pendingBrief, touched bool) {
+		entries[b.first].VerifySectionTouched = touched
+		if b.previous != "" && b.previous != b.path && isBriefPath(b.previous) {
+			entries[b.first+1].VerifySectionTouched = touched
+		}
+	}
+	for _, b := range untouched {
+		mark(b, true)
+	}
 	res := Evaluate(input)
+	if res.Label && len(untouched) > 0 {
+		for _, b := range untouched {
+			if typedChecks(fg, fr, b.path, before.head) {
+				pending = append(pending, b)
+			} else {
+				mark(b, false)
+			}
+		}
+		res = Evaluate(input)
+	}
 	var outcomes []string
 	if res.Label && len(pending) > 0 {
 		outcomes = resolveBriefs(fg, fr, req.number, before, entries, pending)
@@ -198,7 +222,7 @@ func cmdCheck(args []string, out io.Writer) error {
 
 	if res.State == stateCouldNotCheck {
 		return deskkit.Unverifiable(fmt.Sprintf(
-			"could-not-check: %s#%d's diff could not be read — %s", req.repo, req.number, res.Reason), nil)
+			"could-not-check: %s#%d — %s", req.repo, req.number, res.Reason), nil)
 	}
 
 	if !res.Label {

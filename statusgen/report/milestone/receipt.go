@@ -1,0 +1,208 @@
+package milestone
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/medici-finance/assay/statusgen/domain"
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/readercaps"
+	"github.com/medici-finance/assay/statusgen/streamview"
+	"github.com/medici-finance/assay/statusgen/tree"
+)
+
+// Sources is what an authorized host knows and a receipt cannot say about itself. Nothing in this
+// repository installs one, so for every milestone it could not be checked whether it was accepted.
+type Sources interface {
+	// ReadAt reads exactly this repository, commit and path, and cannot leave the repository.
+	ReadAt(domain.EvidencePointer) ([]byte, error)
+	// Protected: the commit can be reached from the protected default branch. Missing: it cannot.
+	Protected(domain.EvidencePointer) domain.Completeness
+	// Contract gives the policy that the record's "Acceptance authority" selects, and what the repository held at that commit.
+	Contract(domain.EvidencePointer) (authority domain.EvidencePointer, paths map[string]tree.PathKind, err error)
+	Brief(domain.MilestoneContributor) (domain.MilestoneBriefObservation, error)
+	Prerequisite(domain.MilestonePrerequisite) (domain.MilestonePrereqObservation, error)
+	// Decisions lists the comments the host knows were posted there: one that is gone may have been
+	// a no, and the forge does not say so. An error means that the list may lack some.
+	Decisions(repository string, issue int) ([]int64, error)
+	// Lineage names everybody who answers for what this person does.
+	Lineage(domain.Actor) ([]string, error)
+}
+
+// Receipt selects one receipt. Current says what is asked about and nothing else: whatever carries
+// trust in it is replaced.
+type Receipt struct {
+	Manifest      domain.EvidencePointer
+	DecisionIssue int
+	Current       domain.MilestoneInputs
+}
+
+// ReadReceipt judges one receipt with the comments on its decision issue. It observes and allows nothing.
+func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessment {
+	held := func(reason string) domain.MilestoneAssessment {
+		return domain.MilestoneAssessment{State: "unknown", AcceptanceOutstanding: true, Unknowns: []string{reason}}
+	}
+	if src == nil || sel.Manifest.Validate() != nil || sel.DecisionIssue < 1 {
+		return held("receipt-selection")
+	}
+	exactly := func(p domain.EvidencePointer) ([]byte, bool) {
+		raw, err := src.ReadAt(p)
+		return raw, err == nil && domain.ContentDigest(raw) == p.Digest
+	}
+	raw, ok := exactly(sel.Manifest)
+	if !ok {
+		return held("receipt-unavailable")
+	}
+	var m domain.MilestoneManifest
+	if payload(raw, &m) != nil {
+		return held("receipt-payload")
+	}
+	if canonical, err := m.Canonical(); err != nil || !bytes.Equal(raw, canonical) || sel.Manifest.Repository != m.Contract.Repository {
+		return held("receipt-canonical")
+	}
+	authority, paths, err := src.Contract(m.Contract)
+	contract, ok := exactly(m.Contract)
+	sc, bad := scopeOf(t)
+	if err != nil || !ok || bad != nil {
+		return held("contract-unavailable")
+	}
+	p := &plan{}
+	r, ok := parse(p, sc, path.Base(path.Dir(path.Dir(m.Contract.Path))), m.Contract.Path, string(contract), paths)
+	if !ok {
+		return held("contract-unavailable")
+	}
+	in := sel.Current
+	in.Owner, in.Registry = *sc.owner, sc.reg
+	in.ContractProtected, in.AuthorityProtected = src.Protected(m.Contract), src.Protected(authority)
+	in.Definition = domain.MilestoneDefinition{Milestone: r.ref(), Source: m.Contract, Authority: authority, Contributors: r.contributes,
+		CoverageKnown: len(p.unknown) == 0, CriterionContributors: map[string][]string{}}
+	for _, q := range r.requires {
+		in.Definition.Prerequisites = append(in.Definition.Prerequisites, pin(q))
+	}
+	for _, c := range r.criteria {
+		in.Definition.Criteria = append(in.Definition.Criteria, c.id)
+		in.Definition.CriterionContributors[c.id] = c.contributors
+	}
+	raw, ok = exactly(authority)
+	if !ok {
+		return held("authority-unavailable")
+	}
+	in.Policy = domain.MilestoneAuthority{}
+	if payload(raw, &in.Policy) != nil {
+		return held("authority-payload")
+	}
+	in.Policy.Source = authority
+	if sel.DecisionIssue != in.Policy.DecisionIssue {
+		return held("authority-decision-issue")
+	}
+	if !slices.Contains(r.evidence, sel.Manifest.Path) {
+		return held("receipt-not-in-coverage")
+	}
+	in.Briefs, in.Prerequisites, in.Evidence = nil, nil, nil
+	for _, c := range m.Contributors {
+		if o, err := src.Brief(c); err == nil {
+			in.Briefs = append(in.Briefs, o)
+		}
+	}
+	for _, q := range m.Prerequisites {
+		if o, err := src.Prerequisite(q); err == nil {
+			in.Prerequisites = append(in.Prerequisites, o)
+		}
+	}
+	for _, e := range domain.MilestoneEvidencePointers(m) {
+		o := domain.MilestoneEvidenceObservation{Pointer: e, State: domain.CouldNotCheck}
+		if _, ok := exactly(e); ok {
+			o.State = domain.Present
+		}
+		in.Evidence = append(in.Evidence, o)
+	}
+	in.Decisions, in.DecisionsComplete = decisions(t, m, in.Policy, src)
+	return domain.AssessMilestone(m, in)
+}
+
+// decisions are what was said on the decision issue, and whether that is all of it. One comment is
+// one decision, as JSON and nothing beside it. Talk is none. A comment of somebody who may decide
+// that was edited, or that begins as a decision and does not read, may have been a no.
+func decisions(t *tree.Tree, m domain.MilestoneManifest, policy domain.MilestoneAuthority, src Sources) (out []domain.MilestoneDecision, complete bool) {
+	if !strings.EqualFold(m.Contract.Repository, t.Repo) {
+		return nil, false // only this repository was read from the forge
+	}
+	body, said, why := gate.New(t).Rulings(policy.DecisionIssue)
+	if why != nil || !strings.Contains(body, "<!-- milestone-decision: "+m.Milestone+" -->") {
+		return nil, false
+	}
+	for _, c := range said {
+		who := domain.Actor{ID: "human:" + c.Name, Kind: "human"}
+		d := domain.MilestoneDecision{Pointer: domain.DecisionPointer{Repository: m.Contract.Repository, Issue: policy.DecisionIssue, Comment: c.ID, Digest: domain.ContentDigest([]byte(c.Body))}, Actor: who}
+		may, typed := c.Why == nil && slices.Contains(policy.Humans, who.ID), strings.Contains(c.Body, "milestone-decision-")
+		switch {
+		case c.Why != nil:
+			d.Unavailable = c.Why[0].Result == fact.Unknown
+		case c.Edited || typed && !strings.Contains(c.Body, m.Milestone):
+			d.Unavailable = may
+		case !typed:
+			continue
+		default:
+			d.Authenticated = true
+			d.Lineage, _ = src.Lineage(who)
+			d.Unavailable = payload([]byte(c.Body), &d.Payload) != nil
+		}
+		out = append(out, d)
+	}
+	known, err := src.Decisions(m.Contract.Repository, policy.DecisionIssue)
+	for _, id := range known {
+		if !slices.ContainsFunc(said, func(c gate.Spoken) bool { return c.ID == id }) {
+			out = append(out, domain.MilestoneDecision{Pointer: domain.DecisionPointer{Repository: m.Contract.Repository, Issue: policy.DecisionIssue, Comment: id}, Unavailable: true})
+		}
+	}
+	return out, err == nil
+}
+
+// payload reads a JSON value in which no key is twice, unknown, missing or in another spelling.
+func payload(raw []byte, v any) error {
+	if err := fact.Strict(raw, v); err != nil {
+		return err
+	}
+	if err := readercaps.Unique(raw, nil); err != nil {
+		return err
+	}
+	typed, err := domain.Canonical(v)
+	if err != nil {
+		return err
+	}
+	plain, err := domain.Canonical(json.RawMessage(raw))
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(typed, plain) {
+		return errors.New("not in its exact form")
+	}
+	return nil
+}
+
+// Accepted is the answer in the words of the report. It says nothing where that could not be checked.
+func Accepted(a domain.MilestoneAssessment) (Acceptance, bool) {
+	out := Acceptance{Blockers: a.Blockers}
+	open := slices.ContainsFunc(a.Unknowns, func(why string) bool { return why != "acceptance-outstanding" })
+	switch {
+	case a.State == "supported" && !a.AcceptanceOutstanding && len(a.History) > 0:
+		out.State = streamview.AcceptanceAccepted
+	case a.AcceptanceOutstanding && !open:
+		out.State = streamview.AcceptanceOutstanding
+	}
+	for _, h := range a.History {
+		if h.Revoked {
+			out.State = "revoked"
+			break
+		}
+		if h.Superseded {
+			out.State = "superseded"
+		}
+	}
+	return out, out.State != ""
+}

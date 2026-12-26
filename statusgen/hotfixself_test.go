@@ -286,8 +286,8 @@ func TestStatusgenHotfixParity(t *testing.T) {
 }
 
 // regression: #6768
-// TestStatusgenHotfixNetnsRoot: argv selects no owner rule. The check:ci network-off helper
-// runs under `unshare --net --map-root-user`, and from inside a user namespace its parents
+// TestStatusgenHotfixNetnsRoot: argv selects no owner rule. A helper that
+// runs under `unshare --net --map-root-user` cannot vouch for itself: from inside a user namespace its parents
 // cannot be seen: under a nested mapping a caller's own file can read as owned by whichever
 // uid a namespace-derived rule would trust. So the helper's owner check is the uid-0 check
 // behind the namespace gate, like every invocation: outside the initial namespace it is
@@ -301,7 +301,7 @@ func TestStatusgenHotfixNetnsRoot(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "statusgen")
 	sgFixWrite(t, f, "x\n", 0o755)
 	id := "0 0 4294967295\n"
-	helper := []string{"statusgen", netnsHelperArg, "net:[1]", "sh", "-c", "true"}
+	helper := []string{"statusgen", "some-helper", "net:[1]", "sh", "-c", "true"}
 	ordinary := []string{"statusgen", "verifyrun"}
 	notRoot := fmt.Sprintf("is owned by uid %d, not 0", me)
 	// withOverflow also serves the kernel's overflow uid, which a namespace-derived rule

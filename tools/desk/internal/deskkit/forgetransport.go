@@ -66,7 +66,11 @@ func (c countingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		return c.mirror.roundTrip(c.next, req)
 	}
 	perfCountForgeCall()
-	return observeRoundTrip(c.next, req)
+	resp, err := observeRoundTrip(c.next, req)
+	if resp != nil {
+		noteForgeLimit(resp.Header)
+	}
+	return resp, err
 }
 
 // countRoundTrips wraps rt (http.DefaultTransport when nil) in the counting transport. A

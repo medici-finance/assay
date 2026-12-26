@@ -11,20 +11,21 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 func Split(content string) (string, string, error) {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(content, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+	if strings.TrimSpace(lines[0]) != "---" {
 		return "", "", fmt.Errorf("no frontmatter: first line must be ---")
 	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
-			return strings.Join(lines[1:i], "\n"), strings.Join(lines[i+1:], "\n"), nil
-		}
+	i := fact.FrontEnd(lines)
+	if i == 0 {
+		return "", "", fmt.Errorf("unterminated frontmatter")
 	}
-	return "", "", fmt.Errorf("unterminated frontmatter")
+	return strings.Join(lines[1:i], "\n"), strings.Join(lines[i+1:], "\n"), nil
 }
 
 // Frontmatter returns the normalized fenced YAML, or empty for unreadable input.
@@ -554,7 +555,6 @@ func IsVerify(line string) bool {
 	}
 	return strings.HasPrefix(t, "Verify") || strings.EqualFold(t, "Verify")
 }
-func IsEvidence(line string) bool { n, t := Heading(line); return n == 2 && t == "Evidence" }
 
 // SectionBounds returns content offsets and preserves the original lines for writers.
 func SectionBounds(lines []string, title string, prefix bool) (int, int, bool) {

@@ -422,7 +422,7 @@ func (g *GitHubForge) listInlineComments(repo ForgeRepo, number int) ([]inlineNo
 			}
 			out = append(out, note)
 		}
-		if !hasNextLink(header) {
+		if !goesOn(header, len(rows), 100) {
 			return out, nil
 		}
 	}
@@ -488,6 +488,7 @@ func (g *GitLabForge) listInlineNotes(repo ForgeRepo, number int) ([]inlineNote,
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", g.projectPath(repo), number)
 	var out []inlineNote
+	var read listRead
 	for page := 1; page <= standaloneInlineMaxPages; page++ {
 		notes, resp, nerr := cl.Notes.ListMergeRequestNotes(repo.Slug(), int64(number),
 			&gitlab.ListMergeRequestNotesOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}})
@@ -499,8 +500,8 @@ func (g *GitLabForge) listInlineNotes(repo ForgeRepo, number int) ([]inlineNote,
 				out = append(out, inlineNote{id: note.ID, author: note.Author.ID, body: note.Body})
 			}
 		}
-		if resp == nil || resp.NextPage == 0 {
-			return out, nil
+		if last, err := read.ends(resp, len(notes), gitlabPerPage); last || err != nil {
+			return out, err
 		}
 	}
 	return nil, Refused("change has more notes than the library reads")

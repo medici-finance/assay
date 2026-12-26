@@ -111,6 +111,8 @@ func verifiedClosureCheckAt(root, briefKey string, options childOptions) (closur
 	if aerr != nil {
 		return closureCouldNotErr, "", deskkit.Unverifiable("cannot resolve an absolute path for the landing root "+root, aerr)
 	}
+	// Who delivered the work, and who wrote the run down, is known only to the forge.
+	options.asksForge = true
 	cmd := statusgenAudit(context.Background(), auditClosure, absRoot, options, "--brief", briefKey)
 	cmd.Dir = os.TempDir()
 	var stdout, stderr strings.Builder
@@ -138,7 +140,7 @@ func verifiedClosureCheckAt(root, briefKey string, options childOptions) (closur
 		}
 		return closureCouldNotErr, "", deskkit.Unverifiable(
 			"statusgen verifyclosure could not evaluate whether "+briefKey+" presents a lint-valid verified closure at "+absRoot+
-				" — a verified sidecar row cannot be trusted without it: "+detail, nil)
+				" — a verified sidecar row cannot be trusted without it: "+detail+options.unasked(), nil)
 	}
 }
 

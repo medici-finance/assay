@@ -17,7 +17,7 @@ an advisory record establishes that something was claimed, not that it was done.
 
 | Shipped artifact | What it establishes | What it does not establish |
 |---|---|---|
-| [Evidence bundles](evidence-bundle.md) | Exported authored records, with file hashes and an explicit omissions list; release-keyed packs follow declared release scope. | Ground truth, adequate coverage, or completeness without reading the omissions and exit code. An empty declared release scope is possible. |
+| [Evidence records](evidence-bundle.md) | What was delivered, run, approved and decided for each brief, by which account and at which commit, kept in the repository. | Ground truth, or that the checks were adequate. A state imported from before a stream kept records was taken as it was. |
 | [Tool-validation pack](../tools/toolvalidation/header.go), emitted by the [release workflow](../.github/workflows/release.yml) | Recorded mutation demonstrations for the declared desk-tools refusal gates, as at that release. | Coverage of every control, adequacy of the selected mutations, a re-run interval, or a rule for earlier results when a gate is later found blind. |
 | [Release authorization record](../.github/workflows/release.yml) | The release notes' `authorized-by` line records the authorizing identity resolved by the release path. | The line is not an approval gate. The gated release environment holds the actual authorization. |
 | [Release provenance](iso9001-mapping.md#84--86--supply-chain-and-release-control) | The workflow now emits SLSA build-provenance attestations and Sigstore bundles for published assets; `deskinstall` verifies them. | Provenance identifies the build workflow, not source correctness or intended-use validation. Pre-change releases lack bundles and remain sha256-only; a checksum detects substitution, not the builder's identity. |
@@ -29,9 +29,8 @@ A model is in the loop: identical inputs are not guaranteed to produce identical
 The board is derived from agent-authored artifacts with consistency linting and independent
 re-verification; it is **not measured from ground truth** ([lifecycle](lifecycle.md#the-honest-claim-about-the-board)).
 The deterministic checks — lint and the declared mutation gates — are distinct from those
-judgements. The [exporter](evidence-bundle.md#determinism-and-exit-codes) produces byte-identical
-bundles only with the same binary, repository commit, date range and explicit generation
-timestamp. That reproducibility does not make the recorded claims true or the model deterministic.
+judgements. That a lint gives the same answer twice does not make the recorded claims true or the
+model deterministic.
 
 ## What is not provided
 

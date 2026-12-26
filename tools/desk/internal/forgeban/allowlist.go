@@ -461,13 +461,14 @@ var UnresolvedArgv = []Allowance{
 			"interface — never a write.",
 	},
 	{
-		Key: "cmd/deskrelease/github.go::resolveDeskTokenPath::<unresolved>",
-		Reason: "exec.LookPath of the desktoken binary name (\"desktoken\"/\"desktoken.exe\") — the identity-mint " +
-			"layer, deliberately outside the interface (D2), the same binary coldMintProbe runs. argv[0] is a " +
-			"variable ONLY because of the .exe OS conditional and because this LookPath is the dev-workflow " +
-			"LAST resort: resolveDeskTokenPath prefers the desktoken co-located with the running deskrelease " +
-			"binary via os.Executable(), and falls back to PATH lookup then the bare name only when no " +
-			"co-located sibling exists (go run/go test). Never a forge CLI. Mirrors migrate.go::resolveStatusgenBinary.",
+		Key: "cmd/scanloop/lane.go::RealExec::<unresolved>",
+		Reason: "starts deskscanbody from this tool's own install folder (OwnProgram with that one name), which " +
+			"judges text before it is made public; never a forge CLI. Every other launch there is a literal.",
+	},
+	{
+		Key: "cmd/deskrebaseline/native.go::recordCheckChange::<unresolved>",
+		Reason: "runs `statusgen check-change` at the path of the installed statusgen (InstalledTool with that " +
+			"one name); not a forge CLI.",
 	},
 	{
 		Key:    "internal/deskkit/riskcallout.go::runRiskCallout::<unresolved>",

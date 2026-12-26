@@ -22,13 +22,6 @@
 #
 # Shared reasons are YAML anchors (&name) reused by alias (*name).
 allow:
-  - path: statusgen/acceptancetransition_test.go
-    shape: ssh-host-alias
-    sha256:
-      - a5a91287253726d45904dba4de7f0712728649f0c4600c8604e6755c614b2195
-      - 8bb8193ef61273471dcd570f54b18ae183af5d6c54a5ca60a9e1c1bd1cd3c670
-      - 0510d7a5588eb1556f0d30efa130a1fc8f06d236f9305d9fd79ebdf48e4f6a7a
-    reason: "reserved .example hosts in acceptance-transition refusal tests for a self-hosted forge SCP remote and a foreign SSH URL with a port; exact synthetic fixture values, no real host or identity"
   - path: .github/workflows/assay-qualgen.yml
     shape: noreply-id-email
     sha256:
@@ -44,11 +37,6 @@ allow:
     sha256:
       - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
       - e7cd911927c7d1acf6281b69d385990d8fadcd26871048bbcdbff2e88da7f607
-    reason: *ci-mail
-  - path: .github/workflows/verify-gate-close.yml
-    shape: noreply-id-email
-    sha256:
-      - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
     reason: *ci-mail
   - path: CHANGELOG.md
     shape: ssh-host-alias
@@ -78,21 +66,11 @@ allow:
       - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
       - e7cd911927c7d1acf6281b69d385990d8fadcd26871048bbcdbff2e88da7f607
     reason: *ci-mail
-  - path: ci/staged-workflows/verify-gate-close.yml
-    shape: noreply-id-email
-    sha256:
-      - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
-    reason: *ci-mail
   - path: containers/base/Dockerfile
     shape: home-path
     sha256:
       - fe0d1e407b55ba2360d6e7ac5e46fd96e43c68745513791534319949cd34c860
     reason: *ctr-home
-  - path: docs/runsheets/reconcile-lane-hunk.diff
-    shape: noreply-id-email
-    sha256:
-      - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
-    reason: *ci-mail
   - path: docs/streams/derived-board/brief-08-witness-ledger.md
     shape: noreply-id-email
     sha256:
@@ -140,119 +118,6 @@ allow:
     sha256:
       - a3268bab448034b9fb0a38398f59767b43aa3f42ae143e066a77619a28a68d0c
     reason: &fx-mail "synthetic numeric-id noreply address in a test fixture that exercises commit-identity handling; the ids are placeholders"
-  - path: statusgen/actingidentity_test.go
-    shape: noreply-id-email
-    sha256:
-      - f0bd4a46eb253ca14463110be949bf6edc92b74cc787d40a563385b744f5f64c
-    reason: *fx-mail
-  - path: statusgen/claimdecay_github_test.go
-    shape: ssh-host-alias
-    sha256:
-      - 1e57fc9009c343a9e9d079a8b3dd62a998a1100917f12b23e23f99c4c474a849
-      - d8b71b9778124d50d53ef9edb52e852f1a447288f3d0e494d005d5d14e0b8896
-    reason: *fx-ssh
-  - path: statusgen/claimdecay_gitlab.go
-    shape: ssh-host-alias
-    sha256:
-      - ecffa9f324bea6b761e02baa8aa51a86a27cc57e77c380a6d670a461520a6d4e
-      - f80ee0e0d7bf5846a8f8dcdcfd54e2644ac15a9d4e9816a6776396c1f70ddcff
-    reason: *doc-ssh
-  - path: statusgen/claimdecay_gitlab_test.go
-    shape: ssh-host-alias
-    sha256:
-      - 4f17fe6273e7a0419912aab800d929e01956132c08f2cf98c82a71f3d2055aee
-      - 57020b936a9fe035afd6e8ca9be7cbb55f7eb0aabb1b3cbf0029e205c0df0d86
-    reason: *fx-ssh
-  - path: statusgen/contexthandoff/boundary_test.go
-    shape: tilde-root
-    sha256:
-      - 18f327fba75840c897eec48706c18c93bc3b1c2605e52ad9f8634583ac2c12bd
-    reason: &fx-tilde "placeholder home-relative path in a test fixture that exercises path expansion or refusal"
-  - path: statusgen/contexthandoff/boundary_test.go
-    shape: home-path
-    sha256:
-      - 36025795eaedf314fe4a2f9c2fecf5a82246148055f080419dea954049f9df3f
-    reason: &fx-tilde-account "placeholder tilde-account path (an example or deliberately nonexistent account) in a test fixture that exercises home-path refusal or expansion; no real account"
-  - path: statusgen/evaluation/rowinputs_test.go
-    shape: tilde-root
-    sha256:
-      - a46d2df688f0b3d3719d1d8288b8fb3a856e05b18c600ad6386a1c9713d39ecb
-    reason: *fx-tilde
-  - path: statusgen/evidenceactor_gitlab1477_test.go
-    shape: noreply-id-email
-    sha256:
-      - 9509163a39267b924ee7c6d60d4fbfde5a8594b69d810a448aeabbe761e0ed30
-    reason: *fx-mail
-  - path: statusgen/evidenceactor_test.go
-    shape: noreply-id-email
-    sha256:
-      - 19dfcab3721f6e9d0aa5abae5706d9815da73771be9e67725fd88114a7e91d8b
-      - 1b92e88a04e3b438955227ad57e229b11245940fef6561fee11b3250671ab81c
-      - 83d62362fba1c52cb55f620bfd1f6ea464b20c8e46c7552bd8bd97397658024f
-      - 9509163a39267b924ee7c6d60d4fbfde5a8594b69d810a448aeabbe761e0ed30
-      - f0bd4a46eb253ca14463110be949bf6edc92b74cc787d40a563385b744f5f64c
-    reason: *fx-mail
-  - path: statusgen/forge.go
-    shape: ssh-host-alias
-    sha256:
-      - ecffa9f324bea6b761e02baa8aa51a86a27cc57e77c380a6d670a461520a6d4e
-      - f80ee0e0d7bf5846a8f8dcdcfd54e2644ac15a9d4e9816a6776396c1f70ddcff
-    reason: *doc-ssh
-  - path: statusgen/forge_test.go
-    shape: ssh-host-alias
-    sha256:
-      - 4f17fe6273e7a0419912aab800d929e01956132c08f2cf98c82a71f3d2055aee
-      - 57020b936a9fe035afd6e8ca9be7cbb55f7eb0aabb1b3cbf0029e205c0df0d86
-    reason: *fx-ssh
-  - path: statusgen/forgeneutral07_test.go
-    shape: noreply-id-email
-    sha256:
-      - 83d62362fba1c52cb55f620bfd1f6ea464b20c8e46c7552bd8bd97397658024f
-      - f0bd4a46eb253ca14463110be949bf6edc92b74cc787d40a563385b744f5f64c
-    reason: *fx-mail
-  - path: statusgen/forgeneutral07_test.go
-    shape: ssh-host-alias
-    sha256:
-      - 243c59b25ecbaf1c3512545e8958107647e2d1da76dc24334eefdcea5430d4d0
-    reason: *fx-ssh
-  - path: statusgen/reconcilefold_test.go
-    shape: noreply-id-email
-    sha256:
-      - 83d62362fba1c52cb55f620bfd1f6ea464b20c8e46c7552bd8bd97397658024f
-      - 9509163a39267b924ee7c6d60d4fbfde5a8594b69d810a448aeabbe761e0ed30
-    reason: *fx-mail
-  - path: statusgen/rosteracl_test.go
-    shape: home-path
-    sha256:
-      - 745ab30a5c45b053456a803f626987f7e19b5a6c3a3402d4e4f87eb91e7b5dba
-    reason: &fx-home "placeholder home directory in a test fixture that exercises path handling; no real account"
-  - path: statusgen/testdata/contexthandoff/manifest/invalid/bad-value--delivery-home.json
-    shape: tilde-root
-    sha256:
-      - 35969771c67a0aa490b7fd985e9911eb9d1d0951902ec6cd3b724740a1a7337e
-    reason: *fx-tilde
-  - path: statusgen/testdata/contexthandoff/manifest/invalid/bad-value--delivery-named-home.json
-    shape: home-path
-    sha256:
-      - 36025795eaedf314fe4a2f9c2fecf5a82246148055f080419dea954049f9df3f
-    reason: *fx-tilde-account
-  - path: statusgen/verifyflip_test.go
-    shape: noreply-id-email
-    sha256:
-      - 19dfcab3721f6e9d0aa5abae5706d9815da73771be9e67725fd88114a7e91d8b
-      - 83d62362fba1c52cb55f620bfd1f6ea464b20c8e46c7552bd8bd97397658024f
-      - 9509163a39267b924ee7c6d60d4fbfde5a8594b69d810a448aeabbe761e0ed30
-    reason: *fx-mail
-  - path: statusgen/verifyincontainer_test.go
-    shape: home-path
-    sha256:
-      - 1f19107742728ff867bbfbb138fdea3b7ab8ef4c487fa519ebc811980ff7b27d
-    reason: *fx-home
-  - path: statusgen/verifyrun_test.go
-    shape: noreply-id-email
-    sha256:
-      - 19057e3d6eff916cabc8f3cc1797780b4e0dc088843e7d8b1f486dc772aa255d
-    reason: *fx-mail
   - path: tools/changelog/release-roll-retry.yml.patch
     shape: noreply-id-email
     sha256:
@@ -273,11 +138,6 @@ allow:
     sha256:
       - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
     reason: *ci-mail
-  - path: tools/ci-load/activation/assay-statusgen.yml
-    shape: noreply-id-email
-    sha256:
-      - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
-    reason: *ci-mail
   - path: tools/desk/README.md
     shape: ssh-host-alias
     sha256:
@@ -289,12 +149,12 @@ allow:
     shape: home-path
     sha256:
       - cc5e76dccb37993b04ccbe4830ca711e096f770486cd2a3a838bf4944356157b
-    reason: *fx-home
+    reason: &fx-home "placeholder home directory in a test fixture that exercises path handling; no real account"
   - path: tools/desk/cmd/cellctl/cellenvpath_test.go
     shape: tilde-root
     sha256:
       - 231187800c9b76248a75d7f4f4e0acc13ba0201225a639df22517f9e028edd85
-    reason: *fx-tilde
+    reason: &fx-tilde "placeholder home-relative path in a test fixture that exercises path expansion or refusal"
   - path: tools/desk/cmd/cellctl/cobra.go
     shape: tilde-root
     sha256:
@@ -441,7 +301,7 @@ allow:
     shape: home-path
     sha256:
       - f4dbc01a9e5ec598cfcf38d40ecb78d535b79c6e60c84010827083c6588b457c
-    reason: *fx-tilde-account
+    reason: &fx-tilde-account "placeholder tilde-account path (an example or deliberately nonexistent account) in a test fixture that exercises home-path refusal or expansion; no real account"
   - path: tools/desk/cmd/deskwt/rolefetch_test.go
     shape: tilde-root
     sha256:

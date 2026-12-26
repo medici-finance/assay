@@ -20,6 +20,7 @@ type comparisonForge struct {
 
 func (f *comparisonForge) GetPullRequest(deskkit.ForgeRepo, int) (*deskkit.PullRequest, error) {
 	f.lookups++
+	f.pr.ChangedFiles = len(f.files)
 	return &f.pr, nil
 }
 
@@ -32,9 +33,18 @@ func (f *comparisonForge) ReadFile(_ deskkit.ForgeRepo, in deskkit.ReadFileInput
 	return &deskkit.FileContent{Content: []byte(doc), Exists: true, Kind: deskkit.FileKindRegular}, nil
 }
 
+func (f *fakeForge) ReadFile(deskkit.ForgeRepo, deskkit.ReadFileInput) (*deskkit.FileContent, error) {
+	return &deskkit.FileContent{Content: []byte("## Verify\n"), Exists: true, Kind: deskkit.FileKindRegular}, nil
+}
+
+func (f *fakeForge) RepoDefaultBranch(deskkit.ForgeRepo) (string, error) { return "main", nil }
+
 // Older rename fixtures intentionally provide no revision metadata.
 func (f *fakeForge) GetPullRequest(deskkit.ForgeRepo, int) (*deskkit.PullRequest, error) {
-	return nil, errors.New("revisions unavailable")
+	if f.uncounted {
+		return nil, errors.New("change unavailable")
+	}
+	return &deskkit.PullRequest{ChangedFiles: len(f.files) + f.unlisted}, nil
 }
 
 // regression: #8849
@@ -61,7 +71,7 @@ func TestCheckAmbiguousBrief(t *testing.T) {
 		{"unattributed second hunk", header + "@@ -1 +1 @@ ## Evidence\n-a\n+b\n" + edit, "", changed, true, 2},
 		{"rename same table", "rename from " + old + "\n" + edit, old, doc, false, 2},
 		{"other file content", "diff --git a/other b/other\n@@ -1 +1 @@\n-old\n+++ b/" + path + "\n", old, changed, true, 2},
-		{"clear evidence", header + "@@ -1 +1 @@ ## Evidence\n-a\n+b\n", "", doc, false, 0},
+		{"clear evidence", header + "@@ -1 +1 @@ ## Evidence\n-a\n+b\n", "", doc, false, 1},
 		{"clear verify", header + "@@ -1 +1 @@ ## Verify\n-a\n+b\n", "", doc, true, 0},
 		{"new heading", header + "@@ -1 +1 @@ ## Verify\n+## Notes\n+new\n", "", doc, true, 0},
 	} {
@@ -89,6 +99,7 @@ func TestCheckAmbiguousBrief(t *testing.T) {
 					from = path
 				}
 				want = []deskkit.ReadFileInput{{File: from, Ref: fg.pr.BaseSHA}, {File: path, Ref: fg.pr.HeadSHA}}
+				want = want[2-tc.reads:]
 			}
 			if !slices.Equal(fg.reads, want) || fg.lookups != 1+tc.reads/2 {
 				t.Fatalf("lookups=%d reads=%v, want %v", fg.lookups, fg.reads, want)

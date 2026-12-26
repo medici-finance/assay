@@ -39,8 +39,8 @@ func (w *acceptanceBarrier) Write(p []byte) (int, error) {
 func TestAcceptanceIsolation(t *testing.T) {
 	f, _ := setupFake(t)
 	targetA, targetB := "docs/streams/x/a.md", "docs/streams/x/b.md"
-	rootA := rootWithFile(t, targetA, "# A\n")
-	rootB := rootWithFile(t, targetB, "# B\n")
+	rootA := committed(t, rootWithFile(t, targetA, "# A\n"))
+	rootB := committed(t, rootWithFile(t, targetB, "# B\n"))
 	f.setFile(targetA, "old A")
 	f.setFile(targetB, "old B")
 	bin := acceptanceStub(t)

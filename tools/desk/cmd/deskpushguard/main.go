@@ -89,8 +89,9 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "       deskpushguard hook-install [--dir <githooks-dir>] [--force]\n")
 		fmt.Fprintf(stderr, "                                     write the platform-correct pre-push shim(s) into <dir>\n")
 		fmt.Fprintf(stderr, "                                     (default .githooks) -- sh on unix; pre-push + pre-push.cmd\n")
-		fmt.Fprintf(stderr, "                                     on windows. Both shims resolve the deskpushguard binary\n")
-		fmt.Fprintf(stderr, "                                     from PATH -- no absolute install-location literal.\n")
+		_, _ = fmt.Fprintf(stderr, "                                     on windows. The hook runs the installed deskpushguard by\n")
+		_, _ = fmt.Fprintf(stderr, "                                     its full path. Exit 5 when a worktree of the repository\n")
+		_, _ = fmt.Fprintf(stderr, "                                     would still push without it, with the reason.\n")
 		return deskkit.ExitOK
 	}
 	if len(args) > 0 && args[0] == "hook-install" {

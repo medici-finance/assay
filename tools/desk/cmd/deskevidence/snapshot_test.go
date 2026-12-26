@@ -81,6 +81,18 @@ func (a *attestationAPI) serveEvidenceGraphQL(w http.ResponseWriter, r *http.Req
 	return false
 }
 
+// readBack is what follows a write: the landed file, its entry in the tree, the commit's files and
+// its author.
+const readBack = ",entry-read,receipt,receipt"
+
+func operations(calls []apiCall) string {
+	ops := make([]string, len(calls))
+	for i, c := range calls {
+		ops[i] = c.Operation
+	}
+	return strings.Join(ops, ",")
+}
+
 // regression: #2794
 func TestEvidenceReceiptRequests(t *testing.T) {
 	lf := newLandingFixture(t)
@@ -91,8 +103,8 @@ func TestEvidenceReceiptRequests(t *testing.T) {
 	if code != deskkit.ExitOK {
 		t.Fatalf("landing failed: %s", lf.errBuf)
 	}
-	if len(calls) != 3 || calls[0].Operation != "snapshot" || calls[1].Operation != "commit" || calls[2].Operation != "receipt" {
-		t.Fatalf("want snapshot, conditional commit, and exact commit receipt check, got %+v", calls)
+	if operations(calls) != "snapshot,commit,"+readBack {
+		t.Fatalf("want snapshot, conditional commit, and a check of what landed, got %+v", calls)
 	}
 	assertOneMintedIdentity(t, calls)
 	// The write window re-admits through the fresh (uncached) forge, as the minted identity,
@@ -144,7 +156,7 @@ func TestEvidenceSnapshotUnrelatedCommitDoesNotConflict(t *testing.T) {
 		lf.api.files["unrelated.txt"] = "concurrent unrelated change\n"
 	}
 	code, calls := lf.land(t, "--root", lf.home, "--brief-path", fixtureBrief, "--evidence-file", fragment)
-	if code != 0 || len(calls) != 3 || len(lf.api.puts) != 1 || lf.api.files["unrelated.txt"] != "concurrent unrelated change\n" {
+	if code != 0 || operations(calls) != "snapshot,commit,"+readBack || len(lf.api.puts) != 1 || lf.api.files["unrelated.txt"] != "concurrent unrelated change\n" {
 		t.Fatalf("unrelated commit should remain compatible: code=%d calls=%+v err=%s", code, calls, lf.errBuf)
 	}
 }
@@ -221,7 +233,7 @@ func TestEvidenceSnapshotOverflowUsesCompleteReader(t *testing.T) {
 			fragment := filepath.Join(t.TempDir(), "evidence.md")
 			writeFixtureFile(t, fragment, "| 1 | `true` | 0 | ok | 2026-10-06 | verifier |\n")
 			code, calls := lf.land(t, "--root", lf.home, "--brief-path", fixtureBrief, "--evidence-file", fragment)
-			if code != 0 || len(calls) != 4 || calls[1].Method != "GET" || len(lf.api.puts) != 1 {
+			if code != 0 || operations(calls) != "snapshot,,commit,"+readBack || calls[1].Method != "GET" || len(lf.api.puts) != 1 {
 				t.Fatalf("complete-reader fallback failed: code=%d calls=%+v err=%s", code, calls, lf.errBuf)
 			}
 		})
@@ -379,11 +391,7 @@ func TestEvidenceSnapshotReadsUnprovenTextByBlobID(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("a destination provable by its blob id was refused: %s", lf.errBuf)
 			}
-			ops := make([]string, len(calls))
-			for i, c := range calls {
-				ops[i] = c.Operation
-			}
-			if strings.Join(ops, ",") != "snapshot,blob-read,commit,receipt" {
+			if operations(calls) != "snapshot,blob-read,commit,"+readBack {
 				t.Fatalf("want snapshot, blob read, conditional commit and receipt check, got %+v", calls)
 			}
 			assertOneMintedIdentity(t, calls)

@@ -66,7 +66,7 @@ func TestToStampsWhenLabelExists(t *testing.T) {
 	assertNoForbiddenGH(t, *calls)
 }
 
-// TestToMissingLabelFilesUnaddressedWithRemedy — the mergedstatus.go precedent: the
+// TestToMissingLabelFilesUnaddressedWithRemedy — a missing label is a notice: the
 // to:<role> labels do not exist on any repo yet, so a missing one must NOT stop the
 // filing. The issue files UNADDRESSED and the NOTICE carries the one-off create command.
 func TestToMissingLabelFilesUnaddressedWithRemedy(t *testing.T) {

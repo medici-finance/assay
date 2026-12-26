@@ -17,8 +17,7 @@ executables. No live forge or cluster is involved.
 | #772 | GitLab ready-flip auth never attempts a GitHub App mint | tools/desk/cmd/deskflip | TestAppTokenGitLabRepoSkipsGitHubMint | 53d6cbe7e |
 | #773 | GitLab reviewer assignments fetch the merge-request ref | tools/desk/cmd/deskdispatch | TestReviewKitHeadFetchIsGitLabShapedOnAGitLabRepo | f4693f1df |
 | #786 | Fleet provisioning keeps credentials off argv and records transport failures | tools/desk/internal/regression | TestReg786FleetHardening | 643637114 |
-| #999 | Truncated shallow history is could-not-check for consumed fragments | statusgen/ | TestConsumedFragmentIndexShallowCloneIsCouldNotCheck | dc410608c |
-| #1007 | Human-stamp pathspecs normalize both separator styles | statusgen/ | TestRelPath_HandlesBothSeparatorStyles | 98960cedb |
+| #999 | Truncated shallow history is could-not-check for a file that is gone | statusgen/tree | TestAFileThatMayBeGone | dc410608c |
 | #1033 | GitLab open issues are read instead of a stubbed refusal | tools/desk/internal/deskkit | TestForgeGitlabGolden | 7a7cac919 |
 | #1034 | Concurrent rotation retains a live role credential | tools/desk/cmd/desktoken | TestGitLabConcurrentMintsForOneRoleDoNotRevokeTheLivePAT | e428134c6 |
 | #1056 | Review board recognizes the rostered GitLab username | tools/desk/cmd/deskboard | TestBoardAcceptsGitLabReviewerUsername | dac811073 |
@@ -26,11 +25,11 @@ executables. No live forge or cluster is involved.
 | #1086 | Issue labels target the issue rather than a same-numbered merge request | tools/desk/internal/deskkit | TestLabelTargetRoutes | 980ad8cf0 |
 | #1145 | An isolated shim authenticates its nested forge CLI without losing HOME isolation | tools/desk/internal/regression | TestReg1145ShimCredential | f84dde307 |
 | #1146 | A decision-script child receives the dispatching role credential | tools/desk/cmd/deskdispatch | TestDecisionChildReceivesTheMintedRoleTokenInItsEnvironment | 8467637e4 |
-| #1223 | Scan reads use the native forge with no working forge CLI | statusgen/ | TestScanIssueReadUsesNativeForgeNotGH | f19569abc |
+| #1223 | Scan reads use the native forge with no working forge CLI | statusgen/forge | TestLoadReadsEachKindOnce | f19569abc |
 | #1203 | GitLab claim dispatch uses its role PAT instead of a GitHub App mint | tools/desk/cmd/deskdispatch | TestGitLabWorkerDispatchClaimUsesGitLabPATNotTheAppMinter | ccaa5d566 |
 | #1411 | GitLab checks fall back to the pipeline at the requested SHA | tools/desk/internal/deskkit | TestGitLabPipelineByShaFallbackReachesGate | e67e20f2f |
 | #1415 | Draft change creation retries the transient missing-source-branch response | tools/desk/internal/deskkit | TestGitLabCreateDraftChangeRetriesTransientMissingBranch | 401d545a1 |
-| #1418 | An unbootstrapped shell produces could-not-run rather than a false test failure | statusgen/ | TestRunWitnesses_WSLLauncher_BootstrapIsCouldNotRun | 5cc0c0d1b |
+| #1418 | An unbootstrapped shell produces could-not-run rather than a false test failure | statusgen/runner | TestAdversarial | 5cc0c0d1b |
 | #1490 | Verifier dispatch stamps its worktree role identity rather than shared identity | tools/desk/cmd/deskdispatch | TestVerifierDispatchStampsWorktreeIdentityNotTheSharedCheckouts | 8e838df89 |
 | #1864 | Command sources obtain the API host from its declared home | tools/desk/cmd/deskfleet | TestNoAPIHostLiteral | 45d4f34a5 |
 
@@ -48,3 +47,4 @@ correction; the Go-native port is owned by the separate cellctl migration.
 |---|---|
 | #322 | Cross-compile break: held by desktools-v2/13's T1 cross-compile gate, not a behavioral test. |
 | #719 | Documentation-only close; no code fix. |
+| #1007 | The function is gone. statusgen joins paths of the repository with `/` only and reads both sides of a change by them, so no path of the machine reaches git. |

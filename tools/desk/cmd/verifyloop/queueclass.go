@@ -216,6 +216,7 @@ func (d disposition) whyItWaits() string {
 //     one whose Evidence is gathered and whose latest record is a complete explicit-recheck
 //     receipt naming the bound verifier App. Every other flagged item is awaiting-human. The wake
 //     state below never decides a flagged item.
+//     A hold a human has not ruled on is awaiting-human too, whatever the gate: no run moves it.
 //  3. stuck-flip — the sidecar already records a verified outcome and the Evidence is filled;
 //     only the flip is missing, and a re-run cannot land it.
 //  4. in-repair — a pipeline owns the table; do not race it.
@@ -233,6 +234,9 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 	}
 	if ref := payloadValue(it, "awaiting_merge"); ref != "" {
 		return dispAwaitingMerge, "awaiting-merge " + ref
+	}
+	if why := payloadValue(it, holdKey); why != "" {
+		return dispAwaitingHuman, why
 	}
 	if tier == loopengine.TierHuman || loopengine.GateIsHuman(it.Gate) || it.Risk.Any() {
 		if evidenceOnlyDispatchable(it) {
@@ -319,8 +323,12 @@ func stuckFlip(it loopengine.Item) (string, bool) {
 	if evaluation.ClassifyOutcome(payloadValue(it, "sidecar_outcome")) != evaluation.OutcomePass || payloadValue(it, "evidence_empty") != "no" {
 		return "", false
 	}
-	return "sidecar outcome verified " + payloadValue(it, "sidecar_ts") + " (sha " + payloadValue(it, "sidecar_sha") +
-		"), Evidence filled, status still " + payloadValue(it, "status"), true
+	why := "sidecar outcome verified " + payloadValue(it, "sidecar_ts") + " (sha " + payloadValue(it, "sidecar_sha") +
+		"), Evidence filled, status still " + payloadValue(it, "status")
+	if doubt := payloadValue(it, doubtKey); doubt != "" {
+		why += "; not known yet whether the pass counts: " + doubt
+	}
+	return why, true
 }
 
 // humanReason is the DISPATCH-FOR-EVIDENCE header reason: the risk answers that are yes, else

@@ -79,7 +79,7 @@ runner. Disable external network access. An isolated subagent session or an
 environment-variable scrub alone falls short of the execution boundary.
 The trusted runner/control plane collects the witness outside the candidate's
 authority. PR-produced artifacts and chat summaries can inform diagnosis.
-[Current row reach and isolation limits](../verify-row-strength.md#what-an-admitted-row-can-reach)
+[Current row reach and isolation limits](../verify-row-strength.md#what-a-run-may-reach)
 
 At merge, the evidence owner verifies the following facts.
 

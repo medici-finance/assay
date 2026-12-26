@@ -76,16 +76,15 @@ desk-tools:
     # The two windows arms above mirror the statusgen ones: v1.0.108 publishes
     #   `desk-tools-windows-{amd64,arm64}.tar.gz`, so they are pinned rather than deferred.
 
-# The HARNESS CONTAINER IMAGE — the witness-runner container `statusgen verifyrun --in-container`
-# runs a brief's Verify rows inside (windows-port/10). It is the SAME combined desk-tools image the
+# The HARNESS CONTAINER IMAGE — the container that `statusgen verifyrun --sandbox container --image
+# <image>@<digest>` runs a brief's checks in on a host without a sandbox (windows-port/10). It is the SAME combined desk-tools image the
 # desk containers run (statusgen + the desk binaries ship in one Linux image; see docs/docker.md),
 # published from the SAME release. On Windows a native pipefail `bash` is unreliable (#1418), so the
 # supported execution-witness runner is this LINUX container, not a native shell — the host OS never
 # executes the rows.
 #
-# PINNED BY TAG **AND DIGEST**, never `latest`. `statusgen verifyrun --in-container` resolves the
-# image by its `digest` (`<image>@sha256:<64hex>`) and REFUSES fail-closed on a `latest` tag, an
-# absent digest, or a placeholder — the same "never a floating ref, never a hand-invented hash"
+# PINNED BY TAG **AND DIGEST**, never `latest`. `--image` takes the image by its `digest`
+# (`<image>@sha256:<64hex>`) and REFUSES a tag, an absent digest, or a placeholder — the same "never a floating ref, never a hand-invented hash"
 # contract the per-platform pins above hold. The `tag` is kept for human/audit legibility; the
 # digest is authoritative.
 #
@@ -93,7 +92,7 @@ desk-tools:
 # digest of the desk-tools image in the published release-images.json, corroborated by the
 # release's docker-publish output — never invented. On a re-pin, take the desk-tools reference
 # from that release's checksum-verified metadata (not its distinct assay-harness image);
-# a placeholder or `latest` here makes the wrapper REFUSE to run (fail-closed). The `tag` below is kept
+# a placeholder or `latest` here is REFUSED by verifyrun (fail-closed). The `tag` below is kept
 # equal to the statusgen/desk-tools tag on purpose — `check-paired-versions.sh` asserts every `tag:` in
 # this file is the one release tag.
 harness:

@@ -305,7 +305,8 @@ value is long enough to redact.
 
 **Allow-list, deny by default.** A declarable name matches `DEVENV_[A-Z0-9_]+`,
 or `ASSAY_TEST_[A-Z0-9_]+` except every name under `ASSAY_TEST_DOCKER_`, and
-nothing else. Only the `DEVENV_` part reaches this file. No shell, dynamic
+nothing else. The runner computes the four `ASSAY_DELIVERY_*` names itself and
+takes none of them from the machine. Only the `DEVENV_` part reaches this file. No shell, dynamic
 loader, interpreter, forge client, git or Assay component reads a name in the
 `DEVENV_` namespace on its own, so a value the coordinator writes reaches a row only
 through a name the row's command reads explicitly (for example

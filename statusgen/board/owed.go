@@ -1,0 +1,131 @@
+package board
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/tree"
+)
+
+// Owed is a brief whose work has landed while its board still says it is open: somebody owes the
+// record that would let it advance.
+type Owed struct {
+	ID       fact.ID       `json:"id"`
+	Status   fact.Status   `json:"status"`
+	Delivery string        `json:"delivery"`
+	Missing  []gate.Record `json:"missing,omitempty"`
+	Owner    string        `json:"owner,omitempty"`
+	Act      Act           `json:"act"`
+	Wanted   bool          `json:"wanted"` // an unfinished brief waits on it
+}
+
+const (
+	actNone          = "none"
+	actFileIssue     = "file-decision-issue"
+	actRule          = "rule"
+	actRecordOutcome = "record-delivery"
+)
+
+// landed names the latest delivery of each brief: those on record, then the ones the caller found.
+func landed(t *tree.Tree, found []fact.Event) map[fact.ID]string {
+	out := map[fact.ID]string{}
+	see := func(e *fact.Event) {
+		d := e.Delivery
+		switch {
+		case d == nil || d.PR == 0 && d.Merge == "":
+			out[e.Brief] = "a delivery on record"
+		case d.PR == 0:
+			out[e.Brief] = "commit " + short(d.Merge)
+		case d.Repo != "" && d.Repo != t.Repo:
+			out[e.Brief] = fmt.Sprintf("PR %s#%d", d.Repo, d.PR)
+		default:
+			out[e.Brief] = fmt.Sprintf("PR #%d", d.PR)
+		}
+	}
+	each(t, func(b *tree.Brief) {
+		for i := range b.Events { // an inferred one is no proof, but it is reason not to offer the work
+			if e := &b.Events[i]; e.Kind == fact.KDelivery && e.Basis == fact.Inferred {
+				see(e)
+			}
+		}
+		if b.State.Delivery != nil {
+			see(b.State.Delivery)
+		}
+	})
+	for i := range found {
+		if found[i].Kind == fact.KDelivery {
+			see(&found[i])
+		}
+	}
+	return out
+}
+
+// unproven is why each skipped brief may have landed without proof.
+func unproven(skips []gate.Skip) map[fact.ID]string {
+	out := map[fact.ID]string{}
+	for _, s := range skips {
+		why := "a merge names it, not proven"
+		for _, r := range s.Verdict.Reasons {
+			why += "; " + r.Detail
+		}
+		out[s.Brief] = why
+	}
+	return out
+}
+
+func short(sha string) string { return sha[:min(len(sha), 9)] }
+
+func owed(b *Board) []Owed {
+	var out []Owed
+	g := gate.New(b.t)
+	wanted := map[string]bool{}
+	for _, d := range b.Decisions {
+		if s := d.brief.State.Status; s != fact.Done && s != fact.Withdrawn {
+			for _, dep := range d.brief.Depends {
+				wanted[dep] = true
+			}
+		}
+	}
+	for _, d := range b.Decisions {
+		r := d.has(Delivered)
+		if r == nil {
+			continue
+		}
+		br := d.brief
+		o := Owed{ID: d.ID, Status: br.State.Status, Delivery: r.Ref, Wanted: wanted[string(d.ID)]}
+		o.Wanted = o.Wanted || slices.ContainsFunc(br.Unblocks, func(u string) bool {
+			x := b.byID[fact.ID(u)]
+			return x != nil && x != d && x.brief.State.Status != fact.Done && x.brief.State.Status != fact.Withdrawn
+		})
+		o.Missing = g.Missing(br)
+		switch {
+		case !o.Wanted:
+			o.Act.Kind = actNone
+		case len(o.Missing) == 0:
+			o.Owner, o.Act = "desk", Act{Kind: actRecordOutcome}
+		case br.DecisionIssue == 0:
+			o.Owner, o.Act = "desk", Act{Kind: actFileIssue}
+		case agentFirst(g.Ruled(br.ID)) != "":
+			o.Owner, o.Act = "worker", Act{Kind: actGate, Ref: agentFirst(g.Ruled(br.ID))}
+		default:
+			o.Owner, o.Act = "driver", Act{Kind: actRule, Ref: fmt.Sprintf("#%d", br.DecisionIssue)}
+			if why := g.AskedElsewhere(br); why != "" {
+				o.Act.Ref = "the decision issue (" + why + ")"
+			}
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// agentFirst is what an agent has to do before a person can rule; "" when only the person is left.
+func agentFirst(v gate.Verdict) string {
+	for _, r := range v.Reasons {
+		if r.Owner != "human" && r.Result != fact.Unknown {
+			return r.Detail
+		}
+	}
+	return ""
+}

@@ -12,7 +12,7 @@ import (
 )
 
 // flip_test.go — `deskevidence flip` (#2074). The statusgen half (stamp
-// derivation and its refusals) is tested in statusgen/verifyflip_test.go; these
+// derivation and its refusals) is tested in statusgen/cli; these
 // tests pin the tree-level checks and the commit identity, against a real git
 // checkout and the REAL publish-identity gate.
 

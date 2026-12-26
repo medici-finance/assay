@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -447,6 +448,7 @@ func TestVerifyRunnerPostgresRecord(t *testing.T) {
 type pgRec struct{ name, netns, uid, pid, args string }
 
 type pgProbeRun struct {
+	key     string
 	code    int
 	out     string
 	recs    []pgRec
@@ -506,8 +508,15 @@ func pgProbeFakes(t *testing.T, bin, rec, ctl string) {
 			`case $2 in --map-user=*) FAKE_UID=${2#*=} ;; --map-root-user) FAKE_UID=0 ;; *) exit 1 ;; esac` + "\n" +
 			"case $2 in --map-user=*) [ ! -e " + c("nested-fails") + " ] || exit 1 ;; esac\n" +
 			"export FAKE_UID\nshift 3\nexec \"$@\"\n",
-		"statusgen": record("statusgen") +
-			`if [ "$1" = __verifyrun-netns ]; then FAKE_NETNS=1; export FAKE_NETNS; shift 2; exec "$@"; fi` + "\nexit 1\n",
+		// The step into the namespace: python3 -I -c <code> <outer id> <command...>.
+		"python3": record("python3") + "FAKE_NETNS=1; export FAKE_NETNS; shift 4; exec \"$@\"\n",
+		// statusgen: one check at two commits, each with the service it was told to start.
+		"statusgen": record("statusgen") + "echo \"inherited ${ASSAY_TEST_POSTGRES_DSN-none}\"\n" +
+			`h=; while [ $# -gt 0 ]; do [ "$1" != --service-hook ] || h=$2; shift; done; [ -n "$h" ] || exit 1` + "\n" +
+			`for n in 1 2; do if a=$("$h" up); then echo "address $a"; "$h" down || echo stuck; else echo "no address"; fi; done` + "\nexit 1\n",
+		// psql: the bootstrap role needs its password; it answers whether the made role is a superuser.
+		"psql": record("psql") + "[ -n \"$PGPASSWORD\" ] || exit 1\n" +
+			"case $* in *rolsuper*) if [ -e " + c("role-super") + " ]; then echo t; else echo f; fi ;; *) cat > /dev/null ;; esac\n",
 		"timeout": "exit 1\n",
 		"getent":  "exit 1\n",
 		"go":      "exit 1\n",
@@ -558,6 +567,13 @@ func pgProbeFakes(t *testing.T, bin, rec, ctl string) {
 // scenario's switches (file name to content), and stops any fake server left.
 func runPgProbe(t *testing.T, script string, ctl map[string]string) pgProbeRun {
 	t.Helper()
+	return runPgEntry(t, script, "probe", ctl)
+}
+
+// runPgEntry runs witness.sh with key as its argument. A brief run finds the brief fx/01 and an
+// order for it with the grants in ctl's file "grant".
+func runPgEntry(t *testing.T, script, key string, ctl map[string]string) pgProbeRun {
+	t.Helper()
 	dir := t.TempDir()
 	bin, ctlDir := filepath.Join(dir, "bin"), filepath.Join(dir, "ctl")
 	scratch, work, admit := filepath.Join(dir, "scratch"), filepath.Join(dir, "work"), filepath.Join(dir, "admit")
@@ -573,13 +589,22 @@ func runPgProbe(t *testing.T, script string, ctl map[string]string) pgProbeRun {
 		}
 	}
 	pgProbeFakes(t, bin, rec, ctlDir)
+	brief := filepath.Join(work, "docs", "streams", "fx", "brief-01-fixture.md")
+	if err := os.MkdirAll(filepath.Dir(brief), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{brief: "# Fixture\n", filepath.Join(admit, "order.json"): `{"brief":"fx/01","grant":[` + ctl["grant"] + `]}`} {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ws := filepath.Join(dir, "witness.sh")
 	if err := os.WriteFile(ws, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ws, "probe")
+	cmd := exec.CommandContext(ctx, ws, key)
 	cmd.Env = []string{
 		"PATH=" + bin + ":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"HOME=" + scratch,
@@ -590,7 +615,7 @@ func runPgProbe(t *testing.T, script string, ctl map[string]string) pgProbeRun {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 10 * time.Second
-	r := pgProbeRun{pgDir: filepath.Join(scratch, "vr-fx", "pg"), scratch: scratch}
+	r := pgProbeRun{key: key, pgDir: filepath.Join(scratch, "vr-fx", "pg"), scratch: scratch}
 	err := cmd.Run()
 	var ee *exec.ExitError
 	switch {
@@ -598,7 +623,7 @@ func runPgProbe(t *testing.T, script string, ctl map[string]string) pgProbeRun {
 	case errors.As(err, &ee) && ee.ExitCode() > 0:
 		r.code = ee.ExitCode()
 	default:
-		t.Fatalf("witness.sh probe: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
+		t.Fatalf("witness.sh "+key+": %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
 	}
 	r.out = stdout.String()
 	raw, _ := os.ReadFile(rec)
@@ -631,7 +656,12 @@ func runPgProbe(t *testing.T, script string, ctl map[string]string) pgProbeRun {
 // leftover names the server data directory or password file a probe run
 // left in its fixture, or "".
 func (r pgProbeRun) leftover() string {
-	for _, f := range []string{"data", "pw"} {
+	if r.key != "probe" {
+		if _, err := os.Stat(r.pgDir); !errors.Is(err, os.ErrNotExist) {
+			return "its folder"
+		}
+	}
+	for _, f := range []string{"data", "pw", "dsn"} {
 		if _, err := os.Stat(filepath.Join(r.pgDir, f)); !errors.Is(err, os.ErrNotExist) {
 			return f
 		}
@@ -792,14 +822,14 @@ func TestVerifyRunnerProbeStartsPostgres(t *testing.T) {
 	}
 
 	survivor := `  left=$(pg_survivor "$2" "$pid")` + "\n"
-	nested := `    unshare --user --map-user="$uid" --map-group="$gid" sh "$0" server "$fx" ||` + "\n"
+	nested := `    unshare --user --map-user="$uid" --map-group="$gid" sh "$0" server "$fx" "$mode" ||` + "\n"
 	listen := `-c listen_addresses=127.0.0.1 `
 	stop := `    pg_ctl -D "$pg/data" -m immediate -w -t 60 stop > "$pg/stop.log" 2>&1 || fail stop ;;` + "\n"
 	cleanup := `    rm -rf "$pg/data" "$pg/pw" || fail cleanup` + "\n" + `    [ ! -e "$pg/data" ] || fail cleanup` + "\n"
 	netns := `  ( netns_run sh "$FX/pg.sh" run "$FX" ) > "$FX/pg.log" 2>&1` + "\n"
 	portArg := `-c port=$port `
 	portCheck := `[ "$(sed -n 4p "$pg/data/postmaster.pid")" = "$port" ] || stop_fail ready`
-	failScrub := `[ "$mode" != run ] || scrub; `
+	failScrub := `[ "$mode" = server ] || scrub; `
 	nestedScrub := `|| fail server; scrub; exit 1; }`
 	requireAnchors(t, text, "witness.sh", survivor, nested, listen, stop, cleanup, netns, portArg, portCheck, failScrub, nestedScrub)
 	swap := func(old, repl string) string { return strings.Replace(text, old, repl, 1) }
@@ -807,7 +837,7 @@ func TestVerifyRunnerProbeStartsPostgres(t *testing.T) {
 	mutants := map[string]string{
 		// The brief's mutation: the survivor check skipped.
 		"survivor check skipped":   swap(survivor, "  left=\n"),
-		"nested namespace dropped": swap(nested, `    sh "$0" server "$fx" ||`+"\n"),
+		"nested namespace dropped": swap(nested, `    sh "$0" server "$fx" "$mode" ||`+"\n"),
 		"listens on every address": swap(listen, `-c listen_addresses=* `),
 		"stopped -m fast":          swap(stop, strings.Replace(stop, "-m immediate", "-m fast", 1)),
 		"data directory left":      swap(cleanup, `    rm -f "$pg/pw" || fail cleanup`+"\n"),
@@ -868,6 +898,59 @@ func TestVerifyRunnerProbeRequiresPassword(t *testing.T) {
 			t.Errorf("mutant %q passed; want it refused", name)
 		} else if !strings.Contains(p, wantRule[name]) {
 			t.Errorf("mutant %q refused for %q, want the rule containing %q", name, p, wantRule[name])
+		}
+	}
+}
+
+// A brief run starts PostgreSQL only where the order grants its address, inside the run's namespace,
+// and gives the address to statusgen alone. Without a server that serves it, nothing runs.
+func TestVerifyRunnerServesPostgres(t *testing.T) {
+	requireProbeShell(t)
+	text := readVerifyRunnerFixture(t, verifyRunnerWitnessPath)
+	const grant = `"ASSAY_TEST_POSTGRES_DSN"`
+	for _, c := range []struct {
+		name               string
+		ctl                map[string]string
+		servers, addresses int
+	}{
+		{"not granted", nil, 0, 0},
+		{"another grant", map[string]string{"grant": `"OTHER"`}, 0, 0},
+		{"granted", map[string]string{"grant": grant}, 2, 2},
+		{"initdb fails", map[string]string{"grant": grant, "initdb-fails": ""}, 0, 0},
+		{"a line without a password", map[string]string{"grant": grant, "hba-extra": "host all all 127.0.0.1/32 trust\n"}, 0, 0},
+		{"the role is a superuser", map[string]string{"grant": grant, "role-super": ""}, 2, 0},
+	} {
+		r := runPgEntry(t, text, "fx/01", c.ctl)
+		if r.code != 1 || len(r.calls("statusgen")) != 1 || !strings.Contains(r.out, "inherited none") {
+			t.Errorf("%s: exit %d, statusgen ran %d times\n%s", c.name, r.code, len(r.calls("statusgen")), r.out)
+		}
+		if len(r.calls("postgres")) != c.servers || len(r.calls("initdb")) < c.servers || len(r.alive) != 0 || strings.Contains(r.out, "stuck") {
+			t.Errorf("%s: %d servers, alive %v\n%s", c.name, len(r.calls("postgres")), r.alive, r.out)
+		}
+		given := map[string]bool{} // each server has a password of its own
+		for l := range strings.Lines(r.out) {
+			if strings.HasPrefix(l, "address postgresql://check_run:") {
+				given[l] = true
+			}
+		}
+		if len(given) != c.addresses {
+			t.Errorf("%s: %d different addresses, want %d\n%s", c.name, len(given), c.addresses, r.out)
+		}
+		if f := r.leftover(); f != "" {
+			t.Errorf("%s: %s is left", c.name, f)
+		}
+		for _, folder := range []string{r.scratch, filepath.Dir(r.scratch)} { // the second holds the clone
+			if !strings.Contains(r.calls("statusgen")[0].args+" ", " --swept "+folder+" ") {
+				t.Errorf("%s: what a check leaves in %s would meet the next one", c.name, folder)
+			}
+		}
+		for _, call := range r.recs {
+			if slices.Contains([]string{"initdb", "postgres", "psql", "statusgen"}, call.name) && call.netns != "1" {
+				t.Errorf("%s: %s ran outside the namespace", c.name, call.name)
+			}
+			if strings.Contains(call.args, "PASSWORD") {
+				t.Errorf("%s: %s has a password among its arguments", c.name, call.name)
+			}
 		}
 	}
 }

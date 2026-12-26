@@ -142,7 +142,7 @@ func admittedVerifierPrompt(it loopengine.Item, tier loopengine.Tier, receipt de
 		local.Payload[k] = v
 	}
 	delete(local.Payload, "root")
-	local.Payload["verify_table"] = extractVerify(string(raw))
+	local.Payload["verify_table"] = verifyTableText(string(raw))
 	prompt := renderDispatchPrompt(local, tier)
 	prompt = strings.Replace(prompt, "Create and work in your OWN temporary worktree under /private/tmp off the target SHA.", "Work in the already admitted deliverable home; do not allocate a replacement run.", 1)
 	return prompt + fmt.Sprintf("\nDeliverable repository: %s\nTracking revision: %s\nThe admitted tracking brief follows as local context; keep it out of the deliverable repository and public records. Run commands in the admitted deliverable home.\n\n%s\n", receipt.Binding.SourceRepo, receipt.Binding.TrackingSource, verifierPromptPlan(string(raw))), nil

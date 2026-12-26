@@ -134,6 +134,7 @@ type EvalInput struct {
 	ExistingLabels []string
 	Files          []FileEntry
 	DiffReadable   bool
+	Partial        bool // Files is not shown to be every file of the change
 }
 
 // EvalResult is deskpathguard check's verdict.
@@ -182,6 +183,12 @@ func Evaluate(in EvalInput) EvalResult {
 			Protected: protected, Other: other,
 			Reason: "touches a protected path (" + strings.Join(protected, ", ") +
 				") alongside a non-brief, non-fixture file (" + strings.Join(other, ", ") + ")",
+		}
+	}
+	if in.Partial {
+		return EvalResult{
+			State:  stateCouldNotCheck,
+			Reason: "the files read are not shown to be all files of the change, so a protected path may be missing",
 		}
 	}
 	return EvalResult{

@@ -206,7 +206,8 @@ func pollFlags(fl *flag.FlagSet) func(baseURL, records string, keys ...*rsa.Publ
 	token := fl.String("source-token-file", "", "mounted file with a read-only source token; without it the App mints one for each repository")
 	fl.IntVar(&p.MaxOpen, "max-open", 20, "unfinished runs at which no more are created")
 	fl.DurationVar(&p.Every, "poll-every", time.Minute, "time between two polls")
-	fl.DurationVar(&p.Sweep, "sweep", 24*time.Hour, "how old an answer on main may get before the check runs again")
+	fl.DurationVar(&p.Sweep, "sweep", 24*time.Hour, "how long a check that did not pass on main, or gave no answer, waits for its next try")
+	fl.DurationVar(&p.Repeat, "repeat", 0, "how old the PASS of a proven check may get before it runs again on a newer main, such as 24h; 0 never repeats it for its age")
 	fl.DurationVar(&p.Pause, "infra-pause", time.Hour, "how long a run lost to the infrastructure counts as unfinished")
 	return func(baseURL, records string, keys ...*rsa.PublicKey) (*poll.Poller, error) {
 		comma := func(r rune) bool { return r == ',' }
@@ -220,8 +221,8 @@ func pollFlags(fl *flag.FlagSet) func(baseURL, records string, keys ...*rsa.Publ
 			}
 			p.Images[name] = ref
 		}
-		if *mirror == "" || len(p.Images) == 0 || p.MaxOpen < 1 || p.Every <= 0 || p.Sweep <= 0 || *limit < 1 {
-			return nil, fmt.Errorf("-poll-repos needs -mirror, -images, and -max-open, -poll-every, -sweep and -mirror-limit above 0")
+		if *mirror == "" || len(p.Images) == 0 || p.MaxOpen < 1 || p.Every <= 0 || p.Sweep <= 0 || p.Repeat < 0 || *limit < 1 {
+			return nil, fmt.Errorf("-poll-repos needs -mirror, -images, and -max-open, -poll-every, -sweep and -mirror-limit above 0, and -repeat not below it")
 		}
 		p.Forge = &poll.Forge{Dir: *mirror, BaseURL: baseURL, Limit: *limit << 20}
 		if *token != "" {

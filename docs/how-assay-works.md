@@ -44,9 +44,9 @@ load-bearing — remove it and a specific, named failure comes back.
 self-contained document: enough context to be picked up by a worker who has never seen
 the conversation that created it, a scope, typed dependencies on other briefs (never a
 prose sentence like "depends on the auth work" — a sentence that stays readable after
-the thing it refers to is renamed, without ever becoming true again), and an executable
-**Verify table**: concrete commands and the outcomes they should produce. The Verify
-table is what "done" means for that brief, written down *before* the work exists, so
+the thing it refers to is renamed, without ever becoming true again), and executable
+**checks**: concrete commands and the outcomes they should produce. The checks
+are what "done" means for that brief, written down *before* the work exists, so
 nobody negotiates the definition after the fact. Fleet workers are ephemeral — the
 session that implements a brief will not exist tomorrow to clarify what it meant, so the
 brief has to mean the same thing without them.
@@ -58,28 +58,28 @@ self-report problem above. Every brief moves through a lifecycle:
 todo → in-progress → implemented → verified → done
 ```
 
-An implementer stops at `implemented` — it records its own evidence run and does not
-grade itself further. A **non-implementer** re-runs the brief's Verify table, on the
+An implementer stops at `implemented` — it does not grade itself further.
+A **non-implementer** runs the brief's checks, on the
 merged code, and only that independent run can move a brief to `verified`. Merging a
 pull request is not verification: a merged brief sits in an "awaiting verification"
 queue until someone distinct from its author actually executes the checks. The
 separation is structural — who is allowed to run the check — not a request for people
 (or agents) to try harder.
 
-**3. Review checks something different than the Verify table does, and neither
-substitutes for the other.** The Verify table proves the work *functions* — does it do
+**3. Review checks something different than the checks do, and neither
+substitutes for the other.** The checks prove the work *functions* — does it do
 what it claims. A separate review pass judges whether it is *well-built* — is this the
 right shape, does it create a mess elsewhere. A change can pass every check and still be
-badly designed, and the reverse also happens. `done` requires both: a verified Verify
-table and a recorded review verdict, attributed and dated, from an identity the
+badly designed, and the reverse also happens. `done` requires both: checks that
+passed and a recorded review verdict, attributed and dated, from an identity the
 implementer cannot write on its own behalf.
 
-What the Verify table proves is bounded: it probes the *delta* a brief introduced —
+What the checks prove is bounded: they probe the *delta* a brief introduced —
 the behaviour that change was supposed to add — chosen by the same author who wrote the
 change. The *baseline* the change did not touch is guarded separately, by a standing
 truth suite that CI owns and the change's author does not write, under a test policy
 that also fixes the tiers, the regression floor, and what a flaky result means
-([`test-policy.md`](test-policy.md)). A green Verify table is a claim about the delta,
+([`test-policy.md`](test-policy.md)). Green checks are a claim about the delta,
 not about everything the change left alone.
 
 **4. Every instrument reports in three states, never two.** A check that can only say
@@ -119,7 +119,7 @@ raw idea to done, and who is allowed to do what at each step.
   the gap is open (#1625). Each is listed, with its default and the
   setting that controls it, in the
   [autonomy and human-gate control matrix](autonomy-control-matrix.md).
-- **verify** — after merge, a non-implementer re-runs the Verify table on the merged
+- **verify** — after merge, a non-implementer runs the checks on the merged
   result (claim 2) and the brief only now becomes `verified`, then `done` once a review
   verdict is also recorded.
 
@@ -130,7 +130,7 @@ instruments.
 
 A worked, fictional walk through one turn of the loop: an idea about `example-app`
 enters intake, becomes a brief, `human:alex` merges the resulting pull request, and a
-different session — never the one that wrote the code — runs the Verify table before the
+different session — never the one that wrote the code — runs the checks before the
 brief is marked done. Nothing about that shape depends on which product `example-app`
 actually is.
 

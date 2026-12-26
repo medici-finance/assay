@@ -67,6 +67,7 @@ package main
 
 import (
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 
 	"errors"
 	"fmt"
@@ -182,7 +183,9 @@ func verifierPacket(in packetInput) (packet.Spec, error) {
 				// What was CUT, not what the rest holds: the tool cannot vouch for text it only
 				// copies (see "WHAT IT DOES NOT CLAIM" in the file comment).
 				cut := "the brief from its first Evidence heading to its end"
-				if !doc.hasEv {
+				if doc.native {
+					cut = "the records of earlier runs"
+				} else if !doc.hasEv {
 					cut = "none of the brief (the tool found no Evidence heading at this commit, so it could not " +
 						"determine whether the brief text below records an earlier result)"
 				}
@@ -215,6 +218,11 @@ func verifierPacket(in packetInput) (packet.Spec, error) {
 				var c packet.Content
 				if strings.TrimSpace(doc.before) == "" {
 					return c, errors.New("the brief has no text before its Evidence heading")
+				}
+				if doc.native && !doc.hasEv {
+					c.Text("The whole brief. What its checks expect are pass criteria, not observations.")
+					c.Untrusted(brief+" (whole file)", []byte(doc.before))
+					return c, nil
 				}
 				if !doc.hasEv {
 					c.Text("The whole brief: the tool found no Evidence heading to cut at. The Expect cells in it " +
@@ -360,12 +368,18 @@ type verifierBrief struct {
 	hasVerify bool
 	tables    []vpTable // every table in the Verify section, in order
 	carried   []vpTable // every table anywhere in `before`, in order
+	checks    []briefstore.Row
+	native    bool  // the checks are typed and the runs are records
+	unread    error // why the typed checks do not read
 }
 
 // briefTextTitle names the section that quotes the brief, by what it holds.
 func (d verifierBrief) briefTextTitle() string {
 	if d.hasEv {
 		return "Brief text before its Evidence section"
+	}
+	if d.native {
+		return "Brief text, whole"
 	}
 	return "Brief text, whole: no Evidence heading found"
 }
@@ -445,6 +459,7 @@ func parseVerifierBrief(text string) verifierBrief {
 	}
 	doc.gateRisk = vpGateRiskLines(doc.before)
 	doc.carried = vpTablesIn(before)
+	doc.checks, doc.native, doc.unread = briefstore.Rows(text)
 
 	start := -1
 	for i, l := range before {
@@ -542,6 +557,9 @@ func (d verifierBrief) resultColumn() string {
 // the tool cannot say where the command ends, so it lists nothing rather than guess.
 func (d verifierBrief) rowCommands() packet.Content {
 	var c packet.Content
+	if d.native {
+		return d.checkCommands()
+	}
 	if !d.hasVerify {
 		c.Text("The tool found no `## Verify` heading in the brief text it carries at this commit. Read the brief.")
 		c.Omit("Verify row commands", packet.SizeUnknown, "no Verify heading found in the carried brief text")
@@ -587,11 +605,40 @@ func (d verifierBrief) rowCommands() packet.Content {
 	return c
 }
 
+// checkCommands is rowCommands for typed checks: each id and what to run or answer, no Expect.
+func (d verifierBrief) checkCommands() packet.Content {
+	var c packet.Content
+	if d.unread != nil || len(d.checks) == 0 {
+		c.Text("The brief keeps typed checks in its frontmatter, and the tool could not read any at this commit. Read the brief.")
+		c.Omit("check commands", packet.SizeUnknown, "no typed check could be read")
+		return c
+	}
+	var list strings.Builder
+	for _, r := range d.checks {
+		ask := r.Cell
+		if ask == "" {
+			ask = r.Check.Text // nothing to run: the text is the question
+		}
+		fmt.Fprintf(&list, "[%s] %s\n", r.ID, ask)
+	}
+	c.Textf("The brief has %d typed check(s) at this commit. Below is each check's id and its command, or the question a "+
+		"person or a model answers. The dispatcher ran none of them. No expected result is copied here; "+
+		"a command quoted here is not a command that was run.", len(d.checks))
+	c.Untrusted("check ids and commands", []byte(list.String()))
+	return c
+}
+
 // evidenceIndex says that an Evidence section exists and how large it is. It quotes none of
 // it: no row, no date, no heading text. With no Evidence heading found it says exactly that
 // — what the tool found — and never that the brief records nothing.
 func (d verifierBrief) evidenceIndex() packet.Content {
 	var c packet.Content
+	if d.native {
+		c.Text("This stream keeps each run as a file of its own, in the `records/` directory beside the brief. None of " +
+			"them is copied or counted here. What an earlier run observed is not a result of this run.")
+		c.Omit("the records of earlier runs", packet.SizeUnknown, "earlier observed results are never copied into a packet")
+		return c
+	}
 	if !d.hasEv {
 		c.Text("The tool found no Evidence heading in the brief at this commit, so it cut nothing. That is not a " +
 			"finding that the brief records no earlier result: the tool could not determine whether it does. If " +

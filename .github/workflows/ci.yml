@@ -110,7 +110,7 @@ jobs:
           fi
           echo "heavy=${heavy}" >> "$GITHUB_OUTPUT"
 
-  # Cross-compiles tools/desk for windows/amd64 and darwin/arm64. Not a required
+  # Cross-compiles tools/desk and statusgen for windows/amd64 and darwin/arm64. Not a required
   # check. On pull_request it runs only when the change set can alter what it
   # compiles (the scope step below); on push to main it always runs. When the
   # scope step skips the compile the job still concludes success, with the reason
@@ -175,6 +175,19 @@ jobs:
           mapfile -t desk_packages <<< "$packages"
           GOOS=windows GOARCH=amd64 go test -c -o /dev/null "${desk_packages[@]}"
           GOOS=darwin GOARCH=arm64 go vet ./...
+
+      # vet type-checks the tests too, so the Windows half of statusgen and the tests that
+      # go with it stay buildable. Nothing here runs on Windows.
+      - name: Compile statusgen and its tests for the other platforms
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          cd statusgen
+          for target in windows/amd64 darwin/arm64; do
+            echo "== $target"
+            GOOS="${target%/*}" GOARCH="${target#*/}" go vet ./...
+            GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null .
+          done
 
   # build-test, sharded. The suite that used to run serially in one job (~15
   # min, ~11 of them the tools/desk `go test ./...`) runs as five legs:
@@ -418,6 +431,65 @@ jobs:
             ${{ runner.temp }}/authority-qualification/production-controls.*
           if-no-files-found: ignore
 
+  # The tests of statusgen's sandbox, on a machine where the sandbox can start.
+  # They skip where a program may not make a user namespace, so the statusgen
+  # shard above can be green without having run one of them. Here
+  # ASSAY_TEST_SANDBOX=required makes a sandbox that does not start a failure.
+  #
+  # Ubuntu 24.04 takes the rights in a new user namespace away from a program
+  # without an AppArmor profile. The profile below gives them back to the two test
+  # programs, in a folder that only root can write; the setting for the whole
+  # machine (kernel.apparmor_restrict_unprivileged_userns) stays as it is.
+  # GitHub-hosted: the machine is new for each run and thrown away after it.
+  statusgen-sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the declared Go toolchain
+        env:
+          GO_VERSION: "1.27.5"
+          GO_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+        run: |
+          set -euo pipefail
+          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
+          echo "fetching $url"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
+          echo "${GO_SHA256}  ${RUNNER_TEMP}/go.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/go-toolchain"
+          tar -C "${RUNNER_TEMP}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
+          echo "${RUNNER_TEMP}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+      - name: Build the two test programs
+        run: |
+          set -euo pipefail
+          go -C tools/desk mod download # a cli test builds a desk tool without a network
+          sudo install -d -o root -g root -m 0755 /opt/statusgen-sandbox
+          for pkg in runner cli; do
+            go -C statusgen test -c -o "${RUNNER_TEMP}/${pkg}.test" "./${pkg}"
+            sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/${pkg}.test" "/opt/statusgen-sandbox/${pkg}.test"
+          done
+      - name: Let these two programs make user namespaces
+        run: |
+          set -euo pipefail
+          sudo tee /etc/apparmor.d/statusgen-sandbox >/dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile statusgen-sandbox /opt/statusgen-sandbox/{runner,cli}.test flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          sudo apparmor_parser --replace /etc/apparmor.d/statusgen-sandbox
+      - name: Run the sandbox tests
+        env:
+          ASSAY_TEST_SANDBOX: required
+        run: |
+          set -euo pipefail
+          for pkg in runner cli; do
+            (cd "statusgen/${pkg}" && "/opt/statusgen-sandbox/${pkg}.test" -test.timeout 12m)
+          done
+
   # The required check `build-test`. Branch protection requires a check of this
   # exact name, so it stays a single job that reports one verdict for the whole
   # sharded suite: success only when every build-test-shard leg succeeded. Any
@@ -426,7 +498,7 @@ jobs:
   # cancelled suite reads as a failure here, never as a skipped (passing) check.
   # GitHub-hosted: it only reads the needs context.
   build-test:
-    needs: [build-test-shard, forge-local-authority]
+    needs: [build-test-shard, forge-local-authority, statusgen-sandbox]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -434,14 +506,16 @@ jobs:
         env:
           SHARDS: ${{ needs.build-test-shard.result }}
           AUTHORITY: ${{ needs.forge-local-authority.result }}
+          SANDBOX: ${{ needs.statusgen-sandbox.result }}
         run: |
           set -euo pipefail
           echo "build-test-shard: ${SHARDS}"
           echo "forge-local-authority: ${AUTHORITY}"
-          if [ "$SHARDS" = "success" ] && [ "$AUTHORITY" = "success" ]; then
-            echo "every shard and actual authority qualification passed"
+          echo "statusgen-sandbox: ${SANDBOX}"
+          if [ "$SHARDS" = "success" ] && [ "$AUTHORITY" = "success" ] && [ "$SANDBOX" = "success" ]; then
+            echo "every shard, actual authority qualification and the sandbox tests passed"
           else
-            echo "::error::build-test shards concluded '${SHARDS}' — the suite did not pass"
+            echo "::error::build-test shards concluded '${SHARDS}', the authority '${AUTHORITY}', the sandbox tests '${SANDBOX}' — the suite did not pass"
             exit 1
           fi
 

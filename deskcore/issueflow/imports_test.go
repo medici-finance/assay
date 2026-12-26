@@ -65,7 +65,8 @@ func checkConsumers(t *testing.T) {
 		dir, pkg, pattern string
 		names             []string
 	}{
-		{"statusgen", ".", "TestHandoffScanner|TestIntakeExitSchema_MatchesDoc", []string{"TestHandoffScanner", "TestIntakeExitSchema_MatchesDoc"}},
+		{"statusgen", "./intake", "TestHandoffScanner", []string{"TestHandoffScanner"}},
+		{"statusgen", "./report", "TestIntakeExitSchema_MatchesDoc", []string{"TestIntakeExitSchema_MatchesDoc"}},
 		{"tools/desk", "./cmd/issueboard", "TestProjectionJourney|TestProjectionFailures|TestBoardLabelHistoryHold|TestTrustGate_BlessThenEdit", []string{"TestProjectionJourney", "TestProjectionFailures", "TestBoardLabelHistoryHold", "TestTrustGate_BlessThenEdit"}},
 		{"tools/desk", "./cmd/fanoutloop", "TestPlanLeadsWithAddressed|TestUnaddressedRowsUnaffected", []string{"TestPlanLeadsWithAddressed", "TestUnaddressedRowsUnaffected"}},
 		{"tools/desk", "./cmd/scanloop", "TestIntakeExitSchema_MatchesDoc", []string{"TestIntakeExitSchema_MatchesDoc"}},
@@ -80,7 +81,7 @@ func TestHandoffModuleImports(t *testing.T) {
 	root := repoRoot(t)
 	// Check the actual consumer routes, not an import-only demonstration program.
 	for _, c := range []struct{ path, imp, call string }{
-		{"statusgen/scanissues.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
+		{"statusgen/intake/scan.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
 		{"tools/desk/internal/issueflow/selection.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
 		{"tools/desk/cmd/issueboard/board.go", "github.com/medici-finance/assay/tools/desk/internal/issueflow", "Select"},
 		{"tools/desk/cmd/deskinbox/query.go", "github.com/medici-finance/assay/tools/desk/internal/issueflow", "InboxRank"},

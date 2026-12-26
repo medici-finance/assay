@@ -670,6 +670,7 @@ func (g *GitLabForge) listReviewThreads(repo ForgeRepo, number int) (StandaloneR
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions", g.projectPath(repo), number)
 	out := StandaloneReviewThreads{Complete: true, Threads: []StandaloneReviewThread{}}
+	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		discs, resp, derr := cl.Discussions.ListMergeRequestDiscussions(repo.Slug(), int64(number),
 			&gitlab.ListMergeRequestDiscussionsOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}})
@@ -681,7 +682,8 @@ func (g *GitLabForge) listReviewThreads(repo ForgeRepo, number int) (StandaloneR
 				out.Threads = append(out.Threads, *t)
 			}
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(discs), gitlabPerPage); last || err != nil {
+			out.Complete = last
 			return out, nil
 		}
 	}

@@ -48,7 +48,7 @@ func TestLintDiffAtIntroducedOnly(t *testing.T) {
 		"for a sibling-repo file, prefix it ../<repo>/../sibling/x"
 	stubStatusgenLint(t, []string{preexisting}, []string{preexisting, introducedOne})
 
-	root := t.TempDir()
+	root := committed(t, t.TempDir())
 	introduced, err := lintDiffAt(root, "docs/streams/x/brief.md", []byte("new content\n"), childOptions{})
 	if err != nil {
 		t.Fatalf("lintDiffAt: %v", err)
@@ -65,7 +65,7 @@ func TestLintDiffAtCleanTreeIntroducesNothing(t *testing.T) {
 	same := []string{"PROBLEM: docs/streams/other/brief.md: unrelated pre-existing red"}
 	stubStatusgenLint(t, same, same)
 
-	root := t.TempDir()
+	root := committed(t, t.TempDir())
 	introduced, err := lintDiffAt(root, "docs/streams/x/brief.md", []byte("new content\n"), childOptions{})
 	if err != nil {
 		t.Fatalf("lintDiffAt: %v", err)
@@ -75,84 +75,29 @@ func TestLintDiffAtCleanTreeIntroducesNothing(t *testing.T) {
 	}
 }
 
-// TestLintDiffAtRestoresOriginalFile: the local stage is reverted to the ORIGINAL content
-// after lintDiffAt returns, on a CLEAN run — the real commit rides the Contents API, never
-// this local write, so the landing worktree must come back exactly as it was found.
-func TestLintDiffAtRestoresOriginalFile(t *testing.T) {
-	stubStatusgenLint(t, nil, nil)
-
-	root := t.TempDir()
-	rel := "docs/streams/x/brief.md"
-	abs := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
+// Both runs read commits, HEAD and then the write on top of it, and the worktree stays as it was
+// even when it holds an edit of the same file.
+func TestLintDiffAtJudgesCommits(t *testing.T) {
+	const rel = "docs/streams/x/brief.md"
+	root := committed(t, rootWithFile(t, rel, "original\n"))
+	if err := os.WriteFile(filepath.Join(root, rel), []byte("edited\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if err := os.WriteFile(abs, []byte("original\n"), 0o644); err != nil {
-		t.Fatalf("write original: %v", err)
+	old := statusgenLintFn
+	t.Cleanup(func() { statusgenLintFn = old })
+	var seen []string
+	statusgenLintFn = func(r string, o childOptions) ([]string, error) {
+		seen = append(seen, at(r, o.rev, rel))
+		return nil, nil
 	}
-
-	if _, err := lintDiffAt(root, rel, []byte("staged content that must not survive\n"), childOptions{}); err != nil {
-		t.Fatalf("lintDiffAt: %v", err)
+	if _, err := lintDiffAt(root, rel, []byte("edited\n"), childOptions{}); err != nil {
+		t.Fatal(err)
 	}
-
-	got, err := os.ReadFile(abs)
-	if err != nil {
-		t.Fatalf("read after lintDiffAt: %v", err)
+	if strings.Join(seen, "") != "original\nedited\n" {
+		t.Errorf("the runs read %q", seen)
 	}
-	if string(got) != "original\n" {
-		t.Fatalf("file after lintDiffAt = %q, want the ORIGINAL content restored, got the staged content leaked out", got)
-	}
-}
-
-// TestLintDiffAtRestoresOriginalFileOnRefusal: the same restore-on-return guarantee holds
-// even when the run refuses (an introduced PROBLEM) — a deferred restore, not a conditional
-// one.
-func TestLintDiffAtRestoresOriginalFileOnRefusal(t *testing.T) {
-	stubStatusgenLint(t, nil, []string{"PROBLEM: docs/streams/x/brief.md: something new and red"})
-
-	root := t.TempDir()
-	rel := "docs/streams/x/brief.md"
-	abs := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(abs, []byte("original\n"), 0o644); err != nil {
-		t.Fatalf("write original: %v", err)
-	}
-
-	introduced, err := lintDiffAt(root, rel, []byte("staged content that must not survive\n"), childOptions{})
-	if err != nil {
-		t.Fatalf("lintDiffAt: %v", err)
-	}
-	if len(introduced) != 1 {
-		t.Fatalf("introduced = %v, want exactly 1", introduced)
-	}
-
-	got, rerr := os.ReadFile(abs)
-	if rerr != nil {
-		t.Fatalf("read after lintDiffAt: %v", rerr)
-	}
-	if string(got) != "original\n" {
-		t.Fatalf("file after a REFUSED lintDiffAt = %q, want the ORIGINAL content restored", got)
-	}
-}
-
-// TestLintDiffAtRemovesNewlyCreatedFile: when the target did NOT exist before the stage
-// (a brand-new Evidence file), lintDiffAt must remove it again on return — the pre-landing
-// state had no file there at all, so "restore" means "delete", not "leave it".
-func TestLintDiffAtRemovesNewlyCreatedFile(t *testing.T) {
-	stubStatusgenLint(t, nil, nil)
-
-	root := t.TempDir()
-	rel := "docs/streams/x/new-brief.md"
-
-	if _, err := lintDiffAt(root, rel, []byte("brand new content\n"), childOptions{}); err != nil {
-		t.Fatalf("lintDiffAt: %v", err)
-	}
-
-	if _, statErr := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(statErr) {
-		t.Fatalf("file at %s still exists after lintDiffAt for a target that did not exist before staging (err=%v)",
-			rel, statErr)
+	if b, _ := os.ReadFile(filepath.Join(root, rel)); string(b) != "edited\n" {
+		t.Errorf("the worktree holds %q", b)
 	}
 }
 
@@ -165,7 +110,7 @@ func TestLintDiffAtBeforeLintErrorPropagatesWithoutStaging(t *testing.T) {
 	statusgenLintFn = func(string, childOptions) ([]string, error) { return nil, wantErr }
 	t.Cleanup(func() { statusgenLintFn = old })
 
-	root := t.TempDir()
+	root := committed(t, t.TempDir())
 	rel := "docs/streams/x/brief.md"
 	_, err := lintDiffAt(root, rel, []byte("content\n"), childOptions{})
 	if err != wantErr {
@@ -436,7 +381,7 @@ func TestUntouchedCouldNotCheck(t *testing.T) {
 	} {
 		stubStatusgenLint(t, tc.before, tc.after)
 		notices := captureLintDiffNotices(t)
-		introduced, err := lintDiffAt(t.TempDir(), tc.target, []byte("x\n"), childOptions{})
+		introduced, err := lintDiffAt(committed(t, t.TempDir()), tc.target, []byte("x\n"), childOptions{})
 		if err != nil {
 			t.Fatalf("%s: lintDiffAt: %v", tc.target, err)
 		}
@@ -493,7 +438,7 @@ func TestIntroducedStillRefused(t *testing.T) {
 	} {
 		stubStatusgenLint(t, nil, tc.after)
 		captureLintDiffNotices(t)
-		introduced, err := lintDiffAt(t.TempDir(), tc.target, []byte("x\n"), childOptions{})
+		introduced, err := lintDiffAt(committed(t, t.TempDir()), tc.target, []byte("x\n"), childOptions{})
 		if err != nil {
 			t.Fatalf("%s: lintDiffAt: %v", tc.target, err)
 		}
@@ -532,7 +477,7 @@ func TestCouldNotCheckAllowListExact(t *testing.T) {
 	} {
 		stubStatusgenLint(t, nil, []string{p})
 		captureLintDiffNotices(t)
-		introduced, err := lintDiffAt(t.TempDir(), target, []byte("x\n"), childOptions{})
+		introduced, err := lintDiffAt(committed(t, t.TempDir()), target, []byte("x\n"), childOptions{})
 		if err != nil {
 			t.Fatalf("lintDiffAt: %v", err)
 		}
@@ -552,7 +497,7 @@ func TestRefusalPrintsBeforeSet(t *testing.T) {
 	after := "PROBLEM: example-stream/12: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
 	stubStatusgenLint(t, []string{before}, []string{after})
 	notices := captureLintDiffNotices(t)
-	introduced, err := lintDiffAt(t.TempDir(), target, []byte("x\n"), childOptions{})
+	introduced, err := lintDiffAt(committed(t, t.TempDir()), target, []byte("x\n"), childOptions{})
 	if err != nil {
 		t.Fatalf("lintDiffAt: %v", err)
 	}
@@ -594,7 +539,7 @@ func TestCouldNotCheckClassChange(t *testing.T) {
 	} {
 		stubStatusgenLint(t, []string{ownBefore}, []string{ownAfter})
 		notices := captureLintDiffNotices(t)
-		introduced, err := lintDiffAt(t.TempDir(), tc.target, []byte("x\n"), childOptions{})
+		introduced, err := lintDiffAt(committed(t, t.TempDir()), tc.target, []byte("x\n"), childOptions{})
 		if err != nil {
 			t.Fatalf("%s: lintDiffAt: %v", tc.name, err)
 		}
@@ -637,7 +582,7 @@ func TestAttributionScopes(t *testing.T) {
 	} {
 		stubStatusgenLint(t, tc.before, tc.after)
 		captureLintDiffNotices(t)
-		introduced, err := lintDiffAt(t.TempDir(), tc.target, []byte("x\n"), childOptions{})
+		introduced, err := lintDiffAt(committed(t, t.TempDir()), tc.target, []byte("x\n"), childOptions{})
 		if err != nil {
 			t.Fatalf("%s: lintDiffAt: %v", tc.name, err)
 		}

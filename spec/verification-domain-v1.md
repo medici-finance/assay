@@ -18,7 +18,7 @@ no filesystem, wire parser, environment, forge or process adapter.
 
 | Schema record | Meaning and rules |
 |---|---|
-| `work-identity` | `brief` is the canonical four-segment `<cell>:<repo>:<stream>:<NN>` ID. `NewWork` expands two- and three-segment references against a fully qualified declaring brief, using `contexthandoff.ResolveQualifiedID`. Slash references, issues and file paths are refused. `instance`, `node` and `attempt` use [workflow-instance-v1 §2](workflow-instance-v1.md#2-identities): `inst-<slug>`, `<instance>.<node>`, `<node-instance>.a<ordinal>`. Their prefixes must agree; ordinals start at one. This contract generates no new instance or attempt identity scheme. |
+| `work-identity` | `brief` is the canonical four-segment `<cell>:<repo>:<stream>:<NN>` ID. A shorter reference is expanded before the record is made (`statusgen/workref`); the record refuses it, as it refuses slash references, issues and file paths. `instance`, `node` and `attempt` use [workflow-instance-v1 §2](workflow-instance-v1.md#2-identities): `inst-<slug>`, `<instance>.<node>`, `<node-instance>.a<ordinal>`. Their prefixes must agree; ordinals start at one. This contract generates no new instance or attempt identity scheme. |
 | `candidate` | `repository` is a normalized owner/name; `base-commit`, `base-tree`, `commit` and `tree` are full lower-case 40- or 64-hex object IDs of the same object format. `manifest-digest` is `sha256:` plus 64 lower-case hex digits. All six fields identify the subject together. Branches and paths are not candidate identities. Different repository, base, commit, tree or manifest means a different candidate. |
 | `acceptance-binding` | The accepted definition's positive integer `version` and SHA-256 `digest`, one exact `candidate`, and its fixed `required-facts` list. This is a definition binding, not an acceptance decision. Required fact IDs are unique; `coverage` and `eligibility` cannot be removed. Additional requirements are supplied by the definition's existing policy/authority owners. A binding for A is refused for B, even on the same branch. |
 | `fact` | Unique `id` and explicit completeness `state`: present, missing or could-not-check. Present means the adapter supplied the observation, never that its result passed. |
@@ -28,19 +28,17 @@ no filesystem, wire parser, environment, forge or process adapter.
 | `hold` | Typed `kind`, responsible `owner`, the `required` fact/event, and `observed-at`. No default owner, retry permission or routing authority is inferred. |
 | `progress` | Independent stage, component progress, execution outcome, acceptance disposition, publication receipt state, retirement state, `observed-at` and `holds`. A held stage, acceptance or retirement requires an explicit hold. Complete requires accepted plus confirmed publication; retirement may still be held. |
 
-`ValidateLocations` rejects two supplied file declarations claiming the same qualified
-brief ID. Renaming a file preserves its ID. It validates a caller-supplied inventory,
-never scans a repository or checks file existence. Alias-to-repository resolution,
+Two files MUST NOT claim the same qualified brief ID; lint refuses that. Renaming a file
+preserves its ID. Alias-to-repository resolution,
 instance uniqueness across stores, commit/tree correspondence, snapshot cleanliness,
 artifact content verification and accepted-definition authenticity belong to adapters
 and their existing semantic owners. Neither a digest nor a valid record proves any of
 those observations. Importers must bind their importing cell/repository and authenticated
 source before using a record; this package performs no authorization.
 
-A typed or revisioned work reference (`b-NN`, `<ref>@N`) never reaches `NewWork` directly.
-`NewWorkAt` resolves it through `contexthandoff.ResolveWorkSubject`, calls the unchanged
-`NewWork` with the compatibility ID, and returns the `workref.Subject` beside the
-`WorkIdentity`. `CheckSubject(approved, presented)` refuses with checked-failed
+A typed or revisioned work reference (`b-NN`, `<ref>@N`) never enters a record directly:
+`statusgen/workref` resolves it to a `workref.Subject`, and the record carries the
+compatibility ID. `CheckSubject(approved, presented)` refuses with checked-failed
 `work-subject` when the two subjects differ, and is could-not-check `work-subject` when the
 approved side has a revision and the presented side has none, so a normalized legacy ID can
 never erase a requested revision. `EvidenceRevision` builds the approved revision from a
@@ -59,6 +57,10 @@ not a second queue classifier; existing lifecycle, decision and publication owne
 provide the observations.
 
 ## Assessment seam
+
+This version of statusgen has no evaluator behind this seam: `statusgen/domain` keeps the records, the
+binding check `Assessment.CheckCurrent` and what builds on it, and the gate judges a brief's checks.
+The steps below are the contract for an adapter that supplies an assessment.
 
 `Assess(record, observations)` first validates the record and requires current
 reevaluation generation. `Observations` binds the existing evaluator input types to
@@ -79,7 +81,7 @@ is a consistency check, not authentication of those facts.
    patterns and dependency manifests are forwarded unchanged. `Repo` and `Siblings`
    are the existing evaluator ports and must answer from frozen observations for a
    pure run. A missing port retains the evaluator's existing uncertainty semantics.
-5. The assessment carries `evaluation.CurrentIdentity()`, the bound subject and
+5. The assessment carries the identity of the evaluator, the bound subject and
    definition, generation, observation time, and both original evaluator results.
    State is supported only when coverage is released and eligibility is eligible or
    eligible-with-notice. Otherwise it is held. Actual failure, wrong-revision and
@@ -88,8 +90,8 @@ is a consistency check, not authentication of those facts.
 
 An assessment is evidence support, **not acceptance**. It cannot prove independence,
 record review or human approval, make a decision, publish, or advance any field in
-Progress. `Assessment.CheckCurrent` checks work, candidate, definition, generation
-and evaluator identity against the caller's current record before reuse; it is not a
+Progress. `Assessment.CheckCurrent` checks work, candidate, definition and generation
+against the caller's current record before reuse; it is not a
 signature check. Missing context cannot be reconstructed from file non-overlap or
 content hashes. Complete applicability, time validity and context invalidation use the additive
 [evaluation-context-v1](evaluation-context-v1.md) contract in this same pure package;
@@ -97,10 +99,9 @@ the base record alone supplies no substitute applicability fingerprint.
 
 ## Canonicalization and conformance
 
-`NewWork`, `NewCandidate`, `BindAcceptance` and `NewRecord` return records plus typed
-validation errors. Exported records remain plain Go values: callers own their lifetime
-and must not mutate them concurrently with assessment. Constructors do not freeze a
-workspace or acquire a lease. Acceptance is optional only when no definition is known;
+`Validate` of each record returns typed validation errors. Records are plain Go values:
+callers own their lifetime and must not mutate them concurrently with assessment. Making a
+record does not freeze a workspace or acquire a lease. Acceptance is optional only when no definition is known;
 accepted progress without a binding is invalid.
 
 `Record.Canonical` validates, then serializes JSON with object keys sorted by byte order,
@@ -117,14 +118,8 @@ values. Invalid shapes, subject mismatch and stale generations are checked-faile
 unsupported schema/capability/state is could-not-check. A well-formed held assessment
 is a normal result, not a pass or a malformed record.
 
-`TestDomainSchemaSurface` compares Go fields/required fields and production state sets
-to the schema and checks the instance grammar against its existing owner.
-`TestDomainSchemaFixtures` validates every fixture in `statusgen/testdata/domain`:
-valid and historical records pass the schema, invalid shape records fail it, and
-semantic-invalid records pass shape but fail the production cross-field validator.
-Every canonical positive output is also checked against the schema. The named behavior
-checks and `domain/mutate.py` exercise the real evaluator seam and planted failures.
-The schema testing helper is shared with the existing context-handoff tests.
+No Go code in this repository reads a whole record; `statusgen/domain` keeps the shapes that review
+assessments and [evidence provenance](evidence-provenance-v1.md) use.
 
 Consumers are the planned candidate workspace (/23), regression adapters (/29), durable
 store (/19), runtime/controller and projections. They import these types; they must not

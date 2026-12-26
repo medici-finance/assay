@@ -27,8 +27,8 @@ func TestPairedFlipOrder(t *testing.T) {
 		paired        bool
 	}{
 		{name: "older blocked record, paired landing", blockedAt: "older", paired: true},
-		{name: "older blocked record, outside the paired landing", blockedAt: "older", refusal: "verified outcome requires status verified or done"},
-		{name: "blocked record at the credited source", blockedAt: "credited", paired: true, refusal: "outcome record disagrees at the credited source"},
+		{name: "older blocked record, outside the paired landing", blockedAt: "older", refusal: "it is implemented, not verified"},
+		{name: "blocked record at the credited source", blockedAt: "credited", paired: true, refusal: "the source this flip credits"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, errOut := setupFake(t)

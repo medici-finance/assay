@@ -6,6 +6,8 @@ on:
       - "verifyctl/**"
       - "deskcore/verdict/**"
       - "statusgen/briefdoc/**"
+      - "statusgen/fact/**"
+      - "statusgen/workref/**"
       - ".github/workflows/assay-verifyctl.yml"
   push:
     branches: [main]
@@ -13,6 +15,8 @@ on:
       - "verifyctl/**"
       - "deskcore/verdict/**"
       - "statusgen/briefdoc/**"
+      - "statusgen/fact/**"
+      - "statusgen/workref/**"
       - ".github/workflows/assay-verifyctl.yml"
 permissions:
   contents: read

@@ -211,38 +211,22 @@ Each hold/notice carries a **state**, three-way, never collapsed
   as `unsatisfied`: "cannot look" is never silently treated as "looked and found
   satisfied". A `feathers:` edge in this state is a NOTICE, same as `unsatisfied`.
 
-The evaluator runs **offline, from the tree alone** — it never starts a forge process or
-makes a network call, independent of whether the run passed `--forge` (that flag governs
-other checks' forge reads, never this evaluator). A `gates:`/`feathers:` edge that names a
-GitHub issue is therefore always `could-not-check` here.
+The evaluator is a pure function. Without `--forge` an edge that names an issue is
+`could-not-check`; with it, the state of the issue decides.
 
 **Could-not-check visibility.** A hold caused by a could-not-check edge — a registry or
-sibling-checkout gap, not a genuine "not done yet" — is named on a full `--lint` run as a
-`[eligibility-could-not-check]` NOTICE (`NOTICE: [eligibility-could-not-check] <brief>: held
-by <ref> — could-not-check (<why>)`), so the gap is visible on main's daily lint, not only in
-a dispatcher's `--eligibility`/`--next-up` output.
+sibling-checkout gap, not a genuine "not done yet" — is named with its reason in the output of
+`eligibility` and `--next-up`, and lint names every reference that resolves to nothing.
 
-**Consumers.** `eligibleBase` (`statusgen/nextup.go`) and `briefFrontierState`
-(`statusgen/drivefrontier.go`) read the evaluator's verdict for a brief-v1 or brief-v2
-brief's `depends:`/`gates:` decision instead of walking `b.Depends` in isolation — the same
-map, computed once per board build. Nothing about the score changes (F-09 boundary):
-eligibility is a gate, never a score input.
+**Consumers.** Next-up, the drive frontier and `statusgen eligibility` read the reasons of
+`statusgen/board/edges.go`, computed once per board build. Nothing about the score changes (F-09
+boundary): eligibility is a gate, never a score input.
 
-**What instant the graph actually records, after graph-execution/01 + 07.** The evaluator
-above computes a live *verdict* — it does not itself write a timestamp anywhere. The only
-recorded instants this pair of briefs adds are derived, after the fact, from
-`docs/streams/.history.jsonl` (`statusgen/flow.go`, graph-execution/07): for a brief with
-`depends:`, its `eligible_to_start` instant is the LATEST of its dependencies' own earliest
-recorded transition to `done`/`verified`; for a brief with none, it is that brief's own
-earliest historian record. This is a **replay against `depends:` only** — a `gates:`/
-`feathers:` edge (cross-repo or forge-backed) is not walked, since replaying it would need
-either a forge read this evaluator deliberately never makes or a sibling checkout's own
-historian, neither of which graph-execution/07 takes on. What the lifecycle graph **still
-does not record**, after both briefs: a true work-start event. "Active work time" remains
-the `in-progress`-dwell PROXY `--flow-efficiency` already shipped (a stage dwell, not a
-work-start-to-first-commit measurement); "eligible_to_start" is a *replayed* instant, not a
-live one — a brief-history append still never writes an "eligible now" record the moment its
-last dependency clears.
+**What instant the graph actually records.** The evaluator computes a live *verdict*; it writes no
+timestamp. Every status change is an event in the records of the brief, with its time, so the instant at
+which the last dependency cleared can be read afterwards. A `gates:` or `feathers:` edge to another
+repository or to an issue has no such event here. A true work-start event is not recorded either:
+`--flow-efficiency` uses the time a brief spent in progress.
 
 ### 3.7.1 The handoff edge (graph-execution/45)
 

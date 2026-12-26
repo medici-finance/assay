@@ -78,13 +78,13 @@ func inOrder(a, b want) int {
 
 // decide returns the runs a check needs now. It has no memory: the answer follows from
 // main, the check, and the runs that exist.
-func decide(ctx context.Context, s *snapshot, it item, runs []run, now time.Time, sweep time.Duration) ([]want, error) {
+func decide(ctx context.Context, s *snapshot, it item, runs []run, now time.Time, sweep, repeat time.Duration) ([]want, error) {
 	runs = slices.DeleteFunc(slices.Clone(runs), func(r run) bool { return r.spec.SpecDigest != it.digest })
 	var wants []want
 	if w := baseSide(it, runs, now, sweep); w != nil {
 		wants = append(wants, *w)
 	}
-	w, err := mainSide(ctx, s, it, runs, now, sweep)
+	w, err := mainSide(ctx, s, it, runs, now, sweep, repeat)
 	if err != nil {
 		return nil, err
 	}
@@ -137,8 +137,9 @@ func baseSide(it item, runs []run, now time.Time, sweep time.Duration) *want {
 }
 
 // mainSide asks for a run on main when there is no answer yet, when the answer is in
-// doubt, when a file the check depends on changed, and once per sweep.
-func mainSide(ctx context.Context, s *snapshot, it item, all []run, now time.Time, sweep time.Duration) (*want, error) {
+// doubt, and when a file the check depends on changed. A check whose last answer is not the PASS
+// it needs is also tried once per sweep, and a proven one once per repeat, if that is set.
+func mainSide(ctx context.Context, s *snapshot, it item, all []run, now time.Time, sweep, repeat time.Duration) (*want, error) {
 	var runs []run
 	passed := false
 	fresh := credit.Postmerge
@@ -198,6 +199,9 @@ func mainSide(ctx context.Context, s *snapshot, it item, all []run, now time.Tim
 			return &want{purpose: spec.Purpose, commit: answer.commit, again: &spec,
 				attempt: nextAttempt(all, it.delivery, spec.Purpose, answer.commit)}, nil
 		}
+	}
+	if passed && answer.outcome == credit.Pass {
+		due = repeat > 0 && now.Sub(last.created) >= repeat
 	}
 	if touched || due && last.commit() != s.tip && answer.outcome != credit.Unstable || !last.completed() {
 		return today, nil
@@ -273,16 +277,17 @@ func inDoubt(ctx context.Context, s *snapshot, c v1alpha1.Check, v []atCommit) (
 }
 
 // touched reports whether a path the check depends on differs between two commits.
-// known is false for a check that names no trigger: then nobody can tell.
+// known is false for a check that names no trigger: then only a changed pin shows.
 func (s *snapshot) touched(ctx context.Context, c v1alpha1.Check, from, to string) (yes, known bool, err error) {
-	if len(c.Triggers) == 0 {
-		return false, false, nil
-	}
+	known = len(c.Triggers) > 0
 	globs := slices.Clone(c.Triggers)
 	for _, src := range c.Sources {
 		if file, ok := strings.CutPrefix(src.At, "pin:"); ok {
 			globs = append(globs, file)
 		}
+	}
+	if len(globs) == 0 {
+		return false, false, nil
 	}
 	paths, err := s.paths(ctx, from, to)
 	if err != nil {
@@ -290,10 +295,10 @@ func (s *snapshot) touched(ctx context.Context, c v1alpha1.Check, from, to strin
 	}
 	for _, g := range globs {
 		if slices.ContainsFunc(paths, glob(g).MatchString) {
-			return true, true, nil
+			return true, known, nil
 		}
 	}
-	return false, true, nil
+	return false, known, nil
 }
 
 var globToken = regexp.MustCompile(`\*\*/|\*\*|\*|\?|[^*?]+`)

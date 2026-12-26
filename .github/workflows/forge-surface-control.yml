@@ -122,7 +122,7 @@ jobs:
           (cd forgeread && GOWORK=off go test ./... -count=1)
           (cd tools/desk && go test ./internal/deskkit/ -run 'TestAmbientTokenGuardCoversForgeread|TestSharedReadLowerScope|TestNoAmbientEnvTokenRead' -count=1 -v)
           (cd tools/desk && go test ./cmd/deskread/ -run 'TestDeskreadMatchesSharedObservations' -count=1 -v)
-          (cd statusgen && GOWORK=off go test . -run 'TestReaderSDK|TestStatusgenImportsNoFacadeBelowRoot' -count=1 -v)
+          (cd statusgen && GOWORK=off go test ./wiring -run 'TestReaderSDK|TestStatusgenImportsNoFacadeBelowRoot' -count=1 -v)
 
       # desktools-v2/02 — the v2 seam contract's ban-lint (docs/streams/desktools-v2/
       # seam-contract.md). A portable grep counter, not a Go test: it covers what the three

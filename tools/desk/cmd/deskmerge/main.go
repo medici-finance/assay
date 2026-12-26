@@ -29,7 +29,7 @@
 //	              it with exit 127, a merge-currency failure wearing a defect's clothes.
 //	CANNOT detect on its own — SEMANTIC collisions between two individually-green
 //	              branches that produce NO textual conflict. #912/#913:
-//	              statusgen/emit.go's emit() grew an 8th parameter on main while another
+//	              statusgen's emit() grew an 8th parameter on main while another
 //	              green PR still called it with 7 args; both PRs were green apart, main
 //	              went red on merge. Nothing in a textual-conflict check sees that.
 //	              `--probe` is the only answer offered: it BUILDS the merged tree in the
@@ -51,7 +51,7 @@
 //     (rebase, squash, fast-forward, the #72 single-parent masquerade) is
 //     rolled back and refused. Never rebases.
 //   - zero conflict hunks, OR every conflicted path on the compiled-in regenerable list
-//     (regen.go) and resolved by re-running its generator. A MIXED conflict is refused
+//     (regen.go) and resolved to the base branch's own copy. A MIXED conflict is refused
 //     outright — there is no partial resolution.
 //   - R-5's flip bound: a PR already flipped ready is refused, because a desk merge
 //     would supply the very commit the desk's own at-head approval check is evaluated

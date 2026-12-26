@@ -750,7 +750,8 @@ func (r VerifierReceipt) verifierBriefKey() (stream, nn string, ok bool) {
 }
 
 // CheckEvidenceTarget admits only the attested brief itself, its stream index,
-// or a verify-outcome record keyed to that brief's <stream>/<NN>.
+// a verify-outcome record keyed to that brief's <stream>/<NN>, or a file directly in
+// that brief's own records directory.
 func (r VerifierReceipt) CheckEvidenceTarget(target string) error {
 	t, brief := cleanRepoPath(target), cleanRepoPath(r.Binding.Brief)
 	if t == "" || brief == "" || strings.HasPrefix(t, "/") || strings.HasPrefix(t, "../") {
@@ -765,6 +766,9 @@ func (r VerifierReceipt) CheckEvidenceTarget(target string) error {
 		if stream, nn, ok := r.verifierBriefKey(); ok && recStream == stream && recNN == nn && !strings.Contains(file, "/") {
 			return nil
 		}
+	}
+	if _, nn, ok := r.verifierBriefKey(); ok && path.Dir(t) == path.Join(path.Dir(brief), "records", nn) && path.Ext(t) == ".json" {
+		return nil
 	}
 	return Refused("Evidence target " + target + " is not bound to the attested brief " + r.Binding.Brief)
 }

@@ -17,8 +17,7 @@
 # `v` included), to the tag being cut. THREE-STATE: a header line that is
 # missing or carries no parseable vX.Y.Z token is a could-not-check FAILURE
 # (exit 2), never a quiet pass — matching the umbrella scheme's own
-# fail-closed convention for an unreadable version (statusgen/versiongate.go,
-# plugins/assay/scripts/stamp-plugin-version.sh).
+# fail-closed convention for an unreadable version (plugins/assay/scripts/stamp-plugin-version.sh).
 #
 # USAGE
 #   check-spec-header-version.sh <vX.Y.Z> [spec-file]

@@ -58,8 +58,8 @@
     {
       "name": "GitLab first page treated as whole",
       "file": "internal/deskkit/decisionsearch.go",
-      "old": "if resp.NextPage == 0 {",
-      "new": "if true {"
+      "old": "if last, err := read.ends(resp, len(items), gitlabPerPage); last {",
+      "new": "if last, err := read.ends(resp, len(items), gitlabPerPage); last || true {"
     },
     {
       "name": "single worker serializes admission reads",

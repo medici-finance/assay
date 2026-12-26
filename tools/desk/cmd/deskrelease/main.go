@@ -22,7 +22,7 @@
 //     `^git push origin …`. Putting the bare name on PATH to make it match is worse: the
 //     grant would then authorise whatever `deskrelease` resolves to, including a
 //     `tools/desk/dist/deskrelease` built from any branch. That is the same argument
-//     deskTokenPath already makes one level down (github.go).
+//     deskkit.OwnProgram makes one level down, for the token helper.
 //
 // Background. The push grant was found to be unbounded: Claude Code's Bash
 // wildcard "matches any sequence of characters INCLUDING spaces", so one `*` spans

@@ -107,12 +107,8 @@ func (r Requirements) Validate() error {
 func decode(raw []byte, target any) error {
 	// encoding/json otherwise accepts duplicate keys using last-value wins,
 	// which could erase a required feature before assessment.
-	check := json.NewDecoder(bytes.NewReader(raw))
-	if err := uniqueValue(check); err != nil {
+	if err := Unique(raw, canonicalKey); err != nil {
 		return err
-	}
-	if _, err := check.Token(); err != io.EOF {
-		return fmt.Errorf("expected exactly one JSON envelope")
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -133,7 +129,20 @@ func canonicalKey(name string) bool {
 	return name != "" && strings.IndexFunc(name, func(r rune) bool { return r < 'a' || r > 'z' }) < 0
 }
 
-func uniqueValue(d *json.Decoder) error {
+// Unique refuses JSON that has a key twice in one object, a key that spelled refuses, or more
+// than one value. spelled may be nil.
+func Unique(raw []byte, spelled func(string) bool) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if err := uniqueValue(d, spelled); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return fmt.Errorf("expected exactly one JSON envelope")
+	}
+	return nil
+}
+
+func uniqueValue(d *json.Decoder, spelled func(string) bool) error {
 	t, err := d.Token()
 	if err != nil {
 		return err
@@ -153,12 +162,12 @@ func uniqueValue(d *json.Decoder) error {
 			if !ok || seen[name] {
 				return fmt.Errorf("duplicate or invalid JSON key %q", key)
 			}
-			if !canonicalKey(name) {
+			if spelled != nil && !spelled(name) {
 				return fmt.Errorf("noncanonical JSON key %q", name)
 			}
 			seen[name] = true
 		}
-		if err := uniqueValue(d); err != nil {
+		if err := uniqueValue(d, spelled); err != nil {
 			return err
 		}
 	}

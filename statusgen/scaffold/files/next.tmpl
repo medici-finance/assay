@@ -1,0 +1,19 @@
+
+Scaffolded the streams structure. Next:
+
+  1. Fill .assay-versions: replace the REPLACE_WITH_TAG / REPLACE_WITH_SHA256 tokens
+     with a real release tag + per-platform sha256 (from that release's
+     checksums.txt on medici-finance/assay). CI installs the pinned binary and
+     refuses on a placeholder line, so this is the one required bootstrap step.
+  2. Lint the set:         statusgen --root . --lint
+  3. Generate the board:   statusgen --root .          writes STATUS.md at the repo root
+  4. Replace docs/streams/{{stream}}/ with your own stream, then delete it.
+  5. Commit {{cifile}} — the two-half single-writer CI
+     is already bootstrap-safe (porcelain STATUS.md guard, [skip-status-regen] marker).
+  6. Fill in the "This repo's bindings" section of the scaffolded CLAUDE.md. The
+     ten invariants above it are universal and stay as they are; the bindings are
+     the half nothing can write for you. AGENTS.md points at that one file.
+
+STATUS.md, docs/streams/FINDINGS.md and docs/streams/INTAKE.md have a SINGLE writer
+(main's CI): regenerate them locally freely to preview, but never commit them on a branch. The scaffolded example stream keeps docs/streams/
+non-empty, so --lint is green from the first commit — no --allow-empty-root needed.

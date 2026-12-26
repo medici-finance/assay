@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -23,11 +25,55 @@ func TestVerifierCheckHelper(t *testing.T) {
 	deskkit.SetGitHubCustodyMinter(func(role string, repo deskkit.ForgeRepo) (string, string, error) {
 		return ghStampToken, os.Getenv("VERIFIER_CHECK_API"), nil
 	})
-	if err := cmdVerifierAttestation("--check-verifier", []string{"--root", os.Getenv("VERIFIER_CHECK_ROOT"), "--brief", filepath.Join(os.Getenv("VERIFIER_CHECK_ROOT"), "spec.md")}); err != nil {
+	if err := cmdVerifierAttestation("--check-verifier", []string{"--root", os.Getenv("VERIFIER_CHECK_ROOT"), "--brief", filepath.Join(os.Getenv("VERIFIER_CHECK_ROOT"), admissionBrief)}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(5)
 	}
 	os.Exit(0)
+}
+
+// recordedStream is a stream that keeps records, with one brief of these checks.
+func recordedStream(brief, front string, checks ...string) map[string]string {
+	dir, file := path.Split(brief)
+	stream, num := path.Base(dir), strings.Split(file, "-")[1]
+	var list strings.Builder
+	for i, run := range checks {
+		fmt.Fprintf(&list, "  - {id: c%d, class: host, %s}\n", i+1, run)
+	}
+	return map[string]string{
+		brief: "---\nschema: brief-v2\nbrief: " + stream + "/" + num + "\ntitle: Check\nauthored: 2026-01-01\nwave: 1\neffort: S\ngate: model\n" +
+			"risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nrisk-why: a fixture\nexec-tier: any\n" + front +
+			"checks:\n" + list.String() + "depends: []\n---\n# Restricted fixture canary\n",
+		dir + "README.md": "---\nstream: " + stream + "\ntitle: Example\nstatus: active\nboard: generated\n---\n# Example\n\n" +
+			"<!-- statusgen:briefs:begin -->\n<!-- statusgen:briefs:end -->\n",
+		dir + "records/" + num + "/import.jsonl": "",
+	}
+}
+
+// takeRunRecord moves the one record of a run out of the checkout, as a verifier does, and returns it with its path there.
+func takeRunRecord(t *testing.T, root, brief string) (fact.Event, string) {
+	t.Helper()
+	dir, file := path.Split(brief)
+	found, _ := filepath.Glob(filepath.Join(root, dir, "records", strings.Split(file, "-")[1], "*-run-*.json"))
+	if len(found) != 1 {
+		t.Fatalf("records of a run: %v", found)
+	}
+	raw, err := os.ReadFile(found[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := fact.DecodeEvent(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(found[0]); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(root, found[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, filepath.ToSlash(rel)
 }
 
 func verifierGHFixture(t *testing.T, gh *ghStampServer) {
@@ -68,6 +114,8 @@ func verifierGHFixture(t *testing.T, gh *ghStampServer) {
 	})
 }
 
+const admissionBrief = "docs/streams/example/brief-01-check.md"
+
 func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX two-row executor fixture; shared admission reader and native adapter are portable tests")
@@ -84,6 +132,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			plantScripts(t, root)
 			// Forge selection belongs to the fixture, not the enclosing checkout's origin.
 			pinFixtureForge(t, deskHome, allowedRepo)
+			listStrong(t, deskHome, model)
 			t.Setenv("DESK_LOOP", "verify-desk") // the real standing caller, same verifier App as its worker
 			t.Setenv("DESK_SESSION", "fixture-shared-claim-owner")
 			attestVerifierDispatchFn = attestVerifierDispatch
@@ -100,15 +149,22 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			git("config", "user.name", "fixture")
 			git("config", "user.email", "fixture@example.invalid")
 			outputHome := t.TempDir()
-			// An admitted row's environment is an allow-list (#6792), so a
-			// fixture-only variable never reaches it: each row names its output
-			// file by absolute path instead.
+			// A row's environment is an allow-list, so each names its output file by absolute path.
 			touch := func(name string) string {
-				return string(rune(96)) + "touch '" + filepath.Join(outputHome, name) + "'" + string(rune(96))
+				return `run: "touch '` + filepath.Join(outputHome, name) + `'", expect: [{kind: exit, value: "0"}]`
 			}
-			body := "# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | " + touch("row-one") + " | exit 0 |\n| 2 | " + touch("row-two") + " | exit 0 |\n\n## Evidence\n\nPending.\n"
-			os.WriteFile(filepath.Join(home, "spec.md"), []byte(body), 0600)
-			git("add", "spec.md")
+			for file, text := range recordedStream(admissionBrief, "", touch("row-one"), touch("row-two")) {
+				for _, dir := range []string{home, root} {
+					at := filepath.Join(dir, file)
+					if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(at, []byte(text), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			git("add", ".")
 			git("commit", "-m", "fixture")
 			git("update-ref", "refs/remotes/origin/main", "HEAD")
 			git("checkout", "--detach")
@@ -121,7 +177,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 				return stubMintedToken, stubMintedTokenPath(t, t.TempDir()), nil
 			}
 			prompt := filepath.Join(t.TempDir(), "prompt.md")
-			if rc := run([]string{"example/01", "--root", root, "--repo", allowedRepo, "--kit", "verifier", "--model", model, "--tier", "strong", "--brief", "spec.md", "--prompt-file", prompt}); rc != 0 {
+			if rc := run([]string{"example/01", "--root", root, "--repo", allowedRepo, "--kit", "verifier", "--model", model, "--tier", "strong", "--brief", admissionBrief, "--prompt-file", prompt}); rc != 0 {
 				t.Fatalf("real verifier-desk dispatch rc=%d", rc)
 			}
 			// The claim runs under the verify-desk window's own verifier App, so the window
@@ -135,7 +191,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 					t.Fatalf("stamp did not use existing desk custody: %v", gh.minted)
 				}
 			}
-			receipt, err := deskkit.CheckVerifierAttestation(home, "spec.md")
+			receipt, err := deskkit.CheckVerifierAttestation(home, admissionBrief)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +210,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 				t.Fatalf("build statusgen: %s %v", out, err)
 			}
-			helperDir := t.TempDir()
+			helperDir := filepath.Dir(bin) // statusgen starts the one of its own folder
 			helper := filepath.Join(helperDir, "deskdispatch")
 			script := "#!/bin/sh\nexec '" + strings.ReplaceAll(os.Args[0], "'", "'\\''") + "' -test.run=TestVerifierCheckHelper\n"
 			if err := os.WriteFile(helper, []byte(script), 0700); err != nil {
@@ -165,7 +221,7 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			t.Setenv("VERIFIER_CHECK_API", gh.srv.URL)
 			t.Setenv("VERIFIER_CHECK_ROOT", home)
 			execute := func() ([]byte, error) {
-				c := exec.Command(bin, "verifyrun", "--root", home, "--brief", filepath.Join(home, "spec.md"))
+				c := exec.Command(bin, "verifyrun", "--root", home, "--brief", filepath.Join(home, admissionBrief), "--sandbox", "none")
 				c.Dir = home
 				return c.CombinedOutput()
 			}
@@ -192,12 +248,12 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 					t.Fatalf("admitted row did not run: %s", name)
 				}
 			}
-			after, _ := os.ReadFile(filepath.Join(home, "spec.md"))
-			if !strings.Contains(string(after), receipt.EvidenceBinding()) {
-				t.Fatalf("Evidence lost exact run/source/model binding: %s", after)
+			ran, record := takeRunRecord(t, home, admissionBrief)
+			if ran.Commit != receipt.Binding.Source || ran.Run.Verdict != fact.Pass {
+				t.Fatalf("the record is not the admitted run: %+v", ran)
 			}
-			if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, "spec.md"); err != nil {
-				t.Fatalf("normal Evidence preparation deadlocked: %v", err)
+			if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, record); err != nil {
+				t.Fatalf("the record of the admitted run cannot land: %v", err)
 			}
 			// The closure stays as tight as before the read-set recorder: an
 			// untracked file in the home, even one shaped like a read-set file,
@@ -209,13 +265,10 @@ func TestVerifierDispatchAdmissionEndToEnd(t *testing.T) {
 			if err := os.WriteFile(planted, []byte("x\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, "spec.md"); err == nil || !strings.Contains(err.Error(), "unattested worktree file: reads/") {
+			if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, record); err == nil || !strings.Contains(err.Error(), "unattested worktree file: reads/") {
 				t.Fatalf("an untracked read-set-shaped file in the home was admitted: %v", err)
 			}
 			if err := os.RemoveAll(filepath.Dir(planted)); err != nil {
-				t.Fatal(err)
-			}
-			if err := receipt.CheckEvidenceContent("spec.md", after, nil); err != nil {
 				t.Fatal(err)
 			}
 		})

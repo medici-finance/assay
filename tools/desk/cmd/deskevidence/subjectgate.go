@@ -23,7 +23,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
-	"github.com/medici-finance/assay/statusgen/contexthandoff"
 	"github.com/medici-finance/assay/statusgen/domain"
 	"github.com/medici-finance/assay/statusgen/workref"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -215,6 +214,22 @@ func rulingSubjectRegistry(root, slug, declared, permID string) (*workref.Contex
 	return declaring, full, nil
 }
 
+// workSubject is the subject a typed brief reference names. The reference must also have the
+// older four-part form, which every record made before the typed one uses.
+func workSubject(ref string, declaring *workref.Context, registry workref.Registry) (workref.Subject, error) {
+	r, err := workref.Resolve(ref, declaring, registry, workref.TypedBrief)
+	if err != nil {
+		return workref.Subject{}, err
+	}
+	if r.Compatibility == "" {
+		return workref.Subject{}, fmt.Errorf("%q has no older form", ref)
+	}
+	if _, err := workref.Resolve(r.Compatibility, nil, workref.Registry{}, workref.LegacyQualified); err != nil {
+		return workref.Subject{}, err
+	}
+	return workref.SubjectOf(r), nil
+}
+
 // evidenceSubjectGate is design point 3 at Evidence time. When an Evidence line
 // this landing adds names this brief by a typed reference, the approved side is
 // rebuilt from the brief being landed (its resolved key and Evidence revision:
@@ -259,7 +274,7 @@ func evidenceSubjectGate(root, slug, target, p string, v map[string]string, remo
 		if rerr != nil || r.LogicalKey != approved.LogicalKey {
 			continue // another brief, or not a reference: not this record's subject
 		}
-		_, presented, werr := contexthandoff.ResolveWorkSubject(ref, declaring, registry)
+		presented, werr := workSubject(ref, declaring, registry)
 		if werr != nil {
 			return deskkit.Unverifiable(fmt.Sprintf("could-not-check: landing %s: the Evidence reference %q", target, ref), werr)
 		}

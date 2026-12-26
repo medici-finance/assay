@@ -206,7 +206,12 @@ var nextUpBriefRe = regexp.MustCompile(`^\s*(\S+)\s*(?:—|-)\s*(.*)$`)
 // a row's dispatchability is decided by the origin/main board; the brief only supplies advisory
 // tiering, and a working-tree brief that is missing or stale degrades to the economy default rather
 // than dropping the row.
-func readNextUp(root, targetSHA string) ([]BoardRow, error) {
+func readNextUp(root, targetSHA string, ask asker) ([]BoardRow, error) {
+	if b, err := ask(); err != nil {
+		return nil, err
+	} else if b != nil {
+		return nextUpOf(root, b)
+	}
 	raw, err := statusMDContent(root)
 	if err != nil {
 		return nil, err
@@ -330,7 +335,7 @@ func withheldReason(status string) string {
 // with its cited blocker) and never renders it as IMPLEMENT (#5853). It is exactly the two statuses statusgen's own
 // bucketAwaiting operates on — `implemented` and `verified` — because a brief awaiting implementer
 // rework is one whose deliverable is implemented (or verified) but whose LAST verification verdict
-// was FAIL with an implementation/check-definition blocker naming an issue (statusgen/awaiting_bucket.go
+// was FAIL with an implementation/check-definition blocker naming an issue (statusgen
 // bucketAwaiting → bucketRework). Every other token means the row has
 // LEFT that state since STATUS.md was rendered: `done` (the rework already landed and the brief is
 // complete), or `todo`/`in-progress`/`blocked` (the deliverable was reset or held). A rework row on
@@ -373,13 +378,18 @@ func statusMDContent(root string) (string, error) {
 }
 
 // readAwaitingRework parses the `### Awaiting implementer rework` STATUS.md section
-// (statusgen's own bucketAwaiting output, statusgen/awaiting_bucket.go) into BoardRows tagged as REWORK
+// (statusgen's own bucketAwaiting output) into BoardRows tagged as REWORK
 // items — worker-desk §Sources of work row 5, which this makes a live `plan` source rather than
 // a section an operator reads by hand. The section's Brief cell carries only the number and an
-// optional `[exec:strong]` tag (`11 [exec:strong]`, statusgen/emit.go's rendering) — unlike the
+// optional `[exec:strong]` tag (`11 [exec:strong]`, statusgen's rendering) — unlike the
 // Next-up Brief cell (`NUM — Title`), so it takes its own leading-token parse rather than
 // nextUpBriefRe's em-dash split.
-func readAwaitingRework(root string) ([]BoardRow, error) {
+func readAwaitingRework(root string, ask asker) ([]BoardRow, error) {
+	if b, err := ask(); err != nil {
+		return nil, err
+	} else if b != nil {
+		return reworkOf(root, b.Decisions), nil
+	}
 	raw, err := statusMDContent(root)
 	if err != nil {
 		return nil, err
@@ -477,7 +487,7 @@ func streamReadmeContent(root, stream string) (string, error) {
 }
 
 // nextUpTableRows extracts the rows of the `## Next up` pipe table as column-name maps. It reads
-// by header name (like statusgen/parse.go) so column order or extra columns do not matter.
+// by header name (like statusgen) so column order or extra columns do not matter.
 func nextUpTableRows(content string) []map[string]string {
 	return pipeTableRowsUnder(content, func(trimmedHeading string) bool {
 		return strings.EqualFold(trimmedHeading, "## Next up")
@@ -497,7 +507,7 @@ func briefsTableRows(content string) []map[string]string {
 
 // pipeTableRowsUnder is nextUpTableRows'/briefsTableRows' shared machinery: it extracts an H2
 // section's pipe table as column-name maps, scoped to the section whose trimmed heading line
-// satisfies isHeading. Reading by header name (like statusgen/parse.go) means column order or
+// satisfies isHeading. Reading by header name (like statusgen) means column order or
 // extra columns never matter to either caller.
 func pipeTableRowsUnder(content string, isHeading func(trimmedHeadingLine string) bool) []map[string]string {
 	lines := strings.Split(content, "\n")

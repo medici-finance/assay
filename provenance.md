@@ -41,9 +41,9 @@ Corrections welcome. If we borrowed from you and this file doesn't say so, open 
   against operator capacity (the classic 7±2).
 - **Source:** EEMUA Publication 191, *Alarm Systems — A Guide to Design, Management and
   Procurement* — <https://www.eemua.org/>
-- **Where in Assay:** [`statusgen/emit.go`](statusgen/emit.go) (the Next-up overflow
-  alarm, cited to EEMUA-191 in the rendered line itself) and
-  [`statusgen/alarms.go`](statusgen/alarms.go) (alarm-count band).
+- **Where in Assay:** [`statusgen/board/status.go`](statusgen/board/status.go) (the Next-up overflow
+  line) and
+  [`statusgen/report/registers.go`](statusgen/report/registers.go) (alarm-count band).
 
 ### ISA-18.2 — alarm management
 - **The idea:** an alarm system is only healthy if you measure it — alarm rate, standing
@@ -53,8 +53,8 @@ Corrections welcome. If we borrowed from you and this file doesn't say so, open 
   age, flood detection) and bounded shelving for parked findings.
 - **Source:** ANSI/ISA-18.2, *Management of Alarm Systems for the Process Industries* —
   <https://www.isa.org/>
-- **Where in Assay:** [`statusgen/alarms.go`](statusgen/alarms.go) (`statusgen
-  --alarms`; the standard is cited in the code and in the rendered park-expiry line).
+- **Where in Assay:** [`statusgen/report/registers.go`](statusgen/report/registers.go) (`statusgen
+  alarms`).
 
 ### OODA loop (John Boyd)
 - **The idea:** Observe → Orient → Decide → Act, with Boyd's insight that the loop's
@@ -66,8 +66,7 @@ Corrections welcome. If we borrowed from you and this file doesn't say so, open 
 - **Source:** John Boyd's briefings (*Patterns of Conflict*, *Organic Design for Command
   and Control*); widely summarized — <https://en.wikipedia.org/wiki/OODA_loop>
 - **Where in Assay:** the orient-integrity invariant carried in the
-  [statusgen stream docs](docs/streams/statusgen/) (FINDINGS register state machine);
-  the SCADA/OODA lineage note in [`statusgen/alarms.go`](statusgen/alarms.go).
+  [statusgen stream docs](docs/streams/statusgen/) (FINDINGS register state machine).
 
 ### Theory of Constraints (Eliyahu Goldratt)
 - **The idea:** a system has one constraint at a time; find it, exploit it, subordinate
@@ -77,9 +76,8 @@ Corrections welcome. If we borrowed from you and this file doesn't say so, open 
   stage work queues behind, the prescribed ToC action per constraint stage, and
   explicit constraint-shift detection.
 - **Source:** Eliyahu M. Goldratt, *The Goal* (1984) and the ToC literature.
-- **Where in Assay:** [`statusgen/bottleneck.go`](statusgen/bottleneck.go) (`statusgen
-  --bottleneck`; "Theory of Constraints" and the shift rule are cited in the code and
-  the rendered report), and the verify-first priority rules in the
+- **Where in Assay:** [`statusgen/report/table.go`](statusgen/report/table.go) (`statusgen
+  bottleneck`), and the verify-first priority rules in the
   [verify-desk skill](plugins/assay/skills/verify-desk/).
 
 ### Cynefin (Dave Snowden)
@@ -92,9 +90,8 @@ Corrections welcome. If we borrowed from you and this file doesn't say so, open 
   fine. This is also the switch that says when the ToC diagnostics above apply.
 - **Source:** Dave Snowden's Cynefin framework —
   <https://thecynefin.co/about-us/about-cynefin-framework/>
-- **Where in Assay:** [`statusgen/cynefin.go`](statusgen/cynefin.go) and
-  [`statusgen/cynefinmismatch.go`](statusgen/cynefinmismatch.go) (`statusgen
-  --cynefin`; Snowden is cited in the code).
+- **Where in Assay:** [`statusgen/report/table.go`](statusgen/report/table.go) (`statusgen
+  cynefin`).
 
 ### DORA metrics
 - **The idea:** measure delivery *outcomes*, not output — throughput (deployment
@@ -107,7 +104,7 @@ Corrections welcome. If we borrowed from you and this file doesn't say so, open 
 - **Source:** DORA (DevOps Research and Assessment) — <https://dora.dev/>
 - **Where in Assay:** the [verify-desk skill](plugins/assay/skills/verify-desk/SKILL.md)
   (the DORA framing is written into its loop) and `statusgen`'s DORA views
-  ([`statusgen/roadmapdora.go`](statusgen/roadmapdora.go), `--dora`).
+  ([`statusgen/report/dora.go`](statusgen/report/dora.go), `--dora`).
 
 ---
 

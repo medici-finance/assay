@@ -42,7 +42,8 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 )
 
-const fixtureRoster = `# Test-fixture roster. It reproduces the values this tree used to compile in, so
+const fixtureRoster = `ASSAY_HOME_REPO=example-org/tracker
+# Test-fixture roster. It reproduces the values this tree used to compile in, so
 # every pre-existing behavioural test asserts the SAME verdicts it always did —
 # that equivalence is the point.
 # Test files may carry these literals; non-test source may not (Verify row 2).
@@ -98,6 +99,9 @@ func installFixtureRoster() (cleanup func(), err error) {
 }
 
 func TestMain(m *testing.M) {
+	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "deskread" {
+		os.Exit(standInDeskread(os.Args[1:]))
+	}
 	resolveAuditTool = exec.LookPath
 	auditChildEnv = func() []string {
 		env := auditEnvironment()

@@ -21,6 +21,7 @@
   ],
   "result": {
     "SHA": "abc123",
+    "Message": "",
     "CommittedDate": "2026-09-01T10:00:00Z",
     "AuthorLogin": "a-dev",
     "CommitterLogin": "c-dev"

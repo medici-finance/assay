@@ -181,6 +181,7 @@ func checkParityGolden(t *testing.T, provider, stdout string) {
 		t.Fatalf("stdout is not JSON: %v", err)
 	}
 	delete(doc, "identity")
+	delete(doc, "usage")
 	got, _ := json.MarshalIndent(doc, "", "  ")
 	got = append(got, '\n')
 	path := "../../../../forgeread/testdata/parity/deskread-" + provider + ".json"

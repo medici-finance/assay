@@ -17,7 +17,7 @@ func wellFormed() Question {
 		Text:  "a well-formed question",
 		Class: ClassBoard,
 		Source: Source{
-			Cmd:    "statusgen --root <root> --json",
+			Cmd:    "statusgen decisions --root <root>",
 			Probe:  "count of rows",
 			Window: "the tree at <sha>",
 			Limit:  "none on rows — the file set is walked whole",

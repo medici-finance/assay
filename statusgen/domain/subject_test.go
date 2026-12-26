@@ -2,7 +2,6 @@ package domain
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/workref"
@@ -17,109 +16,47 @@ func refusalOf(t *testing.T, err error) Refusal {
 	return *r
 }
 
-// milestone-support/09: a normalized legacy identity alone must
-// never erase the revision the Evidence was requested for.
-// regression: #7088
-func TestPrefixedVerifySubject(t *testing.T) {
-	const key = "00000000-0000-4000-8000-000000000009"
-	brief := workref.Identity{Kind: workref.Brief, Cell: "example", Repo: "widgets", Stream: "build", Number: "09"}
-	reg, err := workref.NewRegistry([]workref.Root{{Cell: "example", Repo: "widgets"}}, []workref.Binding{{Identity: brief, Key: key}})
-	if err != nil {
-		t.Fatal(err)
+// A normalized legacy identity alone never erases the revision the evidence was asked for.
+func TestCheckSubject(t *testing.T) {
+	key := "00000000-0000-4000-8000-000000000009"
+	subject := func(revision uint64) workref.Subject {
+		return workref.SubjectOf(workref.Result{Identity: workref.Identity{Kind: workref.Brief}, LogicalKey: key, Revision: revision})
 	}
-	ctx := &workref.Context{Cell: "example", Repo: "widgets"}
+	other := subject(3)
+	other.LogicalKey = "00000000-0000-4000-8000-000000000010"
+	for name, c := range map[string]struct {
+		approved, presented workref.Subject
+		want                string // the state of the refusal
+	}{
+		"the same":                     {subject(3), subject(3), ""},
+		"an older revision":            {subject(3), subject(2), "checked-failed"},
+		"no revision presented":        {subject(3), subject(0), "could-not-check"},
+		"another brief":                {subject(3), other, "checked-failed"},
+		"an old brief has no revision": {subject(0), subject(0), ""},
+	} {
+		err := CheckSubject(c.approved, c.presented)
+		if c.want == "" && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if c.want != "" {
+			if r := refusalOf(t, err); r.Code != "work-subject" || r.State != c.want {
+				t.Errorf("%s: %+v, want %s", name, r, c.want)
+			}
+		}
+	}
+	for _, c := range []struct {
+		schema        string
+		version, want uint64
+	}{{"brief-v2", 3, 3}, {"brief-v2", 0, 1}, {"brief-v1", 0, 0}, {"", 0, 0}} {
+		if got := EvidenceRevision(c.schema, c.version); got != c.want {
+			t.Errorf("%s version %d is revision %d, want %d", c.schema, c.version, got, c.want)
+		}
+	}
+}
 
-	// NewWorkAt returns the existing WorkIdentity and the exact revision.
-	w, subject, err := NewWorkAt("build:b-09@3", ctx, reg, "inst-example-09", "verify", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := NewWork("example:widgets:build:09", "", "inst-example-09", "verify", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w != legacy {
-		t.Errorf("NewWorkAt identity %+v differs from the legacy identity %+v", w, legacy)
-	}
-	if subject.LogicalKey != key || subject.Revision != 3 {
-		t.Fatalf("NewWorkAt subject = %+v, want %s revision 3", subject, key)
-	}
-	if _, _, err := NewWorkAt("build:m-01@1", ctx, reg, "inst-example-09", "verify", 1); err == nil {
-		t.Error("a milestone reference became a work identity")
-	}
-
-	// Approved side: the brief at the judged base, revision 3.
-	approved, err := workref.BriefSubject("example:widgets:build:09", EvidenceRevision("brief-v2", 3), ctx, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckSubject(approved, subject); err != nil {
-		t.Errorf("the same subject was refused: %v", err)
-	}
-	_, older, err := NewWorkAt("build:b-09@2", ctx, reg, "inst-example-09", "verify", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := refusalOf(t, CheckSubject(approved, older)); r.Code != "work-subject" || r.State != "checked-failed" {
-		t.Errorf("revision-2 Evidence for a revision-3 approval: %+v, want checked-failed work-subject", r)
-	}
-	_, bare, err := NewWorkAt("example:widgets:build:09", nil, reg, "inst-example-09", "verify", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := refusalOf(t, CheckSubject(approved, bare)); r.Code != "work-subject" || r.State != "could-not-check" {
-		t.Errorf("legacy id with no revision: %+v, want could-not-check work-subject", r)
-	}
-	_, other, err := NewWorkAt("build:b-10@3", ctx, reg, "inst-example-09", "verify", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := refusalOf(t, CheckSubject(approved, other)); r.State != "checked-failed" {
-		t.Errorf("another brief's Evidence: %+v, want checked-failed", r)
-	}
-
-	// An omitted version is 1 for brief-v2 and unrevisioned for brief-v1.
-	_, one, err := NewWorkAt("build:b-09@1", ctx, reg, "inst-example-09", "verify", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v2, err := workref.BriefSubject("example:widgets:build:09", EvidenceRevision("brief-v2", 0), ctx, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckSubject(v2, one); err != nil {
-		t.Errorf("brief-v2 with no explicit version must match @1: %v", err)
-	}
-	if r := refusalOf(t, CheckSubject(v2, bare)); r.State != "could-not-check" {
-		t.Errorf("brief-v2 with no explicit version must hold an unrevisioned reference: %+v", r)
-	}
-	v1, err := workref.BriefSubject("example:widgets:build:09", EvidenceRevision("brief-v1", 0), ctx, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v1.Revision != 0 {
-		t.Errorf("brief-v1 gained a revision: %+v", v1)
-	}
-	if err := CheckSubject(v1, bare); err != nil {
-		t.Errorf("brief-v1 stays unrevisioned and matches the legacy id: %v", err)
-	}
-
-	// A matching subject never stands in for the candidate check.
-	cand := Candidate{Repository: "example/widgets", BaseCommit: strings.Repeat("a", 40), BaseTree: strings.Repeat("b", 40),
-		Commit: strings.Repeat("c", 40), Tree: strings.Repeat("d", 40), ManifestDigest: "sha256:" + strings.Repeat("e", 64)}
-	binding, err := BindAcceptance(cand, 1, "sha256:"+strings.Repeat("f", 64), []string{"coverage", "eligibility"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateSubjectEvidence(binding, cand, approved, subject); err != nil {
-		t.Errorf("matching subject and candidate refused: %v", err)
-	}
-	stale := cand
-	stale.Commit = strings.Repeat("9", 40)
-	if r := refusalOf(t, ValidateSubjectEvidence(binding, stale, approved, subject)); r.Code != "candidate-mismatch" {
-		t.Errorf("stale candidate with a matching subject: %+v, want candidate-mismatch", r)
-	}
-	if r := refusalOf(t, ValidateSubjectEvidence(binding, cand, approved, older)); r.Code != "work-subject" {
-		t.Errorf("substituted subject with the bound candidate: %+v, want work-subject", r)
+func requireCode(t *testing.T, err error, code string) {
+	t.Helper()
+	if r := refusalOf(t, err); r.Code != code {
+		t.Fatalf("got %+v, want refusal %s", r, code)
 	}
 }

@@ -97,6 +97,7 @@ func TestCommands(t *testing.T) {
 		"fixed commit":               {"git show 0123abc:x", "guard"},
 		"consumers":                  {"statusgen --consumers --base 0 --delivery 1", "guard"},
 		"consumers, moving base":     {"statusgen --consumers", "moving-base"},
+		"consumers as a verb":        {"statusgen consumers --base 0 --delivery 1", "guard"},
 		"go without a module":        {"go vet ./...", "module"},
 		"go outside the sources":     {`d=$(mktemp -d) && cd "$d" && go vet ./...`, "module"},
 		"go script":                  {"go run x/y.go", ""},

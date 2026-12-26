@@ -30,7 +30,7 @@ func (f *recForge) IssueLabelHistory(repo deskkit.ForgeRepo, number int) (*deskk
 		// An event whose label the forge no longer names, and one with no actor: both kept as
 		// the seam served them, neither dropped nor filled in.
 		{Name: "", AppliedBy: "authority", AppliedByID: 100001, CreatedAt: "2026-09-03T00:00:00Z", Removed: true},
-		{Name: "verify-gate", CreatedAt: "2026-09-04T00:00:00Z"},
+		{Name: "verify-gate", CreatedAt: "2026-09-04T00:00:00Z", Via: deskkit.LabelByApp},
 	}}, nil
 }
 
@@ -71,7 +71,7 @@ func TestDeskreadLabelEvents(t *testing.T) {
 		{Label: "needs-decision", CreatedAt: "2026-09-01T00:00:00Z", ActorLogin: "authority", ActorID: 100001},
 		{Label: "needs-decision", Removed: true, CreatedAt: "2026-09-02T00:00:00Z", ActorLogin: "example-app", ActorID: 300000001},
 		{Label: "", Removed: true, CreatedAt: "2026-09-03T00:00:00Z", ActorLogin: "authority", ActorID: 100001},
-		{Label: "verify-gate", CreatedAt: "2026-09-04T00:00:00Z"},
+		{Label: "verify-gate", CreatedAt: "2026-09-04T00:00:00Z", Via: "app"},
 	}
 	for i, w := range want {
 		if full.Events[i] != w {

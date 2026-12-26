@@ -58,6 +58,10 @@ func coverageServer(t *testing.T, fixtures []coverageFixture) *httptest.Server {
 				RepositorySelection: f.selection,
 			})
 		}
+		perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		start := min((page-1)*perPage, len(out))
+		out = out[start:min(start+perPage, len(out))]
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
 	})

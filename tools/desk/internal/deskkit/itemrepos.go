@@ -222,6 +222,41 @@ func configuredCheckouts() ([]RootConfig, error) {
 	return out, nil
 }
 
+// NeighbourRoots is the DESK_ROOTS value for a statusgen that reads repositories beside the one
+// it judges: every checkout that the operator named, and repo at dir in place of any other.
+func NeighbourRoots(repo, dir string) (string, error) {
+	var all []RootConfig
+	if repo != "" {
+		all = append(all, RootConfig{Repo: repo, Path: dir})
+	}
+	if strings.TrimSpace(os.Getenv(RootsEnv)) != "" { // a compiled root says nothing about this machine
+		roots, err := ConfiguredRoots()
+		if err != nil {
+			return "", err
+		}
+		all = append(all, roots...)
+	}
+	extra, err := configuredCheckouts()
+	if err != nil {
+		return "", err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range append(all, extra...) {
+		if key := strings.ToLower(r.Repo); seen[key] {
+			continue
+		} else {
+			seen[key] = true
+		}
+		at, err := filepath.Abs(r.Path) // the reader starts in another directory
+		if err != nil || strings.Contains(at, ",") {
+			return "", Unverifiable("the checkout of "+r.Repo+" is at a path that "+RootsEnv+" cannot hold: "+r.Path, err)
+		}
+		out = append(out, r.Repo+"="+at)
+	}
+	return strings.Join(out, ","), nil
+}
+
 // allowedRepoFold is IsAllowedRepo with forge slug case folding: a declaration spelled
 // Example-Org/One names the allowed example-org/one. It never admits a repository the
 // allowed set (or its owner patterns) would not.

@@ -40,6 +40,11 @@ spec:
             # - -source-repos=<owner>/<repository> # others that checks read beside the polled ones
             # - -mirror=/mirror
             # - -images=runner=<registry>/runner@sha256:<digest>
+            # It runs a check until it is proven for its delivery. After that it runs again when
+            # a pin it reads, or a file it names as a trigger, changes. An imported check names
+            # no trigger until somebody adds one, and a neighbour read at main has no pin: a
+            # later break of those does not show. To repeat proven checks by age too, add:
+            # - -repeat=24h
           env:
             - {name: GODEBUG, value: multipathtcp=0} # the only variable admission allows
           ports: [{name: health, containerPort: 8081}]

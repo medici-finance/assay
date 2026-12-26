@@ -140,10 +140,10 @@
       "new": "\tif false && len(introduced) > 0 {"
     },
     {
-      "name": "the pre-flight stages the worktree's own bytes instead of the bytes to commit (the after-run lints an unchanged tree, so no landing is ever refused)",
+      "name": "the pre-flight lints a commit without the bytes to land (the after-run lints an unchanged tree, so no landing is ever refused)",
       "file": "cmd/deskevidence/lintdiff.go",
-      "old": "\tif werr := os.WriteFile(abs, newContent, 0o644); werr != nil {",
-      "new": "\tif werr := os.WriteFile(abs, origContent, 0o644); werr != nil {"
+      "old": "landingCommit(root, options.rev, slices.Concat(edits, options.with))",
+      "new": "landingCommit(root, options.rev, slices.Concat(edits[:0], options.with))"
     },
     {
       "name": "drop the nil-forge refusal in admission (a landing that reaches admission with no forge hands nil on, and the shared reader resolves a forge of its own outside the landing's mint)",
@@ -272,34 +272,16 @@
       "new": "if false {"
     },
     {
-      "name": "branch board not staged in the judge's worktree (the after run reads the home's older board)",
+      "name": "branch board not in the commits judged (the judge reads the home's older board)",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "restoreBoard, berr := stageBoardEdits(root, board)",
-      "new": "restoreBoard, berr := stageBoardEdits(root, nil)"
-    },
-    {
-      "name": "branch board not applied to the judge's base (the before run reads the home's older board)",
-      "file": "cmd/deskevidence/decisiongate.go",
-      "old": "for _, e := range board {\n\t\tif e.Delete {\n\t\t\tif _, err := git(nil, \"update-index\"",
-      "new": "for _, e := range board[:0] {\n\t\tif e.Delete {\n\t\t\tif _, err := git(nil, \"update-index\""
+      "old": "Delete: !replacedExists}}, board...)",
+      "new": "Delete: !replacedExists}}, board[:0]...)"
     },
     {
       "name": "decision-gate could-not-check swallowed (statusgen missing or too old lets a landing through unchecked)",
       "file": "cmd/deskevidence/deskevidence.go",
       "old": "\tif gerr != nil {\n\t\treturn gerr\n\t}",
       "new": "\tif false && gerr != nil {\n\t\treturn gerr\n\t}"
-    },
-    {
-      "name": "decision-gate diff reports pre-existing refusals as introduced (every landing on a board with an old fault is refused)",
-      "file": "cmd/deskevidence/decisiongate.go",
-      "old": "\t\tif had[l] || seen[l] {",
-      "new": "\t\tif seen[l] {"
-    },
-    {
-      "name": "decision-gate stage never reverted (the check leaves the landing's bytes in the local worktree)",
-      "file": "cmd/deskevidence/decisiongate.go",
-      "old": "\t\tif existed {\n\t\t\t_ = os.WriteFile(abs, orig, 0o644)",
-      "new": "\t\tif false && existed {\n\t\t\t_ = os.WriteFile(abs, orig, 0o644)"
     },
     {
       "name": "an old statusgen without --decision-gate read as clean (the flag error is not recognised as could-not-check)",
@@ -322,14 +304,8 @@
     {
       "name": "decision-gate judged against the worktree's own HEAD, not the content the write replaces (a landing committed locally in place cancels itself and the unruled move lands)",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "\tbase, err := decisionGateReplacedBaseFn(root, targetRepoPath, replaced, replacedExists, board)\n",
-      "new": "\tbase, err := \"HEAD\", error(nil)\n"
-    },
-    {
-      "name": "decision-gate 'before' run stages the worktree's own bytes instead of the content the write replaces (an uncommitted in-place edit cancels itself and the unruled move lands)",
-      "file": "cmd/deskevidence/decisiongate.go",
-      "old": "\t\tif werr := os.WriteFile(abs, replaced, 0o644); werr != nil {",
-      "new": "\t\tif werr := os.WriteFile(abs, orig, 0o644); werr != nil {"
+      "old": "\"deskevidence@invalid\", was)",
+      "new": "\"deskevidence@invalid\", was[1:])"
     },
     {
       "name": "skip the register redaction (a non-private register lands a private repository's name and the clear dispatch_ref)",
@@ -410,10 +386,10 @@
       "new": "if isBoard(f.PreviousFilename) && !seen[f.PreviousFilename] {"
     },
     {
-      "name": "decision-gate stage writes the target through a link in the landing home (the staged bytes reach whatever the link names) \u2014 S-2266-7",
+      "name": "decision-gate judges a write whose target is a link in the landing home (a commit holds a plain file there, the board reads what the link names) — S-2266-7",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "if lerr := refuseLinkedHomePath(root, targetRepoPath); lerr != nil {",
-      "new": "if lerr := refuseLinkedHomePath(root, targetRepoPath); false && lerr != nil {"
+      "old": "if err := refuseLinkedHomePath(root, targetRepoPath); err != nil {",
+      "new": "if err := refuseLinkedHomePath(root, targetRepoPath); false && err != nil {"
     },
     {
       "name": "branch board staged through a link in the landing home (the branch's bytes reach whatever the link names) \u2014 S-2266-7",
@@ -424,14 +400,8 @@
     {
       "name": "decision-gate base replaces a link or submodule in the home's HEAD with a plain blob (the base is not the tree the board reads) \u2014 S-2266-7",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "if err := headEntriesPlain(git, head, p); err != nil {",
-      "new": "if err := headEntriesPlain(git, head, p); false && err != nil {"
-    },
-    {
-      "name": "decision-gate stage leaves the directories it created for the target behind",
-      "file": "cmd/deskevidence/decisiongate.go",
-      "old": "\tdefer removeCreatedDirs(created)",
-      "new": "\tdefer removeCreatedDirs(created[:0])"
+      "old": "if err := headEntriesPlain(git, parent, e.Path); err != nil {",
+      "new": "if err := headEntriesPlain(git, parent, e.Path); false && err != nil {"
     },
     {
       "name": "branch board stage leaves the directories it created behind",

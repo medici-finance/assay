@@ -76,9 +76,8 @@ to hold that.
 **One renderer per module, held by a class guard.** The visibility split only protects a
 public repo if nothing ELSE renders the trailer. Two structural tests parse their module's
 non-test source and fail on any second route: `TestOnBehalfOfRenderedOnlyThroughTheResolver`
-(`tools/desk/internal/deskkit/principal_class_test.go`) and its statusgen twin
-`TestWitnessOnBehalfOfRenderedOnlyThroughTheRenderer` (`statusgen/principal_class_test.go`).
-Each reports a string literal that spells the trailer or the witness marker outside the one
+(`tools/desk/internal/deskkit/principal_class_test.go`).
+It reports a string literal that spells the trailer or the witness marker outside the one
 renderer file, a use of `OnBehalfOfPrefix` to compose one, and a literal repo handed to the
 resolver, and each holds every resolver call site to a reviewed allow-list keyed by file,
 function and repo argument. A new writer is a new allow-list line, added after confirming its
@@ -92,30 +91,12 @@ prevent, and writing with no trailer at all would retire the presence guarantee 
 check downstream is built on. The refusal text does not quote the login it is declining to
 disclose.
 
-**The witness annotation follows the same split.** The `statusgen` witness cell (below)
-lands in a brief's `## Evidence` table, a file in the repository, so it names the neutral
-form too on any repo the roster does not state is `:private`. Its target is the `repo:`
-frontmatter of the brief's own stream README; a stream that states no repo takes the
-neutral form (fail-closed, the same direction as above). A git remote never selects the
-form, because a worktree's origin can name the checkout it was cut from rather than the repo
-the brief lands in. It can only veto the login form. Suppose the README states a `:private`
-repo but the checkout's origin resolves to a repo the roster does not state is `:private`,
-such as a stream moved between repos with its frontmatter left behind. The witness then
-takes the neutral form. The checkout's push address is the one read, and it counts as that repo
-only when there is exactly one and it is the repo's plain https or ssh address on the forge's
-own host. Any other address (an SSH host alias, another host, a non-default port, a local path)
-takes the neutral form too; `git remote set-url --push origin https://<host>/<owner>/<name>.git`
-corrects a remote with one push address. A checkout with no origin remote leaves the README's
-answer as it is. With no
-neutral name configured the witness writes no annotation rather than the login
-(statusgen never blocks a witness write; the lint then reports the unannotated row).
+**The witness annotation follows the same split.** `deskevidence` stamps the neutral name on a public
+target. A run record holds the name that `ASSAY_HUMAN_LOGIN_MAP` gives the person, never the login.
 
 ## Resolution
 
-Implemented once, in `tools/desk/internal/deskkit/principal.go` (`ResolvePrincipal`), and
-mirrored read-only in `statusgen/principal.go` for the witness/lint side (statusgen and
-the desk tools are separate Go modules that deliberately share no code — the
-documented-duplicate pattern `rosterconfig.go` already uses).
+Implemented once, in `tools/desk/internal/deskkit/principal.go` (`ResolvePrincipal`).
 
 **Order:** the calling session's own roster beacon (`deskroster`'s
 `<StateDir>/roster/<session>.json`) decides ATTENDED vs UNATTENDED; `ASSAY_BLESS_LOGIN`,
@@ -186,14 +167,9 @@ before scripting against `--dry-run` in an unconfigured environment.
 
 ## The witness annotation
 
-`statusgen verifyrun`'s witness `row()` renders the on-behalf-of suffix into the Runner
-cell whenever the base runner names a shared App/bot identity (the `<slug>[bot]`
-convention `executingRunner` itself already uses for a CI-actor runner) — never for a
-`human:<name>` runner, which already names the acting human directly. Unlike the write
-verbs above, this annotation is **best-effort**: if no principal resolves, the cell is
-left unannotated rather than refusing the whole witness write. The write-side refusal
-(the six verbs, above) is the actual enforcement point; the witness cell is a
-*record* of what already landed.
+A run that `statusgen verifyrun` records names its account in `by.login` and `by.id`, and the person it
+was made for in `by.for` when `--for` says so. A brief that is not converted still keeps its runs in an
+Evidence table; what follows is about those cells.
 
 **`deskevidence` stamps the cell at ingest.** A row that reaches `deskevidence` without
 the annotation (one transcribed or assembled from several witnesses rather than written by
@@ -445,67 +421,25 @@ So a verifier leaves Runner cells unannotated and pre-checks with `deskevidence 
 which runs every refusing gate on the stamped content and prints each row it stamped; a
 lint of the verifier's own home reads App rows before the stamp, so it is not the pre-check.
 
-## The lint
+## Where it is checked
 
-`statusgen --lint` (`principalAttributionProblems`, `statusgen/attribution.go`) reads
-every brief's `## Evidence` section and checks two DISTINCT shapes, which are gated
-differently — read both before assuming either governs the other:
+The write verbs refuse without a principal; that is the enforcement point. statusgen checks what a
+record says:
 
-- **Missing annotation.** An Evidence row run by an App/bot identity with **no**
-  on-behalf-of annotation at all. This check is **cutover-gated, not roster-gated**: a
-  row dated at or after `principalAttributionCutoverDate` (the date this write path
-  landed) is a hard **PROBLEM** — the write path could have stamped it and did not. A
-  row dated *before* the cutover is a **NOTICE** — no write path existed yet to stamp
-  it, so it is grandfathered rather than condemned. This check runs **regardless of
-  whether a roster is configured**: an unconfigured repo still gets the
-  missing-annotation signal (as PROBLEM or NOTICE per the row's own date), because
-  detecting the *absence* of an annotation needs no human map to check against.
-- **Unrecognised annotation.** An Evidence row whose on-behalf-of annotation names a
-  principal the roster does not recognise: neither a login in its human set (the bless
-  login's own entry and the trusted humans) nor a neutral name `ASSAY_HUMAN_LOGIN_MAP` maps
-  onto such a login. Both forms are accepted because the writers stamp either, by target
-  visibility; a name is accepted only through the map, never as a free token. The
-  corroboration lanes strip the on-behalf-of marker before looking for sign-offs under the
-  same rule (a configured login or a configured name, whole and login-shaped). This check IS roster-gated: with **no roster configured at all**,
-  it has no human map to validate against and says nothing (a repo that has not adopted
-  the roster gets no signal from a check it cannot answer, rather than a manufactured
-  problem). It carries no cutover — an annotation that exists at all was written by a
-  stamping path, so the retroactive-history problem the cutover solves does not apply
-  here.
-
-A human-run row (`human:<name>`) is never checked by either shape — it already names its
-principal directly.
+- `statusgen verifyrun --for <person>` writes into the run for whom it was made. A name that the roster
+  does not know is refused before any check runs. The run itself is recorded under the account that
+  made it, read from the login and never from a flag.
+- A record whose account differs from the account that committed it proves nothing
+  (`TestAddedEventsMustMatchWhatHappened`).
 
 ## A relay is never a human's authority
 
-The corroboration lanes strip the on-behalf-of marker, so a relay needs nothing on the PR
-to corroborate. The offline readers of a human-authority key therefore remove the whole
-relay, marker and principal together, before they look for a `human:` token. Those keys are
-a finding's `authorized-by:`, its `parked-by:` (both the register gate and the alarm
-layer's shelving check), a deploy record's `authority:` and `rollback-approver:`, and a
-decision record's `decided-by:` (the design-approval authority). A value such as
-`authorized-by: on-behalf-of human:<name>` authorizes nothing, whichever form of the human
-it names. Without this removal, an App could write that line and pass both lanes without
-the human ever acting. A `human:<name>` written outside the relay authorizes offline and
-is gated online, the same as before.
-
-A decision record's online lane re-reads `decided-by:` from the record on disk for every
-record a PR adds or edits. That lane covers the same file set the register lint and the
-design gate read: every `.md` under `docs/streams/decisions/` except the README, whatever
-its file name. The design gate resolves a brief's `design:` by the record's frontmatter
-`id:`, so a record whose file name is not `DR-<slug>.md` is still one the gate accepts,
-and the online lane must see it.
-
-A README's Verified/Reviewed cells keep their existing reader. The online stamp lane
-strips a relay there too, so it is not what catches one. The branch lint's human-stamp
-gain guard is: it reads the raw cell and refuses any `human:<x>` a branch adds, relay
-included, so a relay in a cell still needs the human's own act.
-
-The tests are in `statusgen/principal_authority_test.go`.
-`TestOnlineExemptLineNeverAuthorizesOffline` pins the invariant that joins the two
-lanes: an added line the online lane records no stamp for never grants authority offline.
-It covers `decided-by:` in a record named `DR-<slug>.md` and in one that is not.
-`TestReadmeCellRelayCaughtByGainGuard` pins the README-cell dependency on the gain guard.
+An approval counts only when the person's own account closed the card or wrote the line. A comment that
+software posted on a person's behalf is refused by its author, whatever its text says, and so is an
+edited one. A name typed into `decided-by:` needs the decision that the record links to. One typed into
+`authorized-by:`, `parked-by:`, `authority:`, `rollback-approver:` or `declared-by:` needs that person's own
+word on the pull request that types it. Held by `TestApprovalCannotBeTyped`,
+`TestDesignRecordIsOneRecordByItsHuman` and `TestATypedNameDecidesNothing`.
 
 ## What this does *not* prove
 

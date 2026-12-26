@@ -8,7 +8,7 @@ package main
 // author also wrote the assertion for — the self-report this stream exists to stop trusting.
 //
 // The two versions are read the way statusgen's own merge-base grandfathering
-// (closedAtBase, statusgen/unrun.go) already reads a brief at the base: `git merge-base HEAD
+// (statusgen) already reads a brief at the base: `git merge-base HEAD
 // origin/main` then `git show <base>:<path>`. This file deliberately does NOT import
 // statusgen (a separate `package main`; cross-command duplication of a small parse is this
 // tree's own documented pattern — see cmd/desklabel/rosterfixture_test.go's header) — it
@@ -16,8 +16,11 @@ package main
 // statusgen's parseVerifyItems.
 import (
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/fact"
 
 	"bytes"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -28,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -50,9 +54,34 @@ type rederivedRow struct {
 
 // extractVerifySection returns the text of md's `## Verify` section (from just below the
 // heading through the next level-2 heading or EOF), "" if the heading is absent.
-// Prefix grammar mirrors statusgen/verifyissues.go extractSectionByPrefix.
+// Prefix grammar mirrors statusgen's.
 // Keep the historical case-insensitive exact spelling supported as well.
 func extractVerifySection(md string) string { return briefdoc.Section(md, "Verify", true) }
+
+// readChecks reads the checks of a brief in either form. text holds every word an executor
+// reads, so two equal texts are the same checks.
+func readChecks(md string) (rows []verifyRow, text string, err error) {
+	typed, native, err := briefstore.Rows(md)
+	if !native {
+		// Blank lines at the section's edges hold no cell; everything else counts.
+		text = strings.TrimSpace(extractVerifySection(md))
+		rows, err = parseVerifyTable(text)
+		return rows, text, err
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if len(typed) == 0 {
+		return nil, "", errors.New("the checks list is empty")
+	}
+	checks := make([]fact.Check, 0, len(typed))
+	for _, r := range typed {
+		rows = append(rows, verifyRow{Num: r.ID, Class: r.Class, Command: r.Cell, Expect: r.Expect})
+		checks = append(checks, r.Check)
+	}
+	all, err := json.Marshal(checks)
+	return rows, string(all), err
+}
 
 // isVerifyHeading is shared with the diff detector: descriptive Verify headings
 // must protect the same rows that re-derivation reads.
@@ -205,7 +234,7 @@ func RederiveTable(baseMD, headMD string) ([]rederivedRow, error) {
 	var err error
 	// Empty baseMD is reserved for a path proven absent in the base tree.
 	if baseMD != "" {
-		base, err = parseVerifyTable(extractVerifySection(baseMD))
+		base, _, err = readChecks(baseMD)
 		if err != nil {
 			return nil, fmt.Errorf("base: %w", err)
 		}
@@ -214,7 +243,7 @@ func RederiveTable(baseMD, headMD string) ([]rederivedRow, error) {
 	for _, r := range base {
 		baseByNum[r.Num] = r
 	}
-	head, err := parseVerifyTable(extractVerifySection(headMD))
+	head, _, err := readChecks(headMD)
 	if err != nil {
 		return nil, fmt.Errorf("candidate: %w", err)
 	}

@@ -5,9 +5,12 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -142,5 +145,49 @@ func TestReaderCapsDiagnostic(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "operation: bad") || readercaps.Diagnostic(got) != got {
 		t.Fatal("safe diagnosis lost context or is not idempotent")
+	}
+}
+
+// The published schema has the keys that the decoder reads, and asks for all of them as it does.
+func TestPublishedSchema(t *testing.T) {
+	raw, err := os.ReadFile("../../schemas/reader-capabilities-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type shape struct {
+		Required             []string
+		AdditionalProperties bool
+		Properties           map[string]struct {
+			Const string
+			Items *shape
+		}
+	}
+	var s struct{ Then, Else shape }
+	s.Then.AdditionalProperties, s.Else.AdditionalProperties = true, true
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		got  *shape
+		read reflect.Type
+	}{
+		{"reader-capabilities-v1", &s.Then, reflect.TypeFor[readercaps.Advertisement]()},
+		{"reader-requirements-v1", &s.Else, reflect.TypeFor[readercaps.Requirements]()},
+		{"operations", s.Then.Properties["operations"].Items, reflect.TypeFor[readercaps.Operation]()},
+		{"required", s.Else.Properties["required"].Items, reflect.TypeFor[readercaps.Operation]()},
+	} {
+		var want []string
+		for i := range c.read.NumField() {
+			want = append(want, c.read.Field(i).Tag.Get("json"))
+		}
+		slices.Sort(want)
+		slices.Sort(c.got.Required)
+		if keys := slices.Sorted(maps.Keys(c.got.Properties)); c.got.AdditionalProperties || !slices.Equal(keys, want) || !slices.Equal(c.got.Required, want) {
+			t.Errorf("%s: published %q, required %q, read %q", c.name, keys, c.got.Required, want)
+		}
+		if p, ok := c.got.Properties["schema"]; ok && p.Const != c.name {
+			t.Errorf("%s is published as %q", c.name, p.Const)
+		}
 	}
 }

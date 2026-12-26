@@ -82,8 +82,8 @@
     {
       "name": "Only parsed row cells are compared, so Shell and Env edits clear",
       "file": "cmd/deskpathguard/verifycomparison.go",
-      "old": "return text, true",
-      "new": "return rows[0].Num + rows[0].Class + rows[0].Command + rows[0].Expect, true"
+      "old": "return text, err == nil && len(rows) > 0",
+      "new": "if len(rows) > 0 {\n\t\t\ttext = rows[0].Num + rows[0].Class + rows[0].Command + rows[0].Expect\n\t\t}\n\t\treturn text, err == nil && len(rows) > 0"
     },
     {
       "name": "Missing section context suppresses comparison",

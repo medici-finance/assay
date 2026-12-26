@@ -342,15 +342,6 @@ var forgeBodyGuardGaps = map[string][]string{
 		"github_filer.go:GitHubFiler.post uncapped-body-read",
 		"mcp.go:Server.Handler uncapped-body-decode",
 	},
-	"../../statusgen/claimdecay_github.go": {
-		"claimdecay_github.go:githubGraphQLPost uncapped-body-read",
-	},
-	"../../statusgen/claimdecay_gitlab.go": {
-		"claimdecay_gitlab.go:gitlabAPI.getMRPage uncapped-body-read",
-	},
-	"../../statusgen/ghfetch.go": {
-		"ghfetch.go:ghClient.get uncapped-body-read",
-	},
 	"cmd/deskinstall": {
 		"install.go:httpGet uncapped-body-read",
 	},
@@ -373,12 +364,6 @@ var forgeBodyNotForge = map[string]notForgeEntry{
 	}},
 	"../../forgeread": {"the forge-service client's answer, read to limit+1 and refused over its limit", []string{
 		"client/client.go:Client.roundTrip uncapped-body-read",
-	}},
-	"../../statusgen/modcachepublic.go": {"reads limit+1 and refuses a body over its limit", []string{
-		"modcachepublic.go:provePublicAssay uncapped-body-read",
-	}},
-	"../../statusgen/telemetry.go": {"drains a telemetry endpoint's answer, never read as data", []string{
-		"telemetry.go:sendTelemetry uncapped-body-copy",
 	}},
 	"../../verifyctl": {"a test server reading its own request bodies; the client reads through readCapped", []string{
 		"token/githubtest/github.go:Server.create discarded-read-error",

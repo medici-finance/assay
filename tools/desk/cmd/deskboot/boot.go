@@ -418,7 +418,11 @@ func stepMint(o bootOpts, tokenRole string) (string, error) {
 	// mint with no repo defaults to whichever owner the tool considers first — producing
 	// a token with no access to the repo this desk is about to work in, which surfaces
 	// later as an unrelated-looking API error.
-	r := runCmd("", "desktoken", mintArgs...)
+	mint, err := ownProgram("desktoken")
+	if err != nil {
+		return "", deskkit.Refused(fmt.Sprintf("step %s: %v", stepTokenMint, err))
+	}
+	r := runCmd("", mint, mintArgs...)
 	if r.err != nil {
 		return "", deskkit.Unverifiable(fmt.Sprintf(
 			"step %s: `desktoken %s` did not mint (%s). Say so IN the artifact you were about "+

@@ -709,9 +709,9 @@ func checkGitLabColdCustody(p PreflightProbes, role string) (string, Check) {
 // for a perfectly healthy envelope. Minting writes only the 0600 token cache —
 // it is the same call the desk makes at boot anyway, and no repo is touched.
 func coldMintProbe(role, repo string) (string, error) {
-	bin, err := exec.LookPath("desktoken")
+	bin, err := OwnProgram("desktoken")
 	if err != nil {
-		return "", Refused("desktoken is not on PATH: " + err.Error())
+		return "", err
 	}
 	args := []string{role}
 	if strings.TrimSpace(repo) != "" {

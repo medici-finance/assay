@@ -385,18 +385,36 @@ func (c *ghClient) doJSON(method, path string, in, out any) error {
 	return c.doJSONRetry(method, path, in, out, true)
 }
 
+// maxListPages bounds a walk of 100 entries a page where nothing says how many there are.
+const maxListPages = 100
+
+func tooLong(pr int, list string) error {
+	return deskkit.Unverifiable(fmt.Sprintf("could-not-check: the %s of PR #%d run past %d pages, so they were not read to the end", list, pr, maxListPages), nil)
+}
+
+// getPage reads one page of a list and says whether the forge names another one.
+func (c *ghClient) getPage(path string, out any) (more bool, err error) {
+	h, err := c.send(http.MethodGet, path, nil, out, true)
+	return deskkit.HasNextPage(h), err
+}
+
 func (c *ghClient) doJSONRetry(method, path string, in, out any, allowRemint bool) error {
+	_, err := c.send(method, path, in, out, allowRemint)
+	return err
+}
+
+func (c *ghClient) send(method, path string, in, out any, allowRemint bool) (http.Header, error) {
 	var bodyReader io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return deskkit.Unverifiable("cannot marshal request body", err)
+			return nil, deskkit.Unverifiable("cannot marshal request body", err)
 		}
 		bodyReader = bytes.NewReader(b)
 	}
 	req, err := http.NewRequest(method, ghAPIBase()+path, bodyReader)
 	if err != nil {
-		return deskkit.Unverifiable("cannot build request", err)
+		return nil, deskkit.Unverifiable("cannot build request", err)
 	}
 	req.Header.Set("Authorization", "token "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -406,21 +424,21 @@ func (c *ghClient) doJSONRetry(method, path string, in, out any, allowRemint boo
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return deskkit.Unverifiable(fmt.Sprintf("%s %s failed", method, path), err)
+		return nil, deskkit.Unverifiable(fmt.Sprintf("%s %s failed", method, path), err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, rerr := deskkit.ReadForgeBody(resp, method+" "+path, out != nil)
 	if rerr != nil {
-		return rerr
+		return nil, rerr
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized && allowRemint {
 		tok, merr := mintInstallationToken(c.owner)
 		if merr != nil {
-			return merr
+			return nil, merr
 		}
 		c.token = tok
-		return c.doJSONRetry(method, path, in, out, false)
+		return c.send(method, path, in, out, false)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		e := &apiError{status: resp.StatusCode, method: method, path: path}
@@ -428,14 +446,14 @@ func (c *ghClient) doJSONRetry(method, path string, in, out any, allowRemint boo
 			e.scope = appScopeFor(method, path)
 			e.install, _ = installForOwner(c.owner)
 		}
-		return e
+		return nil, e
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return deskkit.Unverifiable(fmt.Sprintf("cannot parse %s %s response", method, path), err)
+			return nil, deskkit.Unverifiable(fmt.Sprintf("cannot parse %s %s response", method, path), err)
 		}
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // --- REST payload shapes (only the fields we consume) ---
@@ -716,18 +734,19 @@ func (c *ghClient) headCommittedAt(sha string) (string, error) {
 // listReviews returns all reviews on the PR (paginated).
 func (c *ghClient) listReviews(pr int) ([]reviewInfo, error) {
 	var all []reviewInfo
-	for page := 1; ; page++ {
+	for page := 1; page <= maxListPages; page++ {
 		var chunk []reviewInfo
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews?per_page=100&page=%d", c.owner, c.repo, pr, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		more, err := c.getPage(path, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		all = append(all, chunk...)
-		if len(chunk) < 100 {
-			break
+		if !more && len(chunk) < 100 {
+			return all, nil
 		}
 	}
-	return all, nil
+	return nil, tooLong(pr, "reviews")
 }
 
 // timelineEvent is one entry of the issue/PR timeline. Only the `labeled`/`unlabeled` events
@@ -763,10 +782,11 @@ type timelineEvent struct {
 // rather than proceeding blind.
 func (c *ghClient) listLabelEvents(pr int) ([]deskkit.LabelEvent, error) {
 	var out []deskkit.LabelEvent
-	for page := 1; ; page++ {
+	for page := 1; page <= maxListPages; page++ {
 		var chunk []timelineEvent
 		path := fmt.Sprintf("/repos/%s/%s/issues/%d/timeline?per_page=100&page=%d", c.owner, c.repo, pr, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		more, err := c.getPage(path, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		for _, e := range chunk {
@@ -779,11 +799,11 @@ func (c *ghClient) listLabelEvents(pr int) ([]deskkit.LabelEvent, error) {
 				Removed:   e.Event == "unlabeled",
 			})
 		}
-		if len(chunk) < 100 {
-			break
+		if !more && len(chunk) < 100 {
+			return out, nil
 		}
 	}
-	return out, nil
+	return nil, tooLong(pr, "timeline")
 }
 
 // listLabels returns the label names currently on the PR (labels live on the issue view of
@@ -793,22 +813,23 @@ func (c *ghClient) listLabelEvents(pr int) ([]deskkit.LabelEvent, error) {
 // only the label WRITES moved to the resolved forge's typed ApplyLabels.
 func (c *ghClient) listLabels(pr int) ([]string, error) {
 	var out []string
-	for page := 1; ; page++ {
+	for page := 1; page <= maxListPages; page++ {
 		var chunk []struct {
 			Name string `json:"name"`
 		}
 		path := fmt.Sprintf("/repos/%s/%s/issues/%d/labels?per_page=100&page=%d", c.owner, c.repo, pr, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		more, err := c.getPage(path, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		for _, l := range chunk {
 			out = append(out, l.Name)
 		}
-		if len(chunk) < 100 {
-			break
+		if !more && len(chunk) < 100 {
+			return out, nil
 		}
 	}
-	return out, nil
+	return nil, tooLong(pr, "labels")
 }
 
 // stampTimeline pairs the PR's CURRENT labels with its label events — the whole input the
@@ -845,11 +866,12 @@ func (c *ghClient) listFiles(pr int) ([]prFile, error) {
 	for page := 1; page <= maxFilePages; page++ {
 		var chunk []prFile
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/files?per_page=100&page=%d", c.owner, c.repo, pr, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		more, err := c.getPage(path, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		all = append(all, chunk...)
-		if len(chunk) < 100 {
+		if !more && len(chunk) < 100 {
 			break
 		}
 	}
@@ -876,7 +898,8 @@ func (c *ghClient) combinedStatusAt(sha string) (*combinedStatus, error) {
 		var cs combinedStatus
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/status?per_page=%d&page=%d",
 			c.owner, c.repo, sha, ciPerPage, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &cs); err != nil {
+		more, err := c.getPage(path, &cs)
+		if err != nil {
 			return nil, err
 		}
 		if page == 1 {
@@ -884,7 +907,7 @@ func (c *ghClient) combinedStatusAt(sha string) (*combinedStatus, error) {
 			agg.TotalCount = cs.TotalCount
 		}
 		agg.Statuses = append(agg.Statuses, cs.Statuses...)
-		if len(cs.Statuses) < ciPerPage {
+		if !more && len(cs.Statuses) < ciPerPage {
 			break // short page → last page
 		}
 	}
@@ -897,14 +920,15 @@ func (c *ghClient) checkRunsAt(sha string) (*checkRunsResp, error) {
 		var cr checkRunsResp
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/check-runs?per_page=%d&page=%d",
 			c.owner, c.repo, sha, ciPerPage, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &cr); err != nil {
+		more, err := c.getPage(path, &cr)
+		if err != nil {
 			return nil, err
 		}
 		if page == 1 {
 			agg.TotalCount = cr.TotalCount
 		}
 		agg.CheckRuns = append(agg.CheckRuns, cr.CheckRuns...)
-		if len(cr.CheckRuns) < ciPerPage {
+		if !more && len(cr.CheckRuns) < ciPerPage {
 			break
 		}
 	}
@@ -935,7 +959,8 @@ func (c *ghClient) checkSuitesAt(sha string) (*deskkit.CheckSuitesAtHead, error)
 		var w checkSuitesWire
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/check-suites?per_page=%d&page=%d",
 			c.owner, c.repo, sha, ciPerPage, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &w); err != nil {
+		more, err := c.getPage(path, &w)
+		if err != nil {
 			return nil, err
 		}
 		if page == 1 {
@@ -949,7 +974,7 @@ func (c *ghClient) checkSuitesAt(sha string) (*deskkit.CheckSuitesAtHead, error)
 			out.Suites = append(out.Suites, deskkit.CheckSuite{ID: id, App: cs.App.Slug, Status: cs.Status,
 				Conclusion: cs.Conclusion, RunCount: cs.LatestCheckRunsCount, CreatedAt: cs.CreatedAt})
 		}
-		if len(w.CheckSuites) < ciPerPage {
+		if !more && len(w.CheckSuites) < ciPerPage {
 			break
 		}
 	}
@@ -1083,7 +1108,8 @@ func (c *ghClient) listChangeComments(pr int) ([]deskkit.Comment, error) {
 	for page := 1; page <= maxChangeCommentPages; page++ {
 		var chunk []issueCommentRow
 		path := fmt.Sprintf("/repos/%s/%s/issues/%d/comments?per_page=100&page=%d", c.owner, c.repo, pr, page)
-		if err := c.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		more, err := c.getPage(path, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		for _, r := range chunk {
@@ -1094,7 +1120,7 @@ func (c *ghClient) listChangeComments(pr int) ([]deskkit.Comment, error) {
 				URL:        r.HTMLURL,
 			})
 		}
-		if len(chunk) < 100 {
+		if !more && len(chunk) < 100 {
 			return out, nil
 		}
 	}

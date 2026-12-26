@@ -415,7 +415,7 @@ var desktokenExecAllow = map[string]string{
 	"cmd/deskboot/boot.go:stepMint": "a probe OF the CLI: the boot check proves the installed desktoken " +
 		"mints from a shell, and passes --forge gitlab itself when the roster binds the repo to GitLab",
 	// Deliberate binary pinning.
-	"cmd/deskrelease/github.go:resolveDeskTokenPath": "pins the desktoken installed BESIDE deskrelease " +
+	"cmd/deskrelease/github.go:mintDeskToken": "pins the desktoken installed BESIDE deskrelease " +
 		"(the release path's binary-substitution defence); moving it in-process is its own review",
 }
 

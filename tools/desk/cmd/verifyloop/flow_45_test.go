@@ -2,10 +2,9 @@ package main
 
 // flow_45_test.go — the verifyloop half of the verification-queue contract (brief 45).
 //
-// The classification is statusgen's. The fixture is the one the statusgen and deskboard tests
-// share: the tree statusgen/testdata/flowqueue and the rows statusgen printed for it
-// (gate-scores.golden.json), served here through the baseQueueRows seam. One fixture, so the
-// three consumers are checked against the same briefs and cannot drift apart.
+// The classification is statusgen's. The fixture is the one the deskboard tests use too: the
+// tree testdata/flowqueue and the rows statusgen printed for it (gate-scores.golden.json),
+// served here through the baseQueueRows seam, so both consumers see the same briefs.
 
 import (
 	"bytes"
@@ -24,7 +23,7 @@ import (
 )
 
 const (
-	flowFixtureDir = "../../../../statusgen/testdata/flowqueue"
+	flowFixtureDir = "testdata/flowqueue"
 	flowGoldenFile = flowFixtureDir + "/gate-scores.golden.json"
 
 	flowRoster = `ASSAY_BLESS_LOGIN=ada:2001

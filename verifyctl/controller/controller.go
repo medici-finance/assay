@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/medici-finance/assay/statusgen/gowatch"
 	"github.com/medici-finance/assay/verifyctl/api/v1alpha1"
 	"github.com/medici-finance/assay/verifyctl/check"
 	"github.com/medici-finance/assay/verifyctl/credit"
@@ -260,6 +261,7 @@ func (r *Reconciler) witness(ctx context.Context, run *v1alpha1.VerifyRun) (ctrl
 		return ctrl.Result{}, r.fail(ctx, run, w.v, w.pod)
 	}
 	var derived *check.Derived
+	hollow := w.hollow
 	reason := ""
 	if o := c.Expect.Output; o != nil && o.CompareTo != nil {
 		d, wait, err := r.command(ctx, run, &run.Status.CompareJob, r.Config.compareJob(run), o.CompareTo.Argv)
@@ -272,22 +274,28 @@ func (r *Reconciler) witness(ctx context.Context, run *v1alpha1.VerifyRun) (ctrl
 		case d.v.outcome != "":
 			return ctrl.Result{}, r.fail(ctx, run, verdict{d.v.outcome, "compare_to: " + d.v.reason}, d.pod)
 		}
+		hollow = hollow || d.hollow
 		derived = &check.Derived{Exit: *d.exit, Output: d.out}
 		if *d.exit != 0 {
 			reason = fmt.Sprintf("the compare_to command exited %d, so there is no expected value", *d.exit)
 		}
 	}
 	ok, matches := check.Evaluate(c.Expect, *w.exit, w.out, derived)
-	return ctrl.Result{}, r.concludeWith(ctx, run, verdict{judge(run.Spec, ok), reason}, w.pod, matches, record.NewOutput(w.out))
+	o := judge(run.Spec, ok)
+	if o == credit.Pass && hollow {
+		o, reason = credit.Fail, "a go test ran no test"
+	}
+	return ctrl.Result{}, r.concludeWith(ctx, run, verdict{o, reason}, w.pod, matches, record.NewOutput(w.out))
 }
 
 // ran is one finished command. exit and out are set only when v is empty: a Fail there
 // means the commit has no such program, and a Spec that it printed too much.
 type ran struct {
-	pod  *corev1.Pod
-	exit *int32
-	out  []byte
-	v    verdict
+	pod    *corev1.Pod
+	exit   *int32
+	out    []byte
+	hollow bool // as gowatch noticed it in the runner image
+	v      verdict
 }
 
 // command drives one witness Job to its end and reads what the command left behind.
@@ -304,7 +312,7 @@ func (r *Reconciler) command(ctx context.Context, run *v1alpha1.VerifyRun, ref *
 	if w.v = v; v.outcome != "" {
 		return w, false, nil
 	}
-	w.exit = &t.ExitCode
+	w.exit, w.hollow = &t.ExitCode, gowatch.Hollow([]byte(t.Message))
 	if notRunnable {
 		w.v = verdict{credit.Fail, "the commit has no " + argv[0]}
 		return w, false, nil

@@ -60,11 +60,14 @@ COPY --from=fetch /out/bin/ /usr/local/bin/
 COPY --from=fetch /out/node_modules/ /usr/local/lib/node_modules/
 COPY --from=fetch /out/python/ /usr/lib/python3/dist-packages/
 COPY --from=bin /out/ /usr/local/bin/
+# statusgen under the name go comes before go on the PATH. It says in the container's
+# termination message whether a go test ran no test, which is not in the log of every check.
+RUN mkdir -p /usr/local/lib/verify/go; ln -s /usr/local/bin/statusgen /usr/local/lib/verify/go/go; ln -s /dev/termination-log /usr/local/lib/verify/go/notes
 # This image's own libraries win; only the missing ones are added.
 RUN set -eu; cp -n /tmp/lib/* /usr/lib/x86_64-linux-gnu/; rm -rf /tmp/lib; ldconfig; \
     find / -xdev -type f -perm /6000 -exec chmod a-s {} +; \
     groupadd -g 1000 verify; useradd -u 1000 -g 1000 -d /verify-home -m -s /bin/bash verify
-ENV PATH=/usr/lib/postgresql/18/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+ENV PATH=/usr/local/lib/verify/go:/usr/lib/postgresql/18/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     NODE_PATH=/usr/local/lib/node_modules GOTOOLCHAIN=local GOPATH=/verify-home/go LC_ALL=C.UTF-8 GODEBUG=multipathtcp=0
 COPY --chmod=0644 verifyctl/deploy/runner-selftest.sh verifyctl/importer/tools.txt /usr/local/share/verify/
 USER 1000:1000

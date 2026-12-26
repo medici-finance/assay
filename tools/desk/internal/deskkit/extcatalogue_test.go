@@ -46,6 +46,7 @@ var extCatalogueAllowList = map[string]string{
 	// OS-username form) is the right failure, and a whole-roster refusal would be
 	// the wrong one.
 	EnvOSUserLoginMap: "os-user-login-map",
+	EnvStrongModels:   "strong-models",
 }
 
 // extCatalogueViolations checks a catalogue against both rules and returns one line per breach.

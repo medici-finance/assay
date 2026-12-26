@@ -1,0 +1,382 @@
+package tree
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/medici-finance/assay/statusgen/fact"
+)
+
+// Landing is a change that landed in another repository, as the clone beside this one tells it.
+type Landing struct {
+	Cite
+	Hash, Subject string
+	At            time.Time
+	Authors       []fact.Actor
+	Briefs        []fact.ID // briefs of this repository that it names itself
+	Work          bool      // it holds more than board, briefs and records
+	Files         []string  // what it changes, where that was read
+}
+
+// Name is how a person finds the change.
+func (l *Landing) Name() string {
+	if l.PR != 0 {
+		return l.Repo + "#" + strconv.Itoa(l.PR)
+	}
+	return l.Repo + "@" + l.Hash[:min(len(l.Hash), 9)]
+}
+
+// landedThere looks up the pull requests of other repositories that unfinished briefs and the change under
+// judgement name. One that is not found stays absent, and a rule that needs it cannot check.
+func (l *loader) landedThere(ctx context.Context) {
+	t := l.t
+	want := slices.Clone(t.Cites)
+	for _, side := range []*Tree{t, t.Base} {
+		if side == nil {
+			continue
+		}
+		for _, b := range side.ByID {
+			if b.State.Status.Rank() >= fact.Done.Rank() {
+				continue
+			}
+			for _, d := range b.Delivers {
+				want = append(want, side.cites(d.In)...)
+			}
+			for _, e := range b.Events {
+				if e.Delivery != nil {
+					want = append(want, Cite{e.Delivery.Repo, e.Delivery.PR})
+				}
+			}
+		}
+	}
+	byRepo := map[string][]int{}
+	for _, c := range want {
+		if c.Repo != "" && !strings.EqualFold(c.Repo, t.Repo) && c.PR > 0 && !slices.Contains(byRepo[c.Repo], c.PR) {
+			byRepo[c.Repo] = append(byRepo[c.Repo], c.PR)
+		}
+	}
+	for repo, prs := range byRepo {
+		n := t.nearby(repo)
+		if n.main == "" {
+			continue
+		}
+		if n.log.Err != nil {
+			l.gap("", fmt.Errorf("history of %s: %w", n.dir, n.log.Err), false)
+			continue
+		}
+		if t.Mains == nil {
+			t.Mains = map[string][]string{}
+		}
+		key := strings.ToLower(repo)
+		for _, c := range n.log.Commits {
+			t.Mains[key] = append(t.Mains[key], c.Hash)
+			if slices.Contains(prs, c.PR) {
+				g := n.change(ctx, c)
+				t.Config.names(g.Commits)
+				if g.Err != nil || len(g.Commits) == 0 {
+					continue
+				}
+				t.There = append(t.There, t.landing(g, Cite{repo, c.PR}))
+			}
+		}
+	}
+	slices.SortFunc(t.There, func(a, b Landing) int { return strings.Compare(a.Hash, b.Hash) })
+	if t.Base != nil {
+		t.Base.There, t.Base.Mains = t.There, t.Mains
+	}
+}
+
+// neighbour is the clone of another repository and what the changes on its main say of themselves.
+// Which files they touch is left out: git takes far longer over that than over all the rest.
+type neighbour struct {
+	dir, main string // main is "" when there is no such clone, or it has none
+	log       *Git
+}
+
+// neighbours reads each of them once, whoever asks.
+func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
+	var known sync.Map
+	return func(repo string) *neighbour {
+		read, _ := known.LoadOrStore(strings.ToLower(repo), sync.OnceValue(func() *neighbour {
+			n := &neighbour{dir: t.Clone(ctx, repo)}
+			if n.main = mainOf(ctx, n.dir); n.main != "" {
+				n.log = scanLog(n.dir, GitCmd(ctx, n.dir, "log", "--first-parent", logFormat, n.main, "--"))
+			}
+			return n
+		}))
+		return read.(func() *neighbour)()
+	}
+}
+
+// change is what c brought to main, with the files.
+func (n *neighbour) change(ctx context.Context, c *Commit) *Git {
+	rev := c.Hash
+	if len(c.Parents) > 0 {
+		rev = c.Parents[0] + ".." + rev
+	}
+	return readHistory(ctx, n.dir, rev)
+}
+
+// Clone is the folder with the clone of another repository: where DESK_ROOTS puts it, or next to
+// this one and under its name. It is "" when there is none, or when its origin does not say that it
+// is that repository.
+func (t *Tree) Clone(ctx context.Context, repo string) string {
+	dir := cmp.Or(deskRoot(repo), filepath.Join(filepath.Dir(t.Root), path.Base(repo)))
+	if up, err := git(ctx, dir, "rev-parse", "--show-prefix"); err != nil || strings.TrimSpace(string(up)) != "" {
+		return "" // git would search upwards and answer for a repository around it
+	}
+	origin, _ := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	if of := t.Config.repoOf(string(origin)); !strings.EqualFold(of, repo) && (of != "" || !t.Registered(repo)) {
+		return ""
+	}
+	return dir
+}
+
+// deskRoot reads the operator's own map, owner/name=folder,owner/name=folder.
+func deskRoot(repo string) string {
+	for entry := range strings.SplitSeq(os.Getenv("DESK_ROOTS"), ",") {
+		if name, dir, _ := strings.Cut(entry, "="); strings.EqualFold(strings.TrimSpace(name), repo) {
+			return strings.TrimSpace(dir)
+		}
+	}
+	return ""
+}
+
+// Registered reports a repository that the register of this one lists by name.
+func (t *Tree) Registered(repo string) bool {
+	for _, a := range t.Reg.Aliases {
+		if repo != "" && strings.EqualFold(a.Repo, repo) {
+			return true
+		}
+	}
+	return false
+}
+
+// Hides reports whether nothing here may name repo, since a reader of this repository may not know
+// of it. What nobody stated is taken for the worse: this one is public, and that one is not.
+func (t *Tree) Hides(repo string) bool {
+	own := t.visibility(t.Repo)
+	return own != "private" && own != "internal" && t.visibility(repo) != "public"
+}
+
+func (t *Tree) visibility(repo string) string {
+	if t.Config == nil {
+		return ""
+	}
+	for slug, v := range t.Config.Repos {
+		if strings.EqualFold(slug, repo) {
+			return v
+		}
+	}
+	return ""
+}
+
+func mainOf(ctx context.Context, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	for _, ref := range []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
+		if at, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+			return strings.TrimSpace(string(at))
+		}
+	}
+	return ""
+}
+
+func (t *Tree) landing(g *Git, c Cite) Landing {
+	m := g.Commits[0]
+	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, At: m.At}
+	for i, k := range g.Commits {
+		if i > 0 || len(g.Commits) == 1 {
+			x.Authors = append(x.Authors, k.Author)
+		}
+		x.Work = x.Work || k.Code || slices.ContainsFunc(k.Files, IsWork)
+		x.Files = append(x.Files, k.Files...)
+		for _, v := range k.Trailers["brief"] {
+			for r := range strings.SplitSeq(v, ",") {
+				// Without a repository it is a brief of the other one.
+				if ref, ok := ParseRef(strings.TrimSpace(r)); ok && ref.Repo != "" && ref.ID != "" && !t.Foreign(ref) && t.ownAlias(ref.Repo) {
+					x.Briefs = append(x.Briefs, ref.ID)
+				}
+			}
+		}
+	}
+	if id := t.branchOf(m.Subject); id != "" {
+		x.Briefs = append(x.Briefs, id)
+	}
+	return x
+}
+
+// branchOf is the brief of this repository after which the merged branch is called.
+func (t *Tree) branchOf(subject string) fact.ID {
+	if _, from, ok := strings.Cut(subject, "/feat/"); ok {
+		if p := strings.Split(from, "--"); len(p) == 3 && t.own(p[0]) {
+			return fact.ID(p[1] + "/" + p[2])
+		}
+	}
+	return ""
+}
+
+// NextDoor are the changes on main of the other registered repositories that say they are work on a brief
+// which is not finished here, newest first, but for those the brief has on record or calls partial. unread
+// says of whose main that is not known. A repository that this one may not name is only counted there.
+func (t *Tree) NextDoor() (found map[fact.ID][]Landing, unread []string) {
+	if t.nextDoor == nil {
+		return nil, nil
+	}
+	return t.nextDoor()
+}
+
+// NextDoorBy replaces how NextDoor reads.
+func (t *Tree) NextDoorBy(f func() (map[fact.ID][]Landing, []string)) { t.nextDoor = f }
+
+func (t *Tree) readNextDoor(ctx context.Context) (found map[fact.ID][]Landing, unread []string) {
+	found = map[fact.ID][]Landing{}
+	want := map[fact.ID]*Brief{}
+	for id, b := range t.ByID {
+		if s := b.State.Status; (s == fact.Todo || s == fact.InProgress) && !b.Archived && !b.Placeholder {
+			want[id] = b
+		}
+	}
+	if len(want) == 0 {
+		return found, nil
+	}
+	repos, hidden := t.beside()
+	for _, repo := range repos {
+		n := t.nearby(repo)
+		switch {
+		case n.dir == "":
+			unread = append(unread, "there is no clone of "+repo+" beside this one")
+			continue
+		case isShallow(n.dir):
+			unread = append(unread, "the clone of "+repo+" is shallow")
+			continue
+		case n.main == "":
+			unread = append(unread, "the clone of "+repo+" has no main branch")
+			continue
+		}
+		theirs, err := pagesOf(ctx, n.dir, n.main)
+		if err = cmp.Or(n.log.Err, err); err != nil {
+			unread = append(unread, "the history of "+repo+" cannot be read ("+err.Error()+")")
+			continue
+		}
+		type claim struct {
+			Landing
+			ids []fact.ID
+			err error
+		}
+		var claims []claim
+		for _, c := range n.log.Commits {
+			x := claim{Landing: Landing{Cite: Cite{repo, c.PR}, Hash: c.Hash, Subject: c.Subject, At: c.At}}
+			for _, id := range t.saysOf(c, theirs) {
+				if b := want[id]; b != nil && !t.settledThere(b, x.Landing) {
+					x.ids = append(x.ids, id)
+				}
+			}
+			if len(x.ids) > 0 {
+				claims = append(claims, x)
+			}
+		}
+		each(len(claims), func(i int) {
+			g := n.change(ctx, n.log.ByHash[claims[i].Hash])
+			claims[i].err, claims[i].Work = g.Err, slices.ContainsFunc(g.Commits, func(c *Commit) bool { return slices.ContainsFunc(c.Files, IsWork) })
+		})
+		for _, x := range claims {
+			if x.err != nil {
+				unread = append(unread, x.Name()+" cannot be read ("+x.err.Error()+")")
+				continue
+			}
+			for _, id := range x.ids {
+				if x.Work {
+					found[id] = append(found[id], x.Landing)
+				}
+			}
+		}
+	}
+	if hidden > 0 {
+		unread = append(unread, fmt.Sprintf("of %d registered repositories the roster does not say that they may be named here", hidden))
+	}
+	return found, unread
+}
+
+// beside are the other registered repositories, and the number of those that may not be named here.
+func (t *Tree) beside() (repos []string, hidden int) {
+	for _, a := range t.Reg.Aliases {
+		switch {
+		case a.Repo == "" || strings.EqualFold(a.Repo, t.Repo) || slices.Contains(repos, a.Repo):
+		case t.Hides(a.Repo):
+			hidden++
+		default:
+			repos = append(repos, a.Repo)
+		}
+	}
+	slices.Sort(repos)
+	return repos, hidden
+}
+
+// pagesOf are the briefs, by stream and number, that another repository has pages of.
+func pagesOf(ctx context.Context, dir, rev string) (map[string]bool, error) {
+	at, err := openCommit(ctx, dir, rev, &catFile{}) // no file of it is read
+	if err != nil {
+		return nil, err
+	}
+	pages := map[string]bool{}
+	for f := range at.kinds {
+		if strings.HasPrefix(f, streamsDir+"/") {
+			pages[numbered(f)] = true
+		}
+	}
+	return pages, nil
+}
+
+// saysOf are the briefs of this repository that a change next door says it is work on: in its title, its
+// branch or its trailer. In a sentence of the message one may stand for any reason. One without a
+// repository is theirs if they have such a page.
+func (t *Tree) saysOf(c *Commit, theirs map[string]bool) (out []fact.ID) {
+	words := strings.FieldsFunc(c.Subject+" "+c.pull, func(r rune) bool {
+		return !strings.ContainsRune("/:-_.@", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	for _, v := range c.Trailers["brief"] {
+		words = append(words, strings.Split(v, ",")...)
+	}
+	add := func(id fact.ID) {
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	for _, w := range words {
+		w = strings.Trim(strings.TrimSpace(w), ":-_.@")
+		r, _ := ParseRef(w)
+		if id, ok := t.Local(w); ok && (r.Repo != "" || !theirs[id.Stream()+"/"+strings.TrimLeft(id.Num(), "0")]) {
+			add(id)
+		}
+	}
+	add(t.branchOf(c.Subject))
+	return out
+}
+
+// settledThere: the brief has the change on record, or says that it is a part of the work.
+func (t *Tree) settledThere(b *Brief, c Landing) bool {
+	same := func(o Cite) bool { return c.PR != 0 && o.PR == c.PR && strings.EqualFold(o.Repo, c.Repo) }
+	return slices.ContainsFunc(b.Delivers, func(d Delivers) bool { return d.Covers == "partial" && slices.ContainsFunc(t.cites(d.In), same) }) ||
+		slices.ContainsFunc(b.Events, func(e fact.Event) bool {
+			return e.Delivery != nil && (same(Cite{e.Delivery.Repo, e.Delivery.PR}) || e.Delivery.Merge == c.Hash)
+		})
+}
+
+// InPlaceOf: entry, of a check's repos, names with its owner a repository whose folder is this one's.
+// Laid beside the work under test it would cover it, and the check would judge the wrong files.
+func (t *Tree) InPlaceOf(entry string) bool {
+	name, _, _ := fact.ParseRepo(entry)
+	return fact.RepoSlug(entry) != "" && t.Repo != "" && strings.EqualFold(name, path.Base(t.Repo))
+}

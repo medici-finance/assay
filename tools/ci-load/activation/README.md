@@ -1,6 +1,6 @@
 # Activation — per-push CI fan-out
 
-The five `*.yml` files in this directory are **post-change copies** of workflows that
+The four `*.yml` files in this directory are **post-change copies** of workflows that
 already live in `.github/workflows/`. They are **staged, not active**: GitHub only runs
 workflows from `.github/workflows/`, so nothing here executes until a human copies it into
 place.
@@ -10,7 +10,7 @@ hold the `workflows` permission — it cannot write `.github/workflows/*` at all
 deliberate scope boundary, not an oversight, so the files are delivered where they can be
 reviewed in the same diff as the brief that specifies them.
 
-`ci-load.diff` in this directory is the unified diff of all five against the versions
+`ci-load.diff` in this directory is the unified diff of all four against the versions
 currently in `.github/workflows/`, for reading. It is a reading aid, not the artifact to
 apply — apply the whole files.
 
@@ -20,25 +20,22 @@ The pool that runs this repository's self-hosted jobs is two runners wide. Every
 pull-request branch fanned out into roughly a dozen jobs on it, several of which could not
 have changed their verdict for the change that triggered them. These edits cut the fan-out
 by selecting triggers more precisely. They change **which** workflows run, never **what** a
-workflow checks: not one assertion, guard, gate or step is altered in any of the five files.
+workflow checks: not one assertion, guard, gate or step is altered in any of the four files.
 
 | File | Change |
 |---|---|
 | `ci.yml` | `push:` scoped to `branches: [main]` (it fired on every branch and tag, duplicating the `pull_request` leg 1:1); `paths-ignore` on both legs for `docs/**`, `changelog/**`, `CHANGELOG.md`, `STATUS.md`; a `concurrency` group added (it had none), cancelling superseded **pull-request** runs only |
 | `plugin-drift.yml` | `paths-ignore` on the `pull_request` leg only, same four paths. The `push: main` leg keeps **no** filter — that is the leg the file's own `WHY NO paths: FILTER` note is defending, and it is untouched |
-| `assay-statusgen.yml` | `cancel-in-progress` goes from the constant `false` to `${{ github.event_name == 'pull_request' }}`: the `main` regen job (STATUS.md's single writer) stays uncancellable; superseded PR **lint** runs are cancelled |
-| `assay-qualgen.yml` | the same conditional-cancel change: the `main` regen job (QUALITY.md's single writer) stays uncancellable; superseded PR **render** runs — which discard their output by design — are cancelled |
+| `assay-qualgen.yml` | `cancel-in-progress` goes from the constant `false` to `${{ github.event_name == 'pull_request' }}`: the `main` regen job (QUALITY.md's single writer) stays uncancellable; superseded PR **render** runs — which discard their output by design — are cancelled |
 | `evidence-automerge.yml` | superseded by the main-only board-writer poll; see `ci/board-writer-migration/README.md` before activation |
 
-The `assay-statusgen.yml` and `assay-qualgen.yml` copies here also carry the
-classified board push (#2910) in their board-push steps, the same text as their
-`ci/staged-workflows/` twins, so activating either cannot bring back a push loop that
-reads an expired credential as a moved main. `ci-load.diff` shows only the trigger
-change; the push steps are tested in place by `statusgen/pushcred_test.go`.
-The `assay-statusgen.yml` copy also checks out full history (`fetch-depth: 0`) in its
-`regen` job (#3364), the same line as its staged twin and the live workflow, so activating it cannot bring back a
-shallow regen that reads a consumed changelog fragment as a missing path; that checkout
-is pinned by `TestBoardRegenFullHistory` in `statusgen`.
+The `assay-qualgen.yml` copy here also carries the classified board push (#2910) in its
+board-push step, the same text as its `ci/staged-workflows/` twin, so activating it cannot
+bring back a push loop that reads an expired credential as a moved main. `ci-load.diff` shows
+only the trigger change; the push step is tested in place by `statusgen/wiring/pushcred_test.go`.
+
+A copy of `assay-statusgen.yml` was here too. It called the statusgen from before the rebuild,
+so it is gone; `ci/staged-workflows/assay-statusgen.yml` is the one to edit.
 
 ## The rule these edits were held to
 
@@ -54,8 +51,8 @@ require on the default branch is `leak-sweep`, posted by a gate that is not one 
 workflows and is not reachable from this directory. It runs on every pull request
 unconditionally, before and after this change.
 
-**Every writer keeps `cancel-in-progress: false` on `main`.** Both conditional-cancel edits
-are conditioned on `github.event_name == 'pull_request'` for that reason; a cancelled regen
+**Every writer keeps `cancel-in-progress: false` on `main`.** The conditional-cancel edit
+is conditioned on `github.event_name == 'pull_request'` for that reason; a cancelled regen
 would throw away a push's board or view rather than merely delaying it.
 
 ## Landing it — a human act
@@ -63,7 +60,6 @@ would throw away a push's board or view rather than merely delaying it.
 ```sh
 cp tools/ci-load/activation/ci.yml                 .github/workflows/ci.yml
 cp tools/ci-load/activation/plugin-drift.yml       .github/workflows/plugin-drift.yml
-cp tools/ci-load/activation/assay-statusgen.yml    .github/workflows/assay-statusgen.yml
 cp tools/ci-load/activation/assay-qualgen.yml      .github/workflows/assay-qualgen.yml
 cp tools/ci-load/activation/evidence-automerge.yml .github/workflows/evidence-automerge.yml
 git add .github/workflows/
@@ -75,15 +71,15 @@ this repository's existing CI conventions — the `medici-builder-public` runner
 pinned `actions/checkout` sha, and the by-hand Go install from `go.dev/dl`. None of those is
 changed by these edits.
 
-The five are independent: any subset can be landed on its own, and any one can be reverted
+The four are independent: any subset can be landed on its own, and any one can be reverted
 on its own. `evidence-automerge.yml` is the most separable — it is a single `if:` line plus
 its comment, and it is the only edit here that is not a `paths`/`concurrency` change.
 
 ## Verifying it after the copy
 
 ```sh
-# 1. All five still parse, and the `on:` blocks are what was intended.
-for f in ci plugin-drift assay-statusgen assay-qualgen evidence-automerge; do
+# 1. All four still parse, and the `on:` blocks are what was intended.
+for f in ci plugin-drift assay-qualgen evidence-automerge; do
   python3 -c "import yaml,sys; d=yaml.safe_load(open('.github/workflows/$f.yml')); \
     print('$f', d.get(True) or d.get('on'), d.get('concurrency'))"
 done
@@ -94,8 +90,8 @@ git diff --stat <sha-before-landing>..HEAD -- \
 #    Expect: no output.
 
 # 3. Every cancel-in-progress on a main-push WRITER is still false, literally or
-#    conditioned on the event. Exactly two become conditional (assay-statusgen,
-#    assay-qualgen); nothing else changes.
+#    conditioned on the event. Exactly one becomes conditional
+#    (assay-qualgen); nothing else changes.
 grep -n 'cancel-in-progress' .github/workflows/*.yml
 
 # 4. The paths-ignore semantics the whole filter argument rests on, as a negative

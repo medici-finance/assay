@@ -181,7 +181,7 @@ func TestRaisedByOmittedFilesUnstampedAndSaysSo(t *testing.T) {
 
 // --- outcome 3: label-missing -----------------------------------------------------
 
-// TestRaisedByMissingLabelFilesAnywayWithARemedy is the mergedstatus.go precedent applied:
+// TestRaisedByMissingLabelFilesAnywayWithARemedy follows the precedent of a reconciliation that ships as a notice:
 // the labels do not exist in ANY repo yet, so refusing here would have made the flag
 // unusable on the day it shipped and taught the fleet to stop passing it. The filing goes
 // through UNSTAMPED, and the NOTICE carries the one-off create command.

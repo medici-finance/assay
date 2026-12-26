@@ -6,7 +6,7 @@ import (
 )
 
 // partialdelivery_test.go — #6751: the desk's reading of a brief's `delivery:` list, held to
-// statusgen's rules (statusgen/briefdelivery.go). Aliases, repos and PR numbers are synthetic.
+// statusgen's rules (statusgen/tree/delivered.go). Aliases, repos and PR numbers are synthetic.
 
 var partialAliases = ParseDeliveryAliases([]byte(`schema: graph-repos-v1
 cell: example

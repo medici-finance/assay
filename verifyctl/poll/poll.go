@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,7 +36,8 @@ type Poller struct {
 	Records   func() ([]record.Statement, error)
 	MaxOpen   int           // runs that may be unfinished at once
 	Every     time.Duration // between two polls
-	Sweep     time.Duration // how old an answer on main may get
+	Sweep     time.Duration // how long a check without a PASS waits for its next try
+	Repeat    time.Duration // how old the PASS of a proven check may get; 0 leaves it alone
 	Pause     time.Duration // how long a run lost to the infrastructure keeps its place
 	Now       func() time.Time
 }
@@ -167,7 +169,7 @@ func (p *Poller) look(ctx context.Context) (map[string]*Report, []want, int, err
 					continue
 				}
 				id := it.check.ID
-				needed, err := decide(ctx, snap, it, runs[repo+" "+id], now, p.Sweep)
+				needed, err := decide(ctx, snap, it, runs[repo+" "+id], now, p.Sweep, p.Repeat)
 				if err != nil {
 					stop(id, "", fmt.Errorf("%w: %w", errLook, err))
 					continue
@@ -182,7 +184,7 @@ func (p *Poller) look(ctx context.Context) (map[string]*Report, []want, int, err
 				}
 			}
 		}
-		states(ctx, snap, briefs, blocked, recs[repo], report)
+		states(ctx, snap, briefs, blocked, recs[repo], p.Repeat > 0, report)
 	}
 	slices.SortStableFunc(wants, inOrder)
 	return reports, wants, p.MaxOpen - open, errors.Join(errs...)
@@ -266,7 +268,7 @@ func (p *Poller) build(ctx context.Context, resolve *resolver, w want) (*v1alpha
 }
 
 // states derives what the records prove, with main's history to order them.
-func states(ctx context.Context, s *snapshot, briefs []*brief, blocked map[string]string, recs []credit.Record, report *Report) {
+func states(ctx context.Context, s *snapshot, briefs []*brief, blocked map[string]string, recs []credit.Record, repeats bool, report *Report) {
 	off := map[string]bool{} // commits of runs on main that main does not have
 	for _, r := range recs {
 		if _, ok := s.history.Position(r.Commit); !ok && r.Purpose.OnMain() {
@@ -294,6 +296,7 @@ func states(ctx context.Context, s *snapshot, briefs []*brief, blocked map[strin
 	for _, b := range briefs {
 		whole := credit.Brief{Rows: b.rows, Unconverted: b.listed, Problems: b.problems}
 		var records []credit.Record
+		oldest, owed := "", []string{}
 		for _, it := range b.items {
 			c := credit.Check{ID: it.check.ID, SpecDigest: it.digest, DeliveryBase: it.delivery.Base, DeliveryHead: it.delivery.Head,
 				Converted: it.converted(), GuardReason: it.check.GuardReason, Main: history, RowDigest: it.check.RowDigest, Amended: it.check.Amended != "", Differs: it.differs, Blocked: blocked[it.check.ID]}
@@ -306,13 +309,58 @@ func states(ctx context.Context, s *snapshot, briefs []*brief, blocked map[strin
 			if it.refused != nil {
 				st = credit.NotVerified
 			}
+			at, unanswered := lastPass(s.history, c, byCheck[c.ID])
+			if st == credit.Verified && unanswered != "" {
+				why += "; a run is owed since " + unanswered + ", where the last one gave no answer"
+				owed = append(owed, it.row())
+			}
+			if st == credit.Verified && !repeats {
+				why += "; it last passed at " + at + notRepeated
+				pos, _ := s.history.Position(at)
+				if old, ok := s.history.Position(oldest); !ok || pos < old {
+					oldest = at
+				}
+			}
 			report.Checks = append(report.Checks, CheckReport{Check: c.ID, State: st, Reason: why})
 			whole.Checks = append(whole.Checks, c)
 			records = append(records, byCheck[c.ID]...)
 		}
 		st, why := credit.DeriveBrief(whole, records)
+		if st == credit.Verified && oldest != "" {
+			why += "; every check passed at " + oldest + " or later" + notRepeated
+		}
+		if st == credit.Verified && len(owed) > 0 {
+			why += "; owed a run that gives an answer: " + strings.Join(owed, ", ")
+		}
 		report.Briefs[b.id] = BriefReport{st, why}
 	}
+}
+
+// notRepeated goes with a PASS that nothing makes younger.
+const notRepeated = ", and age alone does not repeat it, so a later break may not show here"
+
+// lastPass is the latest commit of main at which c passed for its delivery, and the first
+// one after it where a run gave no answer.
+func lastPass(h *credit.History, c credit.Check, records []credit.Record) (commit, unanswered string) {
+	at := func(r credit.Record) int {
+		pos, ok := h.Position(r.Commit)
+		if !ok || !r.Purpose.OnMain() || r.SpecDigest != c.SpecDigest || r.DeliveryBase != c.DeliveryBase || r.DeliveryHead != c.DeliveryHead {
+			return -1
+		}
+		return pos
+	}
+	last, first := -1, -1
+	for _, r := range records {
+		if pos := at(r); pos > last && r.Outcome == credit.Pass {
+			commit, last = r.Commit, pos
+		}
+	}
+	for _, r := range records {
+		if pos := at(r); pos > last && !r.Outcome.Completed() && (first < 0 || pos < first) {
+			unanswered, first = r.Commit, pos
+		}
+	}
+	return commit, unanswered
 }
 
 func refusal(it item) string {

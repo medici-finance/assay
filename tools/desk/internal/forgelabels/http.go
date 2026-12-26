@@ -162,7 +162,7 @@ func (t *httpTransport) Do(method, path string, body any) (Response, error) {
 	if err != nil {
 		return Response{Status: resp.StatusCode}, fmt.Errorf("%s %s: read response: %v", method, path, err)
 	}
-	return Response{Status: resp.StatusCode, Body: b}, nil
+	return Response{Status: resp.StatusCode, Body: b, More: deskkit.HasNextPage(resp.Header)}, nil
 }
 
 // causeOf strips a *url.Error to its cause, so every error here reads "method path: cause".

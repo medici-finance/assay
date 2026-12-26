@@ -13,7 +13,7 @@ package deskkit
 // So the copies get DIFFED against the source. The skills stay hand-written (which desk
 // files where is a judgement about the process, not a mechanical consequence of a roster
 // entry) but a skill that contradicts the roster is now visible instead of silent — the
-// same shape as statusgen/mergedstatus.go's reconciliation of status cells against merges.
+// same shape as statusgen's reconciliation of status cells against merges.
 //
 // A NAMING TRAP THIS ALSO CLOSES. A sibling brief in this tree had to rename a decision
 // class and its GitHub label away from a person's handle and given name, because the

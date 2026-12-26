@@ -1,9 +1,9 @@
 # Evaluation context v1
 
-`evaluation-context-v1` extends the pure `statusgen/domain` owner; it adds no
+`evaluation-context-v1` extends the records of `statusgen/domain`; it adds no
 cache, evaluator, scheduler, source access, wire adapter or admission authority.
 The normative shape is `schemas/evaluation-context-v1.json`. Wire consumers must
-validate that closed schema before decoding, then call `EvaluationContext.Validate`.
+validate that closed schema before decoding, then check the rules below.
 Unknown fields, versions and mandatory capabilities cannot be silently ignored.
 
 The required field inventory is:
@@ -77,14 +77,8 @@ at dispatch/result/effect admission; /19 persists and reloads the complete recei
 without replacing expiry with restore time. /21 consumes admission through /14.
 Forge source/index cache owners remain separate and gain no permissions here.
 
-Conformance: TestContextInputs, TestContextExpiry, TestContextAdmissionFlow,
-TestContextMembership and TestContextSchema exercise fixed fixtures, existing Assess
-and evaluation, exact revision binding and an independent synthetic admission check.
-An independently loaded current fixture has a later cutoff and renewed bounds;
-its immutable hit is compared with fresh Assess. Explicit bypass of the synthetic
-upper context check still reaches the independent lower authorization check. The
-committed authority and membership mutations respectively treat a hit as authority
-and compare only the surviving dependency intersection. The schema supplies shape;
-the pure package adds calendar validity, set uniqueness,
-required lease/access kinds and cross-field/digest consistency. The contract does
-not authenticate observations or implement a production gate cache.
+Conformance: no code implements this contract now. The library that did was removed in
+December 2026 because no program used it. The schema supplies the shape; an implementation
+adds calendar validity, set uniqueness, required lease/access kinds and cross-field/digest
+consistency. The contract does not authenticate observations or implement a production
+gate cache.
