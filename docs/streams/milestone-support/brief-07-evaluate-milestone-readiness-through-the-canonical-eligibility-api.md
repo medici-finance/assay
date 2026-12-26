@@ -38,6 +38,43 @@ consumers:
   - "docs/streams/milestone-support/brief-10-enforce-milestone-capabilities-at-dispatch-and-pickup.md: follow-up milestone-support/10 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-11-project-milestone-state-into-stream-views-and-deskboard.md: follow-up milestone-support/11 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-12-preserve-milestone-scope-and-identity-in-history-and-exports.md: follow-up milestone-support/12 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - statusgen/evaluation/
+    - statusgen/nextup.go
+    - statusgen/eligibility.go
+    - statusgen/milestonegraph.go
+    - statusgen/milestoneacceptance.go
+    - statusgen/model.go
+    - statusgen/readiness_test.go
+    - statusgen/testdata/milestone-support/07/
+    - statusgen/testdata/milestone-support/07-mutate.py
+    - statusgen/testdata/milestone-support/07-mutations.json
+    - statusgen/testdata/milestone-support/05-mutations.json
+    - docs/contracts.md
+    - docs/library-first.md
+    - spec/milestone-v1.md
+    - docs/streams/decisions/DR-milestone-support-07.md
+    - changelog/milestone-support-07.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneEligibility$'' ./evaluation/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneEligibility '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: No milestone ever counts as reached, because nothing reads its acceptance.
+    text: and named PASS; shared evaluator permits independent contributor, holds actual capability consumer and preserves all legacy/human/parked holds; bypassing a required hold fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestNextupMilestoneCoverage$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestNextupMilestoneCoverage '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: No milestone ever counts as reached, because nothing reads its acceptance.
+    text: and named PASS; actual Next-up adapter consumes canonical results and never promotes incomplete roots, withdrawn prerequisites or missing acceptance as ready.
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: bypassing a required hold fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 07 — Evaluate milestone readiness through the canonical eligibility API
@@ -102,10 +139,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation map are implementation deliverables. Independent results belong in Evidence, not inferred from their presence. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneEligibility$' ./evaluation/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneEligibility ' "$milestone_verify_out")` | exit 0 and named PASS; shared evaluator permits independent contributor, holds actual capability consumer and preserves all legacy/human/parked holds; bypassing a required hold fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNextupMilestoneCoverage$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestNextupMilestoneCoverage ' "$milestone_verify_out")` | exit 0 and named PASS; actual Next-up adapter consumes canonical results and never promotes incomplete roots, withdrawn prerequisites or missing acceptance as ready. |
 
 ## Pre-mortem and dispatch check
 
@@ -134,10 +167,6 @@ host closed it. `statusgen verifyrun --bracket-digest` on the closed witness rep
 `verdict=match span-lines=tree-digest:1,container-image:1,attestation:1`. The witness bytes
 follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneEligibility$' ./evaluation/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneEligibility ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNextupMilestoneCoverage$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestNextupMilestoneCoverage ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:1e8f3139667c5b2860658d062ab306b15095bbf06895404673ef6a551831135d
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -148,11 +177,6 @@ Supplemental observations. These are diagnostics with no acceptance credit; they
 throwaway source snapshots outside the admitted home, in the same network-off runner image
 with `GOPROXY=off` and the bracket's module cache mounted read-only.
 
-| Probe | Command | Observed | Date | Runner |
-|---|---|---|---|---|
-| S1 mutation map | python3 statusgen/testdata/milestone-support/07-mutate.py, run in a committed snapshot of bec90193ce91 | exit 0; BASELINE PASS TestMilestoneEligibility and TestNextupMilestoneCoverage; CAUGHT all 20 declared mutations (15 on TestMilestoneEligibility, including start-gates-as-feathers, absent-resolved-satisfied, final-gates-inherited, other-holds-overridden, verified-finishes-work, withdrawal-finishes-work, revocation-satisfied, subject-match-omitted and version-match-omitted; 5 on TestNextupMilestoneCoverage: host-gates-as-feathers, host-readiness-not-applied, host-subject-token-dropped, host-revocation-ignored, host-history-dropped) | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| S2 fail-first row 1 | row 1 command, verbatim, in a snapshot of merge-base 0665bfb771788b07473c281b8875fc1806dab36d | exit 1; go test printed "no tests to run", so the named-PASS guard fails at base | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| S3 fail-first row 2 | row 2 command, verbatim, in the same base snapshot | exit 1; go test printed "no tests to run", so the named-PASS guard fails at base | 2026-11-18 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 An earlier S1 invocation stopped after its first baseline and before any mutation: git in the
 container could not read its global config, so the script's clean-baseline check reported

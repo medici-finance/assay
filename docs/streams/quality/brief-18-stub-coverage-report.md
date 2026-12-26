@@ -32,6 +32,59 @@ consumers:
   - "tools/regsuite/: follow-up quality/18 (this brief; adds the stubs subcommand beside quality/17's gate)"
   - ".github/workflows/regression-suite.yml: follow-up quality/18 (this brief; adds the report job)"
   - "docs/test-policy.md: follow-up quality/18 (this brief; states the stub-coverage rule and its report-first status)"
+files:
+    - tools/regsuite/stubs.go
+    - tools/regsuite/stubs_test.go
+    - .github/workflows/regression-suite.yml
+    - docs/test-policy.md
+    - "tools/regsuite/testdata/stubs-*.txtar"
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/regsuite && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestStubs_PlantedStubOnlySeam_Flagged$'' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_PlantedStubOnlySeam_Flagged.out" 2>&1 && grep -F -e ''--- PASS: TestStubs_PlantedStubOnlySeam_Flagged'' "${TMPDIR:-/tmp}/q18-TestStubs_PlantedStubOnlySeam_Flagged.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture seam that every test stubs is reported `stub-only`; in report mode the tool exits 0, and with `--fail-on-findings` it exits 1 (the planted stub-only seam goes red)
+  - id: "3"
+    class: ci
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestStubs_ProductionExercisedSeam_NotFlagged$'' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_ProductionExercisedSeam_NotFlagged.out" 2>&1 && grep -F -e ''--- PASS: TestStubs_ProductionExercisedSeam_NotFlagged'' "${TMPDIR:-/tmp}/q18-TestStubs_ProductionExercisedSeam_NotFlagged.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'negative control: a fixture seam stubbed in one test and run unstubbed in another is `production-covered`, and `--fail-on-findings` exits 0'
+  - id: "4"
+    class: ci
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestStubs_PartialVariant_ListsUncoveredBlock$'' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_PartialVariant_ListsUncoveredBlock.out" 2>&1 && grep -F -e ''--- PASS: TestStubs_PartialVariant_ListsUncoveredBlock'' "${TMPDIR:-/tmp}/q18-TestStubs_PartialVariant_ListsUncoveredBlock.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture seam whose body branches on two variants with only one tested is `partial`, and the uncovered branch's line range is named
+  - id: "5"
+    class: ci
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestStubs_FailedPackageRun_CouldNotMeasure$'' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_FailedPackageRun_CouldNotMeasure.out" 2>&1 && grep -F -e ''--- PASS: TestStubs_FailedPackageRun_CouldNotMeasure'' "${TMPDIR:-/tmp}/q18-TestStubs_FailedPackageRun_CouldNotMeasure.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture package whose tests fail yields `could-not-measure` for its seams, never `stub-only` or `production-covered`
+  - id: "6"
+    class: host
+    tags: [dereference, flow]
+    run: cd tools/regsuite && go build -o "${TMPDIR:-/tmp}/regsuite18" . && cd ../.. && "${TMPDIR:-/tmp}/regsuite18" stubs --module tools/desk --pkg ./cmd/deskwt/ > "${TMPDIR:-/tmp}/stubs18.out" && grep -E 'roleTokenPath +production-covered' "${TMPDIR:-/tmp}/stubs18.out"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the real tree''s #1573 seam is found and classified `production-covered` (post-#1577 truth, checked by coverprofile at authoring). A detector that misses the seam, or misreads its coverage, fails this row'
+  - id: "7"
+    class: ci
+    run: grep -n 'Stub-coverage rule' docs/test-policy.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "8"
+    class: model
+    target: Read `.github/workflows/regression-suite.yml` (planned)
+    text: '`stub-coverage-report` triggers on push to `main` only, never passes `--fail-on-findings`, and publishes to the step summary + a workflow artifact'
 ---
 
 # Brief 18 — stub-coverage seam report (report-first)
@@ -128,16 +181,6 @@ Every row that runs a named test anchors its selector (`^Name$`), writes the out
 asserts that test's `--- PASS:` line. A test that is missing or misnamed then fails the row.
 A bare `-run` would print `no tests to run` and exit 0 (the vacuous pass statusgen/14 lints for).
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/regsuite && go build ./... && go vet ./...` | exit 0 | check:ci |
-| 2 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestStubs_PlantedStubOnlySeam_Flagged$' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_PlantedStubOnlySeam_Flagged.out" 2>&1 && grep -F -e '--- PASS: TestStubs_PlantedStubOnlySeam_Flagged' "${TMPDIR:-/tmp}/q18-TestStubs_PlantedStubOnlySeam_Flagged.out"` | exit 0; a fixture seam that every test stubs is reported `stub-only`; in report mode the tool exits 0, and with `--fail-on-findings` it exits 1 (the planted stub-only seam goes red) | check:ci +mutation |
-| 3 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestStubs_ProductionExercisedSeam_NotFlagged$' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_ProductionExercisedSeam_NotFlagged.out" 2>&1 && grep -F -e '--- PASS: TestStubs_ProductionExercisedSeam_NotFlagged' "${TMPDIR:-/tmp}/q18-TestStubs_ProductionExercisedSeam_NotFlagged.out"` | exit 0; negative control: a fixture seam stubbed in one test and run unstubbed in another is `production-covered`, and `--fail-on-findings` exits 0 | check:ci |
-| 4 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestStubs_PartialVariant_ListsUncoveredBlock$' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_PartialVariant_ListsUncoveredBlock.out" 2>&1 && grep -F -e '--- PASS: TestStubs_PartialVariant_ListsUncoveredBlock' "${TMPDIR:-/tmp}/q18-TestStubs_PartialVariant_ListsUncoveredBlock.out"` | exit 0; a fixture seam whose body branches on two variants with only one tested is `partial`, and the uncovered branch's line range is named | check:ci |
-| 5 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestStubs_FailedPackageRun_CouldNotMeasure$' -v ./... > "${TMPDIR:-/tmp}/q18-TestStubs_FailedPackageRun_CouldNotMeasure.out" 2>&1 && grep -F -e '--- PASS: TestStubs_FailedPackageRun_CouldNotMeasure' "${TMPDIR:-/tmp}/q18-TestStubs_FailedPackageRun_CouldNotMeasure.out"` | exit 0; a fixture package whose tests fail yields `could-not-measure` for its seams, never `stub-only` or `production-covered` | check:ci |
-| 6 | `cd tools/regsuite && go build -o "${TMPDIR:-/tmp}/regsuite18" . && cd ../.. && "${TMPDIR:-/tmp}/regsuite18" stubs --module tools/desk --pkg ./cmd/deskwt/ > "${TMPDIR:-/tmp}/stubs18.out" && grep -E 'roleTokenPath +production-covered' "${TMPDIR:-/tmp}/stubs18.out"` | exit 0; the real tree's #1573 seam is found and classified `production-covered` (post-#1577 truth, checked by coverprofile at authoring). A detector that misses the seam, or misreads its coverage, fails this row | check +dereference +flow |
-| 7 | `grep -n 'Stub-coverage rule' docs/test-policy.md` | exit 0 | check:ci |
-| 8 | Read `.github/workflows/regression-suite.yml` (planned) | `stub-coverage-report` triggers on push to `main` only, never passes `--fail-on-findings`, and publishes to the step summary + a workflow artifact | gate:model |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

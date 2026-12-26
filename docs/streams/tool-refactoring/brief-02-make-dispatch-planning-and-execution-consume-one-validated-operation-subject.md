@@ -39,6 +39,49 @@ consumers:
   - "tools/desk/cmd/deskdispatch/operationplan_test.go: follow-up tool-refactoring/02 (this brief; source implementation is still owed)"
 gate-why: "Changes admission, process/environment isolation or conditional publication of adopter records. Human acceptance confirms that custody and lower-boundary refusals survive the migration; no live cutover is included."
 decision-trigger: start
+files:
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/cmd/deskdispatch/deliverable.go
+    - tools/desk/cmd/deskdispatch/prompt.go
+    - tools/desk/cmd/deskdispatch/packet_verifier.go
+    - tools/desk/cmd/deskdispatch/operationplan.go
+    - tools/desk/cmd/deskdispatch/operationplan_test.go
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-02.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference, risk-bearing]
+    run: cd tools/desk && GOWORK=off go test -v ./cmd/deskdispatch -run '^TestDispatchOperationPlan$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestDispatchOperationPlan'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestDispatchOperationPlan"; all kits and dry/live planning parity'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: cd tools/desk && GOWORK=off go test -v ./cmd/deskdispatch -run '^TestDispatchOperationClassGuard$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestDispatchOperationClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestDispatchOperationClassGuard"; second-site bypass plant'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -v ./cmd/deskdispatch -run '^TestDispatchOperationFlow$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestDispatchOperationFlow'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestDispatchOperationFlow"; cross-repository decision, claim and prompt flow'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: statusgen --root . --consumers --brief tool-refactoring/02 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 
 # Brief 02 — Make dispatch planning and execution consume one validated operation subject
@@ -117,12 +160,6 @@ Row 4 runs only in a clean isolated checkout of the independently resolved imple
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test -v ./cmd/deskdispatch -run '^TestDispatchOperationPlan$' -count=1` | exit 0; output contains "--- PASS: TestDispatchOperationPlan"; all kits and dry/live planning parity | check:ci +dereference |
-| 2 | `cd tools/desk && GOWORK=off go test -v ./cmd/deskdispatch -run '^TestDispatchOperationClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestDispatchOperationClassGuard"; second-site bypass plant | check:ci +mutation +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./cmd/deskdispatch -run '^TestDispatchOperationFlow$' -count=1` | exit 0; output contains "--- PASS: TestDispatchOperationFlow"; cross-repository decision, claim and prompt flow | check:ci +flow |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/02 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done
 

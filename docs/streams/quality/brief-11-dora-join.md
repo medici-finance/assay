@@ -23,6 +23,57 @@ sources:
   - "docs/streams/quality/spec.md §5.3 — defect-inducing change rate and the trace-rate/evidence-tier that the traced CFR must ship with (consumes M2, brief-07)"
 version: 1
 id: 7283d5be-f91b-4d51-9e56-caade85e6030
+files:
+    - qualgen/dorajoin/denominator.go
+    - qualgen/dorajoin/cfr.go
+    - qualgen/dorajoin/joinkeys.go
+    - qualgen/dorajoin/source.go
+    - qualgen/dorajoin/schema.go
+    - qualgen/metrics/
+    - qualgen/szz/
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./dorajoin/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./dorajoin/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: denominator, cfr, join-key, and source tests pass
+  - id: 3 (DEREFERENCING)
+    class: host
+    run: cd qualgen && go test ./dorajoin/ -run TestDurableVolumeFixture -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture with landed=1200 lines, 200 lines churned within 14d, 150 `copied` lines yields durable-change volume EXACTLY 850 (`1200-200-150`) — a specific asserted value, not a presence check
+  - id: 4 (DEREFERENCING)
+    class: host
+    run: cd qualgen && go test ./dorajoin/ -run TestTracedCFRCarriesTierAndRate -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the emitted traced-CFR record carries a non-empty trace-rate and a tier-1/2/3 split; a serialization with a bare rate and no trace-rate FAILS the emit guard
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./dorajoin/ -run TestJoinKeyThreeState
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a record whose merge SHA is unreachable via squash is emitted `could-not-join`, not dropped and not counted as a match
+  - id: "6"
+    class: host
+    run: cd qualgen && grep -c -E -e pull_requests -e incidents -e commits qualgen/dorajoin/schema.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (output field names follow DevLake domain-layer names for comparability)
+  - id: "7"
+    class: host
+    run: cd qualgen && go test ./dorajoin/ -run TestDeliverySourcePluggable
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the file-based reference adapter satisfies `DeliveryMetricsSource` and a second stub source swaps in without touching join logic
 ---
 
 # Brief 11 — DORA join: quality denominator + traced-CFR, pluggable delivery-metrics source
@@ -79,15 +130,6 @@ facts:
    dependency.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./dorajoin/` | exit 0 |
-| 2 | `cd qualgen && go test ./dorajoin/` | exit 0; denominator, cfr, join-key, and source tests pass |
-| 3 (DEREFERENCING) | `cd qualgen && go test ./dorajoin/ -run TestDurableVolumeFixture -v` | exit 0; a fixture with landed=1200 lines, 200 lines churned within 14d, 150 `copied` lines yields durable-change volume EXACTLY 850 (`1200-200-150`) — a specific asserted value, not a presence check |
-| 4 (DEREFERENCING) | `cd qualgen && go test ./dorajoin/ -run TestTracedCFRCarriesTierAndRate -v` | exit 0; the emitted traced-CFR record carries a non-empty trace-rate and a tier-1/2/3 split; a serialization with a bare rate and no trace-rate FAILS the emit guard |
-| 5 | `cd qualgen && go test ./dorajoin/ -run TestJoinKeyThreeState` | exit 0; a record whose merge SHA is unreachable via squash is emitted `could-not-join`, not dropped and not counted as a match |
-| 6 | `cd qualgen && grep -c -E -e pull_requests -e incidents -e commits qualgen/dorajoin/schema.go` | exit 0; count >= 1 (output field names follow DevLake domain-layer names for comparability) |
-| 7 | `cd qualgen && go test ./dorajoin/ -run TestDeliverySourcePluggable` | exit 0; the file-based reference adapter satisfies `DeliveryMetricsSource` and a second stub source swaps in without touching join logic |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -97,15 +139,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); rows run from inside `qualgen/` (nested module). Package present: `qualgen/dorajoin/`.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./dorajoin/` | 0 | build + vet clean |
-| 2 | `cd qualgen && go test ./dorajoin/` | 0 | `ok …qualgen/dorajoin` — denominator, cfr, join-key, source tests pass |
-| 3 | `go test ./dorajoin/ -run TestDurableVolumeFixture -v` | 0 | `--- PASS` — `qualgen/dorajoin/denominator_test.go:24` asserts `got.Value.Value == 850` for landed=1200/churn=200/copied=150 (a real exact-value assertion, not presence) |
-| 4 | `go test ./dorajoin/ -run TestTracedCFRCarriesTierAndRate -v` | 0 | `--- PASS` — record carries non-empty trace-rate (0.64) + tier-1/2/3 split; negative case (bare rate, unset `TraceRate`) returns a non-nil error from the emit guard (`qualgen/dorajoin/cfr.go`) |
-| 5 | `go test ./dorajoin/ -run TestJoinKeyThreeState` | 0 | `--- PASS` incl. `matched`, `could-not-join on squashed SHA`, `no-match`, reachability-error→could-not-join (not dropped) |
-| 6 | `grep -c -E -e pull_requests -e incidents -e commits qualgen/dorajoin/schema.go` (from `qualgen/`) | 0 | count = 4 (≥ 1) — output fields follow DevLake domain-layer names |
-| 7 | `go test ./dorajoin/ -run TestDeliverySourcePluggable` | 0 | `--- PASS` — file-based reference adapter satisfies `DeliveryMetricsSource`; a second stub source swaps in without touching join logic |
 
 `RISK-VALUE: N/A` — no risk-bearing threshold literal in any dorajoin guard. The denominator is pure arithmetic (`landed_lines - churn_14d - copied` @ `qualgen/dorajoin/denominator.go:65`); the 14-day churn window is consumed from brief-02 upstream, not a literal in this package; 850 is a test-fixture value, not a guard constant. The CFR emit guard (`qualgen/dorajoin/cfr.go`) branches on measurement STATE, not on a numeric threshold. SPOF: none (read-only join; three-state coverage keeps an uncomputable value from masquerading as a real zero).
 

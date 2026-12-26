@@ -33,6 +33,51 @@ consumers:
   - "tools/desk/internal/freshview: follow-up fresh-views/03 (this brief; deskpost calls CheckFresh at the flip boundary — flips to fixed-here when implemented)"
   - "tools/desk/cmd/deskpost: follow-up fresh-views/03 (this brief; the ready-flip re-check + retract — flips to fixed-here when implemented)"
   - "tools/desk/cmd/deskboard: follow-up fresh-views/03 (this brief; cadence delta filter admits CONFLICTING — flips to fixed-here when implemented)"
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskpost/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskpost/... -run TestRecheckRetractsOnMainAdvance -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a PR mergeable at flip and CONFLICTING after an unrelated main-advance is retracted/flagged, and a `null` mergeable is treated as NOT-mergeable
+  - id: "3"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/deskboard/... -run TestCadenceFilterAdmitsConflicting -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a CONFLICTING delta is NOT filtered out
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: cd tools/desk && grep -n "CONFLICTING" cmd/deskboard/*.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: CONFLICTING appears in the delta-filter allowlist
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskpost/... ./cmd/deskboard/... -run TestReadyRegressionEndToEnd -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a PR ready at head H then CONFLICTING after an unrelated main-advance is BOTH retracted by deskpost AND emitted as an actionable CONFLICTING delta by the deskboard sweep — the two-component regression path end to end
+  - id: "6"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the diff-aware consumers gate corroborates every routing token against the branch diff
+files:
+    - "tools/desk/cmd/deskpost/*"
+    - "tools/desk/cmd/deskboard/*"
+    - "tools/desk/internal/freshview/*"
 ---
 
 # Brief 03 — ready-flip gate re-verifies mergeability on main-advance
@@ -63,14 +108,6 @@ facts:
 4. Add a table test: a PR flipped ready at head H, then an unrelated commit advances main to H' producing a `git merge-tree` conflict → the re-check retracts/flags it, and the deskboard filter admits the CONFLICTING delta.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/deskpost/...` | exit 0 | check:ci |
-| 2 | `cd tools/desk && go test ./cmd/deskpost/... -run TestRecheckRetractsOnMainAdvance -v` | exit 0; a PR mergeable at flip and CONFLICTING after an unrelated main-advance is retracted/flagged, and a `null` mergeable is treated as NOT-mergeable | check:ci +mutation |
-| 3 | `cd tools/desk && go test ./cmd/deskboard/... -run TestCadenceFilterAdmitsConflicting -v` | exit 0; a CONFLICTING delta is NOT filtered out | check:ci +neighbour |
-| 4 | `cd tools/desk && grep -n "CONFLICTING" cmd/deskboard/*.go` | exit 0; CONFLICTING appears in the delta-filter allowlist | check:ci +dereference |
-| 5 | `cd tools/desk && go test ./cmd/deskpost/... ./cmd/deskboard/... -run TestReadyRegressionEndToEnd -v` | exit 0; a PR ready at head H then CONFLICTING after an unrelated main-advance is BOTH retracted by deskpost AND emitted as an actionable CONFLICTING delta by the deskboard sweep — the two-component regression path end to end | check +flow |
-| 6 | `statusgen --consumers --root .` | exit 0 — the diff-aware consumers gate corroborates every routing token against the branch diff | check:ci +dereference |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

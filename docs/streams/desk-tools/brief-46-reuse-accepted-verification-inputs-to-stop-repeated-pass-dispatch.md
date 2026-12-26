@@ -34,6 +34,48 @@ consumers:
   - "tools/desk/internal/deskkit/verifyoutcomes.go: follow-up desk-tools/46 (this implementation brief)"
   - "tools/desk/cmd/deskevidence/outcomerecord.go: follow-up desk-tools/46 (this implementation brief)"
   - "changelog/verify-pass-inputs.md: follow-up desk-tools/46 (this implementation brief)"
+files:
+    - tools/desk/cmd/verifyloop/briefscan.go
+    - tools/desk/cmd/verifyloop/queueclass.go
+    - tools/desk/cmd/verifyloop/blockerread.go
+    - tools/desk/internal/deskkit/verifywake.go
+    - tools/desk/internal/deskkit/verifyoutcomes.go
+    - tools/desk/cmd/deskevidence/outcomerecord.go
+    - changelog/verify-pass-inputs.md
+    - tools/desk/cmd/deskevidence/flow_46_test.go
+    - tools/desk/cmd/verifyloop/flow_46_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowPassInputs$" -count=1 -v > "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowPassInputs " "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-verifyloop.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Cases: matching accepted PASS yields continuation; table/file/tool changes dispatch again; unreadable input is unknown; forged or legacy PASS cannot claim acceptance; failed/partial wake behavior is preserved'
+  - id: "2"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/deskevidence -run "^TestFlowPassInputs$" -count=1 -v > "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-deskevidence.log" 2>&1 && grep -F -e "--- PASS: TestFlowPassInputs " "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-deskevidence.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Cases: matching accepted PASS yields continuation; table/file/tool changes dispatch again; unreadable input is unknown; forged or legacy PASS cannot claim acceptance; failed/partial wake behavior is preserved'
+  - id: "3"
+    class: host
+    tags: [flow, dereference]
+    run: test -f tools/desk/cmd/verifyloop/flow_46_test.go && test -f tools/desk/cmd/deskevidence/flow_46_test.go && git cat-file -e "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-46-reuse-accepted-verification-inputs-to-stop-repeated-pass-dispatch.md" && echo "follow-ups=$(git show "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-46-reuse-accepted-verification-inputs-to-stop-repeated-pass-dispatch.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/46 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 9 corroborated, 0 disproved, 0 unchecked\b'}
+    text: exact delivering head/base, no deferred route, and all 9 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass
+  - id: "4"
+    class: ci
+    tags: [mutation, dereference]
+    run: cd statusgen && GOWORK=off go test ./cli -run '^TestConsumers$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestConsumers \('}
+    text: 'named PASS. Negative control: a consumer that is claimed as fixed here and exists, but is absent from the change, is disproved and the command exits 1; a claimed consumer that is in the change exits 0'
 ---
 
 # Brief 46 — Reuse accepted verification inputs to stop repeated PASS dispatch
@@ -132,12 +174,6 @@ New test names below are planned contracts. The named PASS assertion must fail i
 
 Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVERY_BASE` from this brief's actual delivering PR; the base is its reviewed merge-base, not whichever main happens to be current. Record both SHAs and the command output in Evidence. After merge, use the delivery merge's second parent as the head and the merge-base of its two parents as the base, as described in `docs/brief-rules.md`. Run the consumer row in a separate checkout at that exact head, with those variables set; never move an already admitted verifier home to satisfy it. An absent delivery binding or empty/unrelated diff is could-not-check, never acceptance. The literal coverage summary accounts for every entry; no unchecked residue is accepted by this authored contract.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowPassInputs$" -count=1 -v > "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowPassInputs " "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-verifyloop.log"` | exit 0; output contains the named PASS line. Cases: matching accepted PASS yields continuation; table/file/tool changes dispatch again; unreadable input is unknown; forged or legacy PASS cannot claim acceptance; failed/partial wake behavior is preserved | check:ci +mutation +flow +dereference |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence -run "^TestFlowPassInputs$" -count=1 -v > "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-deskevidence.log" 2>&1 && grep -F -e "--- PASS: TestFlowPassInputs " "${TMPDIR:-/tmp}/flow-46-tools-desk-cmd-deskevidence.log"` | exit 0; output contains the named PASS line. Cases: matching accepted PASS yields continuation; table/file/tool changes dispatch again; unreadable input is unknown; forged or legacy PASS cannot claim acceptance; failed/partial wake behavior is preserved | check:ci +mutation +flow +dereference |
-| 3 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-46-reuse-accepted-verification-inputs-to-stop-repeated-pass-dispatch.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/46 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 9 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; exact delivering head/base, no deferred route, and all 9 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
-| 4 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-46-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-46-consumer-negative.log"` | exit 0; named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0 | check:ci +mutation +dereference |
 
 
 ## Evidence

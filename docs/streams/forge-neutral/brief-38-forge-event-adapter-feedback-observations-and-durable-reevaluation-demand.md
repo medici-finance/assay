@@ -43,6 +43,134 @@ consumers:
   - "a mounted receiver route, network listener or deployment: out-of-scope (R7's public API and the activation sequence own mounting and exposure; this brief ships a library and an in-process test handler only)"
   - "tools/forge-import-check/: fixed-here (source-only verification helper relocation; not a runtime mirror implementation)"
   - "forgeread/events/reviewrepair_test.go: follow-up forge-neutral/38"
+files:
+    - tools/forge-import-check/check_env_imports.go
+    - tools/forge-import-check/check_env_imports_test.go
+    - forgeread/events/
+    - forgeread/mirror/
+    - forgeread/events/reviewrepair_test.go
+    - tools/desk/internal/deskkit/mirrorsource.go
+    - workflow/store/
+    - forgeread/README.md
+    - changelog/forge-events-reevaluation.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd forgeread && GOWORK=off go test -count=1 ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole module, `events` and the extended `mirror` included, passes with no workspace file
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsRejectUnauthenticated$" ./events/ > "$result" && grep -F -- "--- PASS: TestEventsRejectUnauthenticated " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. For both providers, missing, malformed and wrong signatures or tokens are refused before parsing. The fake inbox records zero rows and the fake planner zero refresh requests, and a correctly signed control is accepted. **Mutation**: skip the signature check, and an unsigned delivery is recorded and the test fails. Fails at authoring (test absent)'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsDuplicateDeliveryOnce$" ./... > "$result" && grep -F -- "--- PASS: TestEventsDuplicateDeliveryOnce " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. The same delivery ID received three times (two of them provider redeliveries) yields one inbox row, one coalesced refresh and one reevaluation requirement. The same signed body replayed under a fresh delivery ID adds one inbox row but no second reevaluation requirement, because demand is keyed on the refreshed observation. Inbox rows older than the configured bound past the redelivery window are purged. **Mutation**: key the inbox on receive time instead of delivery ID, and duplicates multiply and the test fails. **Mutation**: key demand on the delivery, and the replay creates a second requirement and the test fails'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsReorderedNeverRegress$" ./... > "$result" && grep -F -- "--- PASS: TestEventsReorderedNeverRegress " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A "closed" delivery processed after a later "reopened" delivery leaves the record open, because both trigger a refresh of current state and the newest provider-updated observation wins. **Mutation**: let a hint write state directly, and the record rolls back to closed and the test fails'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsLostRepairedByPoll$" ./... > "$result" && grep -F -- "--- PASS: TestEventsLostRepairedByPoll " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A comment delivery is dropped. The next overlap poll observes the comment and creates exactly one reevaluation requirement, the same one the event would have created. A detected redelivery gap marks the scope `partial` until that poll completes. **Mutation**: advance the poll watermark on event receipt, and the dropped comment is never observed and the test fails'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestFeedbackDemandGenerationPostgres$" ./store/... > "$result" && grep -F -- "--- PASS: TestFeedbackDemandGenerationPostgres " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS (a skip prints no PASS and fails the row). Against real PostgreSQL in the graph-execution/19 harness: feedback arriving while attempt A runs is pending at generation g+1. A''s completion consumes only g, and g+1 stays pending. With the library call bypassed, a direct consumption naming g after g+1 exists is refused by the store. A crash injected between A''s terminal state and the outbox enqueue is repaired on restart from the durable demand, with one successor attempt. **Mutation**: drop the generation predicate, and the older run clears g+1 and the test fails'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEventHintIsNotAuthority$" ./... > "$result" && grep -F -- "--- PASS: TestEventHintIsNotAuthority " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A signed delivery claiming an approval, a merge and a label leaves acceptance, admission and human-gate inputs unchanged; only a refresh request is produced. A replayed hint from a superseded attempt produces a refresh, not an instruction. **Mutation**: map an approval hint to an approval observation, and the test fails'
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorFeedbackPermissionLoss$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestMirrorFeedbackPermissionLoss " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. For both provider fixtures, comments and checks compose through the existing operations. A 403 on the check read sets check coverage `unavailable: permission`, which reads as could-not-check and never as "no failing checks", and comments for the same change stay readable. **Mutation**: map a refused check read to an empty rollup, and the test fails'
+  - id: "9"
+    class: host
+    tags: [dereference, mutation]
+    run: test -d forgeread/events && (cd forgeread && GOWORK=off go list -deps ./events > "${TMPDIR:-/tmp}/b38-r9.out") && { grep -x -F -e net/http -e os/exec -e database/sql "${TMPDIR:-/tmp}/b38-r9.out" || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: the events package''s closure has no HTTP server or client, no process launch and no database driver. A missing package prints nothing and fails the row (it fails at authoring). **Mutation**: an events file importing `net/http` counts `1`'
+  - id: "10"
+    class: host
+    tags: [dereference, mutation]
+    run: test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen || [ $? -eq 1 ]; } | { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: statusgen links no `forgeread` subpackage, `events` and `mirror` included, so forge-neutral/18 is not rebound. **Mutation**: a planted statusgen import of `.../forgeread/events` counts `1`'
+  - id: "11"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestForgeSurfaceUnchangedByDeskread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestForgeSurfaceUnchangedByDeskread " "$result" && GOWORK=off go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the forge surface is unchanged by this brief (no new operation), and the ambient-token rule finds no forge-token read in `forgeread/`. That rule recognises only six forge-token variable names, so it does not guard the webhook secret; row 13 does. **Mutation**: add an operation to the forge surface, and the surface test fails. **Mutation**: an events file reading `GH_TOKEN` from the environment produces a finding, and the guard test fails'
+  - id: "12"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the diff-aware consumers gate corroborates every routing token against the implementing branch's diff (each `follow-up forge-neutral/38` self-reference is satisfied by this brief's own changes and flips to `fixed-here` at implementation)
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    run: GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/events
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and output `0`: the shared source-only checker parses every non-test Go file below the target and decodes each import path with `strconv.Unquote`. No decoded `os` or `syscall` import is allowed, including raw, escaped, plain, aliased and dot imports. Build-constrained files are scanned regardless of the current platform; `*_test.go` files remain excluded. Missing/empty targets, parse/decode/walk errors and symbolic links fail closed with no clean count. It fails at authoring because the target package is absent. The companion `check_env_imports_test.go` compiles synthetic raw/escaped imports offline without calling their environment-read functions, then runs both rows'' exact commands; ordinary aliases, build-tagged files, excluded tests and clean imports remain controls. **Mutation**: use the former literal matcher or stop decoding import literals; compiler-valid raw/escaped `os` and `syscall` plants evade rejection and the fixture test fails. **Mutation**: plant any of those imports in shipped `events` source; the row reports a nonzero count and exit status'
+  - id: "14"
+    class: host
+    tags: [mutation]
+    run: test -f forgeread/go.mod && { grep -n -w -e require -e replace forgeread/go.mod || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: `forgeread` keeps no module dependency, so `events` cannot import `statusgen/domain` or a `workflow` package, and the graph-execution/28 mapping stays in `workflow`. Passes at authoring as an invariant guard. **Mutation**: a planted `require github.com/medici-finance/assay/statusgen v0.0.0` line counts `1`'
+  - id: "15"
+    class: ci
+    tags: [mutation]
+    run: '(cd workflow && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsPayloadRetentionPostgres$" ./store/... > "$result" && grep -F -- "--- PASS: TestEventsPayloadRetentionPostgres " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS (a skip prints no PASS and fails the row). **Decision-conditional**: the worker implements only after the human decision is recorded, and the edit that records it deletes the unchosen option''s sentence and mutation from this cell. Against real PostgreSQL in the graph-execution/19 harness, signed fixture deliveries carry private canary strings in their bodies. Option 1 (hints only): after acceptance and processing, a scan of every table the adapter writes finds no canary. Option 2 (retained snapshots): each canary is present within the configured window and absent after the purge runs past it. **Mutation (option 1)**: store the body in the inbox row, and a canary is found and the test fails. **Mutation (option 2)**: make the purge a no-op, and a canary survives the window and the test fails'
+  - id: "16"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewEventRepair$'' ./events/... > "$o" && grep -F -- ''--- PASS: TestReviewEventRepair '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Lost/reordered head/body/check/comment hints plus polling produce the same qualified population as fresh reads; an omitted generation or silent complete mark fails.
+  - id: F2
+    class: model
+    target: 'Do checks 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14 and 15 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Mutation: skip the signature check, and an unsigned delivery is recorded and the test fails. Check 3: Mutation: key the inbox on receive time instead of delivery ID, and duplicates multiply and the test fails. Mutation: key demand on the delivery, and the replay creates a second requirement and the test fails. Check 4: Mutation: let a hint write state directly, and the record rolls back to closed and the test fails. Check 5: Mutation: advance the poll watermark on event receipt, and the dropped comment is never observed and the test fails. Check 6: Mutation: drop the generation predicate, and the older run clears g+1 and the test fails. Check 7: Mutation: map an approval hint to an approval observation, and the test fails. Check 8: Mutation: map a refused check read to an empty rollup, and the test fails. Check 9: Mutation: an events file importing `net/http` counts `1`. Check 10: Mutation: a planted statusgen import of `.../forgeread/events` counts `1`. Check 11: Mutation: add an operation to the forge surface, and the surface test fails. Mutation: an events file reading `GH_TOKEN` from the environment produces a finding, and the guard test fails. Check 13: Mutation: use the former literal matcher or stop decoding import literals; compiler-valid raw/escaped `os` and `syscall` plants evade rejection and the fixture test fails. Mutation: plant any of those imports in shipped `events` source; the row reports a nonzero count and exit status. Check 14: Mutation: a planted `require github.com/medici-finance/assay/statusgen v0.0.0` line counts `1`. Check 15: Mutation (option 1): store the body in the inbox row, and a canary is found and the test fails. Mutation (option 2): make the purge a no-op, and a canary survives the window and the test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F1
+    class: model
+    target: 'Does check 16 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 16: an omitted generation or silent complete mark fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 38 — Forge event adapter, feedback observations and durable reevaluation demand
@@ -228,24 +356,6 @@ Named tests are implementation deliverables and fail at authoring (they do not e
 keeps a fail-first mutation and exercises the production path. Fake provider deliveries and
 transports only.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd forgeread && GOWORK=off go test -count=1 ./...` | exit 0: the whole module, `events` and the extended `mirror` included, passes with no workspace file |
-| 2 | check:ci +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsRejectUnauthenticated$" ./events/ > "$result" && grep -F -- "--- PASS: TestEventsRejectUnauthenticated " "$result")` | exit 0; named PASS. For both providers, missing, malformed and wrong signatures or tokens are refused before parsing. The fake inbox records zero rows and the fake planner zero refresh requests, and a correctly signed control is accepted. **Mutation**: skip the signature check, and an unsigned delivery is recorded and the test fails. Fails at authoring (test absent) |
-| 3 | check:ci +flow +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsDuplicateDeliveryOnce$" ./... > "$result" && grep -F -- "--- PASS: TestEventsDuplicateDeliveryOnce " "$result")` | exit 0; named PASS. The same delivery ID received three times (two of them provider redeliveries) yields one inbox row, one coalesced refresh and one reevaluation requirement. The same signed body replayed under a fresh delivery ID adds one inbox row but no second reevaluation requirement, because demand is keyed on the refreshed observation. Inbox rows older than the configured bound past the redelivery window are purged. **Mutation**: key the inbox on receive time instead of delivery ID, and duplicates multiply and the test fails. **Mutation**: key demand on the delivery, and the replay creates a second requirement and the test fails |
-| 4 | check:ci +flow +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsReorderedNeverRegress$" ./... > "$result" && grep -F -- "--- PASS: TestEventsReorderedNeverRegress " "$result")` | exit 0; named PASS. A "closed" delivery processed after a later "reopened" delivery leaves the record open, because both trigger a refresh of current state and the newest provider-updated observation wins. **Mutation**: let a hint write state directly, and the record rolls back to closed and the test fails |
-| 5 | check:ci +flow +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsLostRepairedByPoll$" ./... > "$result" && grep -F -- "--- PASS: TestEventsLostRepairedByPoll " "$result")` | exit 0; named PASS. A comment delivery is dropped. The next overlap poll observes the comment and creates exactly one reevaluation requirement, the same one the event would have created. A detected redelivery gap marks the scope `partial` until that poll completes. **Mutation**: advance the poll watermark on event receipt, and the dropped comment is never observed and the test fails |
-| 6 | check:ci +flow +mutation | `(cd workflow && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestFeedbackDemandGenerationPostgres$" ./store/... > "$result" && grep -F -- "--- PASS: TestFeedbackDemandGenerationPostgres " "$result")` | exit 0; named PASS (a skip prints no PASS and fails the row). Against real PostgreSQL in the graph-execution/19 harness: feedback arriving while attempt A runs is pending at generation g+1. A's completion consumes only g, and g+1 stays pending. With the library call bypassed, a direct consumption naming g after g+1 exists is refused by the store. A crash injected between A's terminal state and the outbox enqueue is repaired on restart from the durable demand, with one successor attempt. **Mutation**: drop the generation predicate, and the older run clears g+1 and the test fails |
-| 7 | check:ci +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEventHintIsNotAuthority$" ./... > "$result" && grep -F -- "--- PASS: TestEventHintIsNotAuthority " "$result")` | exit 0; named PASS. A signed delivery claiming an approval, a merge and a label leaves acceptance, admission and human-gate inputs unchanged; only a refresh request is produced. A replayed hint from a superseded attempt produces a refresh, not an instruction. **Mutation**: map an approval hint to an approval observation, and the test fails |
-| 8 | check:ci +flow +mutation | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorFeedbackPermissionLoss$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestMirrorFeedbackPermissionLoss " "$result")` | exit 0; named PASS. For both provider fixtures, comments and checks compose through the existing operations. A 403 on the check read sets check coverage `unavailable: permission`, which reads as could-not-check and never as "no failing checks", and comments for the same change stay readable. **Mutation**: map a refused check read to an empty rollup, and the test fails |
-| 9 | check +dereference +mutation | `test -d forgeread/events && (cd forgeread && GOWORK=off go list -deps ./events > "${TMPDIR:-/tmp}/b38-r9.out") && { grep -x -F -e net/http -e os/exec -e database/sql "${TMPDIR:-/tmp}/b38-r9.out" \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: the events package's closure has no HTTP server or client, no process launch and no database driver. A missing package prints nothing and fails the row (it fails at authoring). **Mutation**: an events file importing `net/http` counts `1` |
-| 10 | check +dereference +mutation | `test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: statusgen links no `forgeread` subpackage, `events` and `mirror` included, so forge-neutral/18 is not rebound. **Mutation**: a planted statusgen import of `.../forgeread/events` counts `1` |
-| 11 | check:ci +mutation | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestForgeSurfaceUnchangedByDeskread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestForgeSurfaceUnchangedByDeskread " "$result" && GOWORK=off go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")` | exit 0: the forge surface is unchanged by this brief (no new operation), and the ambient-token rule finds no forge-token read in `forgeread/`. That rule recognises only six forge-token variable names, so it does not guard the webhook secret; row 13 does. **Mutation**: add an operation to the forge surface, and the surface test fails. **Mutation**: an events file reading `GH_TOKEN` from the environment produces a finding, and the guard test fails |
-| 12 | check:ci +dereference | `statusgen --consumers --root .` | exit 0: the diff-aware consumers gate corroborates every routing token against the implementing branch's diff (each `follow-up forge-neutral/38` self-reference is satisfied by this brief's own changes and flips to `fixed-here` at implementation) |
-| 13 | check:ci +mutation | `GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/events` | exit 0 and output `0`: the shared source-only checker parses every non-test Go file below the target and decodes each import path with `strconv.Unquote`. No decoded `os` or `syscall` import is allowed, including raw, escaped, plain, aliased and dot imports. Build-constrained files are scanned regardless of the current platform; `*_test.go` files remain excluded. Missing/empty targets, parse/decode/walk errors and symbolic links fail closed with no clean count. It fails at authoring because the target package is absent. The companion `check_env_imports_test.go` compiles synthetic raw/escaped imports offline without calling their environment-read functions, then runs both rows' exact commands; ordinary aliases, build-tagged files, excluded tests and clean imports remain controls. **Mutation**: use the former literal matcher or stop decoding import literals; compiler-valid raw/escaped `os` and `syscall` plants evade rejection and the fixture test fails. **Mutation**: plant any of those imports in shipped `events` source; the row reports a nonzero count and exit status |
-| 14 | check +mutation | `test -f forgeread/go.mod && { grep -n -w -e require -e replace forgeread/go.mod \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: `forgeread` keeps no module dependency, so `events` cannot import `statusgen/domain` or a `workflow` package, and the graph-execution/28 mapping stays in `workflow`. Passes at authoring as an invariant guard. **Mutation**: a planted `require github.com/medici-finance/assay/statusgen v0.0.0` line counts `1` |
-| 15 | check:ci +mutation | `(cd workflow && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEventsPayloadRetentionPostgres$" ./store/... > "$result" && grep -F -- "--- PASS: TestEventsPayloadRetentionPostgres " "$result")` | exit 0; named PASS (a skip prints no PASS and fails the row). **Decision-conditional**: the worker implements only after the human decision is recorded, and the edit that records it deletes the unchosen option's sentence and mutation from this cell. Against real PostgreSQL in the graph-execution/19 harness, signed fixture deliveries carry private canary strings in their bodies. Option 1 (hints only): after acceptance and processing, a scan of every table the adapter writes finds no canary. Option 2 (retained snapshots): each canary is present within the configured window and absent after the purge runs past it. **Mutation (option 1)**: store the body in the inbox row, and a canary is found and the test fails. **Mutation (option 2)**: make the purge a no-op, and a canary survives the window and the test fails |
-| 16 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewEventRepair$' ./events/... > "$o" && grep -F -- '--- PASS: TestReviewEventRepair ' "$o")` | exit 0; named PASS. Lost/reordered head/body/check/comment hints plus polling produce the same qualified population as fresh reads; an omitted generation or silent complete mark fails. |
 
 ## Pre-mortem
 

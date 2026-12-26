@@ -24,6 +24,56 @@ sources:
   - "docs/streams/quality/spec.md §3.2 — three-state `measured` flag per feature"
 version: 2
 id: 6e7f7c8f-5a8a-4cbe-a7e0-0734b9b09565
+files:
+    - qualgen/pr.go
+    - qualgen/pr_test.go
+    - qualgen/features.go
+    - qualgen/features_test.go
+    - qualgen/hotspot.go
+    - qualgen/szz.go
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run PR && go test ./... -run Features
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: feature-assembly + pr-mode tests pass
+  - id: 3 (DEREFERENCING — a specific feature value on a fixture)
+    class: host
+    run: cd qualgen && go test ./... -run TestPR_KnownHotspotFeatureValue -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The test builds a fixture repo where one file is churned across many commits (a planted hotspot) and another is touched once, then runs `pr` mode on a fixture PR touching both. Assert the churned file''s `hotspot_percentile` is strictly greater than the quiet file''s, and both carry `measured: measured`.'
+  - id: 4 (DEREFERENCING — missing coupling partner surfaced)
+    class: host
+    run: cd qualgen && go test ./... -run TestPR_MissingCouplingPartnerFlagged -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Fixture: files A and B are co-changed in many historical commits (coupled); the fixture PR touches A but NOT B. Assert A''s `coupling_missing` list contains B.'
+  - id: 5 (DEREFERENCING — defect density carries trace-rate)
+    class: host
+    run: cd qualgen && go test ./... -run TestPR_DefectDensityCarriesTraceRate -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Fixture with a traced planted defect on file A (via the brief-07 corpus). Assert A's feed record has a non-empty `defect_density` AND a non-empty `defect_trace_rate` beside it — density without its trace-rate fails the test (honest-claims).
+  - id: 6 (three-state — new file is could-not-measure, not zero)
+    class: host
+    run: cd qualgen && go test ./... -run TestPR_NewFileIsCouldNotMeasure -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Fixture PR adds a brand-new file with no history; assert its `measured.hotspot == "could-not-measure"`, NOT a `0` percentile.
+  - id: 7 (no thresholds leaked)
+    class: host
+    run: cd qualgen && grep -icE -e threshold -e verdict -e 'pass.?fail' -e 'score >' pr.go
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+      - {kind: exit, op: ==, value: "1"}
+    text: exit 1 (grep exits 1 when nothing matches); output is `0` (this mode emits features only; any threshold/verdict/score belongs in the consumer). Expect re-written 2026-10-03 (#1862).
 ---
 
 # Brief 08 — `pr <n>` mode — per-file risk features (generic riskscore feed)
@@ -86,15 +136,6 @@ feature from masquerading as a real zero.
    a valid, honest feed, not an error.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run PR && go test ./... -run Features` | exit 0; feature-assembly + pr-mode tests pass |
-| 3 (DEREFERENCING — a specific feature value on a fixture) | `cd qualgen && go test ./... -run TestPR_KnownHotspotFeatureValue -v` | exit 0. The test builds a fixture repo where one file is churned across many commits (a planted hotspot) and another is touched once, then runs `pr` mode on a fixture PR touching both. Assert the churned file's `hotspot_percentile` is strictly greater than the quiet file's, and both carry `measured: measured`. |
-| 4 (DEREFERENCING — missing coupling partner surfaced) | `cd qualgen && go test ./... -run TestPR_MissingCouplingPartnerFlagged -v` | exit 0. Fixture: files A and B are co-changed in many historical commits (coupled); the fixture PR touches A but NOT B. Assert A's `coupling_missing` list contains B. |
-| 5 (DEREFERENCING — defect density carries trace-rate) | `cd qualgen && go test ./... -run TestPR_DefectDensityCarriesTraceRate -v` | exit 0. Fixture with a traced planted defect on file A (via the brief-07 corpus). Assert A's feed record has a non-empty `defect_density` AND a non-empty `defect_trace_rate` beside it — density without its trace-rate fails the test (honest-claims). |
-| 6 (three-state — new file is could-not-measure, not zero) | `cd qualgen && go test ./... -run TestPR_NewFileIsCouldNotMeasure -v` | exit 0. Fixture PR adds a brand-new file with no history; assert its `measured.hotspot == "could-not-measure"`, NOT a `0` percentile. |
-| 7 (no thresholds leaked) | `cd qualgen && grep -icE -e threshold -e verdict -e 'pass.?fail' -e 'score >' pr.go` | exit 1 (grep exits 1 when nothing matches); output is `0` (this mode emits features only; any threshold/verdict/score belongs in the consumer). Expect re-written 2026-10-03 (#1862). |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -104,15 +145,6 @@ feature from masquerading as a real zero.
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); qualgen nested module — rows run from inside `qualgen/`. Files present: `qualgen/features.go`, `qualgen/pr.go` (+ `_test.go` twins).
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | 0 | build + vet clean (go1.26.5) |
-| 2 | `cd qualgen && go test ./... -run PR && go test ./... -run Features` | 0 | `ok …/qualgen` both; nested pkgs no-tests |
-| 3 | `go test ./... -run TestPR_KnownHotspotFeatureValue -v` | 0 | `--- PASS` — churned file's hotspot_percentile > quiet file's, both `measured` |
-| 4 | `go test ./... -run TestPR_MissingCouplingPartnerFlagged -v` | 0 | `--- PASS` — A's coupling_missing contains untouched partner B |
-| 5 | `go test ./... -run TestPR_DefectDensityCarriesTraceRate -v` | 0 | `--- PASS` — density carries a non-empty trace-rate |
-| 6 | `go test ./... -run TestPR_NewFileIsCouldNotMeasure -v` | 0 | `--- PASS` — new file `measured.hotspot == could-not-measure`, not 0 |
-| 7 | `grep -icE -e threshold -e verdict -e 'pass.?fail' -e 'score >' pr.go` (from `qualgen/`) | 0 | prints `0`; canary grep for `coupling` returns 7 (grep engine reads the file — genuine clean, not a shim false-clean) |
 
 `RISK-VALUE: N/A` — this mode ships no weights, thresholds, or verdicts (row 7 proves 0 threshold/verdict/score tokens). The only numeric comparisons in pr.go/features.go are structural (arg-parse, git parent-count, list-length, the hotspot-percentile RANKING `Hotspot.Value > h.Hotspot.Value` @ features.go:129, ownership top-share max) — not risk guards. Consistent with the brief's generic-feed-not-scorer contract.
 

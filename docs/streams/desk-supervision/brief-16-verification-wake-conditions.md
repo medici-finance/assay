@@ -18,6 +18,50 @@ exec-tier-why: "Cross-component scheduling state must survive partial failure wi
 domain: "complicated"
 version: 1
 id: "e20812d4-f859-41a4-b597-072d5a89d413"
+files:
+    - tools/desk/cmd/verifyloop/adapter.go
+    - tools/desk/cmd/verifyloop/queueclass.go
+    - tools/desk/cmd/verifyloop/land.go
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/internal/deskkit/verifywake.go
+    - tools/desk/cmd/verifyloop/wake_test.go
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - docs/streams/desk-supervision/verify-wake-v1.md
+    - tools/desk/README.md
+    - changelog/verify-wake-conditions.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnchangedIsVisibleWait$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS for TestVerifyWakeUnchangedIsVisibleWait; same failed input and blocker: zero verifier dispatches, one visible WAIT, including after process restart'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeRelevantChange$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestVerifyWakeRelevantChange; changed relevant file, Verify definition, tool or completed action wakes the affected work; an unrelated commit does not
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnknownAndLegacy$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestVerifyWakeUnknownAndLegacy; unreadable dependencies and legacy records are distinct from empty/pass; no fabricated unchanged claim
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakePartialRows$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestVerifyWakePartialRows; one newly runnable row executes without repeating held rows; no partial result closes the whole brief
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: m=$(mktemp -d)/muhar && (cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar) && cd tools/desk && GOWORK=off "$m" -spec cmd/verifyloop/tool-only-wake-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '"Harness healthy: baseline GREEN, positive control CAUGHT."; every tool-only-wake mutation CAUGHT, "0 NOT CAUGHT, 0 could-not-mutate" (added by the #2310 amendment)'
 ---
 
 # Brief 16 — Verification wake conditions — stop repeating unchanged blocked checks
@@ -98,13 +142,6 @@ A valid unchanged receipt emits a visible WAIT row with its blocker and next act
 
 All named tests below are planned deliverables. The verifier must observe each named PASS line; exit zero with no tests run is not a pass. Tests use injected forge/clock state, no production services.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnchangedIsVisibleWait$ -v -count=1` | exit 0; named PASS for TestVerifyWakeUnchangedIsVisibleWait; same failed input and blocker: zero verifier dispatches, one visible WAIT, including after process restart |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeRelevantChange$ -v -count=1` | exit 0; named PASS for TestVerifyWakeRelevantChange; changed relevant file, Verify definition, tool or completed action wakes the affected work; an unrelated commit does not |
-| 3 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnknownAndLegacy$ -v -count=1` | exit 0; named PASS for TestVerifyWakeUnknownAndLegacy; unreadable dependencies and legacy records are distinct from empty/pass; no fabricated unchanged claim |
-| 4 | check:ci +flow | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakePartialRows$ -v -count=1` | exit 0; named PASS for TestVerifyWakePartialRows; one newly runnable row executes without repeating held rows; no partial result closes the whole brief |
-| 5 | check +mutation | `m=$(mktemp -d)/muhar && (cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar) && cd tools/desk && GOWORK=off "$m" -spec cmd/verifyloop/tool-only-wake-mutations.json` | exit 0; "Harness healthy: baseline GREEN, positive control CAUGHT."; every tool-only-wake mutation CAUGHT, "0 NOT CAUGHT, 0 could-not-mutate" (added by the #2310 amendment) |
 
 Pre-mortem → detection: False suppression hides executable work: rows 2 and 3. Restart loses the hold: row 1. A partial pass closes a brief: row 4. Judgment over the declared deliverable scope remains review-owned.
 
@@ -112,12 +149,6 @@ Pre-mortem → detection: False suppression hides executable work: rows 2 and 3.
 
 Pending implementation and independent verification. No acceptance result claimed by authoring.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnchangedIsVisibleWait$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeRelevantChange$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnknownAndLegacy$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakePartialRows$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier run — VERIFY: BLOCKED (4 check:ci rows could-not-check on darwin, hermetic witness owed; direct runs supporting-only PASS 4/4) — HELD at implemented — 2026-09-27 claude-opus-5-5-verifier (verify-desk dispatch), merged main 9585b4b6cc2e
 
@@ -167,19 +198,7 @@ VERIFY: BLOCKED — rows 1-4 could-not-check (check:ci hermetic witness owed on 
 
 Non-implementer re-verify on merged main 35496323b8fc591651e44537baf51206cc22bbdd. First table: the `statusgen verifyrun` execution witness, landed verbatim. It ran on Linux (golang:1.25-bookworm, `--network none`, a full clone pinned to this SHA, statusgen built from main's own source) and passed 4/4. Second table: the hand run on the host (darwin/arm64, go1.27.1).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnchangedIsVisibleWait$ -v -count=1` | pass exit=0 | sha256:858ad7a2895b | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeRelevantChange$ -v -count=1` | pass exit=0 | sha256:b39423aa1307 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnknownAndLegacy$ -v -count=1` | pass exit=0 | sha256:a42af252455e | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakePartialRows$ -v -count=1` | pass exit=0 | sha256:5888a434c0b6 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
 
-| # | Verify row | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | row 1 as written (exact command in the witness table above) | exit 0; named PASS; zero dispatches, one visible WAIT, incl. after restart | exit 0; "--- PASS: Test Verify Wake Unchanged Is Visible Wait (0.00s)"; "ok .../tools/desk/cmd/verifyloop 0.396s". Same result re-run under a network-denied macOS sandbox (exit 0, PASS) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 2 | row 2 as written (exact command in the witness table above) | exit 0; named PASS; changed file / Verify def / tool / completed action wake, unrelated commit does not | exit 0; "--- PASS: Test Verify Wake Relevant Change (0.01s)"; "ok .../cmd/verifyloop 0.214s". Network-denied re-run exit 0, PASS | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 3 | row 3 as written (exact command in the witness table above) | exit 0; named PASS; unreadable and legacy distinct from empty/pass; no fabricated unchanged | exit 0; "--- PASS: Test Verify Wake Unknown And Legacy (0.00s)"; "ok .../cmd/verifyloop 0.233s". Network-denied re-run exit 0, PASS | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 4 | row 4 as written (exact command in the witness table above) | exit 0; named PASS; one newly runnable row executes without repeating held rows; no partial closes the brief | exit 0; "--- PASS: Test Verify Wake Partial Rows (0.00s)"; "ok .../cmd/verifyloop 0.211s". Network-denied re-run exit 0, PASS | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
 
 Execution witness: `statusgen verifyrun` on linux, network-off, 4/4 pass at 35496323b8fc. This supersedes the hand run's could-not-check note on the hermetic witness.
 
@@ -199,20 +218,11 @@ VERIFY: PASS
 
 Runner is not the implementer of PR #5435 or of the #2310 fix. Offline envelope (KUBECONFIG=/dev/null), own detached worktree at merged main 9e3e4c359cfdef769f0e51cd96d082e7530d268d, admitted by `deskdispatch --check-verifier` (exit 0). gate: model; all four risk answers no. Two witness tables, disjoint, covering all five rows. First: rows 1-4 (check:ci), run with `statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4` inside a closed admission bracket, in a `--network none` container from the pinned verify-runner image (arm64, statusgen v1.0.70), bracket-digest verdict=match. Second: row 5 (check +mutation, not check:ci), run on the host (darwin/arm64, go1.27.2) with `statusgen verifyrun --rows 5`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnchangedIsVisibleWait$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:dc60db820bef | 2026-11-04 | assay-verifier-app[bot] @ 9e3e4c359cfd (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeRelevantChange$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:8356f83ea677 | 2026-11-04 | assay-verifier-app[bot] @ 9e3e4c359cfd (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakeUnknownAndLegacy$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:72bd89b50e7b | 2026-11-04 | assay-verifier-app[bot] @ 9e3e4c359cfd (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/verifyloop/ -run ^TestVerifyWakePartialRows$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:ee49187f4080 | 2026-11-04 | assay-verifier-app[bot] @ 9e3e4c359cfd (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:f4d21cb5c0c5e7b190752d7c249aa6e1382551f2566c691f2e18ea93f617540c
 Container-Image: sha256:45926fbe65687db26f02c9b30493dd4bde6cce2702a81c9240554b4d6b52353b
 Verification-Attestation: medici-finance/assay#5440 run=2708b6ec68f4585e17671eef0490deaae98d5bb061e7ec1d263212f798e567c8 source=9e3e4c359cfdef769f0e51cd96d082e7530d268d brief=docs/streams/desk-supervision/brief-16-verification-wake-conditions.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=2708b6ec68f4585e17671eef0490deaae98d5bb061e7ec1d263212f798e567c8 source=9e3e4c359cfdef769f0e51cd96d082e7530d268d tree=sha256:f4d21cb5c0c5e7b190752d7c249aa6e1382551f2566c691f2e18ea93f617540c witness=sha256:c9576a3533ae39dde7770f376f7ebc18a43842ec08e8ec8c39d38b8eec2e7c7d opened=2026-11-04T17:05:44Z closed=2026-11-04T17:06:41Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `m=$(mktemp -d)/muhar && (cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar) && cd tools/desk && GOWORK=off "$m" -spec cmd/verifyloop/tool-only-wake-mutations.json` | pass exit=0 | sha256:adf677cfa17b | 2026-11-04 | assay-verifier-app[bot] @ 9e3e4c359cfd (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5440 run=2708b6ec68f4585e17671eef0490deaae98d5bb061e7ec1d263212f798e567c8 source=9e3e4c359cfdef769f0e51cd96d082e7530d268d brief=docs/streams/desk-supervision/brief-16-verification-wake-conditions.md model=claude-opus-5-5 tier=strong
 
 Observed output (from direct runs of the exact row commands on the host, kept with the run logs; the witness tables above are the record):

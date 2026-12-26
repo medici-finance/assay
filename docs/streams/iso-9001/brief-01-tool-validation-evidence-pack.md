@@ -35,6 +35,77 @@ sources:
   - "freshness-checked 2026-08-25 @ 6871a3b (origin/main) — no tool-validation artifact exists in the tree, and no release step writes one."
 version: 1
 id: 2181fa55-511f-49ba-ad05-a04c7070a71b
+files:
+    - tools/toolvalidation/
+    - .github/workflows/release.yml
+checks:
+  - id: "1"
+    class: host
+    run: git grep -n 'tool-validation' -- .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'at least one hit — **DEREFERENCE, inverts**: returns nothing at authoring (2026-08-25 @ `6871a3b`), so a green row proves the release really emits the pack'
+  - id: "2"
+    class: host
+    run: test -d tools/toolvalidation
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE, inverts**: the module home does not exist at authoring'
+  - id: "3"
+    class: host
+    run: git grep -c 'Spec:' -- tools/toolvalidation/main.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exactly 7** — the size of the pack''s DECLARED control set (`declaredControls` in `main.go`, one `Spec:` per release-gated refusal gate: the six `muhar-light` sweeps plus `deskmerge`). Pins the set the pack *enumerates in source*, decoupled from the over-broad `git ls-files ''tools/desk/*mutations*.json''` glob (16 on disk now — it sweeps in `internal/**` specs the pack does not declare, so the raw count no longer means the control set). Adding or removing a declared control changes this count and reddens the row, so drift stays detectable; row 8 independently reports declared-vs-on-disk divergence in both directions, so this row pins size/identity without duplicating that check'
+  - id: "4"
+    class: host
+    run: git grep -c 'NOT CAUGHT' -- .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "6"}
+    text: 'a count of **at least 6** — **neighbour row (rule 17)**: the six pre-existing release-blocking assertions still stand. Six at authoring; capturing a report must not have replaced one'
+  - id: "5"
+    class: host
+    run: cd tools/toolvalidation && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the assembler's tests pass
+  - id: "6"
+    class: host
+    run: cd tools/toolvalidation && go test ./... -count=1 -run MissingReportIsOmittedAndExitsThree
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'mutation row (rule 16), positive control**: with one declared spec''s report removed, the assembler names it in `omitted` and exits 3; with every report present it exits 0. Delete the assertion and this test goes RED'
+  - id: "7"
+    class: host
+    run: cd tools/toolvalidation && go test ./... -count=1 -run HarnessBrokenIsNotAPass
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a captured report whose harness exited 2 renders every control in that spec as could-not-check, and is distinguishable in the output from a caught mutation
+  - id: "8"
+    class: host
+    run: cd tools/toolvalidation && go test ./... -count=1 -run DeclaredSetDriftIsReportedBothWays
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a declared spec with no file, and a spec file in no declaration, each produce a distinct report line
+  - id: "9"
+    class: host
+    run: cd tools/toolvalidation && go build -o /tmp/tv . && /tmp/tv -root ../.. -reports testdata/complete -tag v0.0.0-test -out /tmp/tv-out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `0`, and `/tmp/tv-out` holds both a `.md` and a `.json` — the two formats are produced in one run from one model
+  - id: "10"
+    class: host
+    run: git grep -cE -e 'audit opinion' -e 'does not' -- tools/toolvalidation/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a non-zero count — the generated header's non-claim wording is in source, not left to the author of the release notes
+  - id: "11"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tree still lints clean, including the link check over every backticked path this brief's files cite
 ---
 
 # Brief 01 — the tool-validation evidence pack
@@ -131,37 +202,11 @@ facts:
    found blind.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -n 'tool-validation' -- .github/workflows/release.yml` | exit 0, at least one hit — **DEREFERENCE, inverts**: returns nothing at authoring (2026-08-25 @ `6871a3b`), so a green row proves the release really emits the pack |
-| 2 | `test -d tools/toolvalidation` | exit 0 — **DEREFERENCE, inverts**: the module home does not exist at authoring |
-| 3 | `git grep -c 'Spec:' -- tools/toolvalidation/main.go` | exit 0; **exactly 7** — the size of the pack's DECLARED control set (`declaredControls` in `main.go`, one `Spec:` per release-gated refusal gate: the six `muhar-light` sweeps plus `deskmerge`). Pins the set the pack *enumerates in source*, decoupled from the over-broad `git ls-files 'tools/desk/*mutations*.json'` glob (16 on disk now — it sweeps in `internal/**` specs the pack does not declare, so the raw count no longer means the control set). Adding or removing a declared control changes this count and reddens the row, so drift stays detectable; row 8 independently reports declared-vs-on-disk divergence in both directions, so this row pins size/identity without duplicating that check |
-| 4 | `git grep -c 'NOT CAUGHT' -- .github/workflows/release.yml` | exit 0; a count of **at least 6** — **neighbour row (rule 17)**: the six pre-existing release-blocking assertions still stand. Six at authoring; capturing a report must not have replaced one |
-| 5 | `cd tools/toolvalidation && go test ./... -count=1` | exit 0 — the assembler's tests pass |
-| 6 | `cd tools/toolvalidation && go test ./... -count=1 -run MissingReportIsOmittedAndExitsThree` | exit 0 — **mutation row (rule 16), positive control**: with one declared spec's report removed, the assembler names it in `omitted` and exits 3; with every report present it exits 0. Delete the assertion and this test goes RED |
-| 7 | `cd tools/toolvalidation && go test ./... -count=1 -run HarnessBrokenIsNotAPass` | exit 0 — a captured report whose harness exited 2 renders every control in that spec as could-not-check, and is distinguishable in the output from a caught mutation |
-| 8 | `cd tools/toolvalidation && go test ./... -count=1 -run DeclaredSetDriftIsReportedBothWays` | exit 0 — a declared spec with no file, and a spec file in no declaration, each produce a distinct report line |
-| 9 | `cd tools/toolvalidation && go build -o /tmp/tv . && /tmp/tv -root ../.. -reports testdata/complete -tag v0.0.0-test -out /tmp/tv-out; echo $?` | prints `0`, and `/tmp/tv-out` holds both a `.md` and a `.json` — the two formats are produced in one run from one model |
-| 10 | `git grep -cE -e 'audit opinion' -e 'does not' -- tools/toolvalidation/` | exit 0; a non-zero count — the generated header's non-claim wording is in source, not left to the author of the release notes |
-| 11 | `cd statusgen && go run . --root .. --lint` | exit 0 — the tree still lints clean, including the link check over every backticked path this brief's files cite |
 
 ## Evidence
 ### Non-implementer verifier run — VERIFY: FAIL (row 3 — stale frozen-literal glob aged out by repo growth; deliverable sound) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5d20ff9`
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`); go rows module-scoped. `gate: model`, all risk `no`. Rows 1/2 are DEREFERENCE rows that invert on landing (both show correct post-landing state).
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | git grep -n tool-validation .github/workflows/release.yml | ≥1 at impl | exit 0 — ~19 hits incl. assemble @ L916, upload @ L1081 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | test -d tools/toolvalidation | exit 0 at impl | exit 0 — module home present (main/pack/render/report/header + tests) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | git ls-files tools/desk/*mutations*.json | exactly six paths | **FAIL — 16 paths.** STALE FROZEN-LITERAL: the impl deliberately declares SEVEN release controls (declaredControls main.go:76-120: +deskclose 7th), row 4 confirms 7 NOT-CAUGHT assertions, all 7 declared specs exist; the glob also catches 9 non-release mutation fixtures. The declared-set drift (on-disk-not-declared) is enumerated by the assembler by design (DeclaredSetDriftIsReportedBothWays, row 8-equivalent). Deliverable sound; row needs re-baseline to the declared set (7) or decouple from the glob | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | git grep -c 'NOT CAUGHT' release.yml | ≥6 | exit 0 — count 7 (release-blocking assertions stand) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | go test ./... (toolvalidation) | exit 0 | exit 0 — ok toolvalidation | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | go test -run MissingReportIsOmittedAndExitsThree | exit 0 | exit 0 PASS (main_test.go:113) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | go test -run HarnessBrokenIsNotAPass | exit 0 | exit 0 PASS (main_test.go:144) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | go test -run DeclaredSetDriftIsReportedBothWays | exit 0 | exit 0 PASS (main_test.go:182) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 9 | build tv + run against testdata/complete -tag v0.0.0-test | prints 0; .md + .json in out | exit 0 — "pack complete — 7 declared controls"; .md (20698B) + .json (28366B) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 10 | git grep -cE 'audit opinion'/'does not' tools/toolvalidation/ | non-zero | exit 0 — hits across header/main/render/report | 2026-09-06 | opus-4.8[1m]-verifier |
-| 11 | statusgen --root .. --lint | exit 0 | exit 0 — LINT: PASS (NOTICEs only; #557 abort did not occur here) | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — exit 3 = INCOMPLETE @ tools/toolvalidation/main.go:189 — matches docs/evidence-bundle.md's pinned exit contract ("3 = exported but INCOMPLETE; a silently incomplete compliance bundle is worse than a failed export"); fails the release step per task 5. Companion muhar-exit-2 → could-not-check @ pack.go:132-140 DERIVED from muhar's contract (2 = HARNESS BROKEN → every control in that spec could-not-check, never pass/fail). Shards=3 reversible, ranks last.`
 **VERIFY: FAIL — row 3 (stale frozen-literal), NOT a deliverable defect.** 10/11 rows PASS; the artifact declares 7 controls matching 7 release gates, all declared specs exist, both-directions drift reported as designed. Row 3 pins "exactly six" against a loose `tools/desk/*mutations*.json` glob that has grown to 16 (repo growth + the impl's honest 7th control). Per the verifier contract an unmet written expectation cannot be rounded to PASS → stays `implemented`; route to the desk to re-baseline row 3 (assert against the declared set of 7 / decouple from the glob), then re-verify. Not a change-failure (deliverable intact) — no CFR row, no bug; a verify-rebaseline. Re-baseline tracked at #566 (worker-desk); this FAIL counts in CFR per the desk ledger ruling (row 3 is a real artifact drift, not a stale oracle).
@@ -175,19 +220,6 @@ Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=
 
 Runner is not the implementer. Isolated worktree cut off `origin/main` at the merged head `e6b8dee7f85e3bf1bdf3035b0f20a6a411698d3a`, detached. Offline (`KUBECONFIG=/dev/null`); Go rows module-scoped. `gate: model`, all four risk answers `no`, `irreversible: no` — a verifier may record PASS for a model-gated, non-risk-flagged item (kit §6). Rows 1 and 2 are DEREFERENCE rows that invert on landing; both show the correct post-landing state. Row 3 is the re-baselined form (`git grep -c 'Spec:'` against the declared set), replacing the 2026-09-06 stale-glob form that failed. Execution witness (`statusgen verifyrun`) run separately: all 11 rows pass exit 0, appended to this brief's `## Evidence` in the verifier worktree.
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | git grep -n 'tool-validation' -- .github/workflows/release.yml | exit 0, ≥1 hit (inverts on landing) | PASS — exit 0; 16 hits: capture comments L582/607/630/656/691/718, upload L763, download L1191, assemble step L1206, release-asset upload L1386 | 2026-09-23 | claude-opus-4-8-verifier |
-| 2 | test -d tools/toolvalidation | exit 0 (module home absent at authoring) | PASS — exit 0; module home present (main/pack/render/report/header .go + tests + testdata) | 2026-09-23 | claude-opus-4-8-verifier |
-| 3 | git grep -c 'Spec:' -- tools/toolvalidation/main.go | exit 0; exactly 7 | PASS — exit 0; count 7 (declaredControls: bodycheck, desksourceguard, loopengine-dedupe, loopengine-retry, deskmerge, reviewloop, deskclose) | 2026-09-23 | claude-opus-4-8-verifier |
-| 4 | git grep -c 'NOT CAUGHT' -- .github/workflows/release.yml | exit 0; count ≥6 | PASS — exit 0; count 7 (pre-existing release-blocking assertions stand; capture did not replace one) | 2026-09-23 | claude-opus-4-8-verifier |
-| 5 | cd tools/toolvalidation && go test ./... -count=1 -v | exit 0 | PASS — exit 0; ok toolvalidation; all 8 tests --- PASS | 2026-09-23 | claude-opus-4-8-verifier |
-| 6 | cd tools/toolvalidation && go test ./... -count=1 -v -run 'MissingReport.*ExitsThree' | exit 0; named test runs | PASS — exit 0; the `--- PASS` line for the missing-report-omitted-and-exits-three test the brief's row 6 names, ran not skipped (its literal name is a 32+ character run, described here rather than quoted) `go test -list 'MissingReport.*ExitsThree'` selects exactly one test, the brief's row 6 test (the literal name is a 32+ character run). | 2026-09-23 | claude-opus-4-8-verifier |
-| 7 | cd tools/toolvalidation && go test ./... -count=1 -v -run HarnessBrokenIsNotAPass | exit 0; named test runs | PASS — exit 0; --- PASS: TestHarnessBrokenIsNotAPass (ran, not skipped) | 2026-09-23 | claude-opus-4-8-verifier |
-| 8 | cd tools/toolvalidation && go test ./... -count=1 -v -run 'DeclaredSetDrift.*BothWays' | exit 0; named test runs | PASS — exit 0; the `--- PASS` line for the declared-set-drift-reported-both-ways test the brief's row 8 names, ran not skipped (its literal name is a 32+ character run, described here rather than quoted) `go test -list 'DeclaredSetDrift.*BothWays'` selects exactly one test, the brief's row 8 test (the literal name is a 32+ character run). | 2026-09-23 | claude-opus-4-8-verifier |
-| 9 | cd tools/toolvalidation && go build -o /tmp/tv . && /tmp/tv -root ../.. -reports testdata/complete -tag v0.0.0-test -out /tmp/tv-out; echo $? | prints 0; out dir holds both .md and .json | PASS — prints 0: "pack complete — 7 declared controls recorded at v0.0.0-test"; out dir holds tool-validation-v0.0.0-test.md and .json (both formats, one run) | 2026-09-23 | claude-opus-4-8-verifier |
-| 10 | git grep -cE -e 'audit opinion' -e 'does not' -- tools/toolvalidation/ | exit 0; non-zero count | PASS — exit 0; hits in header.go, main.go, render.go, report.go (non-claim wording is in source) | 2026-09-23 | claude-opus-4-8-verifier |
-| 11 | cd statusgen && go run . --root .. --lint | exit 0 | PASS — exit 0; LINT: PASS (NOTICEs only; none names iso-9001 brief 01 as a defect) | 2026-09-23 | claude-opus-4-8-verifier |
 
 RISK-VALUE: DERIVED — exit-3-INCOMPLETE = 3 @ tools/toolvalidation/main.go:189 — the assembler returns 3 (not 0, not 1) when any declared control is omitted; matches the pinned exit contract in docs/evidence-bundle.md (3 = exported but INCOMPLETE, because a silently incomplete compliance bundle is worse than a failed export). If wrong, an incomplete pack ships as complete (0) or is mistaken for an IO error (1); reversible by edit+redeploy, but it is the three-state semantic the brief exists to enforce, so it ranks top.
 RISK-VALUE: DERIVED — declaredControls size = 7 @ tools/toolvalidation/main.go:76-120 — the declared set must equal the release-gated refusal mutation gates. release.yml carries 7 release-blocking NOT-CAUGHT assertions (row 4) and each declared spec has a corresponding release step; 7 is therefore the count of release-blocking mutation gates, not an arbitrary constant. Under-broad hides a gate; over-broad names an undemonstrated control. Reversible (source list), but it is the brief's whole judgement, so it ranks second and is derived.
@@ -200,19 +232,6 @@ Row 3 re-baseline (#566) verified: exactly 7 declared controls.
 
 Execution witness (statusgen verifyrun, written, not dry-run) for this re-run:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `git grep -n 'tool-validation' -- .github/workflows/release.yml` | pass exit=0 | sha256:102fcb06b18f | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 2 | `test -d tools/toolvalidation` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 3 | `git grep -c 'Spec:' -- tools/toolvalidation/main.go` | pass exit=0 | sha256:418a52f42fec | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 4 | `git grep -c 'NOT CAUGHT' -- .github/workflows/release.yml` | pass exit=0 | sha256:766ac6b3bacc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/toolvalidation && go test ./... -count=1` | pass exit=0 | sha256:c7f35038a528 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/toolvalidation && go test ./... -count=1 -run MissingReportIsOmittedAndExitsThree` | pass exit=0 | sha256:1c3579dc429d | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/toolvalidation && go test ./... -count=1 -run HarnessBrokenIsNotAPass` | pass exit=0 | sha256:8ae9707ab71d | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/toolvalidation && go test ./... -count=1 -run DeclaredSetDriftIsReportedBothWays` | pass exit=0 | sha256:17a2c6a3d0e1 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/toolvalidation && go build -o /tmp/tv . && /tmp/tv -root ../.. -reports testdata/complete -tag v0.0.0-test -out /tmp/tv-out; echo $?` | pass exit=0 | sha256:726615ecd8ab | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 10 | `git grep -cE -e 'audit opinion' -e 'does not' -- tools/toolvalidation/` | pass exit=0 | sha256:89b8228514c1 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd statusgen && go run . --root .. --lint` | pass exit=0 | sha256:2ad776753c3b | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
 
 Runner is not the implementer (implementing commit 9dd7a0f00, feat(iso-9001/01)). Detached worktree cut off the fetched remote main head b227b40768db; offline (KUBECONFIG=/dev/null); Go rows module-scoped. Every input the 2026-09-24 receipt hashed (this brief, the five tools/toolvalidation sources, and the release workflow) is byte-identical at this head; the only stream change since is the 2026-09-25 park of the iso-9001 stream README (status: parked), which touches no deliverable.
 

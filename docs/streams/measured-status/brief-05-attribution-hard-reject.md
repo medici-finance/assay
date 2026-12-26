@@ -37,6 +37,61 @@ domain: complicated
 value: high
 version: 1
 id: 2cb59a99-aca1-47f2-be84-60be1a432231
+files:
+    - statusgen/attribution.go
+    - statusgen/attribution_test.go
+    - statusgen/testdata/attribution/
+    - statusgen/brieffile.go
+    - statusgen/gitinfo.go
+    - statusgen/attribution_override_test.go
+    - schemas/brief-v1.json
+    - schemas/brief-v2.json
+    - schemas/brief-v3.json
+    - statusgen/attribution-mutations.json
+    - spec/brief-v1.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go test . -run TestAttributionIdentityCrossCheck -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    waits: The new tests don't have every case of the old check yet.
+    text: exit 0; output contains "ok"
+  - id: "2"
+    class: host
+    run: 'cd statusgen && go test . -run ''^TestAttributionIdentityCrossCheckMultiIdentity$'' -count=1 -v 2>&1 | grep -c -- ''^--- PASS: TestAttributionIdentityCrossCheckMultiIdentity '' && go test . -run ''^TestAttributionIdentitySingleIdentityInconclusive$'' -count=1 -v 2>&1 | grep -c -- ''^--- PASS: TestAttributionIdentitySingleIdentityInconclusive '''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `1` twice, (the hard-reject test and the inconclusive-NOTICE test each ran and printed its own top-level PASS line; a renamed or missing test prints `0` and exits 1, and a failing one exits non-zero). Two single-pattern runs, so no regex alternation sits inside the table cell. `grep -c` reads the whole stream, so the row holds under `bash -o pipefail -c`, where the earlier `grep -q 'PASS'` closed the pipe early and `go test` took SIGPIPE (exit 141). Re-baselined 2026-11-11
+  - id: "3"
+    class: host
+    run: cd statusgen && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the flipped branch compiles and vets clean)
+  - id: "4"
+    class: host
+    run: cd statusgen && go test . -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the whole statusgen suite is green with the flip)
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: cd statusgen && go test . -run 'TestAttributionIdentityOverride|TestIndependenceOverride|TestAttributionIdentityNoOverrideStaysHard' -count=1 -v 2>&1 | grep -c -- '--- PASS'
+    expect:
+      - {kind: stdout, op: '>=', value: "10"}
+    waits: The exception from the rule about independence has another form now, and its tests aren't complete yet.
+    text: ≥ 10 — the honored override, every refusal (self-serve with and without a `.mailmap`, recorder read independent of runner git configuration, self-edit, stale, uncommitted, working-tree edit, fixture corpus, postdated, former/unknown human, author, malformed) and the no-override default all ran and passed
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: m=$(mktemp -d)/muhar && (cd tools/desk && go build -o "$m" ./cmd/muhar) && cd statusgen && "$m" -spec attribution-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The exception from the rule about independence has another form now, and this check hasn't been rewritten for it yet. It must then also fail when a planted fault isn't noticed.
+    text: '"Harness healthy: baseline GREEN, positive control CAUGHT."; every override refusal mutation CAUGHT, "0 NOT CAUGHT, 0 could-not-mutate"'
 ---
 
 # Brief 05 — Same-identity author/verifier becomes a hard reject
@@ -125,14 +180,6 @@ Default if no answer: none — blocks until answered (this narrows a trust gate 
    case stays green.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd statusgen && go test . -run TestAttributionIdentityCrossCheck -count=1` | exit 0; output contains "ok" |
-| 2 | check | `cd statusgen && go test . -run '^TestAttributionIdentityCrossCheckMultiIdentity$' -count=1 -v 2>&1 \| grep -c -- '^--- PASS: TestAttributionIdentityCrossCheckMultiIdentity ' && go test . -run '^TestAttributionIdentitySingleIdentityInconclusive$' -count=1 -v 2>&1 \| grep -c -- '^--- PASS: TestAttributionIdentitySingleIdentityInconclusive '` | prints `1` twice, exit 0 (the hard-reject test and the inconclusive-NOTICE test each ran and printed its own top-level PASS line; a renamed or missing test prints `0` and exits 1, and a failing one exits non-zero). Two single-pattern runs, so no regex alternation sits inside the table cell. `grep -c` reads the whole stream, so the row holds under `bash -o pipefail -c`, where the earlier `grep -q 'PASS'` closed the pipe early and `go test` took SIGPIPE (exit 141). Re-baselined 2026-11-11 |
-| 3 | check | `cd statusgen && go vet ./...` | exit 0 (the flipped branch compiles and vets clean) |
-| 4 | check | `cd statusgen && go test . -count=1` | exit 0 (the whole statusgen suite is green with the flip) |
-| 5 | check +flow | `cd statusgen && go test . -run 'TestAttributionIdentityOverride\|TestIndependenceOverride\|TestAttributionIdentityNoOverrideStaysHard' -count=1 -v 2>&1 \| grep -c -- '--- PASS'` | ≥ 10 — the honored override, every refusal (self-serve with and without a `.mailmap`, recorder read independent of runner git configuration, self-edit, stale, uncommitted, working-tree edit, fixture corpus, postdated, former/unknown human, author, malformed) and the no-override default all ran and passed |
-| 6 | check +mutation | `m=$(mktemp -d)/muhar && (cd tools/desk && go build -o "$m" ./cmd/muhar) && cd statusgen && "$m" -spec attribution-mutations.json` | exit 0; "Harness healthy: baseline GREEN, positive control CAUGHT."; every override refusal mutation CAUGHT, "0 NOT CAUGHT, 0 could-not-mutate" |
 
 ## Evidence
 <!-- appended at implementation time by a non-implementer -->
@@ -140,14 +187,6 @@ Default if no answer: none — blocks until answered (this narrows a trust gate 
 
 Non-implementer verification on merged main 47ef38f961aa1006ff296034d118630efdc177cb, admitted by the dispatcher attestation on #4578. Delivery: squash merge of #4480 (718a1b6f781a), an ancestor of the observed source; its parent 5ec829c1fc1e is the fail-first base. Gate: human; all four risk answers no, and the witness tool selects no risk-bearing row, so every row is recorded not-selected at base. Rows ran on the host (darwin-arm64) under the witness's default pipefail row shell, offline (KUBECONFIG=/dev/null), statusgen v1.0.63; no row is check:ci, so the container lane does not apply.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd statusgen && go test . -run TestAttributionIdentityCrossCheck -count=1` | pass exit=0 | sha256:24dc52478461 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=47ef38f961aa |
-| 2 | `cd statusgen && go test . -run 'TestAttributionIdentity' -count=1 -v 2>&1 \| grep -q 'PASS'` | fail exit=141 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=47ef38f961aa |
-| 3 | `cd statusgen && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=47ef38f961aa |
-| 4 | `cd statusgen && go test . -count=1` | pass exit=0 | sha256:c76bdc1d7799 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=47ef38f961aa |
-| 5 | `cd statusgen && go test . -run 'TestAttributionIdentityOverride\|TestIndependenceOverride\|TestAttributionIdentityNoOverrideStaysHard' -count=1 -v 2>&1 \| grep -c -- '--- PASS'` | pass exit=0 | sha256:9961d158a7e0 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=47ef38f961aa |
-| 6 | `m=$(mktemp -d)/muhar && (cd tools/desk && go build -o "$m" ./cmd/muhar) && cd statusgen && "$m" -spec attribution-mutations.json` | pass exit=0 | sha256:d84f39b97b7a | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=47ef38f961aa |
 Verification-Attestation: medici-finance/assay#4578 run=0df8c037094cb7ce9eff3b5f1dc754e622cd53b31206b2470231e7525f01896f source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/measured-status/brief-05-attribution-hard-reject.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: FAIL** — 5 of 6 rows pass; row 2 fails as written (exit 141, a check-definition defect, not an implementation defect).

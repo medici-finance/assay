@@ -26,6 +26,55 @@ consumers:
   - "docs/docker.md: follow-up desk-containers/07"
 outcome: none
 
+files:
+    - containers/control/EVALUATION.md
+    - containers/control/desks.yaml
+    - containers/control/check.sh
+    - docs/docker.md
+    - changelog/linux-operator-layout.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: sh containers/control/check.sh --offline
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: five role panes call the single attach path; closing/reopening the layout produces zero new model invocations or duplicate role owners
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: sh containers/control/check.sh --offline --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: planted start-on-attach, stop-on-pane-close and credential read all fail the fixture; no cluster contact
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/07 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation
+  - id: "4"
+    class: host
+    tags: [dereference, mutation]
+    run: sh containers/control/check.sh --version-evidence --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: real selected tool version and local capabilities match EVALUATION.md; changed recorded version/capability fails; missing tool is could-not-check
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDeskInstanceLayout$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceLayout '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceLayout \('}
+    text: 'Two worker and three reviewer bindings remain distinct; paused/draining views and reconnect start zero model calls. Mutation: attach first role match makes the named test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: two worker and three reviewer bindings stay distinct; paused and draining views and a reconnect start zero model calls'
+      - 'Mutation, not run by this command: attach the first role match; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: attach first role match makes the named test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 07 — Optional Linux operator terminal layout
@@ -91,13 +140,6 @@ checkout; absent/unknown provenance fails closed. Retain exact consumer result c
 resolve unchecked required consumers separately; zero disproofs alone is not complete flow
 coverage. These inputs are future implementation-verification evidence, not claims made here.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `sh containers/control/check.sh --offline` | exit 0; five role panes call the single attach path; closing/reopening the layout produces zero new model invocations or duplicate role owners |
-| 2 | check +mutation | `sh containers/control/check.sh --offline --self-test` | exit 0; planted start-on-attach, stop-on-pane-close and credential read all fail the fixture; no cluster contact |
-| 3 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/07 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation |
-| 4 | check +dereference +mutation | `sh containers/control/check.sh --version-evidence --self-test` | exit 0; real selected tool version and local capabilities match EVALUATION.md; changed recorded version/capability fails; missing tool is could-not-check |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDeskInstanceLayout$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceLayout ' "$o")` | Two worker and three reviewer bindings remain distinct; paused/draining views and reconnect start zero model calls. Mutation: attach first role match makes the named test fail. |
 
 ## Pre-mortem
 

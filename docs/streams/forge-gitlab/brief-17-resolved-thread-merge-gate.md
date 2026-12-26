@@ -48,6 +48,107 @@ consumers:
   - "docs/streams/forge-gitlab/README.md: fixed-here (the status row, the tier column, the wave entry and the issue map row)"
 version: 1
 id: 20ae7950-c280-453e-af9b-46e633d528e9
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge-gitlab-mutations.json
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskpost/forgeclient.go
+    - tools/desk/cmd/deskflip/flip.go
+    - docs/adopting-assay-gitlab.md
+    - docs/streams/forge-gitlab/README.md
+    - CHANGELOG.md
+checks:
+  - id: "1"
+    class: human
+    tags: [dereference, risk-bearing]
+    run: 'curl -sf -H "PRIVATE-TOKEN: $GL_TOKEN" "$GL_API/projects/$GL_PROJECT"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the JSON field `only_allow_merge_if_all_discussions_are_resolved` is `true` and `only_allow_merge_if_pipeline_succeeds` is `true` — the provisioning flag read back from the project, not from the script's log. Could-not-check without a live project
+  - id: "2"
+    class: human
+    tags: [flow, risk-bearing]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '`deskpr create` on a GitLab-resolved repo, then `curl -sf -H "PRIVATE-TOKEN: $GL_TOKEN" "$GL_API/projects/$GL_PROJECT/merge_requests/$MR/discussions"`'
+    text: 'exactly one discussion whose `notes[0].body` begins `assay-merge-hold: review pending` with `notes[0].resolvable` `true` and `notes[0].resolved` `false`, authored by the worker login. Could-not-check without a live project'
+  - id: "3"
+    class: human
+    tags: [mutation, risk-bearing]
+    run: 'curl -s -o /dev/null -w "%{http_code}" -X PUT -H "PRIVATE-TOKEN: $GL_TOKEN" "$GL_API/projects/$GL_PROJECT/merge_requests/$MR/merge"'
+    expect:
+      - {kind: stdout, op: ==, value: "405"}
+    text: |-
+      with row 2's thread unresolved:
+      prints `405` — the server refuses the merge while the hold is unresolved (GitLab answers 405 when the merge request is not mergeable); and `curl -sf … "$GL_API/projects/$GL_PROJECT/merge_requests/$MR"` reports `detailed_merge_status` as `discussions_not_resolved` or `draft_status`, never `mergeable`. Could-not-check without a live project and a token allowed to merge
+  - id: "4"
+    class: human
+    tags: [flow, risk-bearing]
+    run: deskpost review --verdict approve
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      at the current head, then row 2's discussions read
+      the same discussion now has `notes[0].resolved` `true`, `notes[0].resolved_by.username` equal to the reviewer login, and a reply note whose body begins `assay-merge-hold: released` and whose `Head:` line equals the MR's `sha`. Could-not-check without a live project
+  - id: "5"
+    class: human
+    tags: [mutation, risk-bearing]
+    run: deskflip --pr $MR
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    text: |-
+      push one further commit to the MR's source branch, then
+      non-zero exit; the refusal names condition `reviewer-approved`, the head the hold was released at and the current head; row 2's discussions read afterwards shows `notes[0].resolved` `false` and a reply beginning `assay-merge-hold: re-armed` with `new head`. Could-not-check without a live project
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskflip/ -run TestFlipGitLabMergeHold -v -timeout 300s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `PASS`; the recorded fixture asserts the flip refuses on each of: hold absent, hold unresolved, hold resolved by a non-reviewer login, hold resolved at a stale head — and that NO request in the flip''s GitLab path is addressed to the project approval-configuration route'
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeGitlabGolden -v -timeout 300s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS`; the golden set carries the open, read, release and re-arm recordings, and `gitlabMergeableState` still maps `discussions_not_resolved` and `draft_status` to UNKNOWN (the flip-side allowance lives in `deskflip`, not in the mapping)
+  - id: "8"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestForgeGithubGolden' -v -timeout 300s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — the GitHub backend's recorded behaviour is unchanged by the seam addition
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeSurface -v -timeout 300s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS`; the enumerated-operation count grew by exactly the merge-hold ops and no passthrough method appeared
+  - id: "10"
+    class: host
+    run: grep -c 'only_allow_merge_if_all_discussions_are_resolved' docs/adopting-assay-gitlab.md
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+    text: prints `2` or more — the by-hand table row and the §0.1 paragraph both name the setting
+  - id: "11"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "12"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `LINT: PASS`'
 ---
 
 # Brief 17 — An enforceable merge gate on GitLab Free: the unresolved review thread
@@ -209,20 +310,6 @@ and nothing in it consults those rules.
 6. **Fragment.** Add the implementation's own `changelog/<slug>.md`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `curl -sf -H "PRIVATE-TOKEN: $GL_TOKEN" "$GL_API/projects/$GL_PROJECT"` | exit 0; the JSON field `only_allow_merge_if_all_discussions_are_resolved` is `true` and `only_allow_merge_if_pipeline_succeeds` is `true` — the provisioning flag read back from the project, not from the script's log. Could-not-check without a live project | gate:human +dereference |
-| 2 | `deskpr create` on a GitLab-resolved repo, then `curl -sf -H "PRIVATE-TOKEN: $GL_TOKEN" "$GL_API/projects/$GL_PROJECT/merge_requests/$MR/discussions"` | exit 0; exactly one discussion whose `notes[0].body` begins `assay-merge-hold: review pending` with `notes[0].resolvable` `true` and `notes[0].resolved` `false`, authored by the worker login. Could-not-check without a live project | gate:human +flow |
-| 3 | with row 2's thread unresolved: `curl -s -o /dev/null -w "%{http_code}" -X PUT -H "PRIVATE-TOKEN: $GL_TOKEN" "$GL_API/projects/$GL_PROJECT/merge_requests/$MR/merge"` | prints `405` — the server refuses the merge while the hold is unresolved (GitLab answers 405 when the merge request is not mergeable); and `curl -sf … "$GL_API/projects/$GL_PROJECT/merge_requests/$MR"` reports `detailed_merge_status` as `discussions_not_resolved` or `draft_status`, never `mergeable`. Could-not-check without a live project and a token allowed to merge | gate:human +mutation |
-| 4 | `deskpost review --verdict approve` at the current head, then row 2's discussions read | exit 0; the same discussion now has `notes[0].resolved` `true`, `notes[0].resolved_by.username` equal to the reviewer login, and a reply note whose body begins `assay-merge-hold: released` and whose `Head:` line equals the MR's `sha`. Could-not-check without a live project | gate:human +flow |
-| 5 | push one further commit to the MR's source branch, then `deskflip --pr $MR` | non-zero exit; the refusal names condition `reviewer-approved`, the head the hold was released at and the current head; row 2's discussions read afterwards shows `notes[0].resolved` `false` and a reply beginning `assay-merge-hold: re-armed` with `new head`. Could-not-check without a live project | gate:human +mutation |
-| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run TestFlipGitLabMergeHold -v -timeout 300s` | exit 0; output contains `PASS`; the recorded fixture asserts the flip refuses on each of: hold absent, hold unresolved, hold resolved by a non-reviewer login, hold resolved at a stale head — and that NO request in the flip's GitLab path is addressed to the project approval-configuration route | check +mutation |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGitlabGolden -v -timeout 300s` | exit 0; output contains `PASS`; the golden set carries the open, read, release and re-arm recordings, and `gitlabMergeableState` still maps `discussions_not_resolved` and `draft_status` to UNKNOWN (the flip-side allowance lives in `deskflip`, not in the mapping) | check |
-| 8 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestForgeGithubGolden' -v -timeout 300s` | exit 0; output contains `PASS` — the GitHub backend's recorded behaviour is unchanged by the seam addition | check +neighbour |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeSurface -v -timeout 300s` | exit 0; output contains `PASS`; the enumerated-operation count grew by exactly the merge-hold ops and no passthrough method appeared | check |
-| 10 | `grep -c 'only_allow_merge_if_all_discussions_are_resolved' docs/adopting-assay-gitlab.md` | prints `2` or more — the by-hand table row and the §0.1 paragraph both name the setting | check |
-| 11 | `statusgen --root . --consumers` | exit 0 | check |
-| 12 | `statusgen --root . --lint` | exit 0; output contains `LINT: PASS` | check |
 
 ### Pre-mortem → detection map
 | Failure mode of the work | Caught by |
@@ -256,20 +343,6 @@ and nothing in it consults those rules.
 
 Pin: `medici-finance/assay` main `fe734253c1862774f4fa7ab018779945a108bf9d` (worktree cut from `refs/remotes/origin/main`). Isolated worktree, offline throughout (`KUBECONFIG=/dev/null`), no live GitLab session or credential opened. `gate: model`, `risk {all no}`, `irreversible: no`.
 
-| # | Result |
-|---|---|
-| 1 | COULD-NOT-CHECK — needs a live GitLab project; this pass is offline-only by design (brief's own Expect column: "Could-not-check without a live project") |
-| 2 | COULD-NOT-CHECK — needs a live GitLab merge request; same reason |
-| 3 | COULD-NOT-CHECK — needs a live GitLab merge request and a merge-capable token; same reason |
-| 4 | COULD-NOT-CHECK — needs a live GitLab merge request; same reason |
-| 5 | COULD-NOT-CHECK — needs a live GitLab merge request; same reason |
-| 6 | PASS — `go test ./cmd/deskflip/ -run TestFlipGitLabMergeHold -v -timeout 300s` exit 0, `PASS`. All 10 subtests pass: hold_absent_refuses, hold_unresolved_refuses, resolved_by_non_reviewer_refuses, resolved_at_stale_head_refuses_and_rearms, resolved_at_current_head_by_reviewer_passes, mergeable_condition_allows_draft_status_and_discussions_not_resolved, mergeable_condition_still_refuses_every_other_unknown_reason, mergeable_condition_still_refuses_conflicting, mergeable_condition_unaffected_on_github, touches_no_other_forge_op. The last one is structural, not a request-count assertion: `mergeHoldFake` embeds a nil `deskkit.Forge`, so a call to `ReviewsAtHead` or the approvals route would panic — none of the fixture cases panicked, which is only possible if `checkMergeHoldApproved` never reaches that route |
-| 7 | PASS — `go test ./internal/deskkit/ -run TestForgeGitlabGolden -v -timeout 300s` exit 0, `PASS`. Includes 11 merge-hold golden subtests (open_merge_hold, open_merge_hold_not_resolvable_refused, read_merge_hold_absent/unresolved/resolved_at_head/ignores_non_released_reply_head_line/ignores_released_reply_from_wrong_author/resolved_by_non_reviewer, set_merge_hold_release/rearm/absent_refused). Traced `gitlabMergeableState` (forge_gitlab.go) directly: `discussions_not_resolved` and `draft_status` still fall through its `default` case to `MergeableUnknown` — the flip-side allowance lives only in `deskflip`, confirmed at task 4b below |
-| 8 | PASS — `go test ./internal/deskkit/ -run TestForgeGithubGolden -v -timeout 300s` exit 0, `PASS`. 34 GitHub golden subtests plus `TestForgeGithubGoldenCount` pinning 50 operations, unchanged by the seam addition |
-| 9 | **Stale test name in the brief's own row, not an implementation defect.** `go test ./internal/deskkit/ -run TestForgeSurface -v -timeout 300s` exits 0 and prints `PASS`, but the `-run` filter matches 0 tests (`[no tests to run]`) — there is no `TestForgeSurface` in this tree. The property the row describes (enumerated-operation count + no passthrough) is actually implemented as `TestForgeNoPassthrough` in `forge_surface_test.go`. Ran that directly as supplementary evidence: exit 0, `PASS`, including subtest `method_set_equals_the_committed_inventory`, which logs "the frozen surface is 45 operations, every one tabulated in ../../../../docs/streams/forge-gitlab/inventory.md" and `neither_backend_exports_a_method_outside_the_interface` (both backends checked). This substantively confirms row 9's claim; flagging the row's own test-name drift as a small follow-up for whoever authors the next forge-gitlab brief revision |
-| 10 | PASS — `grep -c 'only_allow_merge_if_all_discussions_are_resolved' docs/adopting-assay-gitlab.md` exit 0, prints `2` |
-| 11 | PASS — `statusgen --root . --consumers` exit 0. Output: "consumers: no brief files in the diff against fe734253c1862774f4fa7ab018779945a108bf9d — nothing to corroborate" (expected: this pass runs on merged main with no open brief diff) |
-| 12 | PASS — `statusgen --root . --lint` exit 0, output contains `LINT: PASS` (repo-wide pre-existing NOTICE lines present, none naming this brief or its files) |
 
 **Substance checks (traced code, not just test names).**
 1. Marker-text wire format traced at source: `mergeHoldMarkerBody` (forge_gitlab.go:2318), `mergeHoldReleasedMarker` / `mergeHoldRearmedMarker` (forge_gitlab.go:2324-2325) are the exact literals `ReadMergeHold`/`SetMergeHold` share — a single defined constant per marker line, not independently retyped strings that could drift.

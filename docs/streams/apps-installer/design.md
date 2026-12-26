@@ -228,7 +228,10 @@ discarded once the identity read it services completes. This is a separate follo
 stream, authored by the driver; it is recorded here as the direction, not implemented by this PR
 (ruling addendum: https://github.com/medici-finance/assay/pull/1260#issuecomment-5737892794).
 
-## 9. Measured before building (brief 02 records the answers)
+## 9. Assumed, not measured
+
+These three were to be measured before building. They stay assumptions (2026-12-24;
+the open issue is medici-finance/assay#2811); `docs/desk-tools/deskapps.md` says what the installer does about each.
 
 1. Does the throttle count conversions, or only the create form? Decides whether codes are
    converted the instant they arrive (the plan) or may be batched.

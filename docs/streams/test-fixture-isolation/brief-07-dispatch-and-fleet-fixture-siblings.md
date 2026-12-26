@@ -24,6 +24,38 @@ sources:
   - "freshness-checked 2026-11-17 @ d7a10023e92ace806ab6d11e670025aa4c6b800a (origin/main)"
 consumers:
   - "tools/test-fixture-environment.sh: follow-up test-fixture-isolation/04 (full-suite caller)"
+files:
+    - tools/desk/cmd/deskdispatch/resumealloc_test.go
+    - tools/desk/cmd/deskdispatch/reworkhome_test.go
+    - tools/desk/cmd/deskdispatch/verifiercrossrepo_test.go
+    - tools/desk/internal/fleetharness/fleetharness_test.go
+    - changelog/dispatch-fleet-fixture-isolation.md
+    - "tools/desk/cmd/deskdispatch/*fixture*_test.go"
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both full packages execute
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: full real-child suites run under admitted-style inputs
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run ''^TestFixtureSiblingParentIsolation07$'' ./cmd/deskdispatch ./internal/fleetharness) > "$o" 2>&1 && grep -F -- ''--- PASS: TestFixtureSiblingParentIsolation07'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named real-consumer control executes, preserves victims and retains intentional refusal
+  - id: "4"
+    class: ci
+    run: cd tools/desk && GOWORK=off go vet ./cmd/deskdispatch ./internal/fleetharness
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 07 — Dispatch and fleet fixture siblings
@@ -63,12 +95,6 @@ design-fit:
 
 Run from the repository root. Prepared Go dependencies and synthetic/local remotes suffice.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness` | exit 0; both full packages execute |
-| 2 | check:ci | `cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness` | exit 0; full real-child suites run under admitted-style inputs |
-| 3 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestFixtureSiblingParentIsolation07$' ./cmd/deskdispatch ./internal/fleetharness) > "$o" 2>&1 && grep -F -- '--- PASS: TestFixtureSiblingParentIsolation07' "$o"` | exit 0; named real-consumer control executes, preserves victims and retains intentional refusal |
-| 4 | check:ci | `cd tools/desk && GOWORK=off go vet ./cmd/deskdispatch ./internal/fleetharness` | exit 0 |
 
 ## Evidence
 

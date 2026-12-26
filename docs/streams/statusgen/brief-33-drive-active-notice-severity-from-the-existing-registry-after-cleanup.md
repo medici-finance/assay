@@ -30,6 +30,36 @@ consumers:
   - "statusgen/linkcheck.go: follow-up statusgen/33 (this brief; change is owed at implementation)"
   - "statusgen/riskfilescrossread.go: follow-up statusgen/33 (this brief; change is owed at implementation)"
   - "changelog/registry-severity.md: follow-up statusgen/33 (this brief; change is owed at implementation)"
+files:
+    - statusgen/enforcementstatus.go
+    - statusgen/enforcementstatus_test.go
+    - statusgen/main.go
+    - statusgen/verifyrows.go
+    - statusgen/linkcheck.go
+    - statusgen/riskfilescrossread.go
+    - changelog/registry-severity.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestRuntimeNoticeSeverity$" -count=1 -v > "${TMPDIR:-/tmp}/notice-33.log" 2>&1 && grep -F -e "--- PASS: TestRuntimeNoticeSeverity " "${TMPDIR:-/tmp}/notice-33.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: every registered promoted rule agrees between runtime and rendered table; untouched legacy stays unchanged; newly introduced active defect fails; historical record stays frozen; new closure remains strict; missing cleanup receipt cannot be reported as promoted'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 33 — Drive active notice severity from the existing registry after cleanup
@@ -88,11 +118,6 @@ Hold the change; no sign-off is inferred.
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestRuntimeNoticeSeverity$" -count=1 -v > "${TMPDIR:-/tmp}/notice-33.log" 2>&1 && grep -F -e "--- PASS: TestRuntimeNoticeSeverity " "${TMPDIR:-/tmp}/notice-33.log"` | exit 0; output contains the named PASS line. Matrix: every registered promoted rule agrees between runtime and rendered table; untouched legacy stays unchanged; newly introduced active defect fails; historical record stays frozen; new closure remains strict; missing cleanup receipt cannot be reported as promoted | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 

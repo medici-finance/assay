@@ -46,6 +46,57 @@ consumers:
   - "statusgen/evaluation/: out-of-scope (existing domain evaluation meaning preserved)"
   - "plugins/assay/skills/: out-of-scope (no caller wired to an unshipped service)"
   - "forgeread/service/reviewmapping_test.go: fixed-here"
+files:
+    - forgeread/service/
+    - forgeread/client/
+    - forgeread/testdata/service/
+    - spec/forge-service-v1.md
+    - schemas/forge-service-v1.json
+    - docs/forge-service.md
+    - docs/library-first.md
+    - docs/contracts.md
+    - changelog/forge-service-contract.md
+    - forgeread/service/reviewmapping_test.go
+    - tools/forge-import-check/check_env_imports.go
+    - tools/forge-import-check/check_env_imports_test.go
+    - tools/desk/internal/regression/mirrorimports_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeServiceContractCompatibility$'' ./service/... > "$r" && grep -F -- ''--- PASS: TestForgeServiceContractCompatibility '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Literal schema/example fixtures traverse the production encoder/decoder and retain provider provenance, null/unknown states, old OpenIssues behavior and exact candidate references. A schema-valid wrong observation token fails the independent expected fixture.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeServiceClientFlow$'' ./client/... > "$r" && grep -F -- ''--- PASS: TestForgeServiceClientFlow '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real fixture HTTP server -> client -> typed reader exposes confirmed/newer/pending correctly; unauthorized object existence is not exposed. No arbitrary host, redirect or role can widen the admitted transport. Cold misses fill server-side; typed cooldown/unavailable/stale responses retain coverage and retry eligibility. With service/provider unavailable, client provider-call and credential-discovery sentinels stay zero.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestServicePackageBoundaries$'' ./... > "$r" && grep -F -- ''--- PASS: TestServicePackageBoundaries '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Dependency closure keeps root/offline free of service HTTP/database/custody and forbids environment discovery in the new packages; positive stdlib-only closure passes and the planted transitive ambient-credential variant fails.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: 'git grep -q -F ''func DecodeRequest('' -- forgeread/service/codec.go && git grep -q -F ''func New(c Config) (*Client, error)'' -- forgeread/client/client.go && o=$(statusgen --root . --consumers --brief forge-neutral/39 --delivery 322a0f6d7cc67497d89ddae29557d4a039462f2b --base 933e3cbb552db7f8ebc1245312c553e221a32362 2>&1) && printf ''%s\n'' "$o" | grep -q ''^summary: 11 corroborated, 0 disproved, 2 unchecked'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes.
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewServiceMapping$'' ./service/... > "$o" && grep -F -- ''--- PASS: TestReviewServiceMapping '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Independent review-observation/projection fixtures roundtrip through public encoder/client with exact scope/head/depth and null semantics; malformed schema or cmd/internal import is rejected.
 ---
 
 # Brief 39 — Typed forge service contract and scoped client SDK
@@ -215,13 +266,6 @@ the inherited graph-execution/19 explicitly disposable PostgreSQL harness and fa
 unavailable; no live context or silent skip. Faulty controls exercise the actual production
 boundary and independent expectation, not another implementation of the same checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceContractCompatibility$' ./service/... > "$r" && grep -F -- '--- PASS: TestForgeServiceContractCompatibility ' "$r")` | exit 0; named PASS. Literal schema/example fixtures traverse the production encoder/decoder and retain provider provenance, null/unknown states, old OpenIssues behavior and exact candidate references. A schema-valid wrong observation token fails the independent expected fixture. |
-| 2 | check:ci +flow +mutation | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceClientFlow$' ./client/... > "$r" && grep -F -- '--- PASS: TestForgeServiceClientFlow ' "$r")` | exit 0; named PASS. Real fixture HTTP server -> client -> typed reader exposes confirmed/newer/pending correctly; unauthorized object existence is not exposed. No arbitrary host, redirect or role can widen the admitted transport. Cold misses fill server-side; typed cooldown/unavailable/stale responses retain coverage and retry eligibility. With service/provider unavailable, client provider-call and credential-discovery sentinels stay zero. |
-| 3 | check:ci +flow +mutation | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestServicePackageBoundaries$' ./... > "$r" && grep -F -- '--- PASS: TestServicePackageBoundaries ' "$r")` | exit 0; named PASS. Dependency closure keeps root/offline free of service HTTP/database/custody and forbids environment discovery in the new packages; positive stdlib-only closure passes and the planted transitive ambient-credential variant fails. |
-| 4 | check:ci +dereference | `git grep -q -F 'func DecodeRequest(' -- forgeread/service/codec.go && git grep -q -F 'func New(c Config) (*Client, error)' -- forgeread/client/client.go && o=$(statusgen --root . --consumers --brief forge-neutral/39 --delivery 322a0f6d7cc67497d89ddae29557d4a039462f2b --base 933e3cbb552db7f8ebc1245312c553e221a32362 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 11 corroborated, 0 disproved, 2 unchecked'` | exit 0; implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes. |
-| 5 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewServiceMapping$' ./service/... > "$o" && grep -F -- '--- PASS: TestReviewServiceMapping ' "$o")` | exit 0; named PASS. Independent review-observation/projection fixtures roundtrip through public encoder/client with exact scope/head/depth and null semantics; malformed schema or cmd/internal import is rejected. |
 
 ## Pre-mortem and detection
 
@@ -264,13 +308,6 @@ exit, named result, positive and failing control, and date. No result is asserte
 
 Context: run by a fresh verifier, not the implementer, from a home worktree detached at merged main 2e1ddcbd72c2dbe2674821bd7eac6c16c6189e0f. `deskdispatch --check-verifier` (desk tools v1.0.78) exited 0 before any row and bound run ca516e6446ce (attestation medici-finance/assay#5812, model claude-opus-5-5, tier strong, runtime darwin-arm64). All five rows are check:ci, so all five ran in one closed admission bracket: `--open-bracket` on the host with a history pack, one container run (attempt 1) of `statusgen verifyrun --sandbox=container-netns --fail-first --base 933e3cbb552db7f8ebc1245312c553e221a32362 --history-pack`, then `--close-bracket` from inside the home. The container ran with `--network none`, the home mounted read-only, an exec-enabled tmpfs for scratch and the Go build cache, KUBECONFIG=/dev/null and GH_TOKEN unset, on the linux/arm64 manifest sha256:576cb2e49407 of the pinned verify-runner v1.0.75 image (index sha256:732786a33ebf). `--bracket-digest` on the closed witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. No row was run by hand. The table below is that witness, byte-for-byte.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceContractCompatibility$' ./service/... > "$r" && grep -F -- '--- PASS: TestForgeServiceContractCompatibility ' "$r")` | pass exit=0 sandbox=container-netns | sha256:0d25b388de7d | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=2e1ddcbd72c2 |
-| 2 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceClientFlow$' ./client/... > "$r" && grep -F -- '--- PASS: TestForgeServiceClientFlow ' "$r")` | pass exit=0 sandbox=container-netns | sha256:35f456921d4f | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=2e1ddcbd72c2 |
-| 3 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestServicePackageBoundaries$' ./... > "$r" && grep -F -- '--- PASS: TestServicePackageBoundaries ' "$r")` | pass exit=0 sandbox=container-netns | sha256:0b28a1de7208 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=2e1ddcbd72c2 |
-| 4 | `statusgen --root . --consumers --brief forge-neutral/39` | fail exit=2 sandbox=container-netns | sha256:7ef57615f821 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=2 · head=2e1ddcbd72c2 |
-| 5 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewServiceMapping$' ./service/... > "$o" && grep -F -- '--- PASS: TestReviewServiceMapping ' "$o")` | pass exit=0 sandbox=container-netns | sha256:2fdf57e8e318 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=2e1ddcbd72c2 |
 Tree-Digest: sha256:1d843a770e690a7bd01d131ad76d41f0ed001b69b9bdc86fdb9bd443b1d0db82
 Container-Image: sha256:576cb2e49407447769b79a32af370a23e1c108d62842b8f1772a809d1d3b7617
 Verification-Attestation: medici-finance/assay#5812 run=ca516e6446ce6a8455d29ef927485928aadda4020147ee72f5c513421ad3569e source=2e1ddcbd72c2dbe2674821bd7eac6c16c6189e0f brief=docs/streams/forge-neutral/brief-39-typed-forge-service-contract-and-scoped-client-sdk.md model=claude-opus-5-5 tier=strong
@@ -298,17 +335,8 @@ Context: run by a fresh verifier, not the implementer, from a home worktree deta
 
 Attempts: (1) host `statusgen verifyrun --rows 4`, 2026-11-29T03:28:33Z to 03:28:36Z, discarded as an environment fault (the table directly below); (2) a diagnostic host run of row 4's command under a network-deny sandbox profile, 03:32:50Z to 03:32:52Z, uncredited (credit-unchecked); (3) the container-netns bracket for rows 1, 2, 3 and 5, 03:33:11Z to 03:33:40Z, credited and last. The host attempt that wrote the table below ran before the bracket opened.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `o=$(statusgen --root . --consumers --brief forge-neutral/39 --delivery 322a0f6d7cc67497d89ddae29557d4a039462f2b --base 933e3cbb552db7f8ebc1245312c553e221a32362 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 11 corroborated, 0 disproved, 2 unchecked'` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7886 run=e318c26652f82970417587eade89405f4743f450d038e1853f83a2077c3bccbc source=20054f129fd17588b23125e66b88c7e8d7f94c33 brief=docs/streams/forge-neutral/brief-39-typed-forge-service-contract-and-scoped-client-sdk.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceContractCompatibility$' ./service/... > "$r" && grep -F -- '--- PASS: TestForgeServiceContractCompatibility ' "$r")` | pass exit=0 sandbox=container-netns | sha256:bf5a22bf7aea | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=20054f129fd1 · delivering=322a0f6d7cc6 |
-| 2 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceClientFlow$' ./client/... > "$r" && grep -F -- '--- PASS: TestForgeServiceClientFlow ' "$r")` | pass exit=0 sandbox=container-netns | sha256:9815b7824894 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=20054f129fd1 · delivering=322a0f6d7cc6 |
-| 3 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestServicePackageBoundaries$' ./... > "$r" && grep -F -- '--- PASS: TestServicePackageBoundaries ' "$r")` | pass exit=0 sandbox=container-netns | sha256:861175e665f2 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d unproven · head=20054f129fd1 |
-| 5 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewServiceMapping$' ./service/... > "$o" && grep -F -- '--- PASS: TestReviewServiceMapping ' "$o")` | pass exit=0 sandbox=container-netns | sha256:2fdf57e8e318 | 2026-11-29 | assay-verifier-app[bot] @ 20054f129fd1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=20054f129fd1 · delivering=322a0f6d7cc6 |
 Tree-Digest: sha256:02983e08848767af641d2d93eef0120925b69e05ce69aa1efb7dc23535b8ac2a
 Container-Image: sha256:fc2d9dd6557a21021c44e63b8b2c8aa234714c92536b4999abb89a62ca10378c
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -340,13 +368,6 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=322a0f6d7cc67497d89ddae29557d4a039462f2b base=c2a42d69402f96ec7a1812f4996197452e57344c original=c2a42d69402f96ec7a1812f4996197452e57344c
 Acceptance-Transition: amendment=cd202b14c5118956ae491ccd0b99fe8d3d387cca approval=https://github.com/medici-finance/assay/issues/8341#issuecomment-7417853987
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceContractCompatibility$' ./service/... > "$r" && grep -F -- '--- PASS: TestForgeServiceContractCompatibility ' "$r")` | pass exit=0 sandbox=unshare | sha256:9e1171841177 | 2026-12-04 | assay-verifier-app[bot] @ a53feb25f75a6c755b13516e26b39bc9e8b64c7f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=a53feb25f75a6c755b13516e26b39bc9e8b64c7f · delivering=322a0f6d7cc6 output=sha256:805e5550f3566d71b62ea20ae422f4c28beac072ec48a9467caa464f038c6b95 log=row-000001.log |
-| 2 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceClientFlow$' ./client/... > "$r" && grep -F -- '--- PASS: TestForgeServiceClientFlow ' "$r")` | pass exit=0 sandbox=unshare | sha256:5d267b760e39 | 2026-12-04 | assay-verifier-app[bot] @ a53feb25f75a6c755b13516e26b39bc9e8b64c7f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=a53feb25f75a6c755b13516e26b39bc9e8b64c7f · delivering=322a0f6d7cc6 output=sha256:b16b4fe9d2965dbb94498ccd1762445a0d2d8004cca82ebb272976c6719edca9 log=row-000002.log |
-| 3 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestServicePackageBoundaries$' ./... > "$r" && grep -F -- '--- PASS: TestServicePackageBoundaries ' "$r")` | pass exit=0 sandbox=unshare | sha256:e1b44531dfe5 | 2026-12-04 | assay-verifier-app[bot] @ a53feb25f75a6c755b13516e26b39bc9e8b64c7f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=a53feb25f75a6c755b13516e26b39bc9e8b64c7f · delivering=322a0f6d7cc6 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000003.log |
-| 4 | `o=$(statusgen --root . --consumers --brief forge-neutral/39 --delivery 322a0f6d7cc67497d89ddae29557d4a039462f2b --base 933e3cbb552db7f8ebc1245312c553e221a32362 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 11 corroborated, 0 disproved, 2 unchecked'` | pass exit=0 sandbox=unshare | sha256:e3b0c44298fc | 2026-12-04 | assay-verifier-app[bot] @ a53feb25f75a6c755b13516e26b39bc9e8b64c7f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=2 · head=a53feb25f75a6c755b13516e26b39bc9e8b64c7f · delivering=322a0f6d7cc6 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000004.log |
-| 5 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewServiceMapping$' ./service/... > "$o" && grep -F -- '--- PASS: TestReviewServiceMapping ' "$o")` | pass exit=0 sandbox=unshare | sha256:6e1996bb3492 | 2026-12-04 | assay-verifier-app[bot] @ a53feb25f75a6c755b13516e26b39bc9e8b64c7f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=933e3cbb552d red rc=1 · head=a53feb25f75a6c755b13516e26b39bc9e8b64c7f · delivering=322a0f6d7cc6 output=sha256:805e5550f3566d71b62ea20ae422f4c28beac072ec48a9467caa464f038c6b95 log=row-000005.log |
 Verification-Attestation: medici-finance/assay#8393 run=70191fe8c894478990ee2a60e1bf506b0ee3fbe2414509f9f3be063bb3f9de00 source=a53feb25f75a6c755b13516e26b39bc9e8b64c7f brief=docs/streams/forge-neutral/brief-39-typed-forge-service-contract-and-scoped-client-sdk.md model=gpt-6.1-sol tier=strong
 
 Risk-bearing literal enumeration: mechanical Go-AST inventory over every current Go file touched by the actual delivery diff retained 3,546 literal/boolean entries, including reversible fixture and unchanged context entries. Protocol/profile strings and validation/source literals were ranked below the privacy transport boundary; synthetic fixture/control values and reversible resource ceilings rank last. No provider, execution or retention authority is assigned by these bounds.
@@ -377,13 +398,6 @@ Acceptance-Transition: link=1 amendment=d152c18c9d3bc22eee414e889b5467290f7d0045
 Acceptance-Transition: link=2 amendment=cd202b14c5118956ae491ccd0b99fe8d3d387cca approval=https://github.com/medici-finance/assay/issues/8341#issuecomment-7719556015
 Acceptance-Transition: link=3 amendment=1e51edd781ce472ffd39198152ce62643466c27f approval=https://github.com/medici-finance/assay/issues/8341#issuecomment-7719556388
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceContractCompatibility$' ./service/... > "$r" && grep -F -- '--- PASS: TestForgeServiceContractCompatibility ' "$r")` | pass exit=0 sandbox=container-netns | sha256:1cf3ce6c7b66 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f9833ab5f4b928da149cbdfbf8a604f3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceClientFlow$' ./client/... > "$r" && grep -F -- '--- PASS: TestForgeServiceClientFlow ' "$r")` | pass exit=0 sandbox=container-netns | sha256:35f456921d4f | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f9833ab5f4b928da149cbdfbf8a604f3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestServicePackageBoundaries$' ./... > "$r" && grep -F -- '--- PASS: TestServicePackageBoundaries ' "$r")` | pass exit=0 sandbox=container-netns | sha256:1a88a980e6e4 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f9833ab5f4b928da149cbdfbf8a604f3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `git grep -q -F 'func DecodeRequest(' -- forgeread/service/codec.go && git grep -q -F 'func New(c Config) (*Client, error)' -- forgeread/client/client.go && o=$(statusgen --root . --consumers --brief forge-neutral/39 --delivery 322a0f6d7cc67497d89ddae29557d4a039462f2b --base 933e3cbb552db7f8ebc1245312c553e221a32362 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 11 corroborated, 0 disproved, 2 unchecked'` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f9833ab5f4b928da149cbdfbf8a604f3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewServiceMapping$' ./service/... > "$o" && grep -F -- '--- PASS: TestReviewServiceMapping ' "$o")` | pass exit=0 sandbox=container-netns | sha256:a2174b17625a | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f9833ab5f4b928da149cbdfbf8a604f3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9ef74242b4736fe75fe315aea6cc8ab7afe78b51a5fd0b4d31b5b65188aedc25
 Container-Image: sha256:76763eba817411284ea7a54d2b773d67753743150ef38a212cc4e6fd1347e88c
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed

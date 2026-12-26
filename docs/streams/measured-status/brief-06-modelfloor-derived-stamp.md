@@ -37,6 +37,57 @@ domain: complicated
 value: high
 version: 1
 id: 59e98b33-3177-47e6-94e9-70ca852738a4
+files:
+    - tools/desk/internal/deskkit/modelstamp.go
+    - tools/desk/internal/deskkit/modelstampactor_test.go
+checks:
+  - id: "1"
+    class: ci
+    env: tree
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestModelStampActorHonorsAllowanceLogin '}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestModelStampActorRefusesUnvouchedLogin '}
+    text: exit 0; output contains "ok"
+  - id: "2"
+    class: ci
+    env: tree
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp.*Actor' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestModelStampActorHonorsAllowanceLogin '}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestModelStampActorRefusesUnvouchedLogin '}
+    text: (the accepted-stamp and refused-actor cases both ran and passed)
+  - id: "3"
+    class: ci
+    env: tree
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the whole deskkit suite is green)
+  - id: "4"
+    class: ci
+    env: tree
+    run: cd tools/desk && go vet ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "5"
+    class: host
+    env: host
+    run: bash docs/streams/measured-status/verify.d/06-allowance-backlog.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 0, and every output line is `examined <N> PRs in <owner>/<repo>`: the allowance backlog has cleared. The script reads the repository set from the deployment''s `ASSAY_ALLOWED_REPOS`, the write set where the floor admits verdicts (read from the environment, so the set stays out of this tree; an `owner/*` entry is enumerated from the forge). It prints one `examined` line per repository, and a `PR <owner>/<repo>#<n> <label>` line for each open PR whose `dispatched-*` label (matched case-insensitively, as the floor matches it) still stands under a non-App account. Any `PR` line makes it exit 1 after every repository is examined: the backlog remains, and the row fails. `ASSAY_ALLOWED_REPOS` unset, empty, naming no repository, or holding a malformed entry exits 2 with a `could-not-check:` line; that, and any other non-zero exit with no `PR` line (a forge or tool failure), mean could-not-check, never a pass. The row needs forge read access to every repository in the set, so it is classed `check` / `host`: a witness runs it on a machine holding that access and that configuration, and the scheduled CI re-run skips it. Row 6 tests this script offline. When it passes, the allowance can expire (see DR-independence-gate, "Expiry of the allowance"), and removing the roster entry is the driver''s act.'
+  - id: "6"
+    class: ci
+    env: tree
+    run: bash docs/streams/measured-status/verify.d/06-allowance-backlog.test.sh
+    expect:
+      - {kind: lines, op: contains, value: 'ok: allowance-backlog check'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output is `ok: allowance-backlog check` (row 5''s script, run against a stub `gh` serving planted label timelines: a user-standing stamp exits 1 and names its PR, a cleared set exits 0 with only `examined` lines, a case-variant stamp counts, an `owner/*` entry is enumerated, and a malformed set or a forge failure never exits 0)'
 ---
 
 # Brief 06 — Derive dispatch authority from the stamp, plus a re-stamp path
@@ -106,27 +157,12 @@ Default if no answer: none — blocks until answered (this changes a trust bound
    un-derivable actor is refused (and, if a re-stamp verb is added, a re-stamped label is then accepted).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Env | Command | Expect |
-|---|-------|-----|---------|--------|
-| 1 | check:ci | tree | `cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp' -count=1` | exit 0; output contains "ok" |
-| 2 | check:ci | tree | `cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp.*Actor' -count=1 -v 2>&1 \| grep -q 'PASS'` | exit 0 (the accepted-stamp and refused-actor cases both ran and passed) |
-| 3 | check:ci | tree | `cd tools/desk && go test ./internal/deskkit/ -count=1` | exit 0 (the whole deskkit suite is green) |
-| 4 | check:ci | tree | `cd tools/desk && go vet ./internal/deskkit/` | exit 0 |
-| 5 | check | host | `bash docs/streams/measured-status/verify.d/06-allowance-backlog.sh` | exit 0, and every output line is `examined <N> PRs in <owner>/<repo>`: the allowance backlog has cleared. The script reads the repository set from the deployment's `ASSAY_ALLOWED_REPOS`, the write set where the floor admits verdicts (read from the environment, so the set stays out of this tree; an `owner/*` entry is enumerated from the forge). It prints one `examined` line per repository, and a `PR <owner>/<repo>#<n> <label>` line for each open PR whose `dispatched-*` label (matched case-insensitively, as the floor matches it) still stands under a non-App account. Any `PR` line makes it exit 1 after every repository is examined: the backlog remains, and the row fails. `ASSAY_ALLOWED_REPOS` unset, empty, naming no repository, or holding a malformed entry exits 2 with a `could-not-check:` line; that, and any other non-zero exit with no `PR` line (a forge or tool failure), mean could-not-check, never a pass. The row needs forge read access to every repository in the set, so it is classed `check` / `host`: a witness runs it on a machine holding that access and that configuration, and the scheduled CI re-run skips it. Row 6 tests this script offline. When it passes, the allowance can expire (see DR-independence-gate, "Expiry of the allowance"), and removing the roster entry is the driver's act. |
-| 6 | check:ci | tree | `bash docs/streams/measured-status/verify.d/06-allowance-backlog.test.sh` | exit 0; output is `ok: allowance-backlog check` (row 5's script, run against a stub `gh` serving planted label timelines: a user-standing stamp exits 1 and names its PR, a cleared set exits 0 with only `examined` lines, a case-variant stamp counts, an `owner/*` entry is enumerated, and a malformed set or a forge failure never exits 0) |
 
 ## Evidence
 <!-- appended at implementation time by a non-implementer -->
 
 Non-implementer verification on merged main bec90193ce916b2d5b11433f25970867a1b7ef95 (delivered by #1727, merge a5bacb1237f8, and #6688, merge 210c60dd23ed, which added the row 5 and 6 scripts). Gate: human; all four risk answers no. Tool: installed statusgen v1.0.87. Rows 1, 2, 3, 4 and 6 are `check:ci` rows. The host is darwin and cannot sandbox them with `unshare --net`, so they ran in a closed container-netns admission bracket (`--network none`, read-only tree, read-only module cache, `GOPROXY=off`). `--bracket-digest` reports `verdict=match`. The witness file's bytes follow verbatim.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp' -count=1` | pass exit=0 sandbox=container-netns | sha256:a3edb8d75eb5 | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp.*Actor' -count=1 -v 2>&1 \| grep -q 'PASS'` | fail exit=141 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -count=1` | fail exit=1 sandbox=container-netns | sha256:bf5b6d6c10d0 | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go vet ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `bash docs/streams/measured-status/verify.d/06-allowance-backlog.test.sh` | pass exit=0 sandbox=container-netns | sha256:ff3d913b868a | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:1e8f3139667c5b2860658d062ab306b15095bbf06895404673ef6a551831135d
 Container-Image: sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -135,17 +171,9 @@ Admission-Bracket: run=196e84e577c82d259c1ac67f6d35922c063cd3aec0b43fdd1461b1cd2
 
 Row 5 is `check/host`, so it ran on the host from this admitted home, with a read credential for the verifier App and the configured repository set.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 5 | `bash docs/streams/measured-status/verify.d/06-allowance-backlog.sh` | exit 0, only `examined <N> PRs in <owner>/<repo>` lines | could-not-run as admitted. `statusgen verifyrun --rows 5 --dry-run` gave `fail exit=2`, output `sha256:ecbf62737f46`. That digest is exactly the script's line `could-not-check: ASSAY_ALLOWED_REPOS is unset or empty`, because an admitted run removes ASSAY_* inputs from every row's environment. Under the row's own Expect, exit 2 is could-not-check. | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Supplemental host observations. These carry no acceptance credit and discharge no row.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 5 (supplemental) | the row 5 command run directly in `bash` outside admission, with only ASSAY_ALLOWED_REPOS and the read credential supplied, after the script was reviewed as read-only (`gh repo list`, `gh pr list`, `gh api .../issues/<n>/events`) | exit 0, only `examined` lines | exit 0. Ten `examined <N> PRs in <owner>/<repo>` lines, one for each of the 10 configured repositories, covering 45 open PRs with a `dispatched-*` label in total (28, 11, 6 and seven zeros). No `PR <owner>/<repo>#<n> <label>` line and empty stderr: in the run's read, the backlog has cleared. Every configured repository was readable. | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 (diagnostic) | in the same network-off container and mounts, `cd tools/desk && go test ./internal/deskkit/ -run 'TestModelStamp.*Actor' -count=1 -v` with no pipe; then on the host the row 2 pipeline under `bash -o pipefail -c`, and the `grep -c '^--- PASS'` form | — | the unpiped run exits 0 with six `--- PASS: TestModelStampActor…` lines (HonorsAllowanceLogin, RefusesUnvouchedLogin, AllowanceIsExplicitNeverSilent, RestampRestoresStrictDerivation, AllowanceParseRules, RefusalNamesTheAllowance) and `ok`. The row 2 pipeline exits 141 on the host too. The `grep -c` form prints `6` and exits 0. The tests pass. The row fails because `grep -q` exits at its first match and `go test` then takes SIGPIPE under pipefail. This is the #4170 / #2241 class. | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 (diagnostic) | in the same container, `cd tools/desk && go test ./internal/deskkit/ -count=1` with full output kept; then the same command on the host with `GOPROXY=off` and the same module cache | — | in the container, exit 1 from environment-bound tests only. TestCredHelperChainRealGit, TestCredChainGitParity and TestCredChainHostlessMatchesGit fail with `fatal: gitfile does not point to a valid repository: /work/.git`, because the linked-worktree home's `.git` is not visible in the container (#4327). TestReviewCallerFlow and TestReviewCallerRollback fail with `could-not-check: ... the working tree's .git is not a usable repository` (#4322). TestOverrideIdentityResolvesRosterLogin panics with a nil dereference because `user.Current()` fails for the mapped container uid (#4329). No model-stamp test failed. On the host the whole suite gives `ok ... deskkit 337.277s` and exits 0. | 2026-11-18 | assay-verifier-app[bot] @ bec90193ce91 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Row accounting, 6 required rows: rows 1, 4 and 6 pass in the bracket. No obligation on the delivered behaviour was observed failing. Row 2: the witness cell `fail exit=141` stays as recorded, but it measures the row's command rather than the deliverable. `grep -q` exits on its first match, and `go test` then takes SIGPIPE under pipefail. The obligation the row tests, that the TestModelStamp*Actor tests pass, is observed present: six `--- PASS` lines and `ok` in the unpiped diagnostic, plus row 1's pass over a superset of those tests. So row 2 is a check-definition defect of the #4170 SIGPIPE class. It is not an obligation failure. It needs a pipefail-safe amendment and a fresh verify. Row 3: the bracket's `fail exit=1` comes only from tests bound to the container lane (#4327, #4322, #4329). No model-stamp test failed, and the suite is green on the host (uncredited), so row 3 counts as could-not-run (environment). Row 5 could not run as admitted (ASSAY_* scrubbed), so it is could-not-check; its supplemental direct run is clean, uncredited. The table is protected, but the delivering commit a5bacb12 does not touch this brief, and re-derivation reports every row from base. No Verification-Table marker applies.
 

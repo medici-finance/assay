@@ -32,6 +32,37 @@ consumers:
 - 'workflow/publication: follow-up graph-execution/25'
 version: 2
 id: f1533c82-d868-4189-a19a-9fdd53369cac
+files:
+    - workflow/workspace/
+    - workflow/testdata/workspace/
+    - spec/workflow-candidate-v1.md
+    - workflow/README.md
+    - changelog/graph-execution-23-candidate-workspaces.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestCandidateImmutableDuringRepair$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCandidateImmutableDuringRepair " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; the real workspace port constructs /28 shared candidate/acceptance types; independent reviewer input keeps exact frozen A while repair creates B, including on the same branch; A''s binding and verdict cannot attach to B, while valid A remains readable; mutation controls, each planted independently: let repair write into frozen A; compare branch names instead of the shared exact subject — each must make the named test fail, while the healthy positive baseline passes'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestCandidateDirtyOrForeignDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCandidateDirtyOrForeignDenied " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; a valid clean snapshot retains its shared repository/base commit/base tree/commit/tree/manifest binding; a dirty tree, substituted repository or mismatching observed tree is rejected through the real workspace port; mutation controls, each planted independently: skip the clean-tree check; omit repository comparison; omit observed-tree comparison when freezing a candidate — each must make the named test fail, while the healthy positive baseline passes'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestCandidateRestoreManifest$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCandidateRestoreManifest " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; valid restore retains the exact shared candidate/acceptance version and digest with its canonical generation; a missing/mutated artifact, changed acceptance binding or stale generation cannot restore as valid or attach old evidence; mutation controls, each planted independently: skip artifact hash verification; skip shared acceptance-binding validation; skip generation validation on restore — each must make the named test fail, while the healthy positive baseline passes'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation controls, each planted independently: let repair write into frozen A; compare branch names instead of the shared exact subject — each must make the named test fail, while the healthy positive baseline passes. Check 2: mutation controls, each planted independently: skip the clean-tree check; omit repository comparison; omit observed-tree comparison when freezing a candidate — each must make the named test fail, while the healthy positive baseline passes. Check 3: mutation controls, each planted independently: skip artifact hash verification; skip shared acceptance-binding validation; skip generation validation on restore — each must make the named test fail, while the healthy positive baseline passes. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 23 — Immutable candidate workspaces and independent check inputs
@@ -90,11 +121,6 @@ Pinned instance/attempt/subject and actor capability enter; typed state, evidenc
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCandidateImmutableDuringRepair$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCandidateImmutableDuringRepair " "$routing_out")` | exit 0; named PASS; the real workspace port constructs /28 shared candidate/acceptance types; independent reviewer input keeps exact frozen A while repair creates B, including on the same branch; A's binding and verdict cannot attach to B, while valid A remains readable; mutation controls, each planted independently: let repair write into frozen A; compare branch names instead of the shared exact subject — each must make the named test fail, while the healthy positive baseline passes |
-| 2 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCandidateDirtyOrForeignDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCandidateDirtyOrForeignDenied " "$routing_out")` | exit 0; named PASS; a valid clean snapshot retains its shared repository/base commit/base tree/commit/tree/manifest binding; a dirty tree, substituted repository or mismatching observed tree is rejected through the real workspace port; mutation controls, each planted independently: skip the clean-tree check; omit repository comparison; omit observed-tree comparison when freezing a candidate — each must make the named test fail, while the healthy positive baseline passes |
-| 3 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCandidateRestoreManifest$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCandidateRestoreManifest " "$routing_out")` | exit 0; named PASS; valid restore retains the exact shared candidate/acceptance version and digest with its canonical generation; a missing/mutated artifact, changed acceptance binding or stale generation cannot restore as valid or attach old evidence; mutation controls, each planted independently: skip artifact hash verification; skip shared acceptance-binding validation; skip generation validation on restore — each must make the named test fail, while the healthy positive baseline passes |
 
 ## Pre-mortem and dispatch checks
 

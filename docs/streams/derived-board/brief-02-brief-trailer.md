@@ -25,6 +25,51 @@ consumers:
   - "plugins/assay/skills/pr-review-desk/SKILL.md (bounce a PR without a trailer): follow-up derived-board/05"
 version: 2
 id: 2cac023b-d17a-4f97-a440-546d95a5f5de
+files:
+    - tools/desk/internal/deskkit/trailer.go
+    - tools/desk/cmd/deskpr/main.go
+    - statusgen/prlink.go
+    - docs/desk-tools/deskpr.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run Trailer -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskpr/ -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+    text: includes a test named `*Refuses*NoTrailer*`
+  - id: "3"
+    class: host
+    run: cd statusgen && go test . -run PRLink -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+  - id: "4"
+    class: host
+    run: printf 'body with no trailer\n' > /tmp/b.md; cd tools/desk && go run ./cmd/deskpr create --title t --body-file /tmp/b.md --root ../..
+    expect:
+      - {kind: stdout, op: contains, value: 'Brief: <stream>/<NN>'}
+      - {kind: exit, op: ==, value: "5"}
+    text: '`rc=5`; stderr contains `Brief: <stream>/<NN>`'
+  - id: "5"
+    class: host
+    run: 'printf ''Brief: derived-board/02\nBrief: derived-board/03\n'' > /tmp/b.md; cd tools/desk && go run ./cmd/deskpr create --title t --body-file /tmp/b.md --root ../..'
+    expect:
+      - {kind: exit, op: ==, value: "5"}
+    text: '`rc=5`; stderr mentions duplicate'
+  - id: "6"
+    class: host
+    run: '{ grep -rn -E -e ''--no-brief'' -e ''SKIP_TRAILER'' -e ''skip-trailer'' tools/desk/ || [ $? -eq 1 ]; } | wc -l'
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` (no bypass surface) — mutation row: add one and row 2 must fail. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it.'
+  - id: "7"
+    class: host
+    run: grep -n 'Brief:' docs/desk-tools/deskpr.md
+    text: documented
 ---
 
 # Brief 02 — the `Brief:` trailer
@@ -65,15 +110,6 @@ facts:
 4. Docs.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ -run Trailer -count=1` | `ok` |
-| 2 | `cd tools/desk && go test ./cmd/deskpr/ -count=1` | `ok`, includes a test named `*Refuses*NoTrailer*` |
-| 3 | `cd statusgen && go test . -run PRLink -count=1` | `ok` |
-| 4 | `printf 'body with no trailer\n' > /tmp/b.md; cd tools/desk && go run ./cmd/deskpr create --title t --body-file /tmp/b.md --root ../..; echo rc=$?` | `rc=5`; stderr contains `Brief: <stream>/<NN>` |
-| 5 | `printf 'Brief: derived-board/02\nBrief: derived-board/03\n' > /tmp/b.md; cd tools/desk && go run ./cmd/deskpr create --title t --body-file /tmp/b.md --root ../..; echo rc=$?` | `rc=5`; stderr mentions duplicate |
-| 6 | `{ grep -rn -E -e '--no-brief' -e 'SKIP_TRAILER' -e 'skip-trailer' tools/desk/ \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` (no bypass surface) — mutation row: add one and row 2 must fail. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
-| 7 | `grep -n 'Brief:' docs/desk-tools/deskpr.md` | documented |
 
 ## Evidence
 <!-- appended at implementation time -->
@@ -81,15 +117,6 @@ facts:
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `b734dab`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. Deliverables present: tools/desk trailer wiring + statusgen/prlink.go + docs. `tools/desk` and `statusgen` are their own modules.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ -run Trailer -count=1` | ok | rc=0 — ok | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `cd tools/desk && go test ./cmd/deskpr/ -count=1` | ok, incl. Refuses*NoTrailer | rc=0 — ok; TestCreateRefusesNoTrailer + TestUpdateRefusesNoTrailer PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `cd statusgen && go test . -run PRLink -count=1` | ok | rc=0 — ok | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | body-with-no-trailer `deskpr create` | refusal exit 5 naming the Brief: trailer | deskpr exits 5, stderr "refused: PR body carries no trailer — add exactly one line Brief: <stream>/<NN>" (go run collapses child exit-5 to its own rc=1 while printing `exit status 5`; refusal class is 5) | 2026-08-26 | opus-4.8[1m]-verifier |
-| 5 | duplicate-`Brief:` `deskpr create` | refusal exit 5, duplicate | exits 5, stderr "refused: duplicate brief: trailer ... exactly one link per PR body" | 2026-08-26 | opus-4.8[1m]-verifier |
-| 6 | `grep -rnE -e '--no-brief' -e 'SKIP_TRAILER' -e 'skip-trailer' tools/desk/ | wc -l` | 0 | 0 — no bypass surface | 2026-08-26 | opus-4.8[1m]-verifier |
-| 7 | `grep -n 'Brief:' docs/desk-tools/deskpr.md` | documented | 3 matches documenting the trailer + duplicate refusal | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — the multiplicity bound = 1 ("exactly one Brief: per PR body") @ statusgen/prlink.go:59 and deskkit/trailer.go:83 — derived from spec §2 (the trailer is the only PR->brief edge) and the brief fact (one brief per PR; shards name the parent). One-to-one is the point of a data edge; >1 reintroduces the guessing the brief removes. Verifier confirmed the trailer check precedes any network/token call (deskpr.go:176, before preflight/mint/gh). All other literals are reversible grammar/flag-defaults.
 

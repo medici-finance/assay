@@ -34,6 +34,49 @@ consumers:
   - "docs/performance-api.md: follow-up performance-collection/05"
   - "docs/performance-collection.md: follow-up performance-collection/05"
   - "tools/desk/internal/deskkit/audit.go: out-of-scope (required audit and budget authority unchanged)"
+files:
+    - perfdata/upload/
+    - perfdata/cmd/perfdata/
+    - perfdata/testdata/upload/
+    - docs/performance-api.md
+    - docs/performance-collection.md
+    - changelog/performance-collection-05.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestUploadConsent$'' ./upload/... > "$o" && grep -F -- ''--- PASS: TestUploadConsent '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Every missing-switch, dry-run, off-between-batches and disallowed-profile case attempts zero new network calls; previews exactly match sent payload bytes.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestUploadResume$'' ./upload/... > "$o" && grep -F -- ''--- PASS: TestUploadResume '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Lost ACK, partial ACK, restart and concurrent senders preserve IDs and checkpoint only durable accepts; permanent rejections remain visible.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestUploadRetention$'' ./upload/... > "$o" && grep -F -- ''--- PASS: TestUploadRetention '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Rotating/truncated/expired sources and bounded offline backlog expose lost/unknown windows; producers remain independent.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestUploadDestination$'' ./upload/... > "$o" && grep -F -- ''--- PASS: TestUploadDestination '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Cross-origin redirects, changed destination and expired source credential cannot forward secrets or silently replay old history; retries/timeouts are bounded.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 05 — Explicit resumable upload from the local spool
@@ -115,13 +158,6 @@ Each command requires the named PASS line, so a missing test cannot pass through
 "no tests to run" behavior. Each test also includes the planted failing control stated
 below, exercising production code rather than an independently reimplemented checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestUploadConsent$' ./upload/... > "$o" && grep -F -- '--- PASS: TestUploadConsent ' "$o")` | exit 0; named PASS. Every missing-switch, dry-run, off-between-batches and disallowed-profile case attempts zero new network calls; previews exactly match sent payload bytes. |
-| 2 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestUploadResume$' ./upload/... > "$o" && grep -F -- '--- PASS: TestUploadResume ' "$o")` | exit 0; named PASS. Lost ACK, partial ACK, restart and concurrent senders preserve IDs and checkpoint only durable accepts; permanent rejections remain visible. |
-| 3 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestUploadRetention$' ./upload/... > "$o" && grep -F -- '--- PASS: TestUploadRetention ' "$o")` | exit 0; named PASS. Rotating/truncated/expired sources and bounded offline backlog expose lost/unknown windows; producers remain independent. |
-| 4 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestUploadDestination$' ./upload/... > "$o" && grep -F -- '--- PASS: TestUploadDestination ' "$o")` | exit 0; named PASS. Cross-origin redirects, changed destination and expired source credential cannot forward secrets or silently replay old history; retries/timeouts are bounded. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/05` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
 
 ## Pre-mortem and detection
 

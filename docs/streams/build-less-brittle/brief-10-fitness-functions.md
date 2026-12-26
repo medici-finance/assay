@@ -35,6 +35,73 @@ consumers:
   - "docs/contracts.md §Rule register rows R-dep-direction, R-hub-allowlist, R-one-implementation: follow-up build-less-brittle/10 (this brief; the register exists from 07)"
   - "build-less-brittle/06 design-fit stage (a red arch test is a design-fit finding by construction): follow-up build-less-brittle/06 (amended; see its facts)"
   - "statusgen (S-eligibility's owner lives there): out-of-scope for the test's tree walk in this brief; the marker rule applies to it from the next statusgen brief that touches eligibility.go"
+files:
+    - tools/desk/internal/arch/arch.go
+    - tools/desk/internal/arch/arch_test.go
+    - tools/desk/internal/arch/hub-allow.txt
+    - tools/desk/internal/arch/markers.txt
+    - tools/desk/internal/arch/testdata/tree/
+    - docs/contracts.md
+    - changelog/build-less-brittle-10.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go test ./internal/arch/ -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+  - id: "2"
+    class: host
+    run: 'cd tools/desk && go test ./internal/arch/ -run TestRulesFixture -count=1 -v | grep -c ''^--- PASS: TestRulesFixture '''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (the top-level test passes; subtests are not counted)
+  - id: "3"
+    class: host
+    run: cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/cmd/deskfile"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestDependencyDirection -count=1 > /tmp/bl10-m1.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-dep-direction' /tmp/bl10-m1.out
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (an internal→cmd import is red and names the rule)
+  - id: "4"
+    class: host
+    run: cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/internal/forgeban"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestHubAllowList -count=1 > /tmp/bl10-m2.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-hub-allowlist' /tmp/bl10-m2.out
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (an unlisted hub import is red)
+  - id: "5"
+    class: host
+    run: 'cd tools/desk && printf ''package forgeban\n// semantic: S-claim\nfunc zzMutation() {}\n'' > internal/forgeban/zz_arch_mutation.go && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 > /tmp/bl10-m3.out 2>&1; rc=$?; rm -f internal/forgeban/zz_arch_mutation.go; test $rc -ne 0 && grep -c ''implemented outside its owner'' /tmp/bl10-m3.out'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (a declared implementation outside the owner and its listed duplicates is red)
+  - id: "6"
+    class: host
+    run: 'cd tools/desk && a=$(grep -v ''^#'' internal/arch/hub-allow.txt | sort); b=$(go list -f ''{{join .Imports "\n"}}'' ./internal/deskkit | grep ''tools/desk/internal/'' | sed ''s#.*/internal/##'' | sort); test "$a" = "$b" && echo MATCH || { echo "allow: $a"; echo "golist: $b"; }'
+    expect:
+      - {kind: stdout, op: contains, value: MATCH}
+    text: (the committed allow-list equals the compiler's view)
+  - id: "7"
+    class: host
+    run: cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v | grep -c 'could-not-check (no semantic index)'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (a checkout without docs/contracts.md is could-not-check, never a pass)
+  - id: "8"
+    class: host
+    run: for r in R-dep-direction R-hub-allowlist R-one-implementation; do grep -cE "^[|] *$r .*S-semantic-index" docs/contracts.md; done | grep -c '^1$'
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+  - id: "9"
+    class: host
+    run: 'n=$(git grep -c ''^// semantic: S-'' -- ''tools/desk/**/*.go'' | awk -F: ''{s+=$2} END{print s+0}''); test "$n" -ge 5 && echo "markers=$n"'
+    expect:
+      - {kind: stdout, op: '>=', value: "5"}
+    text: '`markers=` ≥ 5 (the owners are declared, so rule 3 cannot pass vacuously)'
+  - id: "10"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/10$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && n=$(git diff --numstat "$base" "$tip" -- tools/desk/cmd | grep -v ''_test.go$'' | awk ''$1 > 1 || $2 > 0'' | wc -l | tr -d '' ''); test "$n" = 0 && echo MARKERS-ONLY'
+    expect:
+      - {kind: stdout, op: contains, value: MARKERS-ONLY}
+    text: (each shipped `cmd` source file the brief touches gains at most one line, the marker comment, and loses none; base derived as in row 9 of brief 08, never `HEAD~1`)
 ---
 
 # Brief 10 — Architectural fitness functions in CI
@@ -129,41 +196,15 @@ Rows run from the root of `medici-finance/assay`. Rows 3–5 are the mutation ro
 rule. Row 6 dereferences the allow-list against `go list`. Row 7 is the three-state row. Row 8
 checks the register rows landed and serve an existing S- row.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go test ./internal/arch/ -count=1` | `ok` |
-| 2 | `cd tools/desk && go test ./internal/arch/ -run TestRulesFixture -count=1 -v \| grep -c '^--- PASS: TestRulesFixture '` | `1` (the top-level test passes; subtests are not counted) |
-| 3 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/cmd/deskfile"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestDependencyDirection -count=1 > /tmp/bl10-m1.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-dep-direction' /tmp/bl10-m1.out` | `1` (an internal→cmd import is red and names the rule) |
-| 4 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/internal/forgeban"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestHubAllowList -count=1 > /tmp/bl10-m2.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-hub-allowlist' /tmp/bl10-m2.out` | `1` (an unlisted hub import is red) |
-| 5 | `cd tools/desk && printf 'package forgeban\n// semantic: S-claim\nfunc zzMutation() {}\n' > internal/forgeban/zz_arch_mutation.go && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 > /tmp/bl10-m3.out 2>&1; rc=$?; rm -f internal/forgeban/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'implemented outside its owner' /tmp/bl10-m3.out` | `1` (a declared implementation outside the owner and its listed duplicates is red) |
-| 6 | `cd tools/desk && a=$(grep -v '^#' internal/arch/hub-allow.txt \| sort); b=$(go list -f '{{join .Imports "\n"}}' ./internal/deskkit \| grep 'tools/desk/internal/' \| sed 's#.*/internal/##' \| sort); test "$a" = "$b" && echo MATCH \|\| { echo "allow: $a"; echo "golist: $b"; }` | `MATCH` (the committed allow-list equals the compiler's view) |
-| 7 | `cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v \| grep -c 'could-not-check (no semantic index)'` | `1` (a checkout without docs/contracts.md is could-not-check, never a pass) |
-| 8 | `for r in R-dep-direction R-hub-allowlist R-one-implementation; do grep -cE "^[\|] *$r .*S-semantic-index" docs/contracts.md; done \| grep -c '^1$'` | `3` |
-| 9 | `n=$(git grep -c '^// semantic: S-' -- 'tools/desk/**/*.go' \| awk -F: '{s+=$2} END{print s+0}'); test "$n" -ge 5 && echo "markers=$n"` | `markers=` ≥ 5 (the owners are declared, so rule 3 cannot pass vacuously) |
-| 10 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/10$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && n=$(git diff --numstat "$base" "$tip" -- tools/desk/cmd \| grep -v '_test.go$' \| awk '$1 > 1 \|\| $2 > 0' \| wc -l \| tr -d ' '); test "$n" = 0 && echo MARKERS-ONLY` | `MARKERS-ONLY` (each shipped `cmd` source file the brief touches gains at most one line, the marker comment, and loses none; base derived as in row 9 of brief 08, never `HEAD~1`) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code,
      output line(s) or hash, date, runner). "verified" requires a NON-implementer. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
 ### Verification — 2026-10-01, non-implementer verifier @ b5e53a6a2dbc
 
 What moved since the last run: this is the first verify pass (the brief had no earlier Evidence). The implementation landed in 921c22b0a (#1930). This pass ran against merged main b5e53a6a2dbc. The only commit after the snapshot that dispatch cut (b7ca79ab7) changes a windows-port brief and nothing under tools/desk. Toolchain: go1.27.1 darwin/arm64. Each row was run exactly as authored, from the repository root or with the `cd tools/desk` the row names. In the table, `\|` is the markdown escape for a literal shell pipe.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/arch/ -count=1` | `ok` | Verify row 1. exit 0. `ok github.com/medici-finance/assay/tools/desk/internal/arch 0.857s`. The `-v` form lists TestDependencyDirection, TestHubAllowList, the rule-3 test (markers=9 over 11 index rows), the missing-index test, TestReportCloneDensity and TestRulesFixture, and all of them report PASS. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./internal/arch/ -run TestRulesFixture -count=1 -v \| grep -c '^--- PASS: TestRulesFixture '` | `1` | Verify row 2. exit 0. Output `1`. The fixture runs 10 subtests: direction, hub, markers, ratchet-at-ceiling, ratchet-over-ceiling, ratchet-container-owner, grow-annotation, ratchet-owner-undeclared, marker-placement and index. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/cmd/deskfile"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestDependencyDirection -count=1 > /tmp/bl10-m1.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-dep-direction' /tmp/bl10-m1.out` | `1` | Verify row 3. exit 0 (the inner go test exited 1). Output `1`. The failing line reads `R-dep-direction: tools/desk/internal/deskkit/zz_arch_mutation.go:2: internal/deskkit imports cmd/deskfile: a package under internal/ never imports a command`. The mutation file was removed and the worktree is clean afterwards. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/internal/forgeban"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestHubAllowList -count=1 > /tmp/bl10-m2.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-hub-allowlist' /tmp/bl10-m2.out` | `1` | Verify row 4. exit 0 (the inner go test exited 1). Output `1`. The failing line reads `R-hub-allowlist: tools/desk/internal/deskkit/zz_arch_mutation.go:2: internal/deskkit imports internal/forgeban, which is not on hub-allow.txt`. The mutation file was removed. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && printf 'package forgeban\n// semantic: S-claim\nfunc zzMutation() {}\n' > internal/forgeban/zz_arch_mutation.go && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 > /tmp/bl10-m3.out 2>&1; rc=$?; rm -f internal/forgeban/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'implemented outside its owner' /tmp/bl10-m3.out` | `1` | Verify row 5. exit 0 (the inner go test exited 1). Output `1`. The failing line reads `R-one-implementation: ... S-claim implemented outside its owner at tools/desk/internal/forgeban/zz_arch_mutation.go:2`. The ceiling violation `S-claim has 2 declared implementations, over its markers.txt ceiling of 1` also fires. The mutation file was removed. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `cd tools/desk && a=$(grep -v '^#' internal/arch/hub-allow.txt \| sort); b=$(go list -f '{{join .Imports "\n"}}' ./internal/deskkit \| grep 'tools/desk/internal/' \| sed 's#.*/internal/##' \| sort); test "$a" = "$b" && echo MATCH \|\| { echo "allow: $a"; echo "golist: $b"; }` | `MATCH` | Verify row 6. exit 0. Output `MATCH`. The allow-list is gitcore and topology, which is the same set go list reports. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v \| grep -c 'could-not-check (no semantic index)'` | `1` | Verify row 7. exit 0. Output `1`. In the copy, the rule-3 test takes its three-state could-not-check exit with the message `could-not-check (no semantic index): <tmp>/desk is not tools/desk inside a repository carrying docs/contracts.md`, and it does not report a green rule-3 result. This is the outcome the row expects. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | `for r in R-dep-direction R-hub-allowlist R-one-implementation; do grep -cE "^[\|] *$r .*S-semantic-index" docs/contracts.md; done \| grep -c '^1$'` | `3` | Verify row 8. exit 0. Output `3`. The three register rows sit at docs/contracts.md lines 243 to 245, and each one serves S-semantic-index. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | `n=$(git grep -c '^// semantic: S-' -- 'tools/desk/**/*.go' \| awk -F: '{s+=$2} END{print s+0}'); test "$n" -ge 5 && echo "markers=$n"` | `markers=` ≥ 5 | Verify row 9. exit 0. Output `markers=15`. Of these, 6 are fixture markers under internal/arch/testdata and 9 are real-tree markers. The real-tree count equals the test's own `markers=9` and still clears ≥ 5 (see finding F1). | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/10$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && n=$(git diff --numstat "$base" "$tip" -- tools/desk/cmd \| grep -v '_test.go$' \| awk '$1 > 1 \|\| $2 > 0' \| wc -l \| tr -d ' '); test "$n" = 0 && echo MARKERS-ONLY` | `MARKERS-ONLY` | Verify row 10. exit 0. Output `MARKERS-ONLY`. impl resolves to 921c22b0a072f14c0a60b02dfedbdae672ed26d7. Under tools/desk/cmd, the numstat shows exactly four files at `1 0`: deskclaim-ref/claim.go, deskflip/flip.go, deskpost/ready.go and deskwt/deskwt.go. | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **Scope traceability.** Each row above discharges the Verify row with the same number. Some verified work maps to no Verify row:
 - The Review gate question (does each marker sit on the computing function?) was spot-checked by reading the declaration directly under each of the 9 real-tree markers. The functions are cmdAcquire (S-claim), flip, latestAppVerdict and ReduceAppVerdict (S-review-verdict), cmdAdd (S-worktree), scanSurface (S-publication-scan), ExitCodeOf (S-exit-codes), and splitBotEntry and CommitEmailSpec (S-identity). None of them is an obvious pass-through wrapper. The model reviewer still owns that judgment.
@@ -194,18 +235,6 @@ VERIFY: PASS
 
 What moved since the last run: nothing in the Verify table or the implementation (#1930, merged as 921c22b0a072); the hand-run block above recorded PASS on all ten rows but carried no execution-witness table, so the `verified` closure could not lint. This block adds that witness, produced by `statusgen verifyrun` (built from this tree at ca81ea0a9603) against merged main ca81ea0a960387bb34f9dbc22b188802097d5251. verifyrun exited 0. The table below is exactly as emitted.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/arch/ -count=1` | pass exit=0 | sha256:28d0c2a7412a | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/arch/ -run TestRulesFixture -count=1 -v \| grep -c '^--- PASS: TestRulesFixture '` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/cmd/deskfile"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestDependencyDirection -count=1 > /tmp/bl10-m1.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-dep-direction' /tmp/bl10-m1.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/internal/forgeban"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestHubAllowList -count=1 > /tmp/bl10-m2.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-hub-allowlist' /tmp/bl10-m2.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && printf 'package forgeban\n// semantic: S-claim\nfunc zzMutation() {}\n' > internal/forgeban/zz_arch_mutation.go && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 > /tmp/bl10-m3.out 2>&1; rc=$?; rm -f internal/forgeban/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'implemented outside its owner' /tmp/bl10-m3.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && a=$(grep -v '^#' internal/arch/hub-allow.txt \| sort); b=$(go list -f '{{join .Imports "\n"}}' ./internal/deskkit \| grep 'tools/desk/internal/' \| sed 's#.*/internal/##' \| sort); test "$a" = "$b" && echo MATCH \|\| { echo "allow: $a"; echo "golist: $b"; }` | pass exit=0 | sha256:9160780d5c50 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v \| grep -c 'could-not-check (no semantic index)'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `for r in R-dep-direction R-hub-allowlist R-one-implementation; do grep -cE "^[\|] *$r .*S-semantic-index" docs/contracts.md; done \| grep -c '^1$'` | pass exit=0 | sha256:1121cfccd591 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `n=$(git grep -c '^// semantic: S-' -- 'tools/desk/**/*.go' \| awk -F: '{s+=$2} END{print s+0}'); test "$n" -ge 5 && echo "markers=$n"` | pass exit=0 | sha256:01747285dd0f | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/10$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && n=$(git diff --numstat "$base" "$tip" -- tools/desk/cmd \| grep -v '_test.go$' \| awk '$1 > 1 \|\| $2 > 0' \| wc -l \| tr -d ' '); test "$n" = 0 && echo MARKERS-ONLY` | pass exit=0 | sha256:38005de8dd2e | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
 
 Per Verify row (the witness row number is the Verify row it discharges; output hashes checked against the expected literal output):
 
@@ -230,18 +259,6 @@ RISK-VALUE: DERIVED — S-review-verdict = 3 @ tools/desk/internal/arch/markers.
 
 VERIFY: PASS
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/arch/ -count=1` | pass exit=0 | sha256:3d7d6a5a1177 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/arch/ -run TestRulesFixture -count=1 -v \| grep -c '^--- PASS: TestRulesFixture '` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/cmd/deskfile"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestDependencyDirection -count=1 > /tmp/bl10-m1.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-dep-direction' /tmp/bl10-m1.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/internal/forgeban"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestHubAllowList -count=1 > /tmp/bl10-m2.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-hub-allowlist' /tmp/bl10-m2.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && printf 'package forgeban\n// semantic: S-claim\nfunc zzMutation() {}\n' > internal/forgeban/zz_arch_mutation.go && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 > /tmp/bl10-m3.out 2>&1; rc=$?; rm -f internal/forgeban/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'implemented outside its owner' /tmp/bl10-m3.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && a=$(grep -v '^#' internal/arch/hub-allow.txt \| sort); b=$(go list -f '{{join .Imports "\n"}}' ./internal/deskkit \| grep 'tools/desk/internal/' \| sed 's#.*/internal/##' \| sort); test "$a" = "$b" && echo MATCH \|\| { echo "allow: $a"; echo "golist: $b"; }` | pass exit=0 | sha256:9160780d5c50 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v \| grep -c 'could-not-check (no semantic index)'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `for r in R-dep-direction R-hub-allowlist R-one-implementation; do grep -cE "^[\|] *$r .*S-semantic-index" docs/contracts.md; done \| grep -c '^1$'` | pass exit=0 | sha256:1121cfccd591 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `n=$(git grep -c '^// semantic: S-' -- 'tools/desk/**/*.go' \| awk -F: '{s+=$2} END{print s+0}'); test "$n" -ge 5 && echo "markers=$n"` | pass exit=0 | sha256:01747285dd0f | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/10$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && n=$(git diff --numstat "$base" "$tip" -- tools/desk/cmd \| grep -v '_test.go$' \| awk '$1 > 1 \|\| $2 > 0' \| wc -l \| tr -d ' '); test "$n" = 0 && echo MARKERS-ONLY` | pass exit=0 | sha256:38005de8dd2e | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
 
 ### Execution witness @ c6ac80b45107 — 2026-10-08 assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian)
 
@@ -253,31 +270,7 @@ RISK-VALUE: DERIVED — Hub = "internal/deskkit" @ tools/desk/internal/arch/arch
 
 VERIFY: PASS
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/arch/ -count=1` | pass exit=0 | sha256:4222331c2e55 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/arch/ -run TestRulesFixture -count=1 -v \| grep -c '^--- PASS: TestRulesFixture '` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/cmd/deskfile"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestDependencyDirection -count=1 > /tmp/bl10-m1.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-dep-direction' /tmp/bl10-m1.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/internal/forgeban"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestHubAllowList -count=1 > /tmp/bl10-m2.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-hub-allowlist' /tmp/bl10-m2.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && printf 'package forgeban\n// semantic: S-claim\nfunc zzMutation() {}\n' > internal/forgeban/zz_arch_mutation.go && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 > /tmp/bl10-m3.out 2>&1; rc=$?; rm -f internal/forgeban/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'implemented outside its owner' /tmp/bl10-m3.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && a=$(grep -v '^#' internal/arch/hub-allow.txt \| sort); b=$(go list -f '{{join .Imports "\n"}}' ./internal/deskkit \| grep 'tools/desk/internal/' \| sed 's#.*/internal/##' \| sort); test "$a" = "$b" && echo MATCH \|\| { echo "allow: $a"; echo "golist: $b"; }` | pass exit=0 | sha256:9160780d5c50 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v \| grep -c 'could-not-check (no semantic index)'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `for r in R-dep-direction R-hub-allowlist R-one-implementation; do grep -cE "^[\|] *$r .*S-semantic-index" docs/contracts.md; done \| grep -c '^1$'` | pass exit=0 | sha256:1121cfccd591 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 9 | `n=$(git grep -c '^// semantic: S-' -- 'tools/desk/**/*.go' \| awk -F: '{s+=$2} END{print s+0}'); test "$n" -ge 5 && echo "markers=$n"` | pass exit=0 | sha256:01747285dd0f | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 10 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/10$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && n=$(git diff --numstat "$base" "$tip" -- tools/desk/cmd \| grep -v '_test.go$' \| awk '$1 > 1 \|\| $2 > 0' \| wc -l \| tr -d ' '); test "$n" = 0 && echo MARKERS-ONLY` | pass exit=0 | sha256:38005de8dd2e | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/arch/ -count=1` | pass exit=0 | sha256:c54ea14c259a | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/arch/ -run TestRulesFixture -count=1 -v \| grep -c '^--- PASS: TestRulesFixture '` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/cmd/deskfile"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestDependencyDirection -count=1 > /tmp/bl10-m1.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-dep-direction' /tmp/bl10-m1.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && printf 'package deskkit\nimport _ "github.com/medici-finance/assay/tools/desk/internal/forgeban"\n' > internal/deskkit/zz_arch_mutation.go && go test ./internal/arch/ -run TestHubAllowList -count=1 > /tmp/bl10-m2.out 2>&1; rc=$?; rm -f internal/deskkit/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'R-hub-allowlist' /tmp/bl10-m2.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && printf 'package forgeban\n// semantic: S-claim\nfunc zzMutation() {}\n' > internal/forgeban/zz_arch_mutation.go && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 > /tmp/bl10-m3.out 2>&1; rc=$?; rm -f internal/forgeban/zz_arch_mutation.go; test $rc -ne 0 && grep -c 'implemented outside its owner' /tmp/bl10-m3.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && a=$(grep -v '^#' internal/arch/hub-allow.txt \| sort); b=$(go list -f '{{join .Imports "\n"}}' ./internal/deskkit \| grep 'tools/desk/internal/' \| sed 's#.*/internal/##' \| sort); test "$a" = "$b" && echo MATCH \|\| { echo "allow: $a"; echo "golist: $b"; }` | pass exit=0 | sha256:9160780d5c50 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v \| grep -c 'could-not-check (no semantic index)'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `for r in R-dep-direction R-hub-allowlist R-one-implementation; do grep -cE "^[\|] *$r .*S-semantic-index" docs/contracts.md; done \| grep -c '^1$'` | pass exit=0 | sha256:1121cfccd591 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `n=$(git grep -c '^// semantic: S-' -- 'tools/desk/**/*.go' \| awk -F: '{s+=$2} END{print s+0}'); test "$n" -ge 5 && echo "markers=$n"` | pass exit=0 | sha256:de870b56fd4e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/10$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && n=$(git diff --numstat "$base" "$tip" -- tools/desk/cmd \| grep -v '_test.go$' \| awk '$1 > 1 \|\| $2 > 0' \| wc -l \| tr -d ' '); test "$n" = 0 && echo MARKERS-ONLY` | pass exit=0 | sha256:38005de8dd2e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5238 run=1efc187021b8da1ce8a7891631b37243aeb1bf5439a6d9d674d3206d15d1e7f6 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/build-less-brittle/brief-10-fitness-functions.md model=claude-opus-5-5 tier=strong
 
 

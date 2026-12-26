@@ -57,6 +57,62 @@ consumers:
   - "the standing adopter issues named in sources: fixed-here for the close-out verdict only — the walk records delivered-or-still-open per issue; CLOSING them is a desk act on the recorded verdict, not part of this brief's diff"
 version: 1
 id: dcaabe12-8668-4bba-9722-5e8a3f7787c8
+files:
+    - docs/streams/forge-gitlab/pilot-report.md
+    - docs/streams/forge-gitlab/README.md
+    - changelog/forge-gitlab-16-review-tick-conformance-walk.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -cE '^[|] verb ' docs/streams/forge-gitlab/pilot-report.md
+    expect:
+      - {kind: stdout, op: '>=', value: "7"}
+    text: '`7` or more — one row per verb in the ceremony order, each carrying an exit code. Rows in the review-tick appendix begin with the literal cell text `verb`, so this counts the appendix''s rows and not every table in the report'
+  - id: "2"
+    class: host
+    tags: [flow, risk-bearing]
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeGitlabGolden -v -timeout 300s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — the offline half of every row with a fixture equivalent re-establishes without a live project
+  - id: "3"
+    class: host
+    run: '! grep -q -e ''satisfied by a hand-built call'' -e ''satisfied by a forge CLI'' docs/streams/forge-gitlab/pilot-report.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no appendix row records itself as satisfied by a hand-built call or a forge CLI. Gating on the exit status, not on a count, because a count of zero exits non-zero on the success path
+  - id: "4"
+    class: human
+    target: 'the walk''s own negative-path step: perform one write the verbs refuse, through the verb'
+    text: |-
+      What to look at: Through the verb, try one write the verbs refuse. Pass, all of it: the exit code is non-zero; the refusal names the control that fired; the appendix records both.
+      non-zero exit; the refusal names the control that fired, and the appendix records both
+  - id: "5"
+    class: host
+    run: grep -c -e 'delivered' -e 'still-open' -e 'could-not-check' docs/streams/forge-gitlab/pilot-report.md
+    expect:
+      - {kind: stdout, op: '>=', value: "10"}
+    text: '`10` or more — every standing adopter report in the close-out table carries exactly one verdict'
+  - id: "6"
+    class: human
+    tags: [dereference]
+    target: for each report the walk marks delivered, read the appendix row it cites and confirm that row's recorded outcome actually supports the verdict
+    text: |-
+      What to look at: For each report the walk marks delivered, read the appendix row it cites. Pass: every delivered verdict cites a row whose outcome supports it; one that does not, or cites none, is re-recorded as could not check.
+      every delivered verdict cites a row whose outcome supports it; a delivered verdict whose cited row does not, or that cites none, is re-recorded as could-not-check
+  - id: "7"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "8"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `LINT: PASS`'
 ---
 
 # Brief 16 — The review-tick conformance walk
@@ -186,16 +242,6 @@ into the table as if it had always been disclosed.
    date.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `grep -cE '^[\|] verb ' docs/streams/forge-gitlab/pilot-report.md` | `7` or more — one row per verb in the ceremony order, each carrying an exit code. Rows in the review-tick appendix begin with the literal cell text `verb`, so this counts the appendix's rows and not every table in the report | check |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGitlabGolden -v -timeout 300s` | exit 0; output contains `PASS` — the offline half of every row with a fixture equivalent re-establishes without a live project | check +flow |
-| 3 | `! grep -q -e 'satisfied by a hand-built call' -e 'satisfied by a forge CLI' docs/streams/forge-gitlab/pilot-report.md` | exit 0 — no appendix row records itself as satisfied by a hand-built call or a forge CLI. Gating on the exit status, not on a count, because a count of zero exits non-zero on the success path | check |
-| 4 | the walk's own negative-path step: perform one write the verbs refuse, through the verb | non-zero exit; the refusal names the control that fired, and the appendix records both | gate:human |
-| 5 | `grep -c -e 'delivered' -e 'still-open' -e 'could-not-check' docs/streams/forge-gitlab/pilot-report.md` | `10` or more — every standing adopter report in the close-out table carries exactly one verdict | check |
-| 6 | for each report the walk marks delivered, read the appendix row it cites and confirm that row's recorded outcome actually supports the verdict | every delivered verdict cites a row whose outcome supports it; a delivered verdict whose cited row does not, or that cites none, is re-recorded as could-not-check | gate:human +dereference |
-| 7 | `statusgen --root . --consumers` | exit 0 | check |
-| 8 | `statusgen --root . --lint` | exit 0; output contains `LINT: PASS` | check |
 
 ### Pre-mortem → detection map
 | Failure mode of the work | Caught by |

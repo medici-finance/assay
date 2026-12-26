@@ -28,6 +28,85 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md, plugins/assay/skills/pr-review-desk/SKILL.md: follow-up desk-containers/38 (read only, never write, no per-desk .env)"
   - "plugins/assay/skills/the-desk/SKILL.md: follow-up desk-containers/38 (coordinator maintains the file through the write verb)"
   - "docs/docker.md: follow-up desk-containers/38 (per-desk env-files carry model and App settings only)"
+files:
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - docs/docker.md
+    - changelog/desk-skills-dev-env.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    env: tree
+    run: grep -F 'ASSAY_CELL_DEV_ENV_FILE' plugins/assay/skills/verify-desk/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "2"
+    class: ci
+    env: tree
+    run: grep -F 'cellctl devenv set' plugins/assay/skills/the-desk/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "3"
+    class: ci
+    env: tree
+    run: grep -F 'dev-env file' plugins/assay/skills/worker-desk/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "4"
+    class: ci
+    env: tree
+    run: grep -F 'dev-env file' plugins/assay/skills/pr-review-desk/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "5"
+    class: ci
+    env: tree
+    run: grep -F '§4.5' docs/docker.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+    text: At least one match.
+  - id: "6"
+    class: host
+    tags: [flow]
+    env: host
+    run: statusgen --root . --lint --acceptance-forge
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [forge]
+    text: 'exit 0; output contains "LINT: PASS"; the skills, the docker guide and the briefs lint together.'
+  - id: "7"
+    class: model
+    env: tree
+    target: Review of the four skill diffs against brief 35
+    text: |-
+      What to look at: Read the four skill diffs beside brief 35's contract. Pass: each role's text matches the contract and no role-secret section was loosened.
+      Each role's text matches the contract; no role-secret section loosened.
+  - id: "8"
+    class: host
+    env: tree
+    run: statusgen --consumers --brief desk-containers/38 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+    unmatched:
+      - The tool prints UNCHECKED for every entry the branch leaves word for word, so the change must reword at least one entry with a path (for example to `fixed-here`), or this fails; a branch that does not touch the brief file gets exit 2.
+      - For an entry that names several files the tool judges only the first; the reviewer checks the others.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
 ---
 
 # Brief 38 — Desk skills adopt the cell dev-env file
@@ -80,16 +159,6 @@ Every Verify row below passes.
 
 ## Verify
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +dereference | tree | `grep -F 'ASSAY_CELL_DEV_ENV_FILE' plugins/assay/skills/verify-desk/SKILL.md` | At least one match. |
-| 2 | check:ci | tree | `grep -F 'cellctl devenv set' plugins/assay/skills/the-desk/SKILL.md` | At least one match. |
-| 3 | check:ci | tree | `grep -F 'dev-env file' plugins/assay/skills/worker-desk/SKILL.md` | At least one match. |
-| 4 | check:ci | tree | `grep -F 'dev-env file' plugins/assay/skills/pr-review-desk/SKILL.md` | At least one match. |
-| 5 | check:ci | tree | `grep -F '§4.5' docs/docker.md` | At least one match. |
-| 6 | check +flow | host | `statusgen --root . --lint --acceptance-forge` | exit 0; output contains "LINT: PASS"; the skills, the docker guide and the briefs lint together. |
-| 7 | gate:model | tree | Review of the four skill diffs against brief 35 | Each role's text matches the contract; no role-secret section loosened. |
-| 8 | check | tree | `statusgen --consumers --brief desk-containers/38 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
 
 ## Evidence
 

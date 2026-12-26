@@ -25,6 +25,26 @@ consumers:
   - "spec/portfolio-measurement-v1.md, schemas/portfolio-measurement-v1.json, statusgen/portfolio: follow-up statusgen/24"
   - "statusgen portfolio CLI, projection consumers: follow-up statusgen/25"
   - "loopadmin/runner telemetry production: out-of-scope (live active-time collector is deferred; consume explicit attributed intervals)"
+files:
+    - spec/portfolio-measurement-v1.md
+    - schemas/portfolio-measurement-v1.json
+    - statusgen/portfolio/
+    - statusgen/testdata/portfolio/
+    - docs/contracts.md
+    - changelog/statusgen-24-portfolio.md
+checks:
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: |-
+      M=08b39a8cc951f0eaca1942d2e450c372f0d92e7a; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" | tar -x -C "$T" && cd "$T/statusgen" && export GOWORK=off || exit 1
+      go test ./portfolio/ -run '^TestPortfolioRunnerAdapterFlow$' -count=1 -v
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPortfolioRunnerAdapterFlow \('}
+    text: 'exit 0 and a named PASS of the test, in the program as delivered: actual runner-shaped fixture plus attributed interval reaches the ledger with profile/model preserved; missing interval cannot masquerade as active time'
 ---
 
 # Brief 24 — Portfolio allocation and capacity accounting
@@ -78,12 +98,6 @@ Run from the repository root after implementation. Each named test asserts the s
 behavior and includes the specified failing mutation. A missing test/package or absent
 named PASS fails the row; do not substitute a skipped or zero-test run.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioLedgerIdentityAndUnits$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioLedgerIdentityAndUnits " "$check_output")` | exit 0; named PASS; duplicate observations do not double count, retries count once each and human counts never join agent durations; mutation: count every report |
-| 2 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioUnknownAndZero$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioUnknownAndZero " "$check_output")` | exit 0; named PASS; unknown weight/time/cost only taints its measure; subtotal/coverage remain explicit; all-zero shares undefined; mutation: coerce missing to zero |
-| 3 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioRunnerAdapterFlow$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioRunnerAdapterFlow " "$check_output")` | exit 0; named PASS; actual runner-shaped fixture plus attributed interval reaches the ledger with profile/model preserved; missing interval cannot masquerade as active time; mutation: use elapsed duration silently |
-| 4 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioTargetNotConsumption$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioTargetNotConsumption " "$check_output")` | exit 0; named PASS; 5 percent target with 2 percent observed remains divergent without a policy rewrite or effect; mutation: normalize target to consumption |
 
 ## Evidence
 
@@ -96,12 +110,6 @@ Delivery: the work landed in the merge of #4337 (08b39a8cc951f0eaca1942d2e450c37
 
 Runner class: local container, `--network none`, default seccomp, image ghcr.io/medici-finance/verify-runner:v1.0.65 by digest sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f (statusgen v1.0.65, go1.27.3 linux/amd64, module cache baked into the image; no extra mount). Every row is check:ci and the darwin host has no `unshare --net`, so rows 1–4 ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host, `--sandbox=container-netns` in the container with the home bind-mounted read-only at /work, `--close-bracket` on the host; `--bracket-digest` on the closed witness reports verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The table and the four lines after it are the closed witness bytes.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioLedgerIdentityAndUnits$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioLedgerIdentityAndUnits " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:981a1d25eb84 | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioUnknownAndZero$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioUnknownAndZero " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:0fde1b483ef1 | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioRunnerAdapterFlow$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioRunnerAdapterFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:5ff8701ae44b | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioTargetNotConsumption$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioTargetNotConsumption " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:ced71cb955fa | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:c3b9c02a14b638ecab5889a16e3de6d00f2cdd40631b04114a808fa12fcd1016
 Container-Image: sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f
 Verification-Attestation: medici-finance/assay#4850 run=dd35a274b41b6c84975b6fb54111b82d8b41632ef8b2f16d77f62217b583754d source=4264d1027198b8f257a95e1630f07cac358fcd6f brief=docs/streams/statusgen/brief-24-portfolio-allocation-and-capacity-accounting.md model=claude-opus-5-5 tier=strong
@@ -147,12 +155,6 @@ Delivery: the work landed in the merge of #4337 (08b39a8cc951f0eaca1942d2e450c37
 
 Runner class: local container, `--network none`, default seccomp, image ghcr.io/medici-finance/verify-runner:v1.0.67 by digest sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa (statusgen v1.0.67, go1.27.3 linux/amd64 under emulation, module cache baked into the image). Every row is check:ci and the darwin host has no `unshare`, so rows 1–4 ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host, `--sandbox=container-netns` in the container with the home bind-mounted read-only at /work, `--close-bracket` on the host; `--bracket-digest` on the closed witness reports verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The table and the four lines after it are the closed witness bytes.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioLedgerIdentityAndUnits$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioLedgerIdentityAndUnits " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:d7f558bbe61f | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioUnknownAndZero$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioUnknownAndZero " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:82821d2542c7 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioRunnerAdapterFlow$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioRunnerAdapterFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:ceebb943e80f | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioTargetNotConsumption$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioTargetNotConsumption " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:6e567f7bb055 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:8efeda67ba2e48ea5955b3b46beac792fba116f581ab6029ab97c0c654ca294d
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5071 run=acc86747a11c3c0678171611c51fa1b794dc98be11a959758bbacec294910b9e source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/statusgen/brief-24-portfolio-allocation-and-capacity-accounting.md model=claude-opus-5-5 tier=strong
@@ -198,12 +200,6 @@ Delivery: the work landed in the merge of #4337 (08b39a8cc951f0eaca1942d2e450c37
 
 Runner class: local container, `--network none`, default seccomp, image ghcr.io/medici-finance/verify-runner by digest sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4 (statusgen v1.0.66 in the image, host statusgen v1.0.69), run as user 501:20 with the home bind-mounted read-only at its own path. Every row is check:ci and the darwin host has no `unshare`, so rows 1–4 ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host, `--sandbox=container-netns` in the container, `--close-bracket` on the host; `--bracket-digest` on the closed witness reports verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The table and the four lines after it are the closed witness bytes.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioLedgerIdentityAndUnits$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioLedgerIdentityAndUnits " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:5d9276a14eda | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioUnknownAndZero$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioUnknownAndZero " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:0e2bdcc129da | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioRunnerAdapterFlow$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioRunnerAdapterFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:3324fe5ee14a | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioTargetNotConsumption$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioTargetNotConsumption " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:f7a2f7a3d21f | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5285 run=3d38b2f5d35043be45e06ef914895482e8bb16b435cb2801ffdac625ef920060 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/statusgen/brief-24-portfolio-allocation-and-capacity-accounting.md model=claude-opus-5-5 tier=strong
@@ -232,12 +228,6 @@ Delivery: the work landed in the merge of #4337 (08b39a8cc951f0eaca1942d2e450c37
 
 Runner class: local container, `--network none`, read-only root, all capabilities dropped, no-new-privileges, run as user 501:20, image ghcr.io/medici-finance/verify-runner:v1.0.81 by digest sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59 (the house image lock pin; statusgen v1.0.81 in the image and on the host). The home was bind-mounted read-only at its own path, and a fresh module cache from `--open-bracket --module-cache` was mounted read-only with GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. Every row is check:ci and the darwin host has no `unshare`, so rows 1–4 ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host, `--sandbox=container-netns` in the container, `--close-bracket` on the host; `--bracket-digest` on the closed witness reports verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The table and the five lines after it are the closed witness bytes.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioLedgerIdentityAndUnits$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioLedgerIdentityAndUnits " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:5d9276a14eda | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioUnknownAndZero$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioUnknownAndZero " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:0e2bdcc129da | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioRunnerAdapterFlow$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioRunnerAdapterFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:3324fe5ee14a | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioTargetNotConsumption$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioTargetNotConsumption " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:f7a2f7a3d21f | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -268,12 +258,6 @@ Delivery: the work landed in the merge of #4337 (08b39a8cc951f0eaca1942d2e450c37
 
 Runner class: local container, `--network none`, read-only root, all capabilities dropped, no-new-privileges, run as user 501:20, image ghcr.io/medici-finance/verify-runner:v1.0.88 by digest sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc (the house image lock pin; statusgen v1.0.88 in the image and on the host). The home was bind-mounted read-only at its own path, and a fresh module cache from `--open-bracket --module-cache` was mounted read-only with GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. Every row is check:ci and the darwin host has no `unshare`, so rows 1–4 ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host, `--sandbox=container-netns` in the container, `--close-bracket` on the host; `--bracket-digest` on the closed witness reports verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The table and the five lines after it are the closed witness bytes.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioLedgerIdentityAndUnits$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioLedgerIdentityAndUnits " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:5d9276a14eda | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioUnknownAndZero$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioUnknownAndZero " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:0e2bdcc129da | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioRunnerAdapterFlow$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioRunnerAdapterFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:3324fe5ee14a | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioTargetNotConsumption$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioTargetNotConsumption " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:f7a2f7a3d21f | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:24b94a4a0dff0ac6b174eb23bd134bd5627c8ae804bef00f1771919f3ff6dd8e
 Container-Image: sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -301,3 +285,11 @@ Verdict accounting: 4 required rows; 4 pass, witnessed in one closed bracket; 0 
 Gate: model; all risk answers no because this slice processes synthetic/explicit offline
 snapshots and makes no live policy, publication or deployment change. Review semantic
 compatibility and the real consumer flow; later live integration derives its own risk gate.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The program for product goals and the ledger of work, which this check tests, was dropped. The check asked: No work is counted twice. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 2:** The program for product goals and the ledger of work, which this check tests, was dropped. The check asked: Unknown effort isn't counted as zero. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 4:** The program for product goals and the ledger of work, which this check tests, was dropped. The check asked: A plan isn't taken for effort spent. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

@@ -30,6 +30,37 @@ consumers:
   - "statusgen/decisiongatehold.go: fixed-here (this implementation brief)"
   - "changelog/verification-card-links.md: fixed-here (this implementation brief)"
 decision-issue: 4890
+files:
+    - statusgen/decisionissues.go
+    - statusgen/verifyissues.go
+    - statusgen/briefv2.go
+    - statusgen/decisiongatehold.go
+    - changelog/verification-card-links.md
+    - statusgen/flow_52_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestFlowCard$" -count=1 -v > "${TMPDIR:-/tmp}/flow-52-statusgen-allallall.log" 2>&1 && grep -F -e "--- PASS: TestFlowCard " "${TMPDIR:-/tmp}/flow-52-statusgen-allallall.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Cases: legacy/v2 linkage round-trips; decision-only close cannot advance verification; mismatched revision, foreign repository and bot-origin close fail; an authorized exact sign-off remains usable'
+  - id: "2"
+    class: host
+    tags: [flow, dereference]
+    run: test -f statusgen/flow_52_test.go && git cat-file -e "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-52-link-decision-and-verification-cards-without-conflating-their-authority.md" && echo "follow-ups=$(git show "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-52-link-decision-and-verification-cards-without-conflating-their-authority.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/52 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 6 corroborated, 0 disproved, 0 unchecked\b'}
+    text: exact delivering head/base, no deferred route, and all 6 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass
+  - id: "3"
+    class: ci
+    tags: [mutation, dereference]
+    run: 'cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-52-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-52-consumer-negative.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0'
 ---
 
 # Brief 52 — Link decision and verification cards without conflating their authority
@@ -92,11 +123,6 @@ New test names below are planned contracts. The named PASS assertion must fail i
 
 Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVERY_BASE` from this brief's actual delivering PR; the base is its reviewed merge-base, not whichever main happens to be current. Record both SHAs and the command output in Evidence. After merge, use the delivery merge's second parent as the head and the merge-base of its two parents as the base, as described in `docs/brief-rules.md`. Run the consumer row in a separate checkout at that exact head, with those variables set; never move an already admitted verifier home to satisfy it. An absent delivery binding or empty/unrelated diff is could-not-check, never acceptance. The literal coverage summary accounts for every entry; no unchecked residue is accepted by this authored contract.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestFlowCard$" -count=1 -v > "${TMPDIR:-/tmp}/flow-52-statusgen-allallall.log" 2>&1 && grep -F -e "--- PASS: TestFlowCard " "${TMPDIR:-/tmp}/flow-52-statusgen-allallall.log"` | exit 0; output contains the named PASS line. Cases: legacy/v2 linkage round-trips; decision-only close cannot advance verification; mismatched revision, foreign repository and bot-origin close fail; an authorized exact sign-off remains usable | check:ci +mutation +flow +dereference |
-| 2 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-52-link-decision-and-verification-cards-without-conflating-their-authority.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/52 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 6 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; exact delivering head/base, no deferred route, and all 6 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
-| 3 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-52-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-52-consumer-negative.log"` | exit 0; named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0 | check:ci +mutation +dereference |
 
 
 ## Evidence

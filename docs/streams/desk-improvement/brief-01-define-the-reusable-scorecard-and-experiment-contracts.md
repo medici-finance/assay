@@ -20,6 +20,50 @@ domain: "complicated"
 outcome: "none"
 consumers: ["docs/streams/desk-improvement/spec.md: follow-up desk-improvement/01", "schemas/desk-scorecard-v1.json: follow-up desk-improvement/01", "schemas/desk-experiment-v1.json: follow-up desk-improvement/01", "qualgen/deskquality/contract.go: follow-up desk-improvement/01", "qualgen/deskquality/contract_test.go: follow-up desk-improvement/01", "qualgen/deskquality/testdata/contracts/: follow-up desk-improvement/01", "docs/contracts.md: follow-up desk-improvement/01"]
 gates: [{"on": "continuing-operations/01", "type": "build-dep", "reason": "Reuse the canonical operational subject or observation-obligation contract; do not invent another identity or follow-up ledger."}]
+files:
+    - docs/streams/desk-improvement/spec.md
+    - schemas/desk-scorecard-v1.json
+    - schemas/desk-experiment-v1.json
+    - qualgen/deskquality/contract.go
+    - qualgen/deskquality/contract_test.go
+    - qualgen/deskquality/testdata/contracts/
+    - docs/contracts.md
+    - changelog/desk-improvement-01.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestCardContract$'' > "${TMPDIR:-/tmp}/di-01-TestCardContract.out" && grep -F -- ''--- PASS: TestCardContract'' "${TMPDIR:-/tmp}/di-01-TestCardContract.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestProtocolBinding$'' > "${TMPDIR:-/tmp}/di-01-TestProtocolBinding.out" && grep -F -- ''--- PASS: TestProtocolBinding'' "${TMPDIR:-/tmp}/di-01-TestProtocolBinding.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd qualgen && go test -v ./deskquality/... -run ''^TestPublishBoundary$'' > "${TMPDIR:-/tmp}/di-01-TestPublishBoundary.out" && grep -F -- ''--- PASS: TestPublishBoundary'' "${TMPDIR:-/tmp}/di-01-TestPublishBoundary.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "4"
+    class: model
+    tags: [dereference]
+    target: check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites
+    text: |-
+      What to look at: Open the source and contract behind each of these claims: (1) role and profile definitions, the five reference profiles and the system view against spec sections 3 and 4; (2) every count and rate definition of Task 1; (3) every binding and visibility rule of Task 2, above all that restricted pointers never reach the public projection; (4) the semantic owner in docs/contracts.md and the route chosen in Task 3; (5) each of the eight contract vectors of Task 4; (6) the upstream observation contract of continuing-operations/01; (7) everything else Tasks 1 to 4 ask, among it the reconciled brief-quality and flow fields and the three forbidden imports of Task 3, and any other claim the delivered files or the change description make. The reviewer is not the implementer. Pass: for every item the exact evidence (file, line, revision), the supported scope and the unresolved limits are recorded; an item without a record fails the check; a file or test merely existing does not count as truth or deployment.
+      Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief desk-improvement/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after implementation routing matches the actual diff; omitted consumers still require review
 ---
 
 # Brief 01 — Define the reusable scorecard and experiment contracts
@@ -77,13 +121,6 @@ Canonical source/contract revisions → validated evidence/assessment projection
 
 Rows run from this repository root. Named tests must actually execute; future implementation supplies them. Independent review assesses label/permission/benefit claims beyond structural validity.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd qualgen && go test -v ./deskquality/... -run '^TestCardContract$' > "${TMPDIR:-/tmp}/di-01-TestCardContract.out" && grep -F -- '--- PASS: TestCardContract' "${TMPDIR:-/tmp}/di-01-TestCardContract.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 2 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestProtocolBinding$' > "${TMPDIR:-/tmp}/di-01-TestProtocolBinding.out" && grep -F -- '--- PASS: TestProtocolBinding' "${TMPDIR:-/tmp}/di-01-TestProtocolBinding.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 3 | check +mutation | `cd qualgen && go test -v ./deskquality/... -run '^TestPublishBoundary$' > "${TMPDIR:-/tmp}/di-01-TestPublishBoundary.out" && grep -F -- '--- PASS: TestPublishBoundary' "${TMPDIR:-/tmp}/di-01-TestPublishBoundary.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 4 | gate:model +dereference | check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites | Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment |
-| 90 | check | `statusgen --root . --consumers --brief desk-improvement/01` | exit 0 after implementation routing matches the actual diff; omitted consumers still require review |
 
 ## Definition of done
 

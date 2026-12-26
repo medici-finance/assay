@@ -24,6 +24,56 @@ sources:
   - "docs/streams/quality/spec.md §3.2 — three-state instrument invariant"
 version: 1
 id: 5bdb2b3b-1f63-46a4-9735-80e1eb0da16a
+files:
+    - qualgen/fixlinkage.go
+    - qualgen/fixlinkage_test.go
+    - qualgen/adapters/githublabels.go
+    - qualgen/adapters/githublabels_test.go
+    - qualgen/testdata/fixid/
+    - qualgen/
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run FixLinkage && go test ./... -run GithubLabels
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: adapter-interface + reference-adapter tests pass
+  - id: "3"
+    class: host
+    run: cd qualgen && go test ./... -run TestFixID_TierPrecedence_PlantedFixtures -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the planted defect-labeled-issue closer is identified at TIER 1, the `fix/`-branch/`fix:`-title PR at TIER 2, and the keyword-only commit at TIER 3 — EXACTLY those tiers on those planted fixes (a DEREFERENCE of the known-answer fixture, not a presence check)
+  - id: "4"
+    class: host
+    run: cd qualgen && go test ./... -run TestFixID_TierComposition_Reported -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: tier composition over `testdata/fixid/` reports the known split (1 tier-1 / 1 tier-2 / 1 tier-3), with tier 3 reported SEPARATELY, never folded into tiers 1–2
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./... -run TestFixID_NonFixNotClassified -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the planted non-fix is NOT recorded as a DefectFix; the unresolvable candidate is `could-not-identify`, never a silent non-fix
+  - id: "6"
+    class: host
+    run: cd qualgen && go test ./... -run TestDefectFix_RecordContract_ForSZZ -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a `DefectFix` round-trips carrying fix identity, closed-issue ref (or none), evidence tier, and three-state flag — the exact field set quality/07's B-SZZ trace consumes
+  - id: "7"
+    class: host
+    run: cd qualgen && grep -c 'interface' qualgen/fixlinkage.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count ≥ 1 (fix identification is behind a pluggable adapter interface, not a hardcoded GitHub path)
 ---
 
 # Brief 06 — M2 fix identification (pluggable linkage adapter + evidence tiers)
@@ -89,15 +139,6 @@ facts:
    unresolvable candidate — the known-answer inputs the Verify rows dereference.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run FixLinkage && go test ./... -run GithubLabels` | exit 0; adapter-interface + reference-adapter tests pass |
-| 3 | `cd qualgen && go test ./... -run TestFixID_TierPrecedence_PlantedFixtures -v` | exit 0; the planted defect-labeled-issue closer is identified at TIER 1, the `fix/`-branch/`fix:`-title PR at TIER 2, and the keyword-only commit at TIER 3 — EXACTLY those tiers on those planted fixes (a DEREFERENCE of the known-answer fixture, not a presence check) |
-| 4 | `cd qualgen && go test ./... -run TestFixID_TierComposition_Reported -v` | exit 0; tier composition over `testdata/fixid/` reports the known split (1 tier-1 / 1 tier-2 / 1 tier-3), with tier 3 reported SEPARATELY, never folded into tiers 1–2 |
-| 5 | `cd qualgen && go test ./... -run TestFixID_NonFixNotClassified -v` | exit 0; the planted non-fix is NOT recorded as a DefectFix; the unresolvable candidate is `could-not-identify`, never a silent non-fix |
-| 6 | `cd qualgen && go test ./... -run TestDefectFix_RecordContract_ForSZZ -v` | exit 0; a `DefectFix` round-trips carrying fix identity, closed-issue ref (or none), evidence tier, and three-state flag — the exact field set quality/07's B-SZZ trace consumes |
-| 7 | `cd qualgen && grep -c 'interface' qualgen/fixlinkage.go` | exit 0; count ≥ 1 (fix identification is behind a pluggable adapter interface, not a hardcoded GitHub path) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -106,15 +147,6 @@ facts:
 
 Independently verified 2026-08-30 by opus-4.8[1m]-verifier (verify-desk, non-implementer) against merged head b506390d (Merge PR #240). Offline envelope (KUBECONFIG=/dev/null). VERIFY: PASS 7/7 (6/7 as-written; row 7 rotted-table — deliverable intact). Deliverables present: qualgen/fixlinkage.go(+test), qualgen/adapters/githublabels.go(+test), qualgen/testdata/fixid/planted.json.
 
-| # | Command | Exit | Output | Date · Runner |
-|---|---------|------|--------|---------------|
-| 1 | cd qualgen && go build ./... && go vet ./... | 0 | clean | 2026-08-30 · opus-4.8[1m]-verifier |
-| 2 | go test -run FixLinkage; -run GithubLabels | 0 | ok qualgen; ok qualgen/adapters | 2026-08-30 · opus-4.8[1m]-verifier |
-| 3 | go test -run TestFixID_TierPrecedence_PlantedFixtures -v | 0 | PASS — tier1 defect-labeled-issue-closer, tier2 fix-branch-and-title, tier3 keyword-only; exact planted tiers dereferenced | 2026-08-30 · opus-4.8[1m]-verifier |
-| 4 | go test -run TestFixID_TierComposition_Reported -v | 0 | PASS — known 1/1/1 split, tier-3 separate | 2026-08-30 · opus-4.8[1m]-verifier |
-| 5 | go test -run TestFixID_NonFixNotClassified -v | 0 | PASS — non-fix not recorded; unresolvable → could-not-identify | 2026-08-30 · opus-4.8[1m]-verifier |
-| 6 | go test -run TestDefectFix_RecordContract_ForSZZ -v | 0 | PASS — round-trip fix identity / closed-issue ref / tier / three-state flag | 2026-08-30 · opus-4.8[1m]-verifier |
-| 7 | grep -c 'interface' fixlinkage.go (re-baselined from `qualgen/fixlinkage.go` — the `cd qualgen &&` prefix double-nested the path) | 0 | 4 — LinkageAdapter + IssueLabelSource interfaces present (fixlinkage.go:75) | 2026-08-30 · opus-4.8[1m]-verifier — rotted-table, deliverable present |
 
 RISK-VALUE: DERIVED — DefaultDefectLabels = {"bug","defect","incident"} @ qualgen/adapters/githublabels.go:50 — matches spec §5.1 tier-1 definition verbatim; a generic default merged (never replaced) with any per-target lane via NewGithubLabels(source, extra...), no internal identifier hardcoded; reversible. Other literals (closedIssuePattern, fixKeywordPattern, taxonomy prefixes) are reversible pattern config, rank below; the evidence tiers are a precedence ordering (1>2>3), not a numeric cutoff.
 gate: model, all risk no, irreversible: no — desk flips implemented→verified; verified→done stays CI's on the reviewer approval. Row 7's command-path typo is a brief-authoring nit (a reviewer/author fix), not a deliverable defect.

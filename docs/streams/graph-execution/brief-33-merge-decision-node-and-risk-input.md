@@ -50,6 +50,115 @@ consumers:
   - "tools/desk/internal/deskkit/admission.go (LoadPatternRiskInput, MandatoryGates, humanFloorOperations): follow-up graph-execution/14 (binds the re-pinned pattern at dispatch; no code change here)"
   - "spec/workflow-patterns/research-v1.yaml: out-of-scope (its risk-input and persisting-effect advisories are named below, not changed)"
   - "pattern role-effect table (spec/workflow-pattern-v1.md §7, patternRoleEffectPermissions): out-of-scope (not widened; widening stays unruled)"
+files:
+    - spec/workflow-patterns/implementation-v1.yaml
+    - statusgen/testdata/patterns/good-implementation-v1.yaml
+    - statusgen/testdata/instances/root/spec/workflow-patterns/implementation-v1.yaml
+    - spec/workflow-pattern-v1.md
+    - schemas/workflow-pattern-v1.json
+    - statusgen/schemas/workflow-pattern-v1.json
+    - statusgen/patterns.go
+    - statusgen/patterns_test.go
+    - statusgen/testdata/patterns/bad-merge-behind-dispatch.yaml
+    - statusgen/testdata/patterns/bad-human-role-not-decision.yaml
+    - statusgen/testdata/patterns/bad-floor-effect-target.yaml
+    - spec/workflow-instance-v1.md
+    - schemas/workflow-instance-v1.json
+    - statusgen/instance.go
+    - statusgen/instance_test.go
+    - statusgen/testdata/instances/human-node-actor.yaml
+    - statusgen/testdata/instances/merge-desk-actor.yaml
+    - docs/lifecycle.md
+    - changelog/graph-execution-33-merge-decision-node.md
+checks:
+  - id: "1"
+    class: host
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; "$T/awf" patterns --lint --root .)
+    expect:
+      - {kind: stdout, op: contains, value: '0 checked-failed, 0 could-not-check'}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "0 checked-failed, 0 could-not-check"
+  - id: "2"
+    class: host
+    run: '(f=spec/workflow-patterns/implementation-v1.yaml; n=$(awk ''/^  - id: merge$/{p=1;print;next} p&&/^  - id: /{p=0} p'' "$f"); [ -n "$n" ] || exit 3; printf ''%s\n'' "$n" | grep -Fxq ''    kind: decision'' && printf ''%s\n'' "$n" | grep -Fxq ''    role: human'' && ! printf ''%s\n'' "$n" | grep -Eq ''^    effects:'' && ! grep -Fq ''target: merge-commit'' "$f" && grep -Fxq ''version: 2'' "$f")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: host
+    run: '(f=spec/workflow-patterns/implementation-v1.yaml; grep -Fxq ''  low: [review]'' "$f" && grep -Fxq ''  standard: [review, verify]'' "$f" && grep -Fxq ''  elevated: [review, merge, verify]'' "$f" && grep -Fxq ''  human: [review, merge, verify]'' "$f")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (option 1 mapping; if the human decision selects option 2, the reviewer re-states these four lines before implementation)
+  - id: "4"
+    class: host
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp workflow/contract/testdata/patterns/bad-merge-behind-dispatch.yaml "$T/r/spec/workflow-patterns/" || exit 3; "$T/awf" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-floor-output]' "$T/out" || exit 4; grep -Fq '[pattern-effect-exceeds-role]' "$T/out" && exit 5; exit $e)
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '(fail-first: on b1a7e4233 the same file lints clean, exit 0, so this row cannot pass there)'
+  - id: "5"
+    class: host
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp workflow/contract/testdata/patterns/bad-human-role-not-decision.yaml "$T/r/spec/workflow-patterns/" || exit 3; "$T/awf" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-role-not-decision]' "$T/out" || exit 4; exit $e)
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+  - id: "6"
+    class: host
+    run: 'python3 -c ''import importlib.util as u,sys,os; sys.excepthook=lambda *a: os._exit(3); sys.exit(3) if not (u.find_spec("yaml") and u.find_spec("jsonschema") and os.path.isfile("workflow/contract/testdata/patterns/bad-human-role-not-decision.yaml")) else None; import json,yaml,jsonschema; v=jsonschema.Draft202012Validator(json.load(open("schemas/workflow-pattern-v1.json"))); g=yaml.safe_load(open("spec/workflow-patterns/implementation-v1.yaml")); sys.exit(3) if not any(n.get("role")=="human" and n.get("kind")=="decision" and not n.get("effects") for n in g["nodes"]) else None; sys.exit(6) if list(v.iter_errors(g)) else None; e=list(v.iter_errors(yaml.safe_load(open("workflow/contract/testdata/patterns/bad-human-role-not-decision.yaml")))); sys.exit(4) if not e else None; sys.exit(5) if any(x.validator=="enum" and list(x.absolute_path)[-1:]==["role"] for x in e) else None; sys.exit(1 if any(list(x.absolute_path)[-1:] in (["kind"],["effects"]) for x in e) else 7)'''
+    expect:
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: exit, op: ==, value: "1"}
+    text: 'exit 1: the positive control (the shipped `merge` node, `role: human, kind: decision`, no effects) validates, and the bad fixture is refused on its `kind` or `effects`, not on the `role` enum. Exit 3 = could-not-check (`yaml`/`jsonschema` absent, a file missing or unparsable, or no human decision node yet); 4 = fixture accepted; 5 = refused by the role enum; 6 = positive control refused. On 36665f2b0 this row exits 3 (no human decision node; fixture absent), and with both files present but the schema unchanged it exits 6'
+  - id: "7"
+    class: host
+    run: python3 -c 'import importlib.util,sys; sys.exit(3) if not all(importlib.util.find_spec(m) for m in ("yaml","jsonschema")) else None; import json,yaml,jsonschema; jsonschema.validate(yaml.safe_load(open("spec/workflow-patterns/implementation-v1.yaml")), json.load(open("schemas/workflow-pattern-v1.json"))); print("schema-valid")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output is "schema-valid"
+  - id: "8"
+    class: host
+    tags: [flow]
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; "$T/awf" instance validate --file workflow/contract/testdata/instances/valid.yaml --root workflow/contract/testdata/instances/root)
+    expect:
+      - {kind: stdout, op: contains, value: checked-clean}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "checked-clean"
+  - id: "9"
+    class: host
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; "$T/awf" instance validate --file workflow/contract/testdata/instances/human-node-actor.yaml --root workflow/contract/testdata/instances/root > "$T/out" 2>&1; e=$?; grep -Fq '[instance-human-node-actor]' "$T/out" || exit 4; exit $e)
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; "$T/awf" instance validate --file workflow/contract/testdata/instances/merge-desk-actor.yaml --root workflow/contract/testdata/instances/root > "$T/out" 2>&1; e=$?; grep -Fq '[instance-node-mismatch]' "$T/out" && grep -Fq '[instance-effect-not-declared]' "$T/out" || exit 4; exit $e)
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '(lower layer: a desk-owned merge instance is refused with no human act present)'
+  - id: "11"
+    class: host
+    run: w=workflow/contract; test -d "$w/testdata" && cmp spec/workflow-patterns/implementation-v1.yaml "$w/testdata/patterns/good-implementation-v1.yaml" && tail -n +3 "$w/testdata/instances/root/spec/workflow-patterns/implementation-v1.yaml" | cmp - spec/workflow-patterns/implementation-v1.yaml && cmp schemas/workflow-pattern-v1.json "$w/schemas/workflow-pattern-v1.json" && { grep -rFq edcf96e1eed65dc4a7a09cd2ed0e55fd8c0dba018a0452b959b7e71ffe13af94 "$w/testdata"; test $? -eq 1; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The three copies of the shipped pattern and its schema are equal, and the old hash is in none of the test files
+  - id: "12"
+    class: host
+    run: '(T=$(mktemp -d); (cd workflow && GOWORK=off go test -count=1 -v -run ''^(TestPatterns|TestInstance)'' ./contract) > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; for t in TestPatternsHumanFloorOutput TestPatternsHumanRoleDecision TestInstanceHumanNodeActor; do grep -Fq -- "--- PASS: $t (" "$T/out" || exit 4; done)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (exit 4 = a named test did not run and pass)
+  - id: "13"
+    class: host
+    run: (cd tools/desk && GOWORK=off go test -count=1 -run '^TestAgenticAdmissionRiskInputUnion$' ./internal/deskkit/)
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "ok"
+  - id: "14"
+    class: host
+    tags: [mutation]
+    run: '(T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp workflow/contract/testdata/patterns/bad-floor-effect-target.yaml "$T/r/spec/workflow-patterns/" || exit 3; grep -Fq ''target: merge-commit'' "$T/r/spec/workflow-patterns/bad-floor-effect-target.yaml" || exit 3; [ "$(grep -Fc ''merge-commit'' "$T/r/spec/workflow-patterns/bad-floor-effect-target.yaml")" -eq 1 ] || exit 3; "$T/awf" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq ''[pattern-human-floor-output]'' "$T/out" || exit 4; exit $e)'
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '(effect-target branch alone: `merge-commit` appears exactly once in the fixture, on the effect target, so no flow- or block-style output names it; exit 3 otherwise. Fail-first: on 36665f2b0 the same file lints clean, `patterns: 1 checked-clean`, exit 0)'
 ---
 
 # Brief 33 — Merge as a human decision node, and a derived risk-input mapping
@@ -288,22 +397,6 @@ Rows run from the repository root on the implementation head, in a POSIX shell. 
 could-not-check (setup failed); exit 4 or 5 means the expected finding was missing or a wrong
 one appeared. Neither is a pass.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" patterns --lint --root .)` | exit 0; output contains "0 checked-failed, 0 could-not-check" |
-| 2 | check | `(f=spec/workflow-patterns/implementation-v1.yaml; n=$(awk '/^  - id: merge$/{p=1;print;next} p&&/^  - id: /{p=0} p' "$f"); [ -n "$n" ] \|\| exit 3; printf '%s\n' "$n" \| grep -Fxq '    kind: decision' && printf '%s\n' "$n" \| grep -Fxq '    role: human' && ! printf '%s\n' "$n" \| grep -Eq '^    effects:' && ! grep -Fq 'target: merge-commit' "$f" && grep -Fxq 'version: 2' "$f")` | exit 0 |
-| 3 | check | `(f=spec/workflow-patterns/implementation-v1.yaml; grep -Fxq '  low: [review]' "$f" && grep -Fxq '  standard: [review, verify]' "$f" && grep -Fxq '  elevated: [review, merge, verify]' "$f" && grep -Fxq '  human: [review, merge, verify]' "$f")` | exit 0 (option 1 mapping; if the human decision selects option 2, the reviewer re-states these four lines before implementation) |
-| 4 | check | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp statusgen/testdata/patterns/bad-merge-behind-dispatch.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-floor-output]' "$T/out" \|\| exit 4; grep -Fq '[pattern-effect-exceeds-role]' "$T/out" && exit 5; exit $e)` | exit 1 (fail-first: on b1a7e4233 the same file lints clean, exit 0, so this row cannot pass there) |
-| 5 | check | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp statusgen/testdata/patterns/bad-human-role-not-decision.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-role-not-decision]' "$T/out" \|\| exit 4; exit $e)` | exit 1 |
-| 6 | check | `python3 -c 'import importlib.util as u,sys,os; sys.excepthook=lambda *a: os._exit(3); sys.exit(3) if not (u.find_spec("yaml") and u.find_spec("jsonschema") and os.path.isfile("statusgen/testdata/patterns/bad-human-role-not-decision.yaml")) else None; import json,yaml,jsonschema; v=jsonschema.Draft202012Validator(json.load(open("schemas/workflow-pattern-v1.json"))); g=yaml.safe_load(open("spec/workflow-patterns/implementation-v1.yaml")); sys.exit(3) if not any(n.get("role")=="human" and n.get("kind")=="decision" and not n.get("effects") for n in g["nodes"]) else None; sys.exit(6) if list(v.iter_errors(g)) else None; e=list(v.iter_errors(yaml.safe_load(open("statusgen/testdata/patterns/bad-human-role-not-decision.yaml")))); sys.exit(4) if not e else None; sys.exit(5) if any(x.validator=="enum" and list(x.absolute_path)[-1:]==["role"] for x in e) else None; sys.exit(1 if any(list(x.absolute_path)[-1:] in (["kind"],["effects"]) for x in e) else 7)'` | exit 1: the positive control (the shipped `merge` node, `role: human, kind: decision`, no effects) validates, and the bad fixture is refused on its `kind` or `effects`, not on the `role` enum. Exit 3 = could-not-check (`yaml`/`jsonschema` absent, a file missing or unparsable, or no human decision node yet); 4 = fixture accepted; 5 = refused by the role enum; 6 = positive control refused. On 36665f2b0 this row exits 3 (no human decision node; fixture absent), and with both files present but the schema unchanged it exits 6 |
-| 7 | check | `python3 -c 'import importlib.util,sys; sys.exit(3) if not all(importlib.util.find_spec(m) for m in ("yaml","jsonschema")) else None; import json,yaml,jsonschema; jsonschema.validate(yaml.safe_load(open("spec/workflow-patterns/implementation-v1.yaml")), json.load(open("schemas/workflow-pattern-v1.json"))); print("schema-valid")'` | exit 0; output is "schema-valid" |
-| 8 | check +flow | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" instance validate --file statusgen/testdata/instances/valid.yaml --root statusgen/testdata/instances/root)` | exit 0; output contains "checked-clean" |
-| 9 | check | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" instance validate --file statusgen/testdata/instances/human-node-actor.yaml --root statusgen/testdata/instances/root > "$T/out" 2>&1; e=$?; grep -Fq '[instance-human-node-actor]' "$T/out" \|\| exit 4; exit $e)` | exit 1 |
-| 10 | check +flow | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" instance validate --file statusgen/testdata/instances/merge-desk-actor.yaml --root statusgen/testdata/instances/root > "$T/out" 2>&1; e=$?; grep -Fq '[instance-node-mismatch]' "$T/out" && grep -Fq '[instance-effect-not-declared]' "$T/out" \|\| exit 4; exit $e)` | exit 1 (lower layer: a desk-owned merge instance is refused with no human act present) |
-| 11 | check | `(cmp spec/workflow-patterns/implementation-v1.yaml statusgen/testdata/patterns/good-implementation-v1.yaml && tail -n +3 statusgen/testdata/instances/root/spec/workflow-patterns/implementation-v1.yaml \| cmp - spec/workflow-patterns/implementation-v1.yaml && cmp schemas/workflow-pattern-v1.json statusgen/schemas/workflow-pattern-v1.json && ! grep -rFq edcf96e1eed65dc4a7a09cd2ed0e55fd8c0dba018a0452b959b7e71ffe13af94 statusgen/testdata)` | exit 0 |
-| 12 | check | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go test -count=1 -v -run '^(TestPatterns\|TestInstance)' .) > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; for t in TestPatternsHumanFloorOutput TestPatternsHumanRoleDecision TestInstanceHumanNodeActor; do grep -Fq -- "--- PASS: $t (" "$T/out" \|\| exit 4; done)` | exit 0 (exit 4 = a named test did not run and pass) |
-| 13 | check | `(cd tools/desk && GOWORK=off go test -count=1 -run '^TestAgenticAdmissionRiskInputUnion$' ./internal/deskkit/)` | exit 0; output contains "ok" |
-| 14 | check +mutation | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp statusgen/testdata/patterns/bad-floor-effect-target.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; grep -Fq 'target: merge-commit' "$T/r/spec/workflow-patterns/bad-floor-effect-target.yaml" \|\| exit 3; [ "$(grep -Fc 'merge-commit' "$T/r/spec/workflow-patterns/bad-floor-effect-target.yaml")" -eq 1 ] \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-floor-output]' "$T/out" \|\| exit 4; exit $e)` | exit 1 (effect-target branch alone: `merge-commit` appears exactly once in the fixture, on the effect target, so no flow- or block-style output names it; exit 3 otherwise. Fail-first: on 36665f2b0 the same file lints clean, `patterns: 1 checked-clean`, exit 0) |
 
 ## Pre-mortem
 
@@ -335,22 +428,6 @@ one appeared. Neither is a pass.
 
 <!-- appended at implementation time, one row per Verify item, by someone who did not implement -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" patterns --lint --root .)` | pass exit=0 | sha256:2ca49b205d93 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(f=spec/workflow-patterns/implementation-v1.yaml; n=$(awk '/^  - id: merge$/{p=1;print;next} p&&/^  - id: /{p=0} p' "$f"); [ -n "$n" ] \|\| exit 3; printf '%s\n' "$n" \| grep -Fxq '    kind: decision' && printf '%s\n' "$n" \| grep -Fxq '    role: human' && ! printf '%s\n' "$n" \| grep -Eq '^    effects:' && ! grep -Fq 'target: merge-commit' "$f" && grep -Fxq 'version: 2' "$f")` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(f=spec/workflow-patterns/implementation-v1.yaml; grep -Fxq '  low: [review]' "$f" && grep -Fxq '  standard: [review, verify]' "$f" && grep -Fxq '  elevated: [review, merge, verify]' "$f" && grep -Fxq '  human: [review, merge, verify]' "$f")` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp statusgen/testdata/patterns/bad-merge-behind-dispatch.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-floor-output]' "$T/out" \|\| exit 4; grep -Fq '[pattern-effect-exceeds-role]' "$T/out" && exit 5; exit $e)` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp statusgen/testdata/patterns/bad-human-role-not-decision.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-role-not-decision]' "$T/out" \|\| exit 4; exit $e)` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 6 | `python3 -c 'import importlib.util as u,sys,os; sys.excepthook=lambda *a: os._exit(3); sys.exit(3) if not (u.find_spec("yaml") and u.find_spec("jsonschema") and os.path.isfile("statusgen/testdata/patterns/bad-human-role-not-decision.yaml")) else None; import json,yaml,jsonschema; v=jsonschema.Draft202012Validator(json.load(open("schemas/workflow-pattern-v1.json"))); g=yaml.safe_load(open("spec/workflow-patterns/implementation-v1.yaml")); sys.exit(3) if not any(n.get("role")=="human" and n.get("kind")=="decision" and not n.get("effects") for n in g["nodes"]) else None; sys.exit(6) if list(v.iter_errors(g)) else None; e=list(v.iter_errors(yaml.safe_load(open("statusgen/testdata/patterns/bad-human-role-not-decision.yaml")))); sys.exit(4) if not e else None; sys.exit(5) if any(x.validator=="enum" and list(x.absolute_path)[-1:]==["role"] for x in e) else None; sys.exit(1 if any(list(x.absolute_path)[-1:] in (["kind"],["effects"]) for x in e) else 7)'` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 7 | `python3 -c 'import importlib.util,sys; sys.exit(3) if not all(importlib.util.find_spec(m) for m in ("yaml","jsonschema")) else None; import json,yaml,jsonschema; jsonschema.validate(yaml.safe_load(open("spec/workflow-patterns/implementation-v1.yaml")), json.load(open("schemas/workflow-pattern-v1.json"))); print("schema-valid")'` | pass exit=0 | sha256:6acf9f2299e7 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" instance validate --file statusgen/testdata/instances/valid.yaml --root statusgen/testdata/instances/root)` | pass exit=0 | sha256:7acd29414ae0 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" instance validate --file statusgen/testdata/instances/human-node-actor.yaml --root statusgen/testdata/instances/root > "$T/out" 2>&1; e=$?; grep -Fq '[instance-human-node-actor]' "$T/out" \|\| exit 4; exit $e)` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; "$T/sg" instance validate --file statusgen/testdata/instances/merge-desk-actor.yaml --root statusgen/testdata/instances/root > "$T/out" 2>&1; e=$?; grep -Fq '[instance-node-mismatch]' "$T/out" && grep -Fq '[instance-effect-not-declared]' "$T/out" \|\| exit 4; exit $e)` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cmp spec/workflow-patterns/implementation-v1.yaml statusgen/testdata/patterns/good-implementation-v1.yaml && tail -n +3 statusgen/testdata/instances/root/spec/workflow-patterns/implementation-v1.yaml \| cmp - spec/workflow-patterns/implementation-v1.yaml && cmp schemas/workflow-pattern-v1.json statusgen/schemas/workflow-pattern-v1.json && ! grep -rFq edcf96e1eed65dc4a7a09cd2ed0e55fd8c0dba018a0452b959b7e71ffe13af94 statusgen/testdata)` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go test -count=1 -v -run '^(TestPatterns\|TestInstance)' .) > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; for t in TestPatternsHumanFloorOutput TestPatternsHumanRoleDecision TestInstanceHumanNodeActor; do grep -Fq -- "--- PASS: $t (" "$T/out" \|\| exit 4; done)` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd tools/desk && GOWORK=off go test -count=1 -run '^TestAgenticAdmissionRiskInputUnion$' ./internal/deskkit/)` | pass exit=0 | sha256:6fe131a04072 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
-| 14 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp statusgen/testdata/patterns/bad-floor-effect-target.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; grep -Fq 'target: merge-commit' "$T/r/spec/workflow-patterns/bad-floor-effect-target.yaml" \|\| exit 3; [ "$(grep -Fc 'merge-commit' "$T/r/spec/workflow-patterns/bad-floor-effect-target.yaml")" -eq 1 ] \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-human-floor-output]' "$T/out" \|\| exit 4; exit $e)` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5203 run=fa6a0ba1062f1a6c32673f9b1af126790c8ee746afa690ccd35f14224aeca648 source=65a4deb064cb58ccc387b276e6ddf5dfc9f7aef2 brief=docs/streams/graph-execution/brief-33-merge-decision-node-and-risk-input.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: PASS** — 14 of 14 rows pass at 65a4deb064cb on the darwin-arm64 host, run by statusgen verifyrun v1.0.67 (every row is class check, none check:ci, so no container bracket). Non-implementer: the work was delivered by medici-finance/assay#4897 (worker App author, merge cccead154fe2).

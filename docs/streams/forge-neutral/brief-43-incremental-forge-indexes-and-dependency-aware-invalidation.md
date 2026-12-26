@@ -43,6 +43,69 @@ consumers:
   - "statusgen/evaluation/: out-of-scope (existing domain evaluation meaning preserved)"
   - "plugins/assay/skills/: out-of-scope (no caller wired to an unshipped service)"
   - "forgeread/mirror/derive/reviewcontext_test.go: follow-up forge-neutral/43"
+files:
+    - forgeread/mirror/derive/
+    - forgeread/testdata/derive/
+    - workflow/store/forgederived.go
+    - workflow/store/forgederived_test.go
+    - tools/desk/internal/forgeservice/query/
+    - docs/forge-service.md
+    - docs/contracts.md
+    - changelog/forge-incremental-indexes.md
+    - forgeread/mirror/derive/reviewcontext_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIncrementalDerivationEquivalence$'' ./mirror/derive/... > "$r" && grep -F -- ''--- PASS: TestIncrementalDerivationEquivalence '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. A literal expected sequence and fresh full oracle agree with incremental results after known changes, new members, missing observations, candidate changes and deletions; an omitted dependency plant fails the comparison.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDerivedIndexPostgresRecovery$'' ./store/... > "$r" && grep -F -- ''--- PASS: TestDerivedIndexPostgresRecovery '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real disposable PostgreSQL persists input/version dependencies; restart and discarded derived rows rebuild from base observations. An incomplete base snapshot never gains complete coverage.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDerivedAccessTimeAndWriteFlow$'' ./internal/forgeservice/... > "$r" && grep -F -- ''--- PASS: TestDerivedAccessTimeAndWriteFlow '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual served write/refresh -> derived query -> expiry/revocation. Known unaffected result reused; affected result changes; private joins/counts and expired reviews do not survive an access/time transition. A derived miss with sufficient base data recomputes locally; missing base data joins a shared source fill. Shared base failure stays unavailable during cooldown and recovers after one eligible probe without a per-derived-query poller.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDerivationCostAndFallback$'' ./mirror/derive/... > "$r" && grep -F -- ''--- PASS: TestDerivationCostAndFallback '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Declared fan-out fixture records selective/full recomputation costs; unknown membership forces bounded full recomputation. Faster but stale results fail the independent oracle.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/43
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes.
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewIndexInvalidation$'' ./mirror/derive/... > "$o" && grep -F -- ''--- PASS: TestReviewIndexInvalidation '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. All review applicability/scope/access changes match fresh oracle; omitted dependency, cached ready or unknown-as-empty mutation fails.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPlannerInvalidation$'' ./... > "$o" && grep -F -- ''--- PASS: TestPlannerInvalidation '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. policy/time/capacity changes recompute the existing planner locally; changed source/membership/access invalidates the proper facts. Full recomputation gives the same order/holds, no candidate disappears, and dropping a dependency edge or refetching GH for every pure priority change fails.
+  - id: F2
+    class: model
+    target: 'Do checks 1, 6 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: an omitted dependency plant fails the comparison. Check 6: omitted dependency, cached ready or unknown-as-empty mutation fails. Check 7: dropping a dependency edge, or refetching GH for every pure priority change, fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 43 — Incremental forge indexes and dependency-aware invalidation
@@ -167,15 +230,6 @@ the inherited graph-execution/19 explicitly disposable PostgreSQL harness and fa
 unavailable; no live context or silent skip. Faulty controls exercise the actual production
 boundary and independent expectation, not another implementation of the same checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalDerivationEquivalence$' ./mirror/derive/... > "$r" && grep -F -- '--- PASS: TestIncrementalDerivationEquivalence ' "$r")` | exit 0; named PASS. A literal expected sequence and fresh full oracle agree with incremental results after known changes, new members, missing observations, candidate changes and deletions; an omitted dependency plant fails the comparison. |
-| 2 | check:ci +flow +mutation | `(cd workflow && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestDerivedIndexPostgresRecovery$' ./store/... > "$r" && grep -F -- '--- PASS: TestDerivedIndexPostgresRecovery ' "$r")` | exit 0; named PASS. Real disposable PostgreSQL persists input/version dependencies; restart and discarded derived rows rebuild from base observations. An incomplete base snapshot never gains complete coverage. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestDerivedAccessTimeAndWriteFlow$' ./internal/forgeservice/... > "$r" && grep -F -- '--- PASS: TestDerivedAccessTimeAndWriteFlow ' "$r")` | exit 0; named PASS. Actual served write/refresh -> derived query -> expiry/revocation. Known unaffected result reused; affected result changes; private joins/counts and expired reviews do not survive an access/time transition. A derived miss with sufficient base data recomputes locally; missing base data joins a shared source fill. Shared base failure stays unavailable during cooldown and recovers after one eligible probe without a per-derived-query poller. |
-| 4 | check:ci +flow +mutation | `(cd forgeread && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestDerivationCostAndFallback$' ./mirror/derive/... > "$r" && grep -F -- '--- PASS: TestDerivationCostAndFallback ' "$r")` | exit 0; named PASS. Declared fan-out fixture records selective/full recomputation costs; unknown membership forces bounded full recomputation. Faster but stale results fail the independent oracle. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/43` | exit 0; implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes. |
-| 6 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewIndexInvalidation$' ./mirror/derive/... > "$o" && grep -F -- '--- PASS: TestReviewIndexInvalidation ' "$o")` | exit 0; named PASS. All review applicability/scope/access changes match fresh oracle; omitted dependency, cached ready or unknown-as-empty mutation fails. |
-| 7 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPlannerInvalidation$' ./... > "$o" && grep -F -- '--- PASS: TestPlannerInvalidation ' "$o")` | exit 0; named PASS. policy/time/capacity changes recompute the existing planner locally; changed source/membership/access invalidates the proper facts. Full recomputation gives the same order/holds, no candidate disappears, and dropping a dependency edge or refetching GH for every pure priority change fails. |
 
 ## Pre-mortem and detection
 

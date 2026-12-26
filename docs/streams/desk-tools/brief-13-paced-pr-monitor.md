@@ -28,6 +28,62 @@ sources:
   - "Brief and Verify shape: `spec/brief-v1.md`; status semantics: `spec/lifecycle-v1.md`."
 version: 2
 id: 4d8f2fa6-99c4-43a7-bb1d-7a3c1d34a062
+files:
+    - plugins/assay/scripts/pr-monitor.sh
+    - plugins/assay/scripts/pr-monitor.test.sh
+    - plugins/assay/scripts/inbound-monitor.sh
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: bash -n plugins/assay/scripts/pr-monitor.sh && bash -n plugins/assay/scripts/inbound-monitor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: bash plugins/assay/scripts/pr-monitor.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every case above passes; the output names each case
+  - id: "3"
+    class: ci
+    run: bash plugins/assay/scripts/inbound-monitor.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the inbound script's existing suite is unchanged and green with the pacing knob
+  - id: "4"
+    class: ci
+    run: bash plugins/assay/scripts/pr-monitor.test.sh --case rate-limit-stops-cycle
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: after the 403 signature the fake `gh` records NO further call, and every remaining repo carries a `MONITOR-DEGRADED` line'
+  - id: "5"
+    class: ci
+    run: bash plugins/assay/scripts/pr-monitor.test.sh --case pacing-honoured
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "2"}
+    text: with pace 1 and three repos, the fake's call log spans ≥ 2 seconds
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: test -x plugins/assay/scripts/pr-monitor.sh && grep -q 'pr-monitor.sh' plugins/assay/skills/review-desk/SKILL.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' tools/desk/README.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/pr-monitor.sh && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/inbound-monitor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the cross-component path: the skill names a script that exists and is executable, and the knob the README documents is the knob BOTH scripts read'
+  - id: "7"
+    class: ci
+    tags: [dereference]
+    run: d=$(grep -o 'ASSAY_MONITOR_PACE_SECONDS:-[0-9]*' plugins/assay/scripts/pr-monitor.sh | head -1 | sed 's/.*-//'); [ -n "$d" ] && grep -q "ASSAY_MONITOR_PACE_SECONDS.*default.*$d" tools/desk/README.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the default the README states is dereferenced against the default the script implements, not restated
+  - id: "8"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 13 — `pr-monitor.sh`: a paced, per-repo head-sha / draft-state PR monitor
@@ -94,16 +150,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `bash -n plugins/assay/scripts/pr-monitor.sh && bash -n plugins/assay/scripts/inbound-monitor.sh` | exit 0 |
-| 2 | check:ci | `bash plugins/assay/scripts/pr-monitor.test.sh` | exit 0 — every case above passes; the output names each case |
-| 3 | check:ci | `bash plugins/assay/scripts/inbound-monitor.test.sh` | exit 0 — the inbound script's existing suite is unchanged and green with the pacing knob |
-| 4 | check:ci | `bash plugins/assay/scripts/pr-monitor.test.sh --case rate-limit-stops-cycle` | exit 0 — the NEGATIVE control: after the 403 signature the fake `gh` records NO further call, and every remaining repo carries a `MONITOR-DEGRADED` line |
-| 5 | check:ci | `bash plugins/assay/scripts/pr-monitor.test.sh --case pacing-honoured` | exit 0 — with pace 1 and three repos, the fake's call log spans ≥ 2 seconds |
-| 6 | check:ci +flow | `test -x plugins/assay/scripts/pr-monitor.sh && grep -q 'pr-monitor.sh' plugins/assay/skills/review-desk/SKILL.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' tools/desk/README.md && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/pr-monitor.sh && grep -q 'ASSAY_MONITOR_PACE_SECONDS' plugins/assay/scripts/inbound-monitor.sh` | exit 0 — the cross-component path: the skill names a script that exists and is executable, and the knob the README documents is the knob BOTH scripts read |
-| 7 | check:ci +dereference | `d=$(grep -o 'ASSAY_MONITOR_PACE_SECONDS:-[0-9]*' plugins/assay/scripts/pr-monitor.sh \| head -1 \| sed 's/.*-//'); [ -n "$d" ] && grep -q "ASSAY_MONITOR_PACE_SECONDS.*default.*$d" tools/desk/README.md` | exit 0 — the default the README states is dereferenced against the default the script implements, not restated |
-| 8 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -123,16 +169,6 @@ Pre-mortem → detection map:
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline (KUBECONFIG=/dev/null). No live GitHub API calls made -- all rows use each script's own hermetic fake `gh` on PATH.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | syntax check both scripts | exit 0 | exit 0, no output | 2026-09-15 | sonnet-5-verifier |
-| 2 | pr-monitor test suite | exit 0, every case passes | exit 0, 39 passed 0 failed, 9 named cases all ok | 2026-09-15 | sonnet-5-verifier |
-| 3 | inbound-monitor test suite | exit 0, existing suite unchanged and green | exit 0, 45 passed 0 failed | 2026-09-15 | sonnet-5-verifier |
-| 4 | negative control: rate-limit-stops-cycle | exit 0, no further calls after 403, remaining repos degraded | exit 0, 7 passed; exactly TWO gh calls happened total, repos 3 and 4 never called (call-log assertion, not just exit code) | 2026-09-15 | sonnet-5-verifier |
-| 5 | pacing-honoured | exit 0, call log spans >=2s | exit 0, 3 passed, wall-clock measured 2.369s, consistent with two 1s inter-repo sleeps | 2026-09-15 | sonnet-5-verifier |
-| 6 | cross-component wiring check | exit 0 | exit 0, script executable, skill names it, README and both scripts carry the knob | 2026-09-15 | sonnet-5-verifier |
-| 7 | dereferenced default (README vs script) | exit 0 | exit 0, script default=2s, README states default 2 at the matching row -- dereferenced, not restated | 2026-09-15 | sonnet-5-verifier |
-| 8 | pinned lint | exit 0 | exit 0, LINT: PASS, no PROBLEM/FAIL | 2026-09-15 | sonnet-5-verifier |
 
 RISK-VALUE: DERIVED -- the pacing default (2s between reads) and the stop-on-rate-limit-signature control were independently enumerated at file:line, ranked (a failed stop-on-limit match ranks highest -- would silently let the original incident recur while looking protected), and derived sound: row 4 provides a genuine negative-control proof (an explicit call-count assertion, not just an exit code), and the chosen default converts a tight unpaced loop into a serialized cadence consistent with the documented mitigation for this failure class.
 

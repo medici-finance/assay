@@ -47,6 +47,141 @@ consumers:
 - "remaining executor/custody and full serving qualification: follow-up forge-neutral/40 (consume this read-only owner)"
 - "retention, source/query enrichment, tool parity and full mirror acceptance: out-of-scope (already owned by full37; this contribution delivers none of them)"
 - "forge effects, role executor, generic apply, scheduler and activation: out-of-scope (not prerequisites for this read-only contribution)"
+files:
+    - tools/desk/internal/forgeservice/server/
+    - tools/desk/internal/forgeservice/server/testdata/read_mutations.py
+    - tools/desk/cmd/forgeserve/
+    - docs/forge-service.md
+    - docs/enforcement-model.md
+    - tools/desk/internal/deskkit/mirror_serving_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - .github/workflows/assay-workflow.yml
+    - forgeread/service/
+    - forgeread/client/
+    - forgeread/README.md
+    - spec/forge-service-v1.md
+    - schemas/forge-service-v1.json
+    - docs/contracts.md
+    - changelog/mirror-read-only-serving.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeReadOnlyAuthority$'' ./internal/forgeservice/server > "$o" && grep -F -- ''--- PASS: TestForgeReadOnlyAuthority '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeReadOnlyAuthority \('}
+    text: Named PASS using the actual independently qualified producer/profile. Forged/expired/revoked/foreign-cell/audience/source/repository/operation and swapped epochs refuse before data release. Trusting request Scope or replacing the producer with allow-all fails; missing actual producer is unqualified, not PASS.
+    unmatched:
+      - 'Only inside the test, not in its output: each forged, expired, revoked or foreign claim refused before data.'
+      - 'Not run by this command: trusting the request scope, or an allow-all producer.'
+      - 'Only inside the test: the producer and profile are the actual qualified ones, and a missing one counts as unqualified, not as a pass.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation, neighbour]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeReadOnlyRelease$'' ./internal/forgeservice/server > "$o" && grep -F -- ''--- PASS: TestForgeReadOnlyRelease '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeReadOnlyRelease \('}
+    text: Named PASS; revocation/epoch change/cancellation/ageing during actual lower I/O, observer and final release yields zero protected rows/counts/tokens/cache advice. Bypassed ingress still meets independent Store/native checks. Removing each final guard causes a runtime failure.
+    unmatched:
+      - 'Only inside the test, not in its output: zero rows after a change during lower I/O or final release.'
+      - 'Not run by this command: removing each final guard.'
+      - 'Only inside the test: a caller that bypasses the ingress still meets the independent store and native checks.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -race -v -run ''^TestMirrorReadServingFlow$'' ./internal/deskkit > "$o" && grep -F -- ''--- PASS: TestMirrorReadServingFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorReadServingFlow \('}
+    text: Named PASS through actual client, handler, qualified auth producer, operator provisioning, restricted role, coordinator, admitted SDK and SQL. Cold/stale data fills in the shared owner; warm data uses zero provider work; changed and complete-empty inventories are honest. No client source fallback or unqualified SeedRefresh/auth substitute.
+    unmatched:
+      - 'Only inside the test, not in its output: cold data filled once, warm data with no provider work.'
+      - 'Only inside the test: changed and complete-empty inventories are reported honestly, and no client source fallback, seeded refresh or stand-in for authentication is used.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorReadServingFailures$'' ./internal/deskkit > "$o" && grep -F -- ''--- PASS: TestMirrorReadServingFailures '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorReadServingFailures \('}
+    text: Named PASS; two independent handlers/coordinators share fixed negative-cache eligibility, suppress retries before cooldown/provider floor and permit one later recovery. Caller refusal never poisons another eligible caller; unknown usage/profile/report holds. Remove canonical sharing or invent known-zero and the control fails.
+    unmatched:
+      - 'Only inside the test, not in its output: shared cooldown, one later recovery, no cross-caller poisoning.'
+      - 'Not run by this command: removing the sharing, or inventing a known zero.'
+      - 'Only inside the test: an unknown usage, profile or report holds.'
+  - id: "5"
+    class: host
+    tags: [dereference, flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeReadOnlyWire$'' ./internal/forgeservice/server > "$o" && grep -F -- ''--- PASS: TestForgeReadOnlyWire '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeReadOnlyWire \('}
+    text: Named PASS; independently specified39 schema/codec witnesses preserve nullable RetryAt/Cached, original coverage/time and scope-bound tokens. Permission leaks, unknown-as-zero, truncation-as-complete and unsupported operations fail. Actual minimum-progress absence holds Unavailable without blocking otherwise qualified no-minimum reads; a coverage/failure-only SQL version advance cannot satisfy the token. This wire row alone supplies no actual auth/SQL qualification.
+    unmatched:
+      - 'Only inside the test, not in its output: the 39 schema and codec witnesses.'
+      - 'Not run by this command: permission leaks, unknown as zero, truncation as complete.'
+      - 'Only inside the test: with no actual minimum progress the answer is Unavailable while other qualified reads go on, and a version advance of coverage or failure alone does not satisfy the token.'
+  - id: "6"
+    class: host
+    tags: [mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(test -n "$ASSAY_TEST_POSTGRES_DSN" && w=$(mktemp -d) && s="$w/source" && trap ''git worktree remove --force "$s" 2>/dev/null; rm -rf "$w"'' 0 && git worktree add -q --detach "$s" HEAD && (cd "$s/tools/desk" && python3 internal/forgeservice/server/testdata/read_mutations.py) > "$w/out" && cat "$w/out" && grep -F -- ''PASS: read-serving production controls killed; exact bytes restored'' "$w/out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'PASS: read-serving production controls killed; exact bytes restored'}
+      - {kind: stdout, op: regex, value: '(?m)^CAUGHT and restored: \S'}
+    text: In an owned clean linked feature worktree, each named production guard fault compiles and fails its independent baseline-passing witness; fixture/setup failures are invalid. Exact bytes restore. Mocks cannot qualify actual producer controls.
+    unmatched:
+      - 'The script is not written yet: its author must print one line "CAUGHT and restored: <fault>" per fault, as the script of forge-neutral/57 does; that every named fault is among them must be read from that list.'
+      - That setup failures were not counted, and that real controls and not mocks were used.
+  - id: "7"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWorkflowReadServingCI$'' ./internal/deskkit > "$o" && grep -F -- ''--- PASS: TestWorkflowReadServingCI '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkflowReadServingCI \('}
+    text: Named PASS; actual CI reaches every wire/auth/SQL input, requires explicit DSN/qualified producer fixture and exact served-test PASS. No ordinary no-DSN skip, fake auth replacement or absent package is credited.
+    unmatched:
+      - 'Only inside the test, not in its output: the workflow reaches every input and requires the database setting.'
+      - 'Only inside the test: a skip without the database, a fake replacement for authentication or an absent package is not credited.'
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: test -n "$ASSAY_DELIVERY_COMMIT" && test -n "$ASSAY_DELIVERY_BASE" && d=$(mktemp -d) && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && "$d/sg" --root . --consumers --brief forge-neutral/56 --delivery "$ASSAY_DELIVERY_COMMIT" --base "$ASSAY_DELIVERY_BASE"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Actual producer/codec/coordinator/R2 edges are corroborated or explicitly held. Before post-merge verification bind immutable actual delivery/base; routing, primitive presence and offline prep are not authentication, deployment, parent acceptance or tool parity. Any forge lookup uses the verifier's explicit managed identity.
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+      - That the two commits given are the real delivery and its first parent.
+  - id: "9"
+    class: host
+    tags: [flow, mutation, neighbour]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeReadOnlyLaunch$'' ./cmd/forgeserve > "$o" && grep -F -- ''--- PASS: TestForgeReadOnlyLaunch '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeReadOnlyLaunch \('}
+    text: Named PASS through the actual planned query command and existing CLI framework. Missing/malformed configuration or unavailable authority opens no listener/database/provider contact; a qualified explicit owned private-channel fixture serves only mirror-query. Ambient/default endpoint, signer/publisher key custody and executor/effect route regressions fail. No operational startup is performed.
+    unmatched:
+      - 'Only inside the test, not in its output: no listener, database or provider contact on bad configuration.'
+      - 'Not run by this command: the listed route and key-custody regressions.'
+      - 'Only inside the test: the qualified private-channel fixture serves only mirror-query, and no real start-up is done.'
+  - id: F1
+    class: model
+    target: 'Do checks 5 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: Permission leaks, unknown-as-zero, truncation-as-complete and unsupported operations fail. Check 9: Ambient/default endpoint, signer/publisher key custody and executor/effect route regressions fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 2 and 4 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Removing each final guard causes a runtime failure. Check 4: Remove canonical sharing or invent known-zero and the control fails. Check 6 runs a script of faults that is still to be written: those of its cases that are these faults count. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 56 — Read-only forge serving behind qualified caller authority
@@ -137,17 +272,6 @@ A trusted constructor receives actual qualified authority/current-state and tran
 
 These are prospective delivery tests. Every auth/served row requires the actual qualified R3 producer/profile and completed39/55 source. A fake authority, missing test, skip or synthetic-only preparation does not pass them. All SQL/provider/listener traffic is confined to explicit disposable fixtures.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeReadOnlyAuthority$' ./internal/forgeservice/server > "$o" && grep -F -- '--- PASS: TestForgeReadOnlyAuthority ' "$o")` | Named PASS using the actual independently qualified producer/profile. Forged/expired/revoked/foreign-cell/audience/source/repository/operation and swapped epochs refuse before data release. Trusting request Scope or replacing the producer with allow-all fails; missing actual producer is unqualified, not PASS. |
-| 2 | check +flow +mutation +neighbour | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeReadOnlyRelease$' ./internal/forgeservice/server > "$o" && grep -F -- '--- PASS: TestForgeReadOnlyRelease ' "$o")` | Named PASS; revocation/epoch change/cancellation/ageing during actual lower I/O, observer and final release yields zero protected rows/counts/tokens/cache advice. Bypassed ingress still meets independent Store/native checks. Removing each final guard causes a runtime failure. |
-| 3 | check +flow +mutation | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -race -v -run '^TestMirrorReadServingFlow$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorReadServingFlow ' "$o")` | Named PASS through actual client, handler, qualified auth producer, operator provisioning, restricted role, coordinator, admitted SDK and SQL. Cold/stale data fills in the shared owner; warm data uses zero provider work; changed and complete-empty inventories are honest. No client source fallback or unqualified SeedRefresh/auth substitute. |
-| 4 | check +flow +mutation | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorReadServingFailures$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorReadServingFailures ' "$o")` | Named PASS; two independent handlers/coordinators share fixed negative-cache eligibility, suppress retries before cooldown/provider floor and permit one later recovery. Caller refusal never poisons another eligible caller; unknown usage/profile/report holds. Remove canonical sharing or invent known-zero and the control fails. |
-| 5 | check +dereference +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeReadOnlyWire$' ./internal/forgeservice/server > "$o" && grep -F -- '--- PASS: TestForgeReadOnlyWire ' "$o")` | Named PASS; independently specified39 schema/codec witnesses preserve nullable RetryAt/Cached, original coverage/time and scope-bound tokens. Permission leaks, unknown-as-zero, truncation-as-complete and unsupported operations fail. Actual minimum-progress absence holds Unavailable without blocking otherwise qualified no-minimum reads; a coverage/failure-only SQL version advance cannot satisfy the token. This wire row alone supplies no actual auth/SQL qualification. |
-| 6 | check +mutation | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 internal/forgeservice/server/testdata/read_mutations.py > "$o" && cat "$o" && grep -F -- 'PASS: read-serving production controls killed; exact bytes restored' "$o")` | In an owned clean linked feature worktree, each named production guard fault compiles and fails its independent baseline-passing witness; fixture/setup failures are invalid. Exact bytes restore. Mocks cannot qualify actual producer controls. |
-| 7 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowReadServingCI$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestWorkflowReadServingCI ' "$o")` | Named PASS; actual CI reaches every wire/auth/SQL input, requires explicit DSN/qualified producer fixture and exact served-test PASS. No ordinary no-DSN skip, fake auth replacement or absent package is credited. |
-| 8 | check +dereference | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/56 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Actual producer/codec/coordinator/R2 edges are corroborated or explicitly held. Before post-merge verification bind immutable actual delivery/base; routing, primitive presence and offline prep are not authentication, deployment, parent acceptance or tool parity. Any forge lookup uses the verifier's explicit managed identity. |
-| 9 | check +flow +mutation +neighbour | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeReadOnlyLaunch$' ./cmd/forgeserve > "$o" && grep -F -- '--- PASS: TestForgeReadOnlyLaunch ' "$o")` | Named PASS through the actual planned query command and existing CLI framework. Missing/malformed configuration or unavailable authority opens no listener/database/provider contact; a qualified explicit owned private-channel fixture serves only mirror-query. Ambient/default endpoint, signer/publisher key custody and executor/effect route regressions fail. No operational startup is performed. |
 
 ## Evidence
 <!-- A NON-implementer supplies independent evidence. Authoring and unqualified prep pass no served/auth row. -->

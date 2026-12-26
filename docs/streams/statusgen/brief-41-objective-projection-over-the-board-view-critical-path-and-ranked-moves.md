@@ -26,6 +26,106 @@ consumers:
   - "statusgen/board objective projection, the statusgen --objective command adapter, schemas/objective-view-v1.json, statusgen/README.md, docs/contracts.md: follow-up statusgen/41"
   - "plugins/assay/skills/trace-path-to-live and its generated .cursor copy: follow-up statusgen/41 (Task step 5 swaps the skill's stitching onto this projection)"
   - "goal-text to objective resolution: out-of-scope (a plain-language goal stays the skill's job; the projection takes a brief id or a drive slug only)"
+files:
+    - statusgen/board/objective.go
+    - statusgen/board/objective_test.go
+    - statusgen/objective_adapter.go
+    - statusgen/main.go
+    - statusgen/testdata/board/
+    - schemas/objective-view-v1.json
+    - statusgen/README.md
+    - docs/contracts.md
+    - plugins/assay/skills/trace-path-to-live/SKILL.md
+    - .cursor/skills/trace-path-to-live/SKILL.md
+    - changelog/statusgen-objective-projection.md
+checks:
+  - id: "1"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveClosure$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestObjectiveClosure " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. On the two fixture roots a node in the second root is reached from an objective in the first through a cross-root `gates:` edge and through a cross-root `feathers:` edge, and a brief outside the closure is absent
+  - id: "2"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveCriticalPath$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestObjectiveCriticalPath " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. The effort-weighted longest unfinished chain is chosen over a longer-by-count lighter chain; a tie resolves by the documented order; a done node never appears on the path
+  - id: "3"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveActionRanking$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestObjectiveActionRanking " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. Each of the five roles (worker, review, verify, driver, desk) gets its action from a fixture node in that state, and critical-path actions rank first
+  - id: "4"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveCouldNotCheck$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveCouldNotCheck " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. An `#<issue>` edge, an unpublished alias and a missing sibling root each produce a could-not-check node with a reason, `critical_path.complete` is false, and the command exits 3
+  - id: "5"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveDriveResolve$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveDriveResolve " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. `drive:<slug>` resolves to the manifest's items and the node frontier states equal `driveFrontier`'s for the same fixture; an unknown slug exits 2
+  - id: "6"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveSchemaGolden$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveSchemaGolden " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. The command output on the two-root fixture validates against `schemas/objective-view-v1.json`, equals the checked-in golden, and is byte-identical across two runs
+  - id: "7"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveOffline$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveOffline " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'PASS line printed. Run with `--forge` set and a forge seam that fails the test on any call: no forge or network call is made, and no file under either root changes'
+  - id: "8"
+    class: ci
+    tags: [neighbour]
+    run: (cd statusgen && { [ ! -r /proc/net/route ] || [ "$(wc -l < /proc/net/route)" -gt 1 ] || export SG_SEALED=1; GOWORK=off go test -count=1 ./...; })
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/board\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/tree\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/cli\s'}
+    text: every existing test of statusgen still passes, among them the `TestBoard*` tests of statusgen/39 and those of statusgen/board, statusgen/tree and statusgen/cli for the launch, the graph, the eligibility and the drives, so the readers this projection consumes are unchanged
+  - id: "9"
+    class: host
+    tags: [flow, dereference]
+    run: (cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-41" .) && { "${TMPDIR:-/tmp}/sg-41" --root . --objective statusgen/41 > "${TMPDIR:-/tmp}/objective-41.json"; rc=$?; } ; test "$rc" -ne 2 && test "$rc" -ne 1 && grep -qF '"schema":"objective-view-v1"' "${TMPDIR:-/tmp}/objective-41.json" && grep -F -o '"id":"assay:statusgen/39"' "${TMPDIR:-/tmp}/objective-41.json"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the command runs on this repository's own tree with this brief as the objective, and the document carries the schema tag and a node for statusgen/39, this brief's declared dependency (flow row; dereferences this brief's own frontmatter). Record the exit code
+  - id: "10"
+    class: ci
+    tags: [risk-bearing]
+    run: grep -F -- "statusgen --objective" plugins/assay/skills/trace-path-to-live/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the matched line shows the skill calling the projection (Task step 5)
+  - id: "11"
+    class: model
+    tags: [dereference]
+    run: grep -n -F -e "--objective" statusgen/README.md && grep -n -F "objective-view-v1" docs/contracts.md && test -f schemas/objective-view-v1.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the reviewer then reads the matched sections: the README documents `--objective`, its roots, output and exit codes; `docs/contracts.md` names statusgen as owner of `objective-view-v1`; the schema and the README agree on every top-level key'
+  - id: "12"
+    class: host
+    run: '"${TMPDIR:-/tmp}/sg-41" --root . --lint'
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "LINT: PASS" (the binary built in row 9)'
+  - id: "13"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-41" --root . --consumers --brief statusgen/41 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts'
 ---
 
 # Brief 41 — Objective projection over the board view: critical path and ranked moves
@@ -138,21 +238,6 @@ Output (`objective-view-v1`, abridged and wrapped here for reading; the command 
 Commands run from this repository root. The named tests are planned deliverables. Each row greps
 the exact PASS line, so a selector that matches nothing fails the row.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveClosure$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestObjectiveClosure " "$check_output")` | exit 0; PASS line printed. On the two fixture roots a node in the second root is reached from an objective in the first through a cross-root `gates:` edge and through a cross-root `feathers:` edge, and a brief outside the closure is absent |
-| 2 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveCriticalPath$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestObjectiveCriticalPath " "$check_output")` | exit 0; PASS line printed. The effort-weighted longest unfinished chain is chosen over a longer-by-count lighter chain; a tie resolves by the documented order; a done node never appears on the path |
-| 3 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveActionRanking$" ./board/... > "$check_output" && grep -F -- "--- PASS: TestObjectiveActionRanking " "$check_output")` | exit 0; PASS line printed. Each of the five roles (worker, review, verify, driver, desk) gets its action from a fixture node in that state, and critical-path actions rank first |
-| 4 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveCouldNotCheck$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveCouldNotCheck " "$check_output")` | exit 0; PASS line printed. An `#<issue>` edge, an unpublished alias and a missing sibling root each produce a could-not-check node with a reason, `critical_path.complete` is false, and the command exits 3 |
-| 5 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveDriveResolve$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveDriveResolve " "$check_output")` | exit 0; PASS line printed. `drive:<slug>` resolves to the manifest's items and the node frontier states equal `driveFrontier`'s for the same fixture; an unknown slug exits 2 |
-| 6 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveSchemaGolden$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveSchemaGolden " "$check_output")` | exit 0; PASS line printed. The command output on the two-root fixture validates against `schemas/objective-view-v1.json`, equals the checked-in golden, and is byte-identical across two runs |
-| 7 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObjectiveOffline$" . > "$check_output" && grep -F -- "--- PASS: TestObjectiveOffline " "$check_output")` | exit 0; PASS line printed. Run with `--forge` set and a forge seam that fails the test on any call: no forge or network call is made, and no file under either root changes |
-| 8 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | exit 0; every existing statusgen test still passes, including the `TestBoard*` tests of statusgen/39 and the `TestLaunch*`, `TestGraph*`, `TestEligibility*`, `TestDriveFrontier*` and `TestDriveSnapshot*` tests, so the readers this projection consumes are unchanged |
-| 9 | check +flow +dereference | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-41" .) && { "${TMPDIR:-/tmp}/sg-41" --root . --objective statusgen/41 > "${TMPDIR:-/tmp}/objective-41.json"; rc=$?; } ; test "$rc" -ne 2 && test "$rc" -ne 1 && grep -qF '"schema":"objective-view-v1"' "${TMPDIR:-/tmp}/objective-41.json" && grep -F -o '"id":"assay:statusgen/39"' "${TMPDIR:-/tmp}/objective-41.json"` | exit 0; the command runs on this repository's own tree with this brief as the objective, and the document carries the schema tag and a node for statusgen/39, this brief's declared dependency (flow row; dereferences this brief's own frontmatter). Record the exit code |
-| 10 | check:ci | `grep -F -- "statusgen --objective" plugins/assay/skills/trace-path-to-live/SKILL.md` | exit 0; the matched line shows the skill calling the projection (Task step 5) |
-| 11 | gate:model +dereference | `grep -n -F -e "--objective" statusgen/README.md && grep -n -F "objective-view-v1" docs/contracts.md && test -f schemas/objective-view-v1.json` | exit 0; the reviewer then reads the matched sections: the README documents `--objective`, its roots, output and exit codes; `docs/contracts.md` names statusgen as owner of `objective-view-v1`; the schema and the README agree on every top-level key |
-| 12 | check | `"${TMPDIR:-/tmp}/sg-41" --root . --lint` | exit 0; output contains "LINT: PASS" (the binary built in row 9) |
-| 13 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-41" --root . --consumers --brief statusgen/41 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts |
 
 | Failure mode of the work | Caught by |
 |---|---|

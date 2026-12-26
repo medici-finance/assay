@@ -33,6 +33,83 @@ consumers:
 
 outcome: none
 
+files:
+    - containers/operator/Dockerfile
+    - containers/k8s/components/operator/
+    - containers/k8s/overlays/managed-desks/
+    - tools/desk/cmd/cellctl/
+    - tools/desk/internal/cellop/
+    - containers/k8s/check.sh
+    - containers/operator/check.sh
+    - containers/operator/testdata/
+    - docs/cellctl.md
+    - docs/docker.md
+    - changelog/in-cluster-cellctl.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run ''^TestKubeCellLifecycle$'' > "$o" && grep -F -- ''--- PASS: TestKubeCellLifecycle '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; compiled CLI drives actual adapter against fake API for five roles; repeated up, attachment loss and operator restart retain one owner per role without local launches
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run ''^TestKubeOperatorScope$'' > "$o" && grep -F -- ''--- PASS: TestKubeOperatorScope '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; missing opt-in/target/profile makes zero contacts; wrong namespace/UID/generation refuses; bypassing CLI still cannot reach database or publisher; widening named scope fails
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: sh containers/k8s/check.sh --operator --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: offline render and cached schema/structured checks reject planted wildcard RBAC, Secret reads, any exec/port-forward/debug verb on desk Pods (including get/create/patch/update), compatibility attach, database attach, PEM mount, Service/Ingress, missing ingress deny, privileged container and unpinned image; no API/discovery calls
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: (cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl/... ./internal/cellop/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing cell-op JSON/plan and host/compatibility registration behavior remain; docs examples are replayed against fake transport by the named lifecycle test
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation
+  - id: "6"
+    class: host
+    tags: [flow, mutation]
+    env: service:operator-image:ASSAY_TEST_OPERATOR_IMAGE
+    run: i="${ASSAY_TEST_OPERATOR_IMAGE:?id of the candidate operator image, built on this machine from containers/operator/Dockerfile of this checkout}" && test -f containers/operator/check.sh && sh containers/operator/check.sh --dockerfile containers/operator/Dockerfile --component containers/k8s/components/operator --image "$i" --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^checked-clean: '}
+      - {kind: stdout, op: regex, value: '(?m)^rejected: '}
+      - {kind: exit, op: unknown, value: "2"}
+    needs: [containers]
+    text: only with the identified locally built candidate image; actual USER/base/config/layers/executable inventory and component pass, all forbidden-image, mount, credential and RBAC fixtures fail; absent image/tool is could-not-check, never PASS
+    unmatched:
+      - 'That the image is the identified candidate, and that its user, base, configuration, layers and programs were read from it: only inside the script.'
+      - 'That every forbidden image, mount, credential and permission fixture is among the rejected ones: the reviewer reads the list.'
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestKubeDeskPopulation$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestKubeDeskPopulation '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestKubeDeskPopulation \('}
+    text: 'Named test executes (zero matching tests is not a pass); Effective rendered two-worker/three-reviewer configuration has distinct workloads/workspaces/instance labels; repeated up and paused peer create no extra owner. Collision/name-length and wrong UID fixtures refuse or use the defined safe locator. Mutation: scale one shared role PVC or generate fresh names per up makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the rendered two-worker, three-reviewer configuration has distinct workloads, workspaces and instance labels; repeated up and a paused peer create no extra owner; collision, name-length and wrong-UID fixtures refuse or use the defined safe locator'
+      - 'Mutation, not run by this command: scale one shared role PVC, or generate fresh names per up; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: scale one shared role PVC or generate fresh names per up makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 28 — In-cluster cellctl operator and interactive desk binding
@@ -164,15 +241,6 @@ checkout; absent/unknown provenance fails closed. Retain exact consumer result c
 resolve unchecked required consumers separately; zero disproofs alone is not complete flow
 coverage. These inputs are future implementation-verification evidence, not claims made here.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestKubeCellLifecycle$' > "$o" && grep -F -- '--- PASS: TestKubeCellLifecycle ' "$o")` | exit 0, named PASS; compiled CLI drives actual adapter against fake API for five roles; repeated up, attachment loss and operator restart retain one owner per role without local launches |
-| 2 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestKubeOperatorScope$' > "$o" && grep -F -- '--- PASS: TestKubeOperatorScope ' "$o")` | exit 0, named PASS; missing opt-in/target/profile makes zero contacts; wrong namespace/UID/generation refuses; bypassing CLI still cannot reach database or publisher; widening named scope fails |
-| 3 | check +mutation | `sh containers/k8s/check.sh --operator --self-test` | exit 0; offline render and cached schema/structured checks reject planted wildcard RBAC, Secret reads, any exec/port-forward/debug verb on desk Pods (including get/create/patch/update), compatibility attach, database attach, PEM mount, Service/Ingress, missing ingress deny, privileged container and unpinned image; no API/discovery calls |
-| 4 | check +flow | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl/... ./internal/cellop/...)` | exit 0; existing cell-op JSON/plan and host/compatibility registration behavior remain; docs examples are replayed against fake transport by the named lifecycle test |
-| 5 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation |
-| 6 | check +flow +mutation | `sh containers/operator/check.sh --dockerfile containers/operator/Dockerfile --component containers/k8s/components/operator --image "$ASSAY_OPERATOR_TEST_IMAGE" --self-test` | exit 0 only with the identified locally built candidate image; actual USER/base/config/layers/executable inventory and component pass, all forbidden-image, mount, credential and RBAC fixtures fail; absent image/tool is could-not-check, never PASS |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestKubeDeskPopulation$' > "$o" 2>&1 && grep -F -- '--- PASS: TestKubeDeskPopulation ' "$o")` | Named test executes (zero matching tests is not a pass); Effective rendered two-worker/three-reviewer configuration has distinct workloads/workspaces/instance labels; repeated up and paused peer create no extra owner. Collision/name-length and wrong UID fixtures refuse or use the defined safe locator. Mutation: scale one shared role PVC or generate fresh names per up makes the test fail. |
 
 ## Pre-mortem
 

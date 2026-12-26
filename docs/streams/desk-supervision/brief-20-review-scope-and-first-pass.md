@@ -23,6 +23,48 @@ exec-tier-why: "Must distinguish genuine changed evidence from a bypass of a sta
 domain: "complicated"
 version: 1
 id: "ca278906-2fd7-45ce-a4b8-aa2921d2ba9c"
+files:
+    - tools/desk/cmd/deskdispatch/references/review-prompt.md
+    - tools/desk/cmd/deskdispatch/references/worker-prompt.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - tools/desk/cmd/deskdispatch/reviewscope_test.go
+    - docs/streams/desk-supervision/review-scope-cases.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeFirstPassInventory$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReviewScopeFirstPassInventory \('}
+    text: named PASS for TestReviewScopeFirstPassInventory; first-pass packet names the search, exclusions and all known in-scope occurrences in a synthetic multi-file example; incomplete searches never assert clean
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the first-pass packet names the search, the exclusions and all known in-scope occurrences of a synthetic multi-file example; an incomplete search never asserts clean'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeRequiredAndUnrelated$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReviewScopeRequiredAndUnrelated \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReviewScopeRequiredAndUnrelated/omitted_required_operator_table \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReviewScopeRequiredAndUnrelated/unrelated_pre-existing_prose \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReviewScopeRequiredAndUnrelated/safety_consequence_outside_edited_lines \('}
+    text: named PASS for TestReviewScopeRequiredAndUnrelated; an omitted required operator table remains blocking; unrelated stale prose is follow-up; a concrete safety consequence remains blocking even outside the edited lines
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeNoSilentPromotion$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReviewScopeNoSilentPromotion \('}
+    text: named PASS for TestReviewScopeNoSilentPromotion; a previously non-blocking occurrence requires changed impact/evidence before promotion; a late sibling instance retains its original claim class
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a previously non-blocking occurrence needs changed impact or evidence before promotion; a late sibling keeps its original claim class'
+  - id: "4"
+    class: model
+    tags: [flow]
+    run: cat docs/streams/desk-supervision/review-scope-cases.md
+    text: |-
+      What to look at: Read `docs/streams/desk-supervision/review-scope-cases.md`. Pass: the independent reviewer records that the synthetic packets satisfy all three scope outcomes of rows 1 to 3; any disagreement fails the row.
+      independent reviewer records that the synthetic packets satisfy all three scope outcomes above; any disagreement prevents acceptance
 ---
 
 # Brief 20 — Review scope and first-pass completeness
@@ -102,28 +144,14 @@ Group all occurrences of the same proposition under one claim-class ID. Follow-u
 
 Named tests below are planned. The verifier must see each named PASS; exit zero with no matching test is not acceptance. Use offline injected forge state.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeFirstPassInventory$ -v -count=1` | named PASS for TestReviewScopeFirstPassInventory; first-pass packet names the search, exclusions and all known in-scope occurrences in a synthetic multi-file example; incomplete searches never assert clean |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeRequiredAndUnrelated$ -v -count=1` | named PASS for TestReviewScopeRequiredAndUnrelated; an omitted required operator table remains blocking; unrelated stale prose is follow-up; a concrete safety consequence remains blocking even outside the edited lines |
-| 3 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeNoSilentPromotion$ -v -count=1` | named PASS for TestReviewScopeNoSilentPromotion; a previously non-blocking occurrence requires changed impact/evidence before promotion; a late sibling instance retains its original claim class |
 
 Prompt assertions alone do not prove reviewer behavior. The planned case corpus must include a first-pass review packet and a follow-up packet for each test scenario; an independent reviewer scores all three scope outcomes against the contract and records model/version, packet hashes and disagreements in Evidence. A literal-text test alone cannot satisfy this row.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 4 | gate:model +flow | `cat docs/streams/desk-supervision/review-scope-cases.md` | independent reviewer records that the synthetic packets satisfy all three scope outcomes above; any disagreement prevents acceptance |
 
 ## Evidence
 
 Pending implementation and independent verification. Authoring claims no acceptance result.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeFirstPassInventory$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:6dd3f4c5a27e | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeRequiredAndUnrelated$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:05e58f98c02e | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeNoSilentPromotion$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:70e9d90229e2 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cat docs/streams/desk-supervision/review-scope-cases.md` | pass exit=0 sandbox=container-netns | sha256:d70f69cad728 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
 
 Verification pass, 2026-10-20, by a dispatched verifier (claude-opus-5-5, strong tier) that is not this item's implementer, at merged source b1cf3d7907080ca6ff8dc3b023a0e7558af1123e. The witness table above was produced by `statusgen verifyrun --sandbox container-netns` in a local docker container, image assay-verify:go1.27 (id sha256:955fd6c46c93, built FROM golang:1.27.2-trixie, git 2.47), started with `--network none` under the engine's default seccomp profile, per the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). verifyrun reported 4 pass, 0 fail, 0 could-not-run of 4 rows, and its row-4 pass is exit-status only: `cat` exiting 0 says nothing about row 4's reviewer obligation, which is scored by hand below. The implementing change is PR #1405 (merge 85bd384c226a); the decision record is the driver's ruling on #1402 (comment 5762179072, posted from the driver's own user account, option 1), which this pass checked and does not reinterpret.
 
@@ -131,11 +159,6 @@ Prior Evidence: none. Before this pass the section held only the authoring place
 
 By-hand re-run on the darwin host (go1.27.2), same source:
 
-| # | Command | Observed | Date | Runner |
-|---|---------|----------|------|--------|
-| 1 | row 1 command as written | exit 0; `--- PASS: TestReviewScopeFirstPassInventory` | 2026-10-20 | dispatched verifier (claude-opus-5-5), darwin host |
-| 2 | row 2 command as written | exit 0; `--- PASS: TestReviewScopeRequiredAndUnrelated` with all four subtests PASS (omitted required operator table, unrelated pre-existing prose, safety consequence outside edited lines, co-location without a basis) | 2026-10-20 | dispatched verifier (claude-opus-5-5), darwin host |
-| 3 | row 3 command as written | exit 0; `--- PASS: TestReviewScopeNoSilentPromotion` | 2026-10-20 | dispatched verifier (claude-opus-5-5), darwin host |
 
 Discrimination (supplemental, in a scratch clone at the same source; it discharges no row and only shows that rows 1 to 3 can fail): each of four one-line mutations of the executable specification turned its row red, and the restored file went green again. M1, an incomplete search allowed to certify clean, made row 1 fail. M2, a basis-backed finding outside the edited lines downgraded to follow-up, made row 2 fail. M3, the no-silent-promotion guard removed, made row 3 fail. M4, a late sibling keeping its re-discovered class id, made row 3 fail.
 
@@ -174,21 +197,9 @@ Re-verification pass, 2026-10-20, by a fresh dispatched verifier (claude-opus-5-
 
 Execution witness: `statusgen verifyrun --sandbox container-netns` (statusgen built from this tree), run in a throwaway clone of this home in a local docker container. The image is assay-verify:go1.27 (id sha256:955fd6c46c93). The container ran with `--network none`, GOPROXY=off, GOTOOLCHAIN=local and the engine's default seccomp profile, under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). verifyrun reported 4 pass, 0 fail and 0 could-not-run of 4 Verify rows, and `verifyrun --check` agreed. Row 4's witness pass is exit status only. Row 4's reviewer obligation is scored by hand below.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeFirstPassInventory$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:bd62fb499caf | 2026-10-20 | assay-verifier-app[bot] @ 14eeef75b19e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeRequiredAndUnrelated$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:05e58f98c02e | 2026-10-20 | assay-verifier-app[bot] @ 14eeef75b19e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run ^TestReviewScopeNoSilentPromotion$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:70e9d90229e2 | 2026-10-20 | assay-verifier-app[bot] @ 14eeef75b19e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cat docs/streams/desk-supervision/review-scope-cases.md` | pass exit=0 sandbox=container-netns | sha256:7edf880e5abb | 2026-10-20 | assay-verifier-app[bot] @ 14eeef75b19e (on-behalf-of human:ian) (forge-identity) |
 
 By-hand re-run on the darwin host (go1.27.2 darwin/arm64), same source:
 
-| # | Command | Observed | Date | Runner |
-|---|---------|----------|------|--------|
-| 1 | row 1 command as written | exit 0; `--- PASS: TestReviewScopeFirstPassInventory` | 2026-10-20 | dispatched verifier (claude-opus-5-5), darwin host |
-| 2 | row 2 command as written | exit 0; `--- PASS: TestReviewScopeRequiredAndUnrelated`, with all four subtests passing (omitted required operator table, unrelated pre-existing prose, safety consequence outside edited lines, co-location without a basis) | 2026-10-20 | dispatched verifier (claude-opus-5-5), darwin host |
-| 3 | row 3 command as written | exit 0; `--- PASS: TestReviewScopeNoSilentPromotion` | 2026-10-20 | dispatched verifier (claude-opus-5-5), darwin host |
-| 4 | row 4 command as written | exit 0; 19894 bytes, sha256 7edf880e5abbd322567bae8084142211404059d629964732b9d190acd22566bf (git blob ef983af7f90e), which matches the witness row-4 hash | 2026-10-20 | dispatched verifier (claude-opus-5-5), darwin host |
 
 The executable specification (the deskkit reviewscope source), the three tests, review-prompt clause 13 and the pr-review-desk SKILL are all byte-unchanged between the earlier pass's source b1cf3d790708 and this one. PR #3751 changed only the corpus and a changelog fragment.
 

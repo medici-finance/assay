@@ -64,6 +64,106 @@ consumers:
 - 'workflow/store PostgreSQL outbox (implements the handoff seam): follow-up graph-execution/19'
 version: 5
 id: 961a1aa6-80a6-4712-b8ca-5a71cbdf6ece
+files:
+    - drainloop/effect.go
+    - drainloop/effect_test.go
+    - drainloop/item.go
+    - drainloop/engine.go
+    - drainloop/journal.go
+    - drainloop/README.md
+    - docs/enforcement-model.md
+    - changelog/graph-execution-04-recovery-contract.md
+    - drainloop/handoff.go
+    - drainloop/handoff_test.go
+checks:
+  - id: "1"
+    class: ci
+    run: cd drainloop && GOWORK=off go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...
+    expect:
+      - {kind: stdout, op: contains, value: RECONCILE}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `RECONCILE` and the store assertion line `records=1`
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`KILLED receipt-bypassed (runtime assertion)` with `records=2`; the mutated test exits nonzero and source is restored (compile-only failure is rejected)'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'both negative-path tests pass: a failed intent record yields zero effects, a missing journal refuses to run'
+  - id: "5"
+    class: ci
+    tags: [neighbour]
+    run: cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the public core stays deskkit-free and the non-effect journal semantics are unchanged
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: 'each count ≥ 1 — the documented kind is the emitted kind: the first grep reads the assignment in `effect.go` that emits it, so deleting the emission fails this row, and a README that names a kind never emitted fails it too'
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: grep -n 'reconcile' docs/enforcement-model.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 line, and that line states the adapter-specific idempotency/fencing guarantee, holds unknown outcomes where deduplication cannot be enforced, and says bypasses are only attributed (the bypass boundary named in Task 6) — a row that only claims exactly-once fails the reviewer's reading
+  - id: "8"
+    class: host
+    tags: [flow]
+    run: cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+    text: the demo's five non-effect items still drain unchanged with the layer off
+  - id: "9"
+    class: host
+    run: '(consumer_out=$(mktemp) && trap ''rm -f "$consumer_out"'' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx ''summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'' "$consumer_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact summary shown. The four follow-up routes are corroborated declarations, not consumer implementation or behavioral acceptance; the out-of-scope historical spec remains unchecked and requires review. Actual immutable delivery and its first parent are pinned.
+  - id: "10"
+    class: ci
+    tags: [mutation]
+    run: cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named test PASS; an artifact node with a declared effect cannot bypass mandatory intent recording
+  - id: "11"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd drainloop && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; unreadable receipt and unsupported dedupe never permit a duplicate Apply; mutation: treat an unreadable receipt as not-applied and re-run Apply — the named test must fail'
+  - id: "12"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd drainloop && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; the intent and claim generation commit together before Apply, a crash after that commit resumes through Reconcile with at most one Apply, and a pending entry from a superseded generation reconciles or holds; mutation: replay pending outbox entries on resume without the generation and reconcile checks — the named test must fail'
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    run: '(cd drainloop && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; with transactional handoff required and a journal that cannot provide it, `Run` returns an error before any pass and no effect is applied; mutation: fall back to the best-effort journal when the handoff is unavailable — the named test must fail'
 ---
 
 # Brief 04 — Recovery contract for effect-bearing nodes in drainloop
@@ -178,21 +278,6 @@ Evidence and lifecycle changes.
 7. **Handoff (R2, 2026-10-13).** Implement the handoff seam in `drainloop/handoff.go` (planned) with an in-memory transactional fake: intent and claim generation commit together before `Apply`; pending entries resume through Reconcile; a stale-generation entry reconciles or holds; a required handoff that the journal cannot provide refuses `Run`.
 
 ## Verify
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd drainloop && GOWORK=off go test ./...` | exit 0 |
-| 2 | check:ci | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | exit 0; output contains `RECONCILE` and the store assertion line `records=1` |
-| 3 | check:ci +mutation | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | exit 0; `KILLED receipt-bypassed (runtime assertion)` with `records=2`; the mutated test exits nonzero and source is restored (compile-only failure is rejected) |
-| 4 | check:ci +mutation | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | exit 0 — both negative-path tests pass: a failed intent record yields zero effects, a missing journal refuses to run |
-| 5 | check:ci +neighbour | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | exit 0 — the public core stays deskkit-free and the non-effect journal semantics are unchanged |
-| 6 | check +dereference | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | each count ≥ 1 — the documented kind is the emitted kind: the first grep reads the assignment in `effect.go` that emits it, so deleting the emission fails this row, and a README that names a kind never emitted fails it too |
-| 7 | check +dereference | `grep -n 'reconcile' docs/enforcement-model.md` | ≥ 1 line, and that line states the adapter-specific idempotency/fencing guarantee, holds unknown outcomes where deduplication cannot be enforced, and says bypasses are only attributed (the bypass boundary named in Task 6) — a row that only claims exactly-once fails the reviewer's reading |
-| 8 | check +flow | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | 5 — the demo's five non-effect items still drain unchanged with the layer off |
-| 9 | check | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | exit 0; exact summary shown. The four follow-up routes are corroborated declarations, not consumer implementation or behavioral acceptance; the out-of-scope historical spec remains unchecked and requires review. Actual immutable delivery and its first parent are pinned. |
-| 10 | check:ci +mutation | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | exit 0; named test PASS; an artifact node with a declared effect cannot bypass mandatory intent recording |
-| 11 | check:ci +flow +mutation | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | exit 0; named PASS; unreadable receipt and unsupported dedupe never permit a duplicate Apply; mutation: treat an unreadable receipt as not-applied and re-run Apply — the named test must fail |
-| 12 | check:ci +flow +mutation | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | exit 0; named PASS; the intent and claim generation commit together before Apply, a crash after that commit resumes through Reconcile with at most one Apply, and a pending entry from a superseded generation reconciles or holds; mutation: replay pending outbox entries on resume without the generation and reconcile checks — the named test must fail |
-| 13 | check:ci +mutation | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | exit 0; named PASS; with transactional handoff required and a journal that cannot provide it, `Run` returns an error before any pass and no effect is applied; mutation: fall back to the best-effort journal when the handoff is unavailable — the named test must fail |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -206,25 +291,8 @@ Source 5729430698d44ffd874bb25275d056f5a5404dc6 (merged main; the delivery 17469
 - Rows 6, 7, 8 and 9 (classes check, run on the darwin/arm64 host with go1.27.2; row 9 needs git history, which the container does not mount): the first table below is the tool's own write-mode statusgen verifyrun --rows 6,7,8,9 output, run 17:19:02Z-17:19:13Z after the container bracket closed, left as written.
 - Rows 1, 2, 3, 4, 5, 10, 11, 12 and 13 (every check:ci row): statusgen verifyrun --open-bracket on the host at 17:14:19Z (receipt outside the home), then statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,10,11,12,13 inside docker run --network none --read-only --cap-drop ALL on the pinned verify-runner v1.0.65 image (digest in the Container-Image line; go1.27.3, git 2.56.0, Python 3.11.2, statusgen v1.0.65 release binary, linux/amd64 under emulation on an arm64 host), non-root uid, GOPROXY=off, GOTOOLCHAIN=local, tmpfs HOME, /tmp and build cache, no forge credential. The home was mounted read-write at its own path because row 3's mutation script edits a source file and restores it; the container step's own after-row tree check and the host close both confirmed the tree unchanged. The drainloop module has no module dependencies, so no module cache was mounted. Run 17:14:49Z-17:16:12Z; --close-bracket at 17:16:30Z appended the Admission-Bracket line and --bracket-digest read verdict=match. The second table below, with its Tree-Digest, Container-Image, attestation and Admission-Bracket lines, is that witness file's bytes.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | pass exit=0 | sha256:1c2ce2bcbab2 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'reconcile' docs/enforcement-model.md` | pass exit=0 | sha256:c19652bcd5a4 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | pass exit=0 | sha256:f0b5c2c2211c | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | pass exit=0 | sha256:76cf4afdba5c | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4819 run=b37c73fb2590f3102ccc136704e1af3d37b914483254e2e2ab11206a131a27f6 source=5729430698d44ffd874bb25275d056f5a5404dc6 brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd drainloop && GOWORK=off go test ./...` | pass exit=0 sandbox=container-netns | sha256:27043617a689 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | pass exit=0 sandbox=container-netns | sha256:79f7b2f4f1f4 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | pass exit=0 sandbox=container-netns | sha256:12385f2e6e1b | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | pass exit=0 sandbox=container-netns | sha256:c5b048d2e229 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | pass exit=0 sandbox=container-netns | sha256:5d71e9efe93b | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | pass exit=0 sandbox=container-netns | sha256:86a985a506a8 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:14caf0ea56811f25c67d30cc8f736f33e114ece3a6504c05fc4a241f9def8d9f
 Container-Image: sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f
 Verification-Attestation: medici-finance/assay#4819 run=b37c73fb2590f3102ccc136704e1af3d37b914483254e2e2ab11206a131a27f6 source=5729430698d44ffd874bb25275d056f5a5404dc6 brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
@@ -249,25 +317,8 @@ Source 40925e8233c8a63d70682e77ca333e665f1f955e (merged main; the delivery 17469
 - Rows 1, 2, 3, 4, 5, 10, 11, 12 and 13 (every check:ci row): statusgen verifyrun --open-bracket on the host at 01:47:17Z (receipt outside the home), then statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,10,11,12,13 inside docker run --network none --read-only --cap-drop ALL on the pinned verify-runner v1.0.66 image (digest in the Container-Image line; native linux/arm64, go1.27.3, git 2.56.0, Python 3.11.2, statusgen v1.0.66 release binary), non-root uid, GOPROXY=off, GOTOOLCHAIN=local, tmpfs HOME, /tmp and build cache, no forge credential. The home was mounted read-only with only its drainloop directory writable, because row 3's mutation script edits one source file there and restores it; the git directory was mounted read-only. Run 01:47:29Z-01:47:51Z; --close-bracket at 01:48:03Z appended the Admission-Bracket line and --bracket-digest read verdict=match. The second table below, with its Tree-Digest, Container-Image, attestation and Admission-Bracket lines, is that witness file's bytes.
 - Rows 6, 7, 8 and 9 (class check, run on the darwin/arm64 host with go1.27.2 and statusgen v1.0.66; row 9 reads git history): the first table below is the tool's own write-mode statusgen verifyrun --rows 6,7,8,9 output, run after the container bracket closed, left as written.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | pass exit=0 | sha256:1c2ce2bcbab2 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'reconcile' docs/enforcement-model.md` | pass exit=0 | sha256:c71e3ba2b3c1 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | pass exit=0 | sha256:f0b5c2c2211c | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | pass exit=0 | sha256:76cf4afdba5c | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4948 run=75f748a79b613bd38eb2adffca6c1b82a77739c8392d00912789eb223f75c5be source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd drainloop && GOWORK=off go test ./...` | pass exit=0 sandbox=container-netns | sha256:226079a1a9ee | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | pass exit=0 sandbox=container-netns | sha256:82eb3df9a4ca | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | pass exit=0 sandbox=container-netns | sha256:12385f2e6e1b | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | pass exit=0 sandbox=container-netns | sha256:f080a6163f0a | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | pass exit=0 sandbox=container-netns | sha256:caee7a87253f | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | pass exit=0 sandbox=container-netns | sha256:8145110f2413 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a661369244ed8355ed5de43fd37a5f06b998c2d984bad8d9609bf6f80f234465
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#4948 run=75f748a79b613bd38eb2adffca6c1b82a77739c8392d00912789eb223f75c5be source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
@@ -292,25 +343,8 @@ Source 2c6c21336a606e64df057294f21177f16db7b9f8 (merged main, the pinned commit 
 - Rows 1, 2, 3, 4, 5, 10, 11, 12 and 13 (every check:ci row): statusgen verifyrun --open-bracket on the host (statusgen v1.0.69) at 01:37:59Z (receipt outside the home), then statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,10,11,12,13 inside docker run --network none --read-only --cap-drop ALL --security-opt no-new-privileges on the OrbStack engine with the pinned verify-runner v1.0.66 image (digest in the Container-Image line; native linux/arm64, go1.27.3, git 2.56.0, statusgen v1.0.66 release binary), non-root uid 501:20, GOPROXY=off, GOTOOLCHAIN=local, tmpfs HOME, /tmp and build cache. The home was mounted read-only with only its drainloop directory writable, because row 3's mutation script edits one source file there and restores it; the git directory was mounted read-only. The drainloop module has no module dependencies, so the image's module-cache mismatch warning (repository-root go.sum modules) touches no row. Run 01:38:08Z-01:38:15Z; --close-bracket at 01:38:23Z appended the Admission-Bracket line and --bracket-digest read verdict=match. The second table below, with its Tree-Digest, Container-Image, attestation and Admission-Bracket lines, is that witness file's bytes.
 - Rows 6, 7, 8 and 9 (class check, run on the darwin/arm64 host with go1.27.2 and statusgen v1.0.69; row 9 reads git history): the first table below is the tool's own write-mode statusgen verifyrun --rows 6,7,8,9 output, run after the container bracket closed, left as written.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | pass exit=0 | sha256:1c2ce2bcbab2 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'reconcile' docs/enforcement-model.md` | pass exit=0 | sha256:c71e3ba2b3c1 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | pass exit=0 | sha256:ca8d6a8810bd | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5263 run=5b244de93744425d57ff9fcbcfe1f6c38f5628f198811756dc9f46b9812d3bbf source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd drainloop && GOWORK=off go test ./...` | pass exit=0 sandbox=container-netns | sha256:ab46cfaaadbd | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | pass exit=0 sandbox=container-netns | sha256:9fd074acee65 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | pass exit=0 sandbox=container-netns | sha256:12385f2e6e1b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | pass exit=0 sandbox=container-netns | sha256:3fddcfccd3ae | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | pass exit=0 sandbox=container-netns | sha256:ecc3dceeaf9c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | pass exit=0 sandbox=container-netns | sha256:4052d61939d0 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5263 run=5b244de93744425d57ff9fcbcfe1f6c38f5628f198811756dc9f46b9812d3bbf source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
@@ -335,26 +369,9 @@ Source 612750a12406f19a96a83e6ea7687d794f772f9f (merged main; the delivery 17469
 - Rows 1, 2, 3, 4, 5, 10, 11, 12 and 13 (every check:ci row): statusgen verifyrun --open-bracket on the host (statusgen v1.0.81, release binary matching the house pin) at 08:37:08Z with a fresh empty module cache (receipt and cache outside the home), then statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,10,11,12,13 inside docker run --network none --read-only --cap-drop ALL --security-opt no-new-privileges with the verify-runner v1.0.81 image pinned by the digest in the release's verify-runner-image.txt (digest in the Container-Image line; linux/arm64, go1.27.3, git 2.56.0, statusgen v1.0.81), non-root uid 501:20, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the module cache mounted read-only, tmpfs HOME, /tmp and build cache. The home was mounted read-only with only its drainloop directory writable, because row 3's mutation harness edits and restores a drainloop source file. Rows ran 08:37:30Z-08:37:44Z, the bracket closed at 08:37:54Z, and statusgen verifyrun --bracket-digest reported verdict=match. The second table below is the closed witness file, left as written.
 - Rows 6, 7, 8 and 9 (class check, run on the darwin/arm64 host with statusgen v1.0.81; row 9 reads git history): the first table below is the tool's own write-mode statusgen verifyrun --rows 6,7,8,9 output, run 08:38:02Z-08:38:06Z after the container bracket closed, copied byte for byte from the tool's append; the home's brief was then restored and the home read clean.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | pass exit=0 | sha256:1c2ce2bcbab2 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'reconcile' docs/enforcement-model.md` | pass exit=0 | sha256:c71e3ba2b3c1 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | pass exit=0 | sha256:7fccd2910bc2 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6007 run=507898218940afb0c86e23cc3e64a088eaa00f7fa0423b24f2f2c2a7e94eaa06 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
 
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd drainloop && GOWORK=off go test ./...` | pass exit=0 sandbox=container-netns | sha256:13e814f135d3 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | pass exit=0 sandbox=container-netns | sha256:9fd074acee65 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | pass exit=0 sandbox=container-netns | sha256:12385f2e6e1b | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | pass exit=0 sandbox=container-netns | sha256:3fddcfccd3ae | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | pass exit=0 sandbox=container-netns | sha256:becef98ebcc4 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | pass exit=0 sandbox=container-netns | sha256:4052d61939d0 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -393,25 +410,8 @@ Source f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e (merged main; the delivery 17469
 - Rows 1, 2, 3, 4, 5, 10, 11, 12 and 13 (every check:ci row): statusgen verifyrun --open-bracket on the host (statusgen v1.0.83) at 04:39:24Z with a fresh module cache (receipt and cache outside the home), then statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,10,11,12,13 inside docker run --network none --read-only --cap-drop ALL --security-opt no-new-privileges on the verify-runner v1.0.83 image pinned by digest (Container-Image line; linux/arm64, go1.27.3, git 2.56.0, Python 3.11.2, statusgen v1.0.83), non-root uid 501:20, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the module cache mounted read-only, tmpfs HOME, /tmp and build cache. The home was mounted read-only with only its drainloop directory writable, because row 3's mutation harness edits and restores a drainloop source file; the git directory was mounted read-only. Rows ran 04:39:24Z-04:39:33Z, the bracket closed at 04:39:36Z, statusgen verifyrun --bracket-digest reported verdict=match, and the home read clean afterwards. The second table below is the closed witness file, left as written.
 - Rows 6, 7, 8 and 9 (class check, on the darwin/arm64 host with statusgen v1.0.83 and go1.27.4, under env -i with a minimal PATH holding the desk tools, go, git, jq and python3; row 9 reads git history): the first table below is the tool's own write-mode statusgen verifyrun --rows 6,7,8,9 append, run 04:40:41Z-04:40:46Z after the bracket closed, left as written. An earlier host attempt, 04:40:12Z-04:40:17Z, was discarded for an environment fault: the minimal PATH held a copied go binary that could not locate its GOROOT, so row 8's go run printed "go: cannot find GOROOT directory: 'go' binary is trimmed and GOROOT is not set" and the row's grep -c LAND exited 1. Rows 6, 7 and 9 passed in that attempt with the same output hashes as below. The PATH entry was repointed at the installed toolchain, the four rows ran again, and the discarded attempt's appended table was removed from this block.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | pass exit=0 | sha256:1c2ce2bcbab2 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'reconcile' docs/enforcement-model.md` | pass exit=0 | sha256:c71e3ba2b3c1 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | pass exit=0 | sha256:7fccd2910bc2 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6378 run=b1247ab1b91a54a2fbc131d348d56f43e0cea142bf07c0e94fbedacd941aca1f source=f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd drainloop && GOWORK=off go test ./...` | pass exit=0 sandbox=container-netns | sha256:430609a7aba2 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | pass exit=0 sandbox=container-netns | sha256:82eb3df9a4ca | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | pass exit=0 sandbox=container-netns | sha256:12385f2e6e1b | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | pass exit=0 sandbox=container-netns | sha256:7be14f4b54c6 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | pass exit=0 sandbox=container-netns | sha256:ecc3dceeaf9c | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | pass exit=0 sandbox=container-netns | sha256:4052d61939d0 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf3f991f55d0a522bcbc08983a0f8ff908262ab3891e6b58cb7c43f76d46bfa
 Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -437,25 +437,8 @@ Source 48e6fddbec36ccf2e2b9e5da720244c450796021 (merged main; the delivery 17469
 - Rows 6, 7, 8 and 9 (class check, on the darwin/arm64 host with statusgen v1.0.83 and go1.27.4, under env -i with a minimal PATH holding the desk tools, the installed go toolchain, git, jq and python3; row 9 reads git history): the first table below is the tool's own write-mode statusgen verifyrun --rows 6,7,8,9 append, run 23:31:50Z-23:31:58Z after the bracket closed, left as written.
 - Rows 1, 2, 3, 4, 5, 10, 11, 12 and 13 (every check:ci row): statusgen verifyrun --open-bracket on the host (statusgen v1.0.83) with a fresh module cache (receipt and cache outside the home), opened 23:30:09Z, then statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,10,11,12,13 inside docker run --network none --read-only --cap-drop ALL --security-opt no-new-privileges on the verify-runner v1.0.83 image pinned by digest (Container-Image line; linux/arm64, go1.27.3, statusgen v1.0.83), non-root uid 501:20, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the module cache mounted read-only, tmpfs HOME, /tmp and build cache. The home was mounted read-only with only its drainloop directory writable, because row 3's mutation harness edits and restores a drainloop source file; the git directory was mounted read-only. Rows ran 23:30:54Z-23:31:05Z, the bracket closed at 23:31:22Z, statusgen verifyrun --bracket-digest reported verdict=match, and the home read clean afterwards. The second table below is the closed witness file, left as written. One attempt, no discarded run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | pass exit=0 | sha256:1c2ce2bcbab2 | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'reconcile' docs/enforcement-model.md` | pass exit=0 | sha256:c71e3ba2b3c1 | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | pass exit=0 | sha256:7fccd2910bc2 | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6453 run=1b1003632dafcd290cca5dee9a1947c93765191ce46601744430ce9a7254a243 source=48e6fddbec36ccf2e2b9e5da720244c450796021 brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd drainloop && GOWORK=off go test ./...` | pass exit=0 sandbox=container-netns | sha256:21af81fb8f0c | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | pass exit=0 sandbox=container-netns | sha256:9fd074acee65 | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | pass exit=0 sandbox=container-netns | sha256:12385f2e6e1b | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | pass exit=0 sandbox=container-netns | sha256:3fddcfccd3ae | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | pass exit=0 sandbox=container-netns | sha256:991d0f53b8c7 | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | pass exit=0 sandbox=container-netns | sha256:4052d61939d0 | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ 48e6fddbec36 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7d04515fc1312b886caf67a8c15a983515f2798b2db96a0d9af223653ad34265
 Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -482,25 +465,8 @@ Source 84af92982ad6ec1bbbd39473440bc7eba9833707 (merged main; the delivery 17469
 - Rows 6, 7, 8 and 9 (class check, on the darwin/arm64 host, statusgen v1.0.88, go1.27.4, git 2.56.1): the first table below is the tool's own write-mode statusgen verifyrun --rows 6,7,8,9 append, run 14:29:03Z-14:29:11Z before the bracket opened, left as written.
 - Rows 1, 2, 3, 4, 5, 10, 11, 12 and 13 (every check:ci row), run last: statusgen verifyrun --open-bracket on the host with a fresh module cache (receipt and cache outside the home), opened 14:29:35Z. Then statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,10,11,12,13 ran inside docker run --network none --read-only --cap-drop ALL --security-opt no-new-privileges on the verify-runner v1.0.88 image pinned by its index digest (Container-Image line; linux/arm64, go1.27.4, git 2.56.1, statusgen v1.0.88), as uid 501:20, with GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the module cache mounted read-only and tmpfs HOME and /tmp. The home was mounted read-only with only its drainloop directory writable, because row 3's mutation harness edits and restores a drainloop source file. The git directory was mounted read-only. Rows ran 14:30:08Z-14:30:24Z, the bracket closed at 14:30:35Z, statusgen verifyrun --bracket-digest reported verdict=match, and the home read clean apart from this Evidence edit. The second table below is the closed witness file, left as written. Two attempts: the host selection (uncredited until landing) and then this bracket.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `grep -c 'event.Kind = "EFFECT-INTENT"' drainloop/effect.go; grep -c 'EFFECT-INTENT' drainloop/journal.go drainloop/README.md` | pass exit=0 | sha256:1c2ce2bcbab2 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'reconcile' docs/enforcement-model.md` | pass exit=0 | sha256:c71e3ba2b3c1 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd drainloop && GOWORK=off go run ./cmd/demo > /tmp/ge04-demo.txt 2>&1; grep -c LAND /tmp/ge04-demo.txt` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --consumers --root . --brief graph-execution/04 --delivery 1746936e41cccd237d9bd9021cff1a128d3c1dfb --base 30ca40aae3e9154c001af244fd7e73b4832eaff5 > "$consumer_out" && grep -Fx 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$consumer_out")` | pass exit=0 | sha256:7fccd2910bc2 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7196 run=c65710d33dadc2b6c7dcf7bbb6b6bbfac00302fea53c47ead5a00315833e502d source=84af92982ad6ec1bbbd39473440bc7eba9833707 brief=docs/streams/graph-execution/brief-04-recovery-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd drainloop && GOWORK=off go test ./...` | pass exit=0 sandbox=container-netns | sha256:d6e020c47b56 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd drainloop && GOWORK=off go test -run 'TestLostAckIsReconciledNotRepeated' -v ./...` | pass exit=0 sandbox=container-netns | sha256:82eb3df9a4ca | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd drainloop && python3 testdata/effect_mutations.py receipt-bypassed` | pass exit=0 sandbox=container-netns | sha256:12385f2e6e1b | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd drainloop && GOWORK=off go test -run 'TestIntentRecordFailureAbortsEffect' ./... && GOWORK=off go test -run 'TestJournalRequiredForEffects' ./...` | pass exit=0 sandbox=container-netns | sha256:69d3ccdf3230 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd drainloop && GOWORK=off go test -run 'TestNoDeskkitImports' ./... && GOWORK=off go test -run 'TestJournalRecordsScheduling' ./...` | pass exit=0 sandbox=container-netns | sha256:43d64970d47d | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd drainloop && GOWORK=off go test -count=1 -v -run TestDeclaredEffectCannotBypassJournal ./...` | pass exit=0 sandbox=container-netns | sha256:4052d61939d0 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectUnsupportedIdempotencyHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectUnsupportedIdempotencyHolds " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestEffectIntentOutboxHandoff$" ./... > "$routing_out" && grep -q -- "--- PASS: TestEffectIntentOutboxHandoff " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `(cd drainloop && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestOutboxRequiredNoFallback$" ./... > "$routing_out" && grep -q -- "--- PASS: TestOutboxRequiredNoFallback " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d35059bda18af0ffb125fba4f7de36ff342658e7941335e1e83292f205a745b5
 Container-Image: sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

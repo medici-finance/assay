@@ -70,6 +70,110 @@ consumers:
   - "A bounded idempotency horizon: out-of-scope (it is the one remaining full parse on a write path, and bounding it is a semantic change — a duplicate older than the horizon would be re-posted — which needs its own decision rather than riding in on a performance brief)."
 version: 1
 id: 94a186f1-cb05-445c-9c52-6eebc917797f
+files:
+    - tools/desk/internal/deskkit/audit.go
+    - tools/desk/internal/deskkit/audittail.go
+    - tools/desk/internal/deskkit/killswitch.go
+    - tools/desk/internal/deskkit/ratelimit.go
+    - tools/desk/internal/deskkit/auditrecover.go
+    - tools/desk/internal/deskkit/audittail_test.go
+    - tools/desk/internal/deskkit/auditrotate_test.go
+    - tools/desk/internal/deskkit/ratelimitbounded_test.go
+    - tools/desk/internal/deskkit/audittail-mutations.json
+    - tools/desk/cmd/desktoken/desktoken.go
+    - tools/desk/cmd/deskaudit/main.go
+    - tools/desk/README.md
+    - changelog/perf-desk-tools--24-09141630.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the bounded reader, the rotation hook, the segment-aware readers and the two verb changes compile with no call-site churn beyond the files named under `files:`
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestGuardOnHundredMegabyteLedgerMedianUnderFiftyMilliseconds$' -count=1 -timeout 600s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "100"}
+    text: the test plants a ≥100 MB ledger in a `dirOverride` temp dir, measures `Guard()` over 20 runs with BOTH readers, prints each median, and GATES on the bounded median being under 50 ms. The full-parse median is printed for the record, not asserted on, so a faster machine cannot make the row vacuous
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestLastEntryReadsBoundedBytes$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the counting-reader row: `tailBytesRead()` after `LastEntry` on a 1,000-row ledger and on a 1,000,000-row ledger are both under 128 KiB and differ by less than one block, while `LoadEntries` over the same two files reads bytes proportional to each. Equal-and-bounded is the assertion, not "smaller"'
+  - id: "4"
+    class: ci
+    tags: [risk-bearing]
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestLastEntryThreeStates$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a missing ledger, a wholly empty ledger and a ledger whose final line is malformed each return `ok=false` and no error to `lastResultWas`, matching its documented best-effort contract; a ledger whose LIVE file is empty after a rotation returns the newest entry of the newest prior segment, so a day boundary cannot blind the disarm check
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestBoundedPointsForMatchesFullParseVerdicts$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the SPOF row: over a planted ledger carrying entries either side of the one-hour window edge, a trailing consecutive-refusal run of exactly `BreakerTrip` whose oldest member is days old, an in-scope progress entry that resets a longer run, and results the breaker ignores interleaved throughout, the bounded `pointsFor` and a full-parse `pointsFor` yield the SAME verdict from `AllowWriteAt` for every tier. Mutation: stopping the bounded walk at the window edge alone REDDENS this test'
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestBoundedPointsForFallsBackWhenUndetermined$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the fail-closed control: with the hard cap forced to a small value and a ledger whose determinacy conditions are not met inside it, `pointsFor` discards the partial read and returns the FULL-parse result; and a malformed line inside the bounded window returns the same `Unverifiable` naming recovery that the whole-file parse returns, never a silent skip'
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestCacheReuseWritesNoAuditRowAndMintWritesOne$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: one invocation that mints writes exactly one `ok` row; a second invocation served from the cache writes NONE and the ledger's length is unchanged; a reuse path that fails (a cache file whose mode is not 0600) still writes its refusal row, so suppression is scoped to the success path alone
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestRotationCarriesCounterAndIdempotencyForward$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the same rows written across a simulated day boundary produce identical charged counts, an identical breaker verdict and an identical `AlreadyDoneIn` answer to the same rows in one unrotated file; `LoadEntries` returns them in the same order with the same length; the rotated segment is named `audit.jsonl.<YYYY-MM-DD>`; and `audit.lock`, an `audit.jsonl.corrupt-<ts>` sidecar and a decoy name are untouched by rotation
+  - id: "9"
+    class: ci
+    tags: [flow, risk-bearing]
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestRecoverAcrossSegments$' -count=1 && go test ./cmd/deskaudit/ -run '^TestTailAcrossSegmentsAndThreeStates$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the cross-component path: a malformed line planted in a ROTATED segment and another in the live file are both quarantined into one sidecar, every good entry in both files is carried forward byte-for-byte, and the counter and idempotency answers after recovery equal those before the corruption; and `deskaudit tail 5` prints five raw lines spanning the segment boundary, prints a reason-named line and exits 0 on an absent ledger, and exits `ExitUnverifiable` on an unreadable one'
+  - id: "10"
+    class: host
+    tags: [mutation, risk-bearing]
+    run: cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/audittail-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'baseline GREEN, positive control CAUGHT, and every mutation CAUGHT: the determinacy stop reduced to the time window alone, the fail-closed fallback replaced by returning the partial read, the malformed-line refusal in the bounded path softened to a skip, rotation''s segment-name pattern relaxed to a prefix match (so a sidecar or the lock file could be swept in), `segmentPaths` returning only the live file (the reset this brief exists to avoid), and `desktoken`''s suppression widened to the error path'
+  - id: "11"
+    class: ci
+    run: cd tools/desk && go test -timeout 600s ./internal/deskkit/... ./cmd/desktoken/... ./cmd/deskaudit/... ./cmd/deskpost/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'every existing test of the touched and adjacent packages, unchanged: the kill switch''s own suite, the rate limiter''s tiers and breaker, the recovery suite, and deskpost''s outward-write flow whose full parse this brief deliberately leaves in place'
+  - id: "12"
+    class: ci
+    run: cd tools/desk && gofmt -l internal/deskkit/audit.go internal/deskkit/audittail.go internal/deskkit/killswitch.go internal/deskkit/ratelimit.go internal/deskkit/auditrecover.go cmd/desktoken cmd/deskaudit > /tmp/dt24-fmt.out; test ! -s /tmp/dt24-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "13"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "14"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && go run . --root .. --consumers --brief assay:assay:desk-tools:24; echo $?
+    expect:
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: ==, value: "0"}
+    text: '0 — the routing claims in `consumers:` are RESOLVED against this branch''s own diff, not counted: every entry marked `fixed-here` is touched by the diff and every `out-of-scope` one is not. Exit 2 is COULD-NOT-CHECK (no diff to take — a fully merged tree), which is reported AS ITSELF and never as a pass'
 ---
 
 # Brief 24 — Bounded tail read in `Guard`, no cache-reuse rows, daily rotation, `deskaudit tail`
@@ -358,22 +462,6 @@ facts — the design:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 — the bounded reader, the rotation hook, the segment-aware readers and the two verb changes compile with no call-site churn beyond the files named under `files:` |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGuardOnHundredMegabyteLedgerMedianUnderFiftyMilliseconds$' -count=1 -timeout 600s` | exit 0 — the test plants a ≥100 MB ledger in a `dirOverride` temp dir, measures `Guard()` over 20 runs with BOTH readers, prints each median, and GATES on the bounded median being under 50 ms. The full-parse median is printed for the record, not asserted on, so a faster machine cannot make the row vacuous |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestLastEntryReadsBoundedBytes$' -count=1` | exit 0 — the counting-reader row: `tailBytesRead()` after `LastEntry` on a 1,000-row ledger and on a 1,000,000-row ledger are both under 128 KiB and differ by less than one block, while `LoadEntries` over the same two files reads bytes proportional to each. Equal-and-bounded is the assertion, not "smaller" |
-| 4 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestLastEntryThreeStates$' -count=1` | exit 0 — a missing ledger, a wholly empty ledger and a ledger whose final line is malformed each return `ok=false` and no error to `lastResultWas`, matching its documented best-effort contract; a ledger whose LIVE file is empty after a rotation returns the newest entry of the newest prior segment, so a day boundary cannot blind the disarm check |
-| 5 | check +mutation | `cd tools/desk && go test ./internal/deskkit/ -run '^TestBoundedPointsForMatchesFullParseVerdicts$' -count=1` | exit 0 — the SPOF row: over a planted ledger carrying entries either side of the one-hour window edge, a trailing consecutive-refusal run of exactly `BreakerTrip` whose oldest member is days old, an in-scope progress entry that resets a longer run, and results the breaker ignores interleaved throughout, the bounded `pointsFor` and a full-parse `pointsFor` yield the SAME verdict from `AllowWriteAt` for every tier. Mutation: stopping the bounded walk at the window edge alone REDDENS this test |
-| 6 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestBoundedPointsForFallsBackWhenUndetermined$' -count=1` | exit 0 — the fail-closed control: with the hard cap forced to a small value and a ledger whose determinacy conditions are not met inside it, `pointsFor` discards the partial read and returns the FULL-parse result; and a malformed line inside the bounded window returns the same `Unverifiable` naming recovery that the whole-file parse returns, never a silent skip |
-| 7 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestCacheReuseWritesNoAuditRowAndMintWritesOne$' -count=1` | exit 0 — one invocation that mints writes exactly one `ok` row; a second invocation served from the cache writes NONE and the ledger's length is unchanged; a reuse path that fails (a cache file whose mode is not 0600) still writes its refusal row, so suppression is scoped to the success path alone |
-| 8 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRotationCarriesCounterAndIdempotencyForward$' -count=1` | exit 0 — the same rows written across a simulated day boundary produce identical charged counts, an identical breaker verdict and an identical `AlreadyDoneIn` answer to the same rows in one unrotated file; `LoadEntries` returns them in the same order with the same length; the rotated segment is named `audit.jsonl.<YYYY-MM-DD>`; and `audit.lock`, an `audit.jsonl.corrupt-<ts>` sidecar and a decoy name are untouched by rotation |
-| 9 | check:ci +flow | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRecoverAcrossSegments$' -count=1 && go test ./cmd/deskaudit/ -run '^TestTailAcrossSegmentsAndThreeStates$' -count=1` | exit 0 — the cross-component path: a malformed line planted in a ROTATED segment and another in the live file are both quarantined into one sidecar, every good entry in both files is carried forward byte-for-byte, and the counter and idempotency answers after recovery equal those before the corruption; and `deskaudit tail 5` prints five raw lines spanning the segment boundary, prints a reason-named line and exits 0 on an absent ledger, and exits `ExitUnverifiable` on an unreadable one |
-| 10 | check +mutation | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/audittail-mutations.json` | exit 0 — baseline GREEN, positive control CAUGHT, and every mutation CAUGHT: the determinacy stop reduced to the time window alone, the fail-closed fallback replaced by returning the partial read, the malformed-line refusal in the bounded path softened to a skip, rotation's segment-name pattern relaxed to a prefix match (so a sidecar or the lock file could be swept in), `segmentPaths` returning only the live file (the reset this brief exists to avoid), and `desktoken`'s suppression widened to the error path |
-| 11 | check:ci | `cd tools/desk && go test -timeout 600s ./internal/deskkit/... ./cmd/desktoken/... ./cmd/deskaudit/... ./cmd/deskpost/... -count=1` | exit 0 — every existing test of the touched and adjacent packages, unchanged: the kill switch's own suite, the rate limiter's tiers and breaker, the recovery suite, and deskpost's outward-write flow whose full parse this brief deliberately leaves in place |
-| 12 | check:ci | `cd tools/desk && gofmt -l internal/deskkit/audit.go internal/deskkit/audittail.go internal/deskkit/killswitch.go internal/deskkit/ratelimit.go internal/deskkit/auditrecover.go cmd/desktoken cmd/deskaudit > /tmp/dt24-fmt.out; test ! -s /tmp/dt24-fmt.out` | exit 0 |
-| 13 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
-| 14 | check:ci +dereference | `cd statusgen && go run . --root .. --consumers --brief assay:assay:desk-tools:24; echo $?` | 0 — the routing claims in `consumers:` are RESOLVED against this branch's own diff, not counted: every entry marked `fixed-here` is touched by the diff and every `out-of-scope` one is not. Exit 2 is COULD-NOT-CHECK (no diff to take — a fully merged tree), which is reported AS ITSELF and never as a pass |
 
 Pre-mortem → detection map:
 
@@ -397,29 +485,10 @@ Pre-mortem → detection map:
 <!-- appended at implementation time: one witness row per Verify row —
      (command, exit code, output line(s), date, runner). -->
 
-| # | Exit | Key observed output |
-|---|------|---------------------|
-| — | — | not yet run — this brief is authored, not implemented |
 ### Non-implementer verifier run — 2026-09-17 sonnet-5-verifier (verify-desk dispatch) — **VERIFY: PASS**
 
 Runner ≠ implementer. Brief's own Evidence section was never filled in by the implementer despite merge ("not yet run — this brief is authored, not implemented") — nothing self-reported to void; verified from scratch. Deliverable squash-merge `497239d9c` (PR #1061) confirmed an ancestor of `origin/main` `e5f2b89dbab1e4be255fe15ca73ba00dc8764995`.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `go build ./... && go vet ./...` | exit 0 | exit 0 | 2026-09-17 | sonnet-5-verifier |
-| 2 | `TestGuardOnHundredMegabyteLedgerMedianUnderFiftyMilliseconds` | exit 0, bounded p50 <50ms | exit 0 — 109MB/460k rows: bounded p50=158.792µs, whole-parse=904.78ms | 2026-09-17 | sonnet-5-verifier |
-| 3 | `TestLastEntryReadsBoundedBytes` | exit 0, equal+bounded byte count | exit 0 (asserts <128KiB AND identical bytes between 1k/100k-row ledgers) | 2026-09-17 | sonnet-5-verifier |
-| 4 | `TestLastEntryThreeStates` | exit 0, 3(+1) states | exit 0, 4 subtests (missing/empty/malformed-final-line/empty-live-after-rotation) | 2026-09-17 | sonnet-5-verifier |
-| 5 | `TestBoundedPointsForMatchesFullParseVerdicts` (SPOF row) | exit 0, verdict equivalence | exit 0 — 9 probes incl. `BreakerTrip` with a 96h-old oldest member (defeats a time-horizon reader), verdict (not count) equality asserted with a fixture-too-weak guard | 2026-09-17 | sonnet-5-verifier |
-| 6 | `TestBoundedPointsForFallsBackWhenUndetermined` | exit 0, fail-closed fallback | exit 0, 3 subtests (hard-cap discard, malformed-line refusal, unparseable-timestamp fail-closed) | 2026-09-17 | sonnet-5-verifier |
-| 7 | `TestCacheReuseWritesNoAuditRowAndMintWritesOne` | exit 0 | exit 0 | 2026-09-17 | sonnet-5-verifier |
-| 8 | `TestRotationCarriesCounterAndIdempotencyForward` | exit 0 | exit 0 | 2026-09-17 | sonnet-5-verifier |
-| 9 | `TestRecoverAcrossSegments` + `TestTailAcrossSegmentsAndThreeStates` | exit 0 | exit 0 both | 2026-09-17 | sonnet-5-verifier |
-| 10 | `muhar -spec audittail-mutations.json` | baseline GREEN, all mutations CAUGHT | exit 0 — 10 caught, 0 not-caught, 0 could-not-mutate | 2026-09-17 | sonnet-5-verifier |
-| 11 | whole-module test (`deskkit`/`desktoken`/`deskaudit`/`deskpost`) | exit 0 | exit 0, all packages ok | 2026-09-17 | sonnet-5-verifier |
-| 12 | `gofmt -l` | empty | empty | 2026-09-17 | sonnet-5-verifier |
-| 13 | `--lint` | exit 0 | exit 0, LINT: PASS | 2026-09-17 | sonnet-5-verifier |
-| 14 | `--consumers --brief` on fully-merged tree | exit 0 or 2 could-not-check | **exit 2, could-not-check as expected on a fully-merged tree — but the underlying report was itself wrong**: ran `--consumers --base <real parent>` directly, which reported all six `fixed-here` claims DISPROVED. Traced the cause: a genuine `statusgen` tool bug — it never strips markdown backticks from a `consumers:` site token, so a backtick-quoted path (this house's standard convention) always fails to resolve. Independently corroborated every claim by hand-diffing (`git diff --name-only <parent> <merge>`): all six `fixed-here` paths genuinely present, both `out-of-scope` paths genuinely absent — the brief's own claims are accurate; only the tool's parsing is wrong. Filed: `medici-finance/assay#1296` | 2026-09-17 | sonnet-5-verifier |
 
 **RISK-VALUE: DERIVED**
 - `boundedReadMaxLines=200_000` / `boundedReadMaxBytes=200MiB` (`ratelimitread.go:49-50`) — top-ranked: on exceeding the cap the code discards the partial read and falls back to `LoadEntries()` (`:128`), confirmed fail-closed (row 6), never fail-open.

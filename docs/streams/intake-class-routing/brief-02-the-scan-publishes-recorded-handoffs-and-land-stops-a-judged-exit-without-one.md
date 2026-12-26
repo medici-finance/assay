@@ -43,6 +43,79 @@ consumers:
   - "statusgen/principal.go: out-of-scope (the existing fail-closed public-form reader is called, not changed)"
   - "statusgen/nextup.go: out-of-scope (the admission rule is read, not changed; row 1 exercises it end to end)"
   - "plugins/assay/skills/intake-desk/SKILL.md: out-of-scope (the skill names the land command, whose flags do not change)"
+files:
+    - statusgen/scanissues.go
+    - statusgen/main.go
+    - statusgen/intakehandoffs.go
+    - statusgen/intakehandoffs_test.go
+    - tools/desk/cmd/scanloop/lane.go
+    - tools/desk/cmd/scanloop/landverb.go
+    - tools/desk/cmd/scanloop/handoffrecord.go
+    - tools/desk/cmd/scanloop/handoff_test.go
+    - changelog/intake-handoff-publish.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    env: tree
+    run: (cd statusgen && GOWORK=off go test ./cli -run '^(TestAPublishedRepairIsOffered)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./intake -run '^(TestPublish|TestReplay)$' -count=1 -v)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAPublishedRepairIsOffered \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPublish \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReplay \('}
+    text: exit 0 and the named PASS; a recorded direct repair reaches the board through the scan, and one with the wrong event time does not; a dry run publishes nothing, a second scan changes nothing, the latest judgment counts, and one of an earlier event or a line that doesn't read is not published
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLandRefusesBareJudgedExit$'' ./cmd/scanloop > "$o" && grep -q -- ''--- PASS: TestLandRefusesBareJudgedExit '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; the two judged exits are refused with no record written, and the exempt exits still land
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: (cd statusgen && GOWORK=off go test ./cli -run '^(TestFreeTextOnlyForAPrivateTarget|TestAJudgmentNeedsATarget)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./intake -run '^(TestPublicForms)$' -count=1 -v)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFreeTextOnlyForAPrivateTarget \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAJudgmentNeedsATarget \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPublicForms \('}
+    text: exit 0 and the named PASS; in a public root and in an unmarked root, free-prose evidence and an external-prerequisite judgment's free-text action and wake condition are not published and are named; in a private root they are. The commit target's marking decides both ways when the issue's source repository is marked differently, a home repository marked private does not make another commit target private, a scan given no commit target publishes nothing at all and says why, and a supplied target that the root's origin does not name publishes no free text either
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    env: tree
+    run: cd statusgen && GOWORK=off go test ./cli -run '^(TestAPublishedRepairIsOffered)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAPublishedRepairIsOffered \('}
+    text: 'exit 0 and the named PASS; the register lane''s export is unchanged by a publishing scan: `--intake-handoffs`, `--intake-exits` and every file of the register are the same byte for byte before and after'
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    env: tree
+    run: '(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestScanHandoffAdmission$'' . > "$o" && grep -q -- ''--- PASS: TestScanHandoffAdmission '' "$o" && GOWORK=off go test -count=1 -v -run ''^TestScanPublishPublicAllowlist$'' . > "$o" && grep -q -- ''--- PASS: TestScanPublishPublicAllowlist '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and both named PASS lines; the existing admission behaviour still holds, and a publishing scan of a public root publishes a fully typed judgment and withholds, naming the field, one that carries free prose in a role, tier, successor or verification-source field, or overlong evidence
+  - id: "6"
+    class: ci
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIntakeHandoffDisposition$'' ./cmd/scanloop > "$o" && grep -q -- ''--- PASS: TestIntakeHandoffDisposition '' "$o" && GOWORK=off go test -count=1 -v -run ''^TestScanCarrierLane_SuppliesJudgments$'' ./cmd/scanloop > "$o" && grep -q -- ''--- PASS: TestScanCarrierLane_SuppliesJudgments '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and both named PASS lines; the existing writer behaviour still holds, and the drain hands the scan the local judgment log that writer appends to, together with the resolved scan target
+  - id: "7"
+    class: ci
+    env: tree
+    run: statusgen --consumers --delivery 1d5ed867e4b6256a8531e36f5c3a9ffc9ff31f15 --base 4c4ac6e5d650ff91ea809e92c4df602e5565ea75 --brief assay:assay:intake-class-routing:02
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: exit 0; output contains "0 disproved"
 ---
 
 # Brief 02 — The scan publishes recorded handoffs and land stops a judged exit without one
@@ -117,15 +190,6 @@ Ruled: option 2 (option A on the decision issue), recorded by the `ruling:` link
 
 Rows 1 to 4 each name a test this brief delivers. Rows 5 and 6 each run a regression test that predates it, then a test this brief delivers. Fail-first: before the change, every row fails.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishesHandoff$' . > "$o" && grep -q -- '--- PASS: TestScanPublishesHandoff ' "$o")` | exit 0 and the named PASS; a recorded direct repair reaches the board through the scan, and one with the wrong event time does not |
-| 2 | check:ci +mutation | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLandRefusesBareJudgedExit$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestLandRefusesBareJudgedExit ' "$o")` | exit 0 and the named PASS; the two judged exits are refused with no record written, and the exempt exits still land |
-| 3 | check:ci +mutation | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishScrubBoundary$' . > "$o" && grep -q -- '--- PASS: TestScanPublishScrubBoundary ' "$o")` | exit 0 and the named PASS; in a public root and in an unmarked root, free-prose evidence and an external-prerequisite judgment's free-text action and wake condition are not published and are named; in a private root they are. The commit target's marking decides both ways when the issue's source repository is marked differently, a home repository marked private does not make another commit target private, a scan given no commit target publishes no free text, and a supplied target that the root's origin does not name publishes none either |
-| 4 | check:ci +neighbour | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishKeepsRegister$' . > "$o" && grep -q -- '--- PASS: TestScanPublishKeepsRegister ' "$o")` | exit 0 and the named PASS; the register lane's export is unchanged by a publishing scan |
-| 5 | check:ci +dereference | tree | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$o" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$o" && GOWORK=off go test -count=1 -v -run '^TestScanPublishPublicAllowlist$' . > "$o" && grep -q -- '--- PASS: TestScanPublishPublicAllowlist ' "$o")` | exit 0 and both named PASS lines; the existing admission behaviour still holds, and a publishing scan of a public root publishes a fully typed judgment and withholds, naming the field, one that carries free prose in a role, tier, successor or verification-source field, or overlong evidence |
-| 6 | check:ci | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$o" && GOWORK=off go test -count=1 -v -run '^TestScanCarrierLane_SuppliesJudgments$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestScanCarrierLane_SuppliesJudgments ' "$o")` | exit 0 and both named PASS lines; the existing writer behaviour still holds, and the drain hands the scan the local judgment log that writer appends to, together with the resolved scan target |
-| 7 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:02` | exit 0; output contains "0 disproved" |
 
 Failure modes mapped: publication the board cannot read → row 1; a stale judgment published against a newer event → row 1's negative case; the refusal not firing, or firing on an exempt exit → row 2; free text reaching a public repository against the ruling, through any of the three fields, through a root the roster does not list, through a decision keyed on the issue's source repository or on the roster's home repository instead of the commit target, through a scan that was given no commit target, or through a declared target that differs from the repository the root's origin pushes to → row 3; the register lane changed by accident → row 4; regressions in the shipped path → the first test in rows 5 and 6; free prose published through a field other than the three ruled ones → row 5's second test; a drain that runs the scan without the judgments or the target → row 6's second test. Whether the refusal message reads clearly is review-only.
 
@@ -137,15 +201,6 @@ Failure modes mapped: publication the board cannot read → row 1; a stale judgm
 
 Post-merge verification at merged main a5f18d4b0c34 under desk tools v1.0.94 (claude-opus-5-5, strong tier), by a non-implementer verifier. The home was detached at a5f18d4b0c34 and admitted by deskdispatch --check-verifier (attestation medici-finance/assay#7802). The delivery is medici-finance/assay#6362, merge 1d5ed867e4b6 with first parent 4c4ac6e5d650; no later commit touches its delivered code (the changelog fragment was aggregated by 482146e5a3 under v1.0.94), and the delivery left this Verify table unchanged. deskpathguard rederive reads 7 rows, all from-base at a5f18d4b0c34, 0 author-added. All 7 rows are check:ci and the host is darwin arm64 (go1.27.4, git 2.56.1), so they ran in one closed container-netns admission bracket: open on the host 2026-11-26T02:30:00Z to 02:30:28Z with a new module cache outside the home, the verify-runner v1.0.94 image by digest in a network-none container 02:30:32Z to 02:31:01Z, close on the host at 02:31:11Z from the same working directory. statusgen verifyrun --bracket-digest reports verdict=match. Declared verifier Git environment, KUBECONFIG=/dev/null, no forge credential in the run. The closed witness bytes follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishesHandoff$' . > "$o" && grep -q -- '--- PASS: TestScanPublishesHandoff ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-26 | assay-verifier-app[bot] @ a5f18d4b0c34 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLandRefusesBareJudgedExit$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestLandRefusesBareJudgedExit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-26 | assay-verifier-app[bot] @ a5f18d4b0c34 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishScrubBoundary$' . > "$o" && grep -q -- '--- PASS: TestScanPublishScrubBoundary ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-26 | assay-verifier-app[bot] @ a5f18d4b0c34 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishKeepsRegister$' . > "$o" && grep -q -- '--- PASS: TestScanPublishKeepsRegister ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-26 | assay-verifier-app[bot] @ a5f18d4b0c34 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$o" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-26 | assay-verifier-app[bot] @ a5f18d4b0c34 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-26 | assay-verifier-app[bot] @ a5f18d4b0c34 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --consumers --brief assay:assay:intake-class-routing:02` | pass exit=0 sandbox=container-netns | sha256:7165349da2a5 | 2026-11-26 | assay-verifier-app[bot] @ a5f18d4b0c34 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:670ddbcc2db0bd2607b190bd8c59b32d29ea87f948bd99a3b2790caf72828530
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -156,13 +211,6 @@ Row grading. Rows 2 to 7 exit 0 in the witness and meet their Expect: each test 
 
 Supplemental host observations, no acceptance credit; each ran outside the witness, with output kept outside the home and the same Git environment. S1 to S4 ran on a git-archive snapshot of a5f18d4b0c34 extracted outside the home; the unmodified snapshot passes each named test first.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| S1 | TestScanPublishesHandoff on the snapshot with the older-event refusal disabled (statusgen/scanpublish.go line 514 guarded by false) | caught | FAIL; the older-event subtest reports Published:1 where the older record must be refused | 2026-11-26 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S2 | TestLandRefusesBareJudgedExit on the snapshot with the placeholder exit dropped from the land refusal (tools/desk/cmd/scanloop/landverb.go line 90) | caught | FAIL; exit = 0, want 5 (refused), and 4 record lines where 3 are expected | 2026-11-26 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S3 | TestScanPublishScrubBoundary on the snapshot with the origin-matches-target check removed (statusgen/scanpublish.go line 318) | caught | FAIL; external and prose fields published where published=false is expected | 2026-11-26 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S4 | TestScanPublishScrubBoundary on the snapshot with the roster marking read replaced by a constant private answer (statusgen/scanpublish.go line 321) | caught | FAIL; prose and external fields published where published=false is expected | 2026-11-26 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S7 | row 7's statusgen command in the admitted home, to read its output | exit 0 | summary: 4 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing; the 3 unchecked are this brief's out-of-scope routes (principal.go, nextup.go, the intake-desk skill); with no base in the command the tool derived the delivery from history as 1d5ed867e4b6 pinned to first parent 4c4ac6e5d650, the same delivery named above; it also prints PRODUCER-DELIVERY: COULD-NOT-CHECK, which row 7's Expect does not grade | 2026-11-26 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Risk-bearing values. sensitive-data is yes and gate is human; the act that cannot be undone is publishing judgment text to a public repository, since pushed text cannot be taken back. Enumerated over the non-test diff of the delivering merge (1d5ed867e4b6 against 4c4ac6e5d650) and re-read at a5f18d4b0c34: the public/private decision in scanRootPublic (statusgen/scanpublish.go lines 305 to 321), the closed-shape allowlist (typed-reference shapes at lines 62 to 65, field shapes at lines 80 to 85, evidence cap at 236, rows cap at 280), the judgment-log scanner buffer (65536 initial, 1024*1024 maximum, line 344), the companion file mode 0o644 (lines 551 and 560), the land refusal exit (tools/desk/cmd/scanloop/landverb.go line 90) and the scan's could-not-check exit 2 (statusgen/main.go). Ranked by irreversibility, the first two groups decide what reaches a public repository; the buffer, file mode and exit codes are reversible operational values and rank last.
 
@@ -183,15 +231,6 @@ Tally: 7 Verify rows; 6 pass (rows 2 to 7); 1 could-not-run, check-definition (r
 
 Post-merge re-verification at merged main 052dd0ac2efc under desk tools v1.0.102 (claude-opus-5-5, strong tier), by a non-implementer verifier, after the row 1 hold filed as medici-finance/assay#7803 and the driver's Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329). The home was detached at 052dd0ac2efc and admitted by deskdispatch --check-verifier (attestation medici-finance/assay#9011). The delivery is still medici-finance/assay#6362, merge 1d5ed867e4b6 with first parent 4c4ac6e5d650. Since the previous verification at a5f18d4b0c34, four files in the delivering merge's diff (1d5ed867e4b6 against 4c4ac6e5d650) changed again, re-derived with git log a5f18d4b0c34..052dd0ac2efc over that diff's file list: statusgen/main.go (20 commits; all 11 lines the merge added are still present at 052dd0ac2efc, and the later lines add the consumer-receipt mode and other flags and subcommands, and make `--consumers` refuse an explicitly empty `--base`, `--delivery` or `--brief`; `--consumers` is row 7's command, re-run here at 052dd0ac2efc), statusgen/git-launches.json (5 commits, launch-inventory bookkeeping), statusgen/scanissues_nativetrust_test.go (e5d8a29c87, which makes the stubbed-gh assertions require the stub's own error), and this brief (2 commits). One more file the brief declares, tools/desk/cmd/scanloop/handoffrecord.go, which the merge did not touch, changed in d458b9854a (a default-branch merge check on a cited repair, medici-finance/assay#8886). None of these changes the scan's publication or the land refusal. The Verify table is unchanged from delivery: deskpathguard rederive reads 7 rows, all from-base at 052dd0ac2efc, 0 author-added. All 7 rows are check:ci and the host is darwin arm64, so they ran in one closed container-netns admission bracket. The bracket opened on the host at 2026-12-15T05:58:26Z (receipt stamped 05:58:57Z, module download finished 06:04:27Z), with a new module cache, a git-history directory and a roster copy outside the home. The rows ran from 06:05:08Z to 06:05:49Z in a network-none, read-only container started by digest from the verify-runner v1.0.102 image, with GOFLAGS -mod=readonly -count=1 -timeout=900s and a writable build cache outside the home. The bracket closed on the host at 06:06:03Z from the same working directory. statusgen verifyrun --bracket-digest reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The run used the declared verifier Git environment and KUBECONFIG=/dev/null, with no forge credential inside the container. The closed witness bytes follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishesHandoff$' . > "$o" && grep -q -- '--- PASS: TestScanPublishesHandoff ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLandRefusesBareJudgedExit$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestLandRefusesBareJudgedExit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishScrubBoundary$' . > "$o" && grep -q -- '--- PASS: TestScanPublishScrubBoundary ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanPublishKeepsRegister$' . > "$o" && grep -q -- '--- PASS: TestScanPublishKeepsRegister ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$o" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --consumers --brief assay:assay:intake-class-routing:02` | pass exit=0 sandbox=container-netns | sha256:5de8992ae11c | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:717fc58b20881217f9babf355f213e6c1d8ac03f81d389ff360e51c0b61dbb34
 Container-Image: sha256:76763eba817411284ea7a54d2b773d67753743150ef38a212cc4e6fd1347e88c
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
@@ -206,11 +245,6 @@ Row 1, judged against the rule in force under Ruling A (https://github.com/medic
 
 Supplemental host observations, no acceptance credit. Each ran outside the witness, after the bracket closed, with output kept outside the home and the same Git environment. S2 ran on a git-archive snapshot of 052dd0ac2efc extracted outside the home; the unmodified snapshot passes the named test first.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| S1 | row 1's test with -v on the host in the admitted home, to list its subtests | exit 0 | 6 subtests PASS: a real scan creates the placeholder and publishes its judgment; a later revision replaces the companion, the latest event wins, older events are ignored; a record for an older event than the published one is not published; a reactivated placeholder's spent judgment is not published again; a record for another issue, an undecodable line and an absent log do not publish; dry-run lists and writes nothing | 2026-12-15 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S2 | TestScanPublishesHandoff on the snapshot with the older-event refusal disabled (statusgen/scanpublish.go line 514 guarded by false) | caught | FAIL; the older-event subtest reports Published:1 where the older record must be refused | 2026-12-15 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S7 | row 7's statusgen command on the host in the admitted home, to read its output | exit 0 | summary: 4 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing. The 3 unchecked are this brief's out-of-scope routes (principal.go, nextup.go, the intake-desk skill). With no base in the command, the tool derived the delivery from history as 1d5ed867e4b6, pinned to first parent 4c4ac6e5d650. It also prints a producer-delivery notice that producer identity and completeness are not evaluated, which row 7's Expect does not grade | 2026-12-15 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Risk-bearing values. sensitive-data is yes and gate is human. The act that cannot be undone is publishing judgment text to a public repository, since pushed text cannot be taken back. I enumerated over the non-test diff of the delivering merge (1d5ed867e4b6 against 4c4ac6e5d650), re-read at 052dd0ac2efc, where statusgen/scanpublish.go and tools/desk/cmd/scanloop/landverb.go are byte-identical to a5f18d4b0c34. The values are: the public/private decision in scanRootPublic (statusgen/scanpublish.go lines 305 to 321), the closed-shape allowlist (typed-reference shapes at lines 62 to 65, evidence cap at line 236, rows cap at line 280), the judgment-log scanner buffer (65536 initial, 1024*1024 maximum, line 344), the companion file mode 0o644 (lines 551 and 560) and the land refusal exit (tools/desk/cmd/scanloop/landverb.go line 90). Ranked by irreversibility, the first two groups decide what reaches a public repository. The buffer, the file mode and the exit code are reversible operational values and rank last.
 

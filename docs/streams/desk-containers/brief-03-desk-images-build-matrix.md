@@ -28,6 +28,65 @@ consumers:
   - "containers/k8s/ (image references): follow-up desk-containers/06"
 version: 1
 id: 7ca03faf-2880-425a-b676-a907c164da2b
+files:
+    - containers/intake-desk/Dockerfile
+    - containers/worker-desk/Dockerfile
+    - containers/pr-review-desk/Dockerfile
+    - containers/verify-desk/Dockerfile
+    - containers/the-desk/Dockerfile
+    - containers/entrypoint.sh
+    - .github/workflows/release.yml
+    - docs/docker.md
+checks:
+  - id: "1"
+    class: host
+    run: for d in intake-desk worker-desk pr-review-desk verify-desk the-desk; do docker build -t assay/$d:dev containers/$d || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: all five build (against a locally built `desk-base:dev`)
+  - id: "2"
+    class: host
+    run: for d in intake-desk worker-desk pr-review-desk verify-desk the-desk; do docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' assay/$d:dev | grep -q "ASSAY_DESK=$d" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: each image carries its own desk name
+  - id: "3"
+    class: host
+    run: for d in intake-desk worker-desk pr-review-desk verify-desk the-desk; do sh containers/scripts/layer-secret-scan.sh assay/$d:dev || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every desk image scans clean of key material
+  - id: "4"
+    class: host
+    run: docker run --rm assay/worker-desk:dev
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    needs: [containers]
+    waits: 'The condition was misread at the conversion and is put right in the next pull request: the output has to name the missing key file and the missing environment, and not any failure counts.'
+    text: |-
+      (no mounts, no env-file)
+      exit non-zero; output names the missing PEM mount and env — fail-closed preflight fires (negative-path row)
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: python3 -B -m unittest discover -s tools/release -p images_test.py -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the approved publish path invokes the image builder, with all nine version checks and six layer scans before any push; planted approval/order/dry-run defects are rejected
+  - id: "6"
+    class: host
+    run: grep -iE -e '^copy' -e '^add' containers/*/Dockerfile | grep -ci -e pem -e token -e secret -e credential -e key; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no desk Dockerfile COPY/ADD line names key material
+  - id: "7"
+    class: host
+    run: statusgen --consumers --brief desk-containers/03 --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the three follow-up entries (04/05/06) listed for the reviewer to weigh
 ---
 
 # Brief 03 — per-desk images + build matrix + publish wiring
@@ -83,15 +142,6 @@ facts:
    run example per desk).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `for d in intake-desk worker-desk pr-review-desk verify-desk the-desk; do docker build -t assay/$d:dev containers/$d \|\| exit 1; done` | exit 0 — all five build (against a locally built `desk-base:dev`) | check |
-| 2 | `for d in intake-desk worker-desk pr-review-desk verify-desk the-desk; do docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' assay/$d:dev \| grep -q "ASSAY_DESK=$d" \|\| exit 1; done` | exit 0 — each image carries its own desk name | check |
-| 3 | `for d in intake-desk worker-desk pr-review-desk verify-desk the-desk; do sh containers/scripts/layer-secret-scan.sh assay/$d:dev \|\| exit 1; done` | exit 0 — every desk image scans clean of key material | check |
-| 4 | `docker run --rm assay/worker-desk:dev` (no mounts, no env-file) | exit non-zero; output names the missing PEM mount and env — fail-closed preflight fires (negative-path row) | check |
-| 5 | `python3 -B -m unittest discover -s tools/release -p images_test.py -v` | exit 0 — the approved publish path invokes the image builder, with all nine version checks and six layer scans before any push; planted approval/order/dry-run defects are rejected | check +mutation |
-| 6 | `grep -iE -e '^copy' -e '^add' containers/*/Dockerfile \| grep -ci -e pem -e token -e secret -e credential -e key; test $? -eq 1` | exit 0 — no desk Dockerfile COPY/ADD line names key material | check |
-| 7 | `statusgen --consumers --brief desk-containers/03 --root .` | exit 0; the three follow-up entries (04/05/06) listed for the reviewer to weigh | check |
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer.
@@ -106,15 +156,6 @@ facts:
 ### Non-implementer verifier run — VERIFY: FAIL (row 5 — docker-publish.yml not extended with the base+matrix+scan; brief Task 2 unimplemented) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5d20ff9`
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`); docker rows offline-barred. `gate: model`, all risk `no`.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | docker build the five desk images | exit 0 all five | COULD-NOT-CHECK — docker offline-barred. STATIC: each containers/<d>/Dockerfile:35 sets ENV ASSAY_DESK=<d> | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | docker inspect ASSAY_DESK per image | exit 0 | COULD-NOT-CHECK (needs built images). STATIC cross-check PASS | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | layer-secret-scan.sh on each image | exit 0 clean | COULD-NOT-CHECK — operates on built images (docker history/inspect), offline-barred | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | docker run worker-desk with no mounts → fail-closed | non-zero, names missing PEM+env | COULD-NOT-CHECK — docker offline. STATIC: entrypoint.sh fail-closed preflight, exit 78 @ :111, no ambient fallback | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | grep -c layer-secret-scan .github/workflows/docker-publish.yml | ≥1 | **FAIL — 0, grep exit 1.** Workflow never extended: no layer-secret-scan, no desk-base build, no per-desk matrix. Last touch (97108ef) predates brief-03; brief-03 commit f21f2ee touched only containers/. docs/docker.md:175 describes scan-in-workflow the workflow does not perform (docs/impl mismatch) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | grep COPY/ADD key-material in containers/*/Dockerfile == none | exit 0 | PASS — count 0; COPY/ADD carry only binaries/plugin/entrypoint | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | statusgen --consumers --brief desk-containers/03 | exit 0; 04/05/06 listed | COULD-NOT-CHECK — statusgen aborts on docs/streams/decisions/README.md no-frontmatter (#557), not this brief | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: NAMED, NOT DERIVED — DESK_TOOLS_IMAGE = ghcr.io/medici-finance/assay/desk-tools:v0.1.0 @ containers/base/Dockerfile:43 — a MUTABLE TAG pin, not a content-addressed digest. Satisfies "no floating latest FROM" (v0.1.0 fixed) but whether v0.1.0 is the correct/current release, and whether it should be a @sha256: digest for supply-chain immutability, needs a registry/release-ledger lookup (offline-barred) — a reviewer/human call.`
 **VERIFY: FAIL — row 5.** Brief Task 2 (extend docker-publish.yml with base + five-desk build matrix running layer-secret-scan on all six images) was NOT implemented — the merged workflow is still the original single combined-image publish, defeating the DoD's "publish workflow enforces the scan on every future build"; docs/docker.md:175 compounds it (docs/impl mismatch). Rows 1-4 could-not-check (docker/online lane), row 7 could-not-check (#557), row 6 PASS. Status stays `implemented`. (Bug filing budget-deferred this session — detail is here + in the PR; route for a `bug` next cycle.) CFR sidecar row appended (verify-fail).
@@ -124,15 +165,6 @@ Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=
 
 Runner ≠ implementer. Own detached temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). Independent re-run following the 2026-09-06 `opus-4.8[1m]-verifier` FAIL (row 5), after `medici-finance/assay#1025` ("ci(desk-containers/03): apply the desk-images build matrix", merged 2026-09-14T16:15:12Z) landed. Merged main `e9fa19d3`.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `docker build` (all five `containers/<desk>/Dockerfile`) | exit 0, all five build | COULD-NOT-CHECK — offline envelope (real external network egress required: `debian:bookworm-slim`, `ghcr.io/.../desk-tools:v0.1.0`, go.dev/github-releases/nodejs.org). Static cross-check: all five `containers/<d>/Dockerfile` present, each `FROM ${BASE_IMAGE}`, each `COPY containers/entrypoint.sh /usr/local/bin/desk-entrypoint` | 2026-09-16 | verify-desk (desk-containers/03 dispatched verifier) |
-| 2 | `docker inspect ... ASSAY_DESK` | exit 0, each image carries its own name | COULD-NOT-CHECK — needs built images. Static: `ENV ASSAY_DESK=<name>` confirmed one per Dockerfile, exact desk name each | 2026-09-16 | verify-desk (desk-containers/03 dispatched verifier) |
-| 3 | `layer-secret-scan.sh` on each image | exit 0, clean | COULD-NOT-CHECK — needs built images. Static: `containers/scripts/layer-secret-scan.sh` present, scans docker history/config/layer-fs against PEM/`ghp_`/`ghs_`/`github_pat_`/`sk-ant-`/`sk-` patterns; unit-test fixture present | 2026-09-16 | verify-desk (desk-containers/03 dispatched verifier) |
-| 4 | `docker run --rm assay/worker-desk:dev` (no mounts) | non-zero, names missing PEM+env | COULD-NOT-CHECK — needs a built image. Static: `containers/entrypoint.sh:47-61` fails closed naming the missing PEM/mount path; `:90-105` fails closed naming accepted credential env vars; `:107-112` exits 78 (EX_CONFIG), no ambient-credential fallback | 2026-09-16 | verify-desk (desk-containers/03 dispatched verifier) |
-| 5 | `grep -c 'layer-secret-scan' .github/workflows/docker-publish.yml` | exit 0, count ≥1 | **CHECKED-CLEAN — exit 0, count 4** (was 0/FAIL on 2026-09-06). PR #1025 added a `desk-images` job: builds `desk-base` first, then the five desk images `FROM` that exact version tag via `--build-arg BASE_IMAGE=...` (never `latest`), runs the layer-secret scan unconditionally before any push, preserves the existing `dry_run`/push-resolution logic. **Row 5 now PASSES.** | 2026-09-16 | verify-desk (desk-containers/03 dispatched verifier) |
-| 6 | `grep -iE 'COPY\|ADD' containers/*/Dockerfile \| grep -ci 'pem\|token\|secret\|credential\|key'` | exit 0, no hits | CHECKED-CLEAN — exit 0, count 0 | 2026-09-16 | verify-desk (desk-containers/03 dispatched verifier) |
-| 7 | `statusgen --consumers --brief desk-containers/03 --root .` | exit 0, 04/05/06 listed | COULD-NOT-CHECK — the brief's changes are fully absorbed into HEAD with no outstanding diff to check against; a `--base <merge-base>` diff run was blocked by the sandbox's local classifier (guard STOP, not retried per C2). Structural cross-check only: `docs/streams/desk-containers/brief-04/05/06-*.md` all exist, consistent with the claim, but not the tool-verified corroboration the row asks for | 2026-09-16 | verify-desk (desk-containers/03 dispatched verifier) |
 
 No invented scope — all 7 rows map to Task 1/2/3. Rows 1-4 and 7 explicitly could-not-check (offline docker lane / guard block), never silently skipped, never assumed pass — same class the 2026-09-06 pass already recorded for rows 1-4. `docs/docker.md:175` (previously flagged as a docs/impl mismatch against the missing scan) now correctly describes a scan the workflow actually performs — mismatch resolved.
 

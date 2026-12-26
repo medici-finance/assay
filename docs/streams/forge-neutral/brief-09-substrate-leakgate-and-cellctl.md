@@ -46,6 +46,116 @@ consumers:
   - "plugins/assay/skills/install/SKILL.md: follow-up forge-neutral/11 (the install prose names the optional CLI per forge; cellctl's own prerequisites are fixed here)"
 version: 2
 id: a7231cc4-611d-44e3-8a14-ce5a0d9fe3f0
+files:
+    - tools/cellctl/cellctl
+    - docs/cellctl.md
+    - docs/streams/forge-neutral/leak-gate-shape.md
+    - docs/adopting-assay-gitlab.md
+holds:
+    - id: Q2
+      ask: 'Adopters cannot get the leak-scan program: it is in neither this repository nor the release, so their job fails instead of scanning. Do you accept that?'
+      why: With no token map, what does `leaksweep run --engines legacy` catch in an adopter's pipeline, and where does an adopter get the leaksweep binary? It is absent from this tree and from the desk-tools release, so the templated job fails closed (command not found) instead of sweeping.
+      state: open
+      on-card: true
+    - id: Q3
+      ask: The setup tool leaves the leak-scan job out, against what check 11 expects, so each GitLab adopter must add it by hand. Do you accept that?
+      why: Row 11's Expect says the job is part of the GitLab CI half that the statusgen-init CI brief templates, "not a separate thing an adopter must remember", and gitlab-ci-half.md says it is "templated in alongside the rest of the CI half". At merged main, the GitLab template in `statusgen init` (statusgen/init.go:599, jobs statusgen-lint and statusgen-regen) has no leaksweep job, and runbook §4a tells the adopter to "Add the leak-sweep job to the shared `.gitlab-ci.yml` you commit". The grep passes, but the scaffold does not include the pipeline-side layer.
+      state: open
+      on-card: true
+    - id: Q4
+      ask: The cell check only tests that the GitLab token file can be read, not that other users are locked out. Do you accept that?
+      why: Should `check` assert mode 0600 on the GitLab token file, as the scrubbed kind already does for PEMs, instead of testing readability only?
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: bash -n tools/cellctl/testdata/cellctl-shell-oracle.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the script parses
+  - id: "2"
+    class: host
+    run: grep -c '^[|] ' docs/streams/forge-neutral/leak-gate-shape.md
+    expect:
+      - {kind: stdout, op: '>=', value: "4"}
+    text: ≥ 4 — the per-forge verdict-surface table and the three-state contract table are present as tables
+  - id: "3"
+    class: host
+    run: S=tools/cellctl/testdata/cellctl-shell-oracle.sh; o=$(mktemp) && { bash $S new --help > "$o" 2>&1 || true; } && grep -F -e 'deskd-app-pem is REQUIRED on the github path ONLY' "$o"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: ≥ 1, and the help text marks it as required on the GitHub path only — read as text, since the flag must still exist
+  - id: "4"
+    class: host
+    run: tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge gitlab --repo example/tracking --cells-yaml /tmp/cells.yaml 2>&1; echo $?
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]*$'}
+      - {kind: stdout, op: '>=', value: "1"}
+      - {kind: stdout, op: regex, value: on the gitlab path --group is required.*gitlab-<role>\.token}
+      - {kind: stdout, op: excludes, value: --deskd-app-pem}
+    text: 'negative path**: exits non-zero naming the GitLab custody inputs it needs, and does NOT demand an App PEM; the row fails if the GitHub-only requirement still fires'
+    unmatched:
+      - An absent script would print 127 but no such message, so it fails.
+  - id: "5"
+    class: host
+    run: tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge github --repo example/tracking --cells-yaml /tmp/cells.yaml --orgs example-org 2>&1; echo $?
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]*$'}
+      - {kind: stdout, op: '>=', value: "1"}
+      - {kind: stdout, op: regex, value: on the github path .*--deskd-app-pem.* required}
+    text: 'negative path**: still exits non-zero without `--deskd-app-pem` — the existing requirement survives on the forge where it applies'
+  - id: "6"
+    class: host
+    run: 'S=$PWD/tools/cellctl/testdata/cellctl-shell-oracle.sh; test -f $S && r=$(mktemp -d) && : > "$r/y" && o=$(mktemp) && CELLS_ROOT="$r/cells" bash $S new demo --forge gitlab --group example-group --repo "$PWD" --cells-yaml "$r/y" > "$r/new" 2>&1 && { CELLS_ROOT="$r/cells" bash $S check demo > "$o" 2>&1 || true; } && cat "$o" && grep -q -E -e ''^ +ok +GitLab group: example-group'' "$o" && grep -q -E -e ''^ +MISS +GitLab cell token'' "$o" && grep -q -E -e ''^ +n/a +GitHub App PEM'' "$o" && grep -q -E -e ''^ +(ok|MISS) +GitLab role token store'' "$o" && grep -q -E -e ''^ +(ok|MISS) +GitLab fetch transport reachable'' "$o" && grep -q -E -e ''^ +n/a +gh config link'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      What to look at: Run `check --cell <cell>` on a cell whose forge is GitLab. Pass: each GitLab precondition is reported ok or MISS; every GitHub-only precondition appears as MISS or as not applicable, never silently missing.
+      — run against a cell whose configured forge is GitLab (manual: the verifier names the cell)
+      reports per-precondition ok/MISS for the GitLab preconditions; a GitHub-only precondition appears as MISS or as not-applicable, never as silently absent — read as text
+  - id: "7"
+    class: host
+    run: test -f tools/cellctl/testdata/cellctl-shell-oracle.sh && ! grep -n -F -e api.github.com tools/cellctl/testdata/cellctl-shell-oracle.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output is `0` — the host comes from the cell''s configured forge endpoint, not a literal. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it.'
+  - id: "8"
+    class: host
+    run: grep -c 'gitlab' docs/cellctl.md
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+    text: ≥ 3 — the verb table and the custody hand-steps carry the GitLab shape
+  - id: "9"
+    class: host
+    run: grep -c 'leak' docs/adopting-assay-gitlab.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — the CI leak-sweep half the pilot found missing is in the runbook
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMissingLeakGateIsCouldNotCheck \('}
+    text: 'negative path**: a change whose leak-gate verdict is ABSENT is treated as could-not-check by the ready-flip decision, not as a pass; the row fails if absence is silently tolerated'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: an absent leak-gate verdict is could-not-check in the ready-flip decision'
+  - id: "11"
+    class: host
+    run: grep -c 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — the pipeline-side sweep job is part of the GitLab CI half `forge-neutral/08` templates, not a separate thing an adopter must remember
+  - id: "12"
+    class: host
+    run: git merge-base --is-ancestor 39ec71f0c7aded876ee4914f384170f976e3f14f HEAD && statusgen --root . --consumers --brief forge-neutral/09 --delivery 39ec71f0c7aded876ee4914f384170f976e3f14f --base 199bd5dd7bc8fbe5ef0c64abbde067dba3bbebb2
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
 ---
 
 # Brief 09 — Substrate: leak gate and cellctl
@@ -138,20 +248,6 @@ facts:
    `leak-gate-shape.md`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `bash -n tools/cellctl/testdata/cellctl-shell-oracle.sh` | exit 0 — the script parses |
-| 2 | `grep -c '^[\|] ' docs/streams/forge-neutral/leak-gate-shape.md` | ≥ 4 — the per-forge verdict-surface table and the three-state contract table are present as tables |
-| 3 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --help 2>&1 \| grep -c 'deskd-app-pem'` | ≥ 1, and the help text marks it as required on the GitHub path only — read as text, since the flag must still exist |
-| 4 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge gitlab --repo example/tracking --cells-yaml /tmp/cells.yaml 2>&1; echo $?` | **negative path**: exits non-zero naming the GitLab custody inputs it needs, and does NOT demand an App PEM; the row fails if the GitHub-only requirement still fires |
-| 5 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge github --repo example/tracking --cells-yaml /tmp/cells.yaml --orgs example-org 2>&1; echo $?` | **negative path**: still exits non-zero without `--deskd-app-pem` — the existing requirement survives on the forge where it applies |
-| 6 | `tools/cellctl/testdata/cellctl-shell-oracle.sh check --cell` — run against a cell whose configured forge is GitLab (manual: the verifier names the cell) | reports per-precondition ok/MISS for the GitLab preconditions; a GitHub-only precondition appears as MISS or as not-applicable, never as silently absent — read as text |
-| 7 | `{ grep -rn -e 'api.github.com' tools/cellctl/testdata/cellctl-shell-oracle.sh \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — the host comes from the cell's configured forge endpoint, not a literal. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
-| 8 | `grep -c 'gitlab' docs/cellctl.md` | ≥ 3 — the verb table and the custody hand-steps carry the GitLab shape |
-| 9 | `grep -c 'leak' docs/adopting-assay-gitlab.md` | ≥ 1 — the CI leak-sweep half the pilot found missing is in the runbook |
-| 10 | `cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v` | **negative path**: a change whose leak-gate verdict is ABSENT is treated as could-not-check by the ready-flip decision, not as a pass; the row fails if absence is silently tolerated |
-| 11 | `grep -c 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md` | ≥ 1 — the pipeline-side sweep job is part of the GitLab CI half `forge-neutral/08` templates, not a separate thing an adopter must remember |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/09` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
 
 ## Pre-mortem → detection map
 
@@ -176,20 +272,6 @@ facts:
 
 Target: merged `origin/main` @ `fc9001a7ab48ee9c859dd7e52f7543dec5f86c50` (two-protocol confirmed; landing commit `39ec71f0`, PR #821). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer. gate: human + sensitive-data — table RUN for Evidence; no model sign-off.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `bash -n tools/cellctl/cellctl` | 0 | script parses | PASS |
-| 2 | `grep -c '^[|] ' docs/streams/forge-neutral/leak-gate-shape.md` | 0 | `8` (verdict-surface + three-state tables both present) | PASS |
-| 3 | `cellctl new --help \| grep -c 'deskd-app-pem'` | — | `2`; help: "`--deskd-app-pem` REQUIRED on the github path ONLY … gitlab: NO App PEM and NO --orgs" | PASS |
-| 4 (neg) | `cellctl new --forge gitlab --repo … --cells-yaml …` | 3 | "on the gitlab path --group is required … the role token store (`gitlab-<role>.token`) is a custody hand step, NOT an App PEM" — names GitLab custody inputs, does NOT demand an App PEM | PASS |
-| 5 (neg) | `cellctl new --forge github … --orgs example-org` (no pem) | 3 | "on the github path --orgs and --deskd-app-pem are required" — requirement survives on GitHub | PASS |
-| 6 | `cellctl check --cell` on a scaffolded GitLab cell (`glcell`, forge=gitlab) | 1 | per-precondition ok/MISS for GitLab (group ok, token store ok, deskd token MISS); GitHub-only preconditions reported `n/a … not applicable on a gitlab cell` — never silently absent | PASS |
-| 7 | `grep -rn 'api.github.com' tools/cellctl/cellctl \| wc -l` | — | `0` — host from the configured forge endpoint | PASS |
-| 8 | `grep -c 'gitlab' docs/cellctl.md` | — | `19` (≥3) | PASS |
-| 9 | `grep -c 'leak' docs/adopting-assay-gitlab.md` | — | `8` (≥1) | PASS |
-| 10 (neg, crux) | `cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v` | 0 | PASS — absent `leak-sweep` required verdict → `deskkit.ExitUnverifiable`, no mutation, required-checks endpoint actually read; "an absent required verdict is could-not-check, never a pass". Companion `TestPresentLeakGateFlips` confirms a present verdict still flips | PASS |
-| 11 | `grep -c 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md` | — | `4` (≥1) | PASS |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/09` | — | COULD-NOT-CHECK — `no brief-v1 file` (statusgen v1.0.6 brief-v2 gap). Manual: landing commit `39ec71f0` touches every consumers path (`tools/cellctl/cellctl`+239, `docs/cellctl.md`, `leak-gate-shape.md` new, `docs/adopting-assay-gitlab.md`, `gitlab-ci-half.md`, `tools/desk/cmd/deskflip/{flip.go,deskflip_test.go}`) | COULD-NOT-CHECK |
 
 **Risk-bearing value (sensitive-data: yes — ENUMERATE → RANK → DERIVE):**
 - Leak-gate verdict states: three-state — ran-and-passed (clear) / ran-and-failed (blocked) / could-not-run (absent → could-not-check); could-not-check maps to `deskkit.ExitUnverifiable = 6` (`tools/desk/internal/deskkit/exitcodes.go:31`).
@@ -206,20 +288,6 @@ Target: merged `origin/main` @ `fc9001a7ab48ee9c859dd7e52f7543dec5f86c50` (two-p
 
 Target: merged main @ `d034d39fe1c8f0a0a93ba1177f208c48b068a1d0`, confirmed against the forge with the verifier App token. Implementing commit `39ec71f0` (PR #821); the Verify rows were re-pointed at the relocated shell oracle by `b227b407` (PR #1739), which is why this re-verify ran. Witness: the pinned statusgen v1.0.27 binary (sha256 matches the pin) invoked directly, not through a shim, inside a network-denied sandbox (profile: deny network, loopback-only allowance for the row-10 httptest server), with GOFLAGS=-count=1, GOPROXY=off, KUBECONFIG=/dev/null and CELLS_ROOT pointed at a scratch directory outside the checkout. Runner is not the implementer. gate: human + sensitive-data, so the table is RUN for Evidence and no model signs off.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `bash -n tools/cellctl/testdata/cellctl-shell-oracle.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c '^[\|] ' docs/streams/forge-neutral/leak-gate-shape.md` | pass exit=0 | sha256:aa67a169b0bb | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --help 2>&1 \| grep -c 'deskd-app-pem'` | pass exit=0 | sha256:53c234e5e847 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge gitlab --repo example/tracking --cells-yaml /tmp/cells.yaml 2>&1; echo $?` | pass exit=0 | sha256:0376abaaac03 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge github --repo example/tracking --cells-yaml /tmp/cells.yaml --orgs example-org 2>&1; echo $?` | pass exit=0 | sha256:9900f39c8601 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `tools/cellctl/testdata/cellctl-shell-oracle.sh check --cell` | fail exit=3 | sha256:4f2432e67465 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -rn -e 'api.github.com' tools/cellctl/testdata/cellctl-shell-oracle.sh \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -c 'gitlab' docs/cellctl.md` | pass exit=0 | sha256:537879630753 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -c 'leak' docs/adopting-assay-gitlab.md` | pass exit=0 | sha256:25d4f2a86deb | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v` | pass exit=0 | sha256:82988fead221 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -c 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md` | pass exit=0 | sha256:7de1555df0c2 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/09` | fail exit=2 | sha256:02cac87dac8a | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
 
 **Per-row notes.** These are real outputs. Where a row's output is deterministic, its witness hash was decoded by re-running the row and hashing the output.
 - Row 1: exit 0, no output (the hash is sha256 of empty). PASS.
@@ -271,20 +339,6 @@ Rank: 1–4 are top, because a wrong value lets withheld content land ungated an
 
 VERIFY: PASS — at merged main, behaviour on rows 1–11 matches every Expect: rows 4, 5 and 7 by decoded witness output, row 6 by the manual scratch-cell run. Row 12 is COULD-NOT-CHECK (#1281). The witness-held rows 4, 5, 6, 7 and 12 fail on how the check is written or on the tool, not on the code. HELD at `implemented` — gate: human, with Q1–Q4 open for the human.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `bash -n tools/cellctl/testdata/cellctl-shell-oracle.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c '^[\|] ' docs/streams/forge-neutral/leak-gate-shape.md` | pass exit=0 | sha256:aa67a169b0bb | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --help 2>&1 \| grep -c 'deskd-app-pem'` | pass exit=0 | sha256:53c234e5e847 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge gitlab --repo example/tracking --cells-yaml /tmp/cells.yaml 2>&1; echo $?` | pass exit=0 | sha256:0376abaaac03 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `tools/cellctl/testdata/cellctl-shell-oracle.sh new --forge github --repo example/tracking --cells-yaml /tmp/cells.yaml --orgs example-org 2>&1; echo $?` | pass exit=0 | sha256:9900f39c8601 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `tools/cellctl/testdata/cellctl-shell-oracle.sh check --cell` | fail exit=3 | sha256:53c24ff9fa84 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -rn -e 'api.github.com' tools/cellctl/testdata/cellctl-shell-oracle.sh \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -c 'gitlab' docs/cellctl.md` | pass exit=0 | sha256:537879630753 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -c 'leak' docs/adopting-assay-gitlab.md` | pass exit=0 | sha256:25d4f2a86deb | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskflip/... -run TestMissingLeakGateIsCouldNotCheck -count=1 -v` | pass exit=0 | sha256:cbb60bfdc10f | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -c 'leaksweep' docs/streams/forge-neutral/gitlab-ci-half.md` | pass exit=0 | sha256:7de1555df0c2 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/09` | pass exit=0 | sha256:98f580cffebf | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-run 2026-09-28 at batch tree e1afb99a after main changed `tools/cellctl/testdata/cellctl-shell-oracle.sh` and `tools/desk/cmd/deskflip/flip.go`** — the witness table directly above. Tree: e1afb99aca990bbdb14ef44eb65fceb0610b18e8 = merged main 02a2f75fb532af2bf7bc6284e3f5f4c6e9337f48 (read with the verifier App token at run time; main had not moved) plus this batch's Evidence commit, clean stamp. Non-implementer dispatched verifier (claude-opus-5-5, local). Envelope: pinned statusgen v1.0.27 called directly (sha256 matches the darwin-arm64 pin); `sandbox-exec` network-denied with loopback-only allowance; `env -i` with the real HOME; PATH = system dirs plus a scratch dir holding only go and statusgen; `KUBECONFIG=/dev/null`, `GOFLAGS=-count=1`, a fresh empty GOCACHE, `GOPROXY=off` over a pre-populated module cache, `GOTOOLCHAIN=local` (go1.27.1); CELLS_ROOT a scratch directory outside the checkout. The oracle rows ran under `/bin/bash` 3.2.57 (the `bash` first on that PATH). An earlier attempt stamped `+dirty` (a module-cache pre-fetch had rewritten `tools/desk/go.sum`); that file and the brief were restored and the table above is the clean second run.
 

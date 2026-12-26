@@ -26,6 +26,46 @@ why: >-
   before anyone proposes heavier machinery.
 version: 1
 id: d004ffe4-7267-4d07-8608-26d1a33055c3
+files:
+    - statusgen/
+    - docs/research/graph-export-evaluation.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go run . --root .. --graph dot | grep -m1 "digraph"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: DOT output opens a digraph
+  - id: "2"
+    class: host
+    run: cd statusgen && go run . --root .. --graph jsonl | head -1 | python3 -m json.tool > /dev/null
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: first JSONL line is valid JSON
+  - id: "3"
+    class: host
+    run: cd statusgen && go test -run Graph -v . | grep -c -e "--- PASS:"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: with count ≥ 1 — graph tests exist and pass
+  - id: "4"
+    class: host
+    run: a=$(cd statusgen && go run . --root .. --graph jsonl | sha256sum); b=$(cd statusgen && go run . --root .. --graph jsonl | sha256sum); [ "$a" = "$b" ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: byte-deterministic across runs
+  - id: "5"
+    class: host
+    run: grep -n "downstream" docs/research/graph-export-evaluation.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the finding-impact-closure question is answered in the note
+  - id: "6"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 10 — `statusgen --graph`: derived DOT + JSONL export
@@ -67,14 +107,6 @@ facts:
    value justifies any follow-up (default: no further machinery).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd statusgen && go run . --root .. --graph dot \| grep -m1 "digraph"` | exit 0 — DOT output opens a digraph |
-| 2 | `cd statusgen && go run . --root .. --graph jsonl \| head -1 \| python3 -m json.tool > /dev/null` | exit 0 — first JSONL line is valid JSON |
-| 3 | `cd statusgen && go test -run Graph -v . \| grep -c -e "--- PASS:"` | exit 0 with count ≥ 1 — graph tests exist and pass |
-| 4 | `a=$(cd statusgen && go run . --root .. --graph jsonl \| sha256sum); b=$(cd statusgen && go run . --root .. --graph jsonl \| sha256sum); [ "$a" = "$b" ]` | exit 0 — byte-deterministic across runs |
-| 5 | `grep -n "downstream" docs/research/graph-export-evaluation.md` | exit 0 — the finding-impact-closure question is answered in the note |
-| 6 | `cd statusgen && go run . --root .. --lint` | exit 0 |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -93,27 +125,11 @@ this PR only runs the Verify table against current `main` and reconciles the boa
 
 Runner: worker (session `statusgen-10`), local `go` toolchain, 2026-08-29.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `cd statusgen && go run . --root .. --graph dot \| grep -m1 "digraph"` | 0 | `digraph assay {` |
-| 2 | `cd statusgen && go run . --root .. --graph jsonl \| head -1 \| python3 -m json.tool > /dev/null` | 0 | first JSONL line parses as valid JSON |
-| 3 | `cd statusgen && go test -run Graph -v . \| grep -c -e "--- PASS:"` | 0 | `9` (9 graph subtests pass) |
-| 4 | two successive `--graph jsonl` runs, sha256-compared | 0 | hashes match — byte-deterministic |
-| 5 | `grep -n "downstream" docs/research/graph-export-evaluation.md` | 0 | matches at lines 24 and 33; the required finding-impact-closure question (Q1) is answered in the note |
-| 6 | `cd statusgen && go run . --root .. --lint` | 0 | `LINT: PASS` (pre-existing NOTICEs unrelated to this brief) |
 
 ### Non-implementer verifier run — VERIFY: PASS — 2026-09-01 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5927efe`
 
 Runner ≠ implementer (the rows above are the implementer's; this is the independent non-implementer re-run). Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); rows run from inside `statusgen/`. Deliverables present: `statusgen/graph.go`, `statusgen/graph_test.go`, `--graph` wiring in `statusgen/main.go`, `docs/research/graph-export-evaluation.md`.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `go run . --root .. --graph dot \| grep -m1 "digraph"` | 0 | `digraph assay {` |
-| 2 | `go run . --root .. --graph jsonl \| head -1 \| python3 -m json.tool >/dev/null` | 0 | first JSONL line parses as valid JSON |
-| 3 | `go test -run Graph -v . \| grep -c -- '--- PASS:'` | 0 | 9 (9 graph subtests pass) |
-| 4 | two successive `--graph jsonl` runs, sha256-compared | 0 | identical hash `15ccbf6d…f6ba` — byte-deterministic |
-| 5 | `grep -n "downstream" docs/research/graph-export-evaluation.md` | 0 | matches L24, L33 — the required finding-impact-closure question (Q1) is answered |
-| 6 | `go run . --root .. --lint` | 0 | `LINT: PASS` (only pre-existing NOTICEs) |
 
 `RISK-VALUE: N/A` — read-only export mode; `statusgen/graph.go` writes only to `os.Stdout` (no `os.Create`/`WriteFile`), and all conditionals are structural (empty-string checks @ `statusgen/graph.go:93,110,291`, sort comparators @ `:135,148,151`), not risk-bearing guard constants.
 

@@ -40,6 +40,75 @@ consumers:
   - "docs/contracts.md: follow-up performance-collection/07"
   - "changelog/operating-reports.md: follow-up performance-collection/07"
   - "perfdata/report/phasecost_test.go: follow-up performance-collection/07"
+files:
+    - perfdata/report/
+    - perfdata/cmd/perfdata/
+    - perfdata/testdata/operating-reports/
+    - plugins/assay/skills/operating-report/SKILL.md
+    - docs/performance-collection.md
+    - docs/contracts.md
+    - changelog/operating-reports.md
+    - perfdata/report/phasecost_test.go
+    - perfdata/report/cellstart_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./report/... -run ''^TestOperatingReportsGolden$'' > "$o" && grep -F -- ''--- PASS: TestOperatingReportsGolden '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; hand-checked completion, stream and tool panels match one snapshot, including opening balance/reopen and unknown blocker cases
+  - id: "2"
+    class: ci
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./report/... -run ''^TestOperatingDistributionPooling$'' > "$o" && grep -F -- ''--- PASS: TestOperatingDistributionPooling '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; unequal daily cohorts yield correct Avg/P95; missing CPU and missing days stay unknown
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./report/... -run ''^TestOperatingReportOfflineAndScope$'' > "$o" && grep -F -- ''--- PASS: TestOperatingReportOfflineAndScope '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; no provider/socket attempt; unauthorized sources excluded before aggregates and stale coverage visible
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./report/... -run ''^TestOperatingReportReplayAndTriageParity$'' > "$o" && grep -F -- ''--- PASS: TestOperatingReportReplayAndTriageParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; same snapshot/config has identical JSON and deterministic chart data; legacy triage ranking/coverage agrees
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./report/... -run ''^TestOperatingReportRedaction$'' > "$o" && grep -F -- ''--- PASS: TestOperatingReportRedaction '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; credential-, prompt-, title- and error-shaped strings seeded into fixture sources (including blocker reasons) are absent from the JSON, the HTML and the manifest
+  - id: "6"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPhaseReportFlow$'' ./report/... > "$o" && grep -F -- ''--- PASS: TestPhaseReportFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Nested/failed/missing-child fixture produces correct component/cycle tables and unknowns; hidden downstream work or double-counted parent/child makes the expected report fail.
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCellStartReport$'' ./... > "$o" && grep -F -- ''--- PASS: TestCellStartReport '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Hand-computed overlapping-role fixture yields correct first/all-start times and one shared preparation cost; failed/missing role makes all-start coverage incomplete. Mutation: omit failed roles, sum overlapping walls or relabel historical builds; test fails.'
+  - id: F2
+    class: model
+    target: 'Do checks 7 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 7: hidden downstream work or double-counted parent/child makes the expected report fail. Check 8: Mutation: omit failed roles, sum overlapping walls or relabel historical builds; test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 07 — On-demand three-report bundle and thin skill
@@ -143,16 +212,6 @@ neither a latency SLO nor another runtime owner and does not change this stream'
 
 Named commands below are implementation deliverables. Each must run the named test (not succeed with no matching tests).
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./report/... -run '^TestOperatingReportsGolden$' > "$o" && grep -F -- '--- PASS: TestOperatingReportsGolden ' "$o")` | exit 0; named PASS; hand-checked completion, stream and tool panels match one snapshot, including opening balance/reopen and unknown blocker cases |
-| 2 | check:ci | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./report/... -run '^TestOperatingDistributionPooling$' > "$o" && grep -F -- '--- PASS: TestOperatingDistributionPooling ' "$o")` | exit 0; named PASS; unequal daily cohorts yield correct Avg/P95; missing CPU and missing days stay unknown |
-| 3 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./report/... -run '^TestOperatingReportOfflineAndScope$' > "$o" && grep -F -- '--- PASS: TestOperatingReportOfflineAndScope ' "$o")` | exit 0; named PASS; no provider/socket attempt; unauthorized sources excluded before aggregates and stale coverage visible |
-| 4 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./report/... -run '^TestOperatingReportReplayAndTriageParity$' > "$o" && grep -F -- '--- PASS: TestOperatingReportReplayAndTriageParity ' "$o")` | exit 0; named PASS; same snapshot/config has identical JSON and deterministic chart data; legacy triage ranking/coverage agrees |
-| 5 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./report/... -run '^TestOperatingReportRedaction$' > "$o" && grep -F -- '--- PASS: TestOperatingReportRedaction ' "$o")` | exit 0; named PASS; credential-, prompt-, title- and error-shaped strings seeded into fixture sources (including blocker reasons) are absent from the JSON, the HTML and the manifest |
-| 6 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/07` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
-| 7 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPhaseReportFlow$' ./report/... > "$o" && grep -F -- '--- PASS: TestPhaseReportFlow ' "$o")` | exit 0; named PASS. Nested/failed/missing-child fixture produces correct component/cycle tables and unknowns; hidden downstream work or double-counted parent/child makes the expected report fail. |
-| 8 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCellStartReport$' ./... > "$o" && grep -F -- '--- PASS: TestCellStartReport ' "$o")` | exit 0; named PASS. Hand-computed overlapping-role fixture yields correct first/all-start times and one shared preparation cost; failed/missing role makes all-start coverage incomplete. Mutation: omit failed roles, sum overlapping walls or relabel historical builds; test fails. |
 
 ## Perf-v3 delivery amendment — 19 October 2026
 

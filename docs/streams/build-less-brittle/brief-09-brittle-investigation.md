@@ -36,6 +36,74 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md §Un-briefed issues: fixed-here (3 lines beside build-less-brittle/04's design-owed line, offset in the same section)"
   - "docs/contracts.md §Brittle marks (investigation column): follow-up build-less-brittle/08 (the column exists; this brief fills it)"
   - "installed deskdispatch binaries: out-of-scope (no kit text changes; the template is read from the tree at dispatch time)"
+files:
+    - docs/brittle-investigation-template.md
+    - docs/investigations/
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - changelog/build-less-brittle-09.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -e '^## Intent$' -e '^## What happened$' -e '^## Divergence$' -e '^## Options$' -e '^## Recommendation$' -e '^## Next act$' docs/brittle-investigation-template.md
+    expect:
+      - {kind: stdout, op: ==, value: "6"}
+  - id: "2"
+    class: host
+    run: grep -c -e '^divergence:' -e '^recommendation:' -e '^next-act:' -e '^end-state:' -e '^module:' -e '^class-issue:' docs/brittle-investigation-template.md
+    expect:
+      - {kind: stdout, op: '>=', value: "6"}
+  - id: "3"
+    class: host
+    run: grep -o -e 'drifted' -e 'intent-changed' -e 'implementation-wrong' -e 'reconcile' -e 'redesign' -e 'accept' docs/brittle-investigation-template.md | sort -u | wc -l | tr -d ' '
+    expect:
+      - {kind: stdout, op: ==, value: "6"}
+    text: (all three divergences and all three recommendations are named)
+  - id: "4"
+    class: host
+    run: grep -c 'NEEDS_CONTEXT' docs/brittle-investigation-template.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ `1` (an unfindable intent is reported, never invented)
+  - id: "5"
+    class: host
+    run: 'printf ''%s\n'' ''divergence: drifted'' ''divergence: intent-changed'' ''divergence: intent-right, implementation-wrong'' ''divergence: none'' ''recommendation: reconcile'' ''recommendation: redesign'' ''recommendation: accept'' ''recommendation: clear'' > /tmp/bl09-vocab.txt && awk ''/^---$/{n++; next} n==1'' docs/brittle-investigation-template.md | grep -xF -f /tmp/bl09-vocab.txt | cut -d: -f1 | sort -u | grep -c .'
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: (the worked example's frontmatter carries both keys, each with a value from its closed vocabulary; a value outside it matches no line)
+  - id: "6"
+    class: host
+    run: cmd=$(grep -oE 'git log --follow --reverse[^<]*<path>' docs/brittle-investigation-template.md | sed -n 1p); test -n "$cmd" && eval "${cmd/<path>/tools/desk/internal/forgeban/allowlist.go}" | sed -n 1p | grep -cE '^[0-9a-f]{40} '
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: '(the intent-read command the template gives runs and yields an originating commit). Row re-authored 2026-10-06 (#1915): `sed -n 1p` replaces `head -1`, which closed the pipe after the first commit and failed the row with SIGPIPE under `pipefail`; `sed` reads its whole input.'
+  - id: "7"
+    class: host
+    run: grep -c 'brittle-investigation-template' plugins/assay/skills/worker-desk/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "8"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/09$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/worker-desk/SKILL.md" | wc -l)" -le "$(git show "$base:plugins/assay/skills/worker-desk/SKILL.md" | wc -l)" && echo NET-OK'
+    expect:
+      - {kind: stdout, op: contains, value: NET-OK}
+  - id: "9"
+    class: host
+    run: test -f docs/investigations/README.md && grep -c 'recommendation' docs/investigations/README.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "10"
+    class: host
+    run: 'd=; impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/09$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; b=$(git rev-parse "$base") && t=$(git rev-parse "$tip") && test "$b" != "$t" && d=$(mktemp -d "${TMPDIR:-/tmp}/bl09-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach "$t" && statusgen --consumers --root "$d" --brief build-less-brittle/09 --base "$b"; s=$?; test -n "$d" && rm -rf "$d"; exit $s'
+    expect:
+      - {kind: lines, op: contains, value: 'summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output is `summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` (the `consumers:` claims are judged against the delivering change itself, in a throwaway clone: after the merge, the first-parent commit on main carrying the `Brief: build-less-brittle/09` trailer (the net-weight rows resolve the same commit) diffed against its parent; before the merge, the PR head diffed against its merge-base; the two `fixed-here` entries are corroborated; the UNCHECKED ones are the build-less-brittle/08 follow-up column and the out-of-scope installed-binaries entry, which the delivering diff does not touch and which stay the reviewer''s call per brief-rule 9). A disproved claim fails the row and names the claim; an unresolvable delivering change fails the row rather than passing on an empty diff. Row re-authored 2026-10-06 (#1915): the unpinned form ran against merged main, where the brief is no longer in the diff, and reported COULD-NOT-CHECK; this form runs the same way before and after the merge (the #1908 pattern). Expect first re-written 2026-10-03 (#1862).'
+  - id: "11"
+    class: host
+    run: f=docs/brittle-investigation-template.md; for key in source-revisions dependency-references unresolved-questions; do grep -qF "$key:" "$f" || exit 1; done; awk '/^## / {p=($0 == "## Divergence")} p && /^### Intervening-change example$/ {found=1} END {exit !found}' "$f" && echo SOURCE-CHANGE-EXAMPLE
+    expect:
+      - {kind: stdout, op: contains, value: SOURCE-CHANGE-EXAMPLE}
+    text: (presence/placement only; the review walks the policy-change case and checks revalidation)
 ---
 
 # Brief 09 — The brittle investigation
@@ -163,37 +231,11 @@ template's shape, row 5 proves the worked example parses as an investigation wou
 dereferences the command the template tells sessions to run, rows 7–8 are the wiring and net
 ≤ 0 rows.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `grep -c -e '^## Intent$' -e '^## What happened$' -e '^## Divergence$' -e '^## Options$' -e '^## Recommendation$' -e '^## Next act$' docs/brittle-investigation-template.md` | `6` |
-| 2 | `grep -c -e '^divergence:' -e '^recommendation:' -e '^next-act:' -e '^end-state:' -e '^module:' -e '^class-issue:' docs/brittle-investigation-template.md` | ≥ `6` |
-| 3 | `grep -o -e 'drifted' -e 'intent-changed' -e 'implementation-wrong' -e 'reconcile' -e 'redesign' -e 'accept' docs/brittle-investigation-template.md \| sort -u \| wc -l \| tr -d ' '` | `6` (all three divergences and all three recommendations are named) |
-| 4 | `grep -c 'NEEDS_CONTEXT' docs/brittle-investigation-template.md` | ≥ `1` (an unfindable intent is reported, never invented) |
-| 5 | `printf '%s\n' 'divergence: drifted' 'divergence: intent-changed' 'divergence: intent-right, implementation-wrong' 'divergence: none' 'recommendation: reconcile' 'recommendation: redesign' 'recommendation: accept' 'recommendation: clear' > /tmp/bl09-vocab.txt && awk '/^---$/{n++; next} n==1' docs/brittle-investigation-template.md \| grep -xF -f /tmp/bl09-vocab.txt \| cut -d: -f1 \| sort -u \| grep -c .` | `2` (the worked example's frontmatter carries both keys, each with a value from its closed vocabulary; a value outside it matches no line) |
-| 6 | `cmd=$(grep -oE 'git log --follow --reverse[^<]*<path>' docs/brittle-investigation-template.md \| sed -n 1p); test -n "$cmd" && eval "${cmd/<path>/tools/desk/internal/forgeban/allowlist.go}" \| sed -n 1p \| grep -cE '^[0-9a-f]{40} '` | `1` (the intent-read command the template gives runs and yields an originating commit). Row re-authored 2026-10-06 (#1915): `sed -n 1p` replaces `head -1`, which closed the pipe after the first commit and failed the row with SIGPIPE under `pipefail`; `sed` reads its whole input. |
-| 7 | `grep -c 'brittle-investigation-template' plugins/assay/skills/worker-desk/SKILL.md` | ≥ `1` |
-| 8 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/09$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" && echo NET-OK` | `NET-OK` |
-| 9 | `test -f docs/investigations/README.md && grep -c 'recommendation' docs/investigations/README.md` | ≥ `1` |
-| 10 | `d=; impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/09$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; b=$(git rev-parse "$base") && t=$(git rev-parse "$tip") && test "$b" != "$t" && d=$(mktemp -d "${TMPDIR:-/tmp}/bl09-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach "$t" && statusgen --consumers --root "$d" --brief build-less-brittle/09 --base "$b"; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | exit 0; output is `summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` (the `consumers:` claims are judged against the delivering change itself, in a throwaway clone: after the merge, the first-parent commit on main carrying the `Brief: build-less-brittle/09` trailer (the net-weight rows resolve the same commit) diffed against its parent; before the merge, the PR head diffed against its merge-base; the two `fixed-here` entries are corroborated; the UNCHECKED ones are the build-less-brittle/08 follow-up column and the out-of-scope installed-binaries entry, which the delivering diff does not touch and which stay the reviewer's call per brief-rule 9). A disproved claim fails the row and names the claim; an unresolvable delivering change fails the row rather than passing on an empty diff. Row re-authored 2026-10-06 (#1915): the unpinned form ran against merged main, where the brief is no longer in the diff, and reported COULD-NOT-CHECK; this form runs the same way before and after the merge (the #1908 pattern). Expect first re-written 2026-10-03 (#1862). |
-| 11 | `f=docs/brittle-investigation-template.md; for key in source-revisions dependency-references unresolved-questions; do grep -qF "$key:" "$f" \|\| exit 1; done; awk '/^## / {p=($0 == "## Divergence")} p && /^### Intervening-change example$/ {found=1} END {exit !found}' "$f" && echo SOURCE-CHANGE-EXAMPLE` | `SOURCE-CHANGE-EXAMPLE` (presence/placement only; the review walks the policy-change case and checks revalidation) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code,
      output line(s) or hash, date, runner). "verified" requires a NON-implementer. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | Verify row 1 as written | pass exit=0 | `6` | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 2 | Verify row 2 as written | pass exit=0 | `6` (≥ 6) | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 3 | Verify row 3 as written | pass exit=0 | `6` | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 4 | Verify row 4 as written | pass exit=0 | `3` (≥ 1) | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 5 | Verify row 5 as written | pass exit=0 | `2` | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 6 | Verify row 6 as written | pass exit=0 | `1` (the extracted `git log --follow --reverse` read on `tools/desk/internal/forgeban/allowlist.go` yields a 40-hex originating commit) | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 7 | Verify row 7 as written | pass exit=0 | `1` (≥ 1) | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 8 | Verify row 8 as written (pre-merge: base = merge-base with `refs/remotes/origin/main`, tip = HEAD) | pass exit=0 | `NET-OK` (worker-desk SKILL.md 923 → 923 lines) | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 9 | Verify row 9 as written | pass exit=0 | `1` (≥ 1) | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 10 | Verify row 10 as written | pass | `summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`; `exit=0` | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
-| 11 | Verify row 11 as written | pass exit=0 | `SOURCE-CHANGE-EXAMPLE` | 2026-10-06 | assay-worker-app[bot] @ f479471da001 (on-behalf-of human:ian) (implementer, self-run) |
 
 The reviewer also walks the amendment's worked case through the existing deliverables and
 records the source links, gap handling and outcome interpretation in the review. These are
@@ -202,19 +244,6 @@ semantic acceptance checks; presence of field names alone does not satisfy them.
 
 Run at merged main 56140a33d0b4cde167f9e8269e624769fc3013ca, which matched the forge's main at run time (main had moved past the dispatched head 3012e2bed, so the worktree was re-pointed before any row ran). The delivering change is squash commit 4329640e7 (#2249), whose parent is e77868565. The PR head was 8f64ec2fb. statusgen was built from this tree's own statusgen module, with a throwaway HOME. Rows were run by hand in an interactive shell (no pipefail), then again through `statusgen verifyrun`, which runs every row under `bash -o pipefail`. Its witness table follows this fragment.
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | Verify row 1 as written | 0 | `6`. Each of the six headings counted separately gives 1 (Intent, What happened, Divergence, Options, Recommendation, Next act). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | Verify row 2 as written | 0 | `6` (≥ 6). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | Verify row 3 as written | 0 | `6`. PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | Verify row 4 as written | 0 | `3` (≥ 1). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | Verify row 5 as written | 0 | `2`. The file holds exactly one frontmatter block (two `---` lines). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | Verify row 6 as written | 0 in a shell without pipefail; **141 under the witness's pipefail** (3/3 reproductions) | `1` in both shells. The extracted command is `git log --follow --reverse --format='%H %s' -- <path>`. It lists 27 commits for the allowlist file, and `head -1` closes the pipe after the first, so `git log` dies of SIGPIPE. Under pipefail that makes the row's exit 141. The checked property holds (the template's intent-read command yields an originating 40-hex commit), but the row as written cannot record a clean exit in the repo's own execution witness. **FAIL (as executed by the witness)** | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | Verify row 7 as written | 0 | `1` (≥ 1). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 8 | Verify row 8 as written (post-merge) | 0 | `NET-OK`. Post-merge the `Brief: build-less-brittle/09` grep resolves impl to squash commit 4329640e7, so base is its parent e77868565 and tip is 4329640e7, not the pre-merge merge-base and HEAD. worker-desk SKILL.md has 921 lines at base and 921 at tip (921 at HEAD too). The implementer's pre-merge 923 → 923 was measured against an older base. Three lines were added in §Un-briefed issues and offset by rewrapping rules above them in the same section. PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 9 | Verify row 9 as written | 0 | `1` (≥ 1). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 10 | Verify row 10 as written: on merged main, then at the PR head (the scope the Expect names) | on main: 2; at PR head 8f64ec2fb: 0 | On merged main: `COULD-NOT-CHECK: assay:assay:build-less-brittle:09 is not in the diff against 56140a33d…`, then `exit=2`. That is a could-not-check, not a pass. At the PR head (merge-base fc5afe37f): `summary: 2 corroborated, 0 disproved, 2 unchecked`, then `exit=0`. The squash commit with its parent as base gives the same summary and `exit=0`. The two unchecked entries are the contracts.md §Brittle marks follow-up and the out-of-scope deskdispatch binaries line. Neither is disproved. PASS at the PR head; the witness records a fail because it runs on merged main | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 11 | Verify row 11 as written, run in a subshell so that its `exit 1` arm cannot end the session | 0 | `SOURCE-CHANGE-EXAMPLE`. PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Execution witness: `statusgen verifyrun` exited 1, with 9 pass and 2 fail (rows 6 and 10). `statusgen verifyrun --check` agrees: 9 pass, 2 fail, 0 could-not-run or missing, exit 1. The witness's Output hash for row 6 (sha256:4355a46b19d3) is the hash of `1` plus a newline, the same hash as rows 7 and 9. So row 6 printed the expected value and failed on its exit status alone.
 
@@ -240,19 +269,6 @@ Review-support findings (semantic checks the brief's Review section asks for; th
 Execution witness: `statusgen verifyrun` ran for real on merged main 56140a33d (9 pass; row 6 fail, exit 141 under pipefail; row 10 fail, the at-main COULD-NOT-CHECK above; `verifyrun --check` agrees, exit 1). The witness table is not landed here because that run stamped no on-behalf-of principal. It is re-run under the stamped write path once the rows are re-authored. Status stays `implemented` with no flip. Row re-authoring is routed to #1915 (https://github.com/medici-finance/assay/issues/1915#issuecomment-6004541583).
 2026-10-06 non-implementer re-verification on merged main 11228951d (confirmed by rev-parse and the commits API; delivered by #2249, squash 4329640e7) — VERIFY: FAIL, check-definition. Same two rows as the earlier pass (#2261); re-authoring tracked in #1915 (open). The deliverables are correct.
 
-| # | Command | Exit | Observed output | Date | Runner |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Verify row 1 as written | 0 | 6. PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | Verify row 2 as written | 0 | 6 (at least 6). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | Verify row 3 as written | 0 | 6. PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | Verify row 4 as written | 0 | 3 (at least 1). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | Verify row 5 as written | 0 | 2. PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | Verify row 6 as written, in plain bash and under bash -o pipefail | 0 plain; 141 under pipefail and in the verifyrun witness | prints 1 in both shells, matching the Expect, but head -1 closes the pipe while git log --follow --reverse is still writing its 27-commit list, so git dies of SIGPIPE. Under pipefail the exit is 141 and the witness records fail. FAIL (as the witness runs it) | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | Verify row 7 as written | 0 | 1 (at least 1). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 8 | Verify row 8 as written | 0 | NET-OK. Impl resolves to 4329640e7 with base at its parent e77868565; worker-desk SKILL.md is 921 lines at base and at tip (925 on main today from the later #2278, which this row does not measure). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 9 | Verify row 9 as written | 0 | 1 (at least 1). PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 10 | Verify row 10 as written on merged main; supplement at the delivering commit with its parent as base | exit=2 on main; 0 at 4329640e7 | On main: "COULD-NOT-CHECK: assay:assay:build-less-brittle:09 is not in the diff against 11228951d", exit=2, which the witness records as fail. At the delivering commit: "summary: 2 corroborated, 0 disproved, 2 unchecked", exit 0. The row as written cannot decide on merged main (#1915) | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 11 | Verify row 11 as written, in a subshell | 0 | SOURCE-CHANGE-EXAMPLE. PASS | 2026-10-06 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Execution witness: statusgen verifyrun --dry-run, built from this tree's statusgen module, exits 1 with 9 pass and 2 fail (rows 6 and 10); nothing written back.
 
@@ -268,19 +284,6 @@ RISK-VALUE: NAMED, NOT DERIVED — a deletion-bundle entry that is a security co
 
 Re-verification on merged main fe2217521989c9925a83e57c083fc11028990824. The commits API confirmed this was the forge's main at run time, and the worktree was detached at it. This run follows #2300 (merge 24886d98ad2a, an ancestor of this head), which re-authored rows 6 and 10. The delivering change is still squash 4329640e7 (#2249), and its parent is e77868565. Execution witness: `statusgen verifyrun --dry-run` (installed statusgen v1.0.32) exited 0, with 11 pass and 0 fail. Row 6's output hash sha256:4355a46b19d3 is the hash of `1` plus a newline. Every row was then run by hand with `bash -o pipefail`, and the results matched. Nothing was written back, and the worktree stayed clean (the row-10 throwaway clone was removed).
 
-| Row | Command | Exit | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | Verify row 1 as written | 0 | `6`. PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | Verify row 2 as written | 0 | `6` (at least 6). PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | Verify row 3 as written | 0 | `6`. PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | Verify row 4 as written | 0 | `3` (at least 1). PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | Verify row 5 as written | 0 | `2`. PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | Verify row 6 as written (re-authored by #2300: sed -n 1p in place of head -1), under pipefail and in the witness | 0 | `1`. The template's intent-read command, run on the forgeban allowlist file, yields a 40-hex originating commit. The earlier exit 141 under pipefail no longer occurs, in either the witness or the hand run. PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | Verify row 7 as written | 0 | `1` (at least 1). PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 8 | Verify row 8 as written | 0 | `NET-OK`. impl resolves to 4329640e7, so base is e77868565 and tip is 4329640e7. PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 9 | Verify row 9 as written | 0 | `1` (at least 1). PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 10 | Verify row 10 as written (re-authored by #2300: pinned to the delivering commit with base at its parent, in a throwaway clone) | 0 | `consumers corroboration — base e77868565585…`, then `summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`. The CORROBORATED entries are the template and worker-desk SKILL.md §Un-briefed issues (both fixed-here). The UNCHECKED entries are contracts.md §Brittle marks (follow-up build-less-brittle/08) and installed deskdispatch binaries (out-of-scope). The Expect names exactly these. On merged main the earlier COULD-NOT-CHECK with exit=2 no longer occurs. PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 11 | Verify row 11 as written, in a subshell | 0 | `SOURCE-CHANGE-EXAMPLE`. PASS | 2026-10-07 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 #2300 fixed both rows that failed earlier. Row 6 now exits 0 under the witness's pipefail, and row 10 decides on merged main (exit 0) instead of reporting could-not-check.
 
@@ -289,37 +292,11 @@ Risk metadata is present and every field is `no` (irreversible: no). The diff in
 RISK-VALUE: DERIVED — fix-window = 90 days before mark-date @ docs/brittle-investigation-template.md:201 — matches the spec's trailing-90-day hotspot window (spec.md:94 and :264) and the hotspot report's default, so the investigation reads the same window that nominated the mark.
 
 **VERIFY: PASS**
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c -e '^## Intent$' -e '^## What happened$' -e '^## Divergence$' -e '^## Options$' -e '^## Recommendation$' -e '^## Next act$' docs/brittle-investigation-template.md` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -e '^divergence:' -e '^recommendation:' -e '^next-act:' -e '^end-state:' -e '^module:' -e '^class-issue:' docs/brittle-investigation-template.md` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -o -e 'drifted' -e 'intent-changed' -e 'implementation-wrong' -e 'reconcile' -e 'redesign' -e 'accept' docs/brittle-investigation-template.md \| sort -u \| wc -l \| tr -d ' '` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -c 'NEEDS_CONTEXT' docs/brittle-investigation-template.md` | pass exit=0 | sha256:1121cfccd591 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `printf '%s\n' 'divergence: drifted' 'divergence: intent-changed' 'divergence: intent-right, implementation-wrong' 'divergence: none' 'recommendation: reconcile' 'recommendation: redesign' 'recommendation: accept' 'recommendation: clear' > /tmp/bl09-vocab.txt && awk '/^---$/{n++; next} n==1' docs/brittle-investigation-template.md \| grep -xF -f /tmp/bl09-vocab.txt \| cut -d: -f1 \| sort -u \| grep -c .` | pass exit=0 | sha256:53c234e5e847 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cmd=$(grep -oE 'git log --follow --reverse[^<]*<path>' docs/brittle-investigation-template.md \| sed -n 1p); test -n "$cmd" && eval "${cmd/<path>/tools/desk/internal/forgeban/allowlist.go}" \| sed -n 1p \| grep -cE '^[0-9a-f]{40} '` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -c 'brittle-investigation-template' plugins/assay/skills/worker-desk/SKILL.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/09$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `test -f docs/investigations/README.md && grep -c 'recommendation' docs/investigations/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `d=; impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/09$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; b=$(git rev-parse "$base") && t=$(git rev-parse "$tip") && test "$b" != "$t" && d=$(mktemp -d "$PWD/.bl09-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach "$t" && statusgen --consumers --root "$d" --brief build-less-brittle/09 --base "$b"; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 | sha256:6d6298a471e7 | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `f=docs/brittle-investigation-template.md; for key in source-revisions dependency-references unresolved-questions; do grep -qF "$key:" "$f" \|\| exit 1; done; awk '/^## / {p=($0 == "## Divergence")} p && /^### Intervening-change example$/ {found=1} END {exit !found}' "$f" && echo SOURCE-CHANGE-EXAMPLE` | pass exit=0 | sha256:50ea47cc4bad | 2026-10-07 | assay-verifier-app[bot] @ fe2217521989 (on-behalf-of human:ian) (forge-identity) |
 
 ### 2026-11-02 verify-desk batch re-witness — build-less-brittle/09 @ 2c6c21336a60, 11/11 rows
 
 Fresh admitted non-implementer run of the whole Verify table on merged main 2c6c21336a606e64df057294f21177f16db7b9f8 (the batch re-witness ruled on medici-finance/assay#2026), executed by statusgen verifyrun in the detached home with TMPDIR outside it. Rows carry no class column, so all ran on the host.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c -e '^## Intent$' -e '^## What happened$' -e '^## Divergence$' -e '^## Options$' -e '^## Recommendation$' -e '^## Next act$' docs/brittle-investigation-template.md` | pass exit=0 | sha256:06e9d52c1720 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -e '^divergence:' -e '^recommendation:' -e '^next-act:' -e '^end-state:' -e '^module:' -e '^class-issue:' docs/brittle-investigation-template.md` | pass exit=0 | sha256:06e9d52c1720 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -o -e 'drifted' -e 'intent-changed' -e 'implementation-wrong' -e 'reconcile' -e 'redesign' -e 'accept' docs/brittle-investigation-template.md \| sort -u \| wc -l \| tr -d ' '` | pass exit=0 | sha256:06e9d52c1720 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -c 'NEEDS_CONTEXT' docs/brittle-investigation-template.md` | pass exit=0 | sha256:1121cfccd591 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `printf '%s\n' 'divergence: drifted' 'divergence: intent-changed' 'divergence: intent-right, implementation-wrong' 'divergence: none' 'recommendation: reconcile' 'recommendation: redesign' 'recommendation: accept' 'recommendation: clear' > /tmp/bl09-vocab.txt && awk '/^---$/{n++; next} n==1' docs/brittle-investigation-template.md \| grep -xF -f /tmp/bl09-vocab.txt \| cut -d: -f1 \| sort -u \| grep -c .` | pass exit=0 | sha256:53c234e5e847 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cmd=$(grep -oE 'git log --follow --reverse[^<]*<path>' docs/brittle-investigation-template.md \| sed -n 1p); test -n "$cmd" && eval "${cmd/<path>/tools/desk/internal/forgeban/allowlist.go}" \| sed -n 1p \| grep -cE '^[0-9a-f]{40} '` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -c 'brittle-investigation-template' plugins/assay/skills/worker-desk/SKILL.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/09$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `test -f docs/investigations/README.md && grep -c 'recommendation' docs/investigations/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `d=; impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/09$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; b=$(git rev-parse "$base") && t=$(git rev-parse "$tip") && test "$b" != "$t" && d=$(mktemp -d "${TMPDIR:-/tmp}/bl09-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach "$t" && statusgen --consumers --root "$d" --brief build-less-brittle/09 --base "$b"; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 | sha256:f3f7f06352a1 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `f=docs/brittle-investigation-template.md; for key in source-revisions dependency-references unresolved-questions; do grep -qF "$key:" "$f" \|\| exit 1; done; awk '/^## / {p=($0 == "## Divergence")} p && /^### Intervening-change example$/ {found=1} END {exit !found}' "$f" && echo SOURCE-CHANGE-EXAMPLE` | pass exit=0 | sha256:50ea47cc4bad | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5237 run=c3c6f673ce3f440e9c2e18ba5a90a684ce71f2a41d8fc392d6f1936b7db17cc7 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/build-less-brittle/brief-09-brittle-investigation.md model=claude-opus-5-5 tier=strong
 
 Observed outputs against each Expect cell: row 1 printed 6; row 2 printed 6 (at least 6); row 3 printed 6; row 4 printed 3 (at least 1); row 5 printed 2; row 6 printed 1; row 7 printed 1 (at least 1); row 8 printed NET-OK (delivering commit 4329640e7, base its parent); row 9 printed 1 (at least 1); row 10 printed "summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing"; row 11 printed SOURCE-CHANGE-EXAMPLE. statusgen verifyrun --check reports 11 pass and 0 fail of 11 Verify rows.

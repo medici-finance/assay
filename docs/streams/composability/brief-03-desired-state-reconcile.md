@@ -30,6 +30,146 @@ consumers:
   - "docs/adopting-assay.md: follow-up composability/05"
 version: 1
 id: 0805e599-cd9f-4825-9a60-f305190b5e63
+files:
+    - .assay/config.yaml
+    - tools/desk/cmd/deskmigrate/
+    - tools/desk/cmd/deskversion/
+    - plugins/assay/skills/upgrade-assay/SKILL.md
+    - plugins/assay/skills/install/SKILL.md
+    - docs/distribution.md
+checks:
+  - id: "1"
+    class: host
+    run: deskmanifest lint --root <fixture>
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with a valid `.assay/config.yaml` (planned)
+  - id: "2"
+    class: host
+    run: deskmigrate plan
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: no operations}
+    text: |-
+      on a fixture whose record matches its ledger
+      exit 0; prints `no operations`
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskmigrate/ -run '^TestPlanVersionChangeRebuildsEntry$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanVersionChangeRebuildsEntry \('}
+    text: |-
+      edit one entry's `version`; `deskmigrate plan`
+      exactly one `rebuild` operation for that entry, preceded by none and followed by its dependents' re-activation lines
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: after one entry''s `version` changes, `deskmigrate plan` exits 0 and prints exactly one `rebuild` operation, for that entry, with nothing before it and its dependents'' re-activation lines after it'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskmigrate/ -run '^TestPlanInterceptChangeUpdatesInPlace$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanInterceptChangeUpdatesInPlace \('}
+    text: |-
+      edit one entry's `intercept`; `deskmigrate plan`
+      one `update-in-place`; no rebuild
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: after one entry''s `intercept` changes, `deskmigrate plan` exits 0 and prints one `update-in-place` and no rebuild'
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskmigrate/ -run '^TestApplyDisabledLeavesNoInsideResidue$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestApplyDisabledLeavesNoInsideResidue \('}
+    text: |-
+      set `disabled: true` on one entry; `deskmigrate apply`; then `tar df` against the pre-install snapshot for that component's inside paths
+      empty diff for that component; other entries untouched
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: with `disabled: true` on one entry, `deskmigrate apply` leaves that component''s inside paths byte-identical to the pre-install snapshot and leaves the other entries untouched'
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test -run TestReconcileOrderIndependent ./cmd/deskmigrate/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      order-independence:
+      (ten shuffles, identical hash + ledger)
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskmigrate/ -run '^TestPlanReportsDependencyCycle$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanReportsDependencyCycle \('}
+    text: |-
+      mutation: introduce a dependency cycle between two fixture entries;
+      reports the cycle; no apply possible; restore
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: with a dependency cycle between two entries of the fixture, `deskmigrate plan` exits 1 and names the cycle with both entries, and `deskmigrate apply` changes nothing'
+  - id: "8"
+    class: host
+    run: (T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && mkdir -p "$T/tree" "$T/home/.config/assay" && cp examples/adopter-scaffold/.assay-versions "$T/tree/" && printf 'ASSAY_BLESS_LOGIN=example-operator:1\nASSAY_TRUSTED_LOGINS=example-operator:1\nASSAY_ALLOWED_REPOS=example/tracking:private\n' > "$T/home/.config/assay/roster.env" && chmod 600 "$T/home/.config/assay/roster.env" && go -C tools/desk build -o "$T/deskmigrate" ./cmd/deskmigrate || { echo 'setup failed'; exit 9; }; HOME="$T/home" "$T/deskmigrate" plan --root "$T/tree" 2>&1)
+    expect:
+      - {kind: exit, op: ==, value: "2"}
+      - {kind: stdout, op: contains, value: 'could-not-check: no .assay/config.yaml — commit the record above, then re-run'}
+      - {kind: stdout, op: contains, value: assay-config-v1}
+      - {kind: stdout, op: regex, value: '(?m)^umbrella: v?[0-9]'}
+    text: |-
+      pre-record tree (only `.assay-versions`): `deskmigrate plan`
+      prints a synthesised record and `could-not-check: no .assay/config.yaml — commit the record above, then re-run`
+    unmatched:
+      - That the synthesised record is a correct one for the pin (every entry and version).
+  - id: 9a
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskversion/ -run '^TestDeskversion_ReadsRecordUmbrella$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskversion_ReadsRecordUmbrella \('}
+    text: '`deskversion` on a tree with a record prints the record''s `umbrella`'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a new test the brief must deliver; the record and the pin must name different versions, so that printing the pin would fail'
+  - id: 9b
+    class: host
+    run: (T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && mkdir -p "$T/home/.config/assay" && printf 'ASSAY_BLESS_LOGIN=example-operator:1\nASSAY_TRUSTED_LOGINS=example-operator:1\nASSAY_ALLOWED_REPOS=example/tracking:private\n' > "$T/home/.config/assay/roster.env" && chmod 600 "$T/home/.config/assay/roster.env" && cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskversion/ -run '^(TestDeskversion_Known|TestDeskversion_Inconsistent|TestDeskversion_NoUmbrellaPin)$' && GOWORK=off go build -o "$T/deskversion" ./cmd/deskversion && HOME="$T/home" "$T/deskversion" --root internal/deskkit/testdata/marker-known)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskversion_Known \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskversion_Inconsistent \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskversion_NoUmbrellaPin \('}
+      - {kind: lines, op: contains, value: 'umbrella: v0.11.0'}
+    text: on a tree without a record it prints the pin (unchanged behaviour)
+    unmatched:
+      - That these existing tests were not edited; the reviewer reads the diff.
+  - id: 10a
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/upgrade-assay/ -run '^TestDryRunShowsEntryOperations$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDryRunShowsEntryOperations \('}
+    text: '`upgrade-assay --dry-run` on the fixture shows per-entry operations and release notes and changes nothing'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a new test the brief must deliver; it must assert an operation line per changed entry, the release notes, and an unchanged tree'
+  - id: 10b
+    class: model
+    target: 'neighbour: the `upgrade-assay` skill body, followed on the fixture with `--dry-run`'
+    text: 'What to look at: Follow the rewritten skill body on a throwaway fixture. Pass: it shows per-entry operations and the release notes, and the tree is byte-identical afterwards.'
+  - id: 11a
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskmigrate/ -run '^TestInstallThenPlanHasNoOperations$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestInstallThenPlanHasNoOperations \('}
+    text: 'flow: write the record from a scenario, `deskmigrate apply`, then `deskmigrate plan` prints `no operations`'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a new test the brief must deliver; it must start from an empty fixture tree, really apply, and compare the plan output with `no operations`'
+  - id: 11b
+    class: model
+    target: 'flow: fixture install by following the rewritten `install` body, then `deskmigrate plan`'
+    text: 'What to look at: Follow the rewritten install body on a throwaway fixture repository, then run `deskmigrate plan` there. Pass: exit 0 and `no operations`.'
+  - id: "12"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskmigrate/... ./cmd/deskversion/... ./cmd/deskmanifest/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 03 — Desired-state record and the reconcile engine behind deskmigrate / upgrade-assay
@@ -88,20 +228,6 @@ facts:
 
 ## Verify
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `deskmanifest lint --root <fixture>` with a valid `.assay/config.yaml` (planned) | exit 0 |
-| 2 | `deskmigrate plan` on a fixture whose record matches its ledger | exit 0; prints `no operations` |
-| 3 | edit one entry's `version`; `deskmigrate plan` | exit 0; exactly one `rebuild` operation for that entry, preceded by none and followed by its dependents' re-activation lines |
-| 4 | edit one entry's `intercept`; `deskmigrate plan` | exit 0; one `update-in-place`; no rebuild |
-| 5 | set `disabled: true` on one entry; `deskmigrate apply`; then `tar df` against the pre-install snapshot for that component's inside paths | empty diff for that component; other entries untouched |
-| 6 | order-independence: `cd tools/desk && go test -run TestReconcileOrderIndependent ./cmd/deskmigrate/...` | exit 0 (ten shuffles, identical hash + ledger) |
-| 7 | mutation: introduce a dependency cycle between two fixture entries; `deskmigrate plan` | exit 1; reports the cycle; no apply possible; restore |
-| 8 | pre-record tree (only `.assay-versions`): `deskmigrate plan` | exit 2; prints a synthesised record and `could-not-check: no .assay/config.yaml — commit the record above, then re-run` |
-| 9 | `deskversion` on a tree with a record | prints the record's `umbrella`; on a tree without, prints the pin (unchanged behaviour) |
-| 10 | neighbour: `upgrade-assay --dry-run` (skill body) on the fixture | shows per-entry operations + release notes; changes nothing |
-| 11 | flow: fixture install via the rewritten `install` body → `deskmigrate plan` | `no operations` (install and reconcile agree) |
-| 12 | `cd tools/desk && go test ./cmd/deskmigrate/... ./cmd/deskversion/... ./cmd/deskmanifest/...` | exit 0 |
 
 ## Evidence
 

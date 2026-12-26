@@ -22,6 +22,68 @@ exec-tier: strong
 exec-tier-why: "The fix is not specified: it depends on what the profile shows, and the implementer must choose it without changing any verdict."
 domain: complicated
 outcome: none
+files:
+    - statusgen/brieffile.go
+    - statusgen/load.go
+    - statusgen/hydrate_budget_test.go
+    - statusgen/testdata/hydrate-plant/
+    - statusgen/bench/README.md
+    - statusgen/bench/workload-results.md
+    - statusgen/bench/hydration-profile.md
+    - statusgen/bench/perfworkload.sh
+    - changelog/statusgen-hydration-budget.md
+checks:
+  - id: "1"
+    class: ci
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed. On the real-shape corpus the hydrated load is at most 10 times the bare load (best of three), and each countable unit the profile named is done at most once per brief
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./tree -run '^TestLoadBudget$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestLoadBudget \('}
+      - {kind: stdout, op: regex, value: 'planted: launches: git was started [1-9][0-9]* times for 64 briefs, want at most 8'}
+    text: With a load planted that asks git about each brief by itself, which is the cost that was removed, the budget check reports a failure that names the number of git calls
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PASS line printed (a skipped test prints no PASS line and fails the row). The same budget holds on this repository's own tree, and the test logs both wall times
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: (cd statusgen && { [ ! -r /proc/net/route ] || [ "$(wc -l < /proc/net/route)" -gt 1 ] || export SG_SEALED=1; GOWORK=off go test -count=1 ./...; })
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/board\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/cards\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/statusgen/cli\s'}
+    text: every existing test of statusgen still passes, among them those that hold what the gate scores and the dispatch view print
+  - id: "5"
+    class: model
+    tags: [dereference]
+    run: git show 05995daf1da1c307c39b23af41bbe77ffa1611b2:statusgen/bench/hydration-profile.md | grep -n -F -e 'dominant:' -e 'commit:'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:commit: [0-9a-f]{40}$'}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:dominant: '}
+    text: both lines are printed. The reviewer then checks that each function named on the `dominant:` line exists in the tree at the recorded commit, and that the change of this brief alters it or its caller
+  - id: "6"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "LINT: PASS"'
+  - id: Q1
+    class: model
+    target: Does the speed test hold on every machine that runs it? The 10x ratio was missed in 3 of 24 runs with up to four cores and went both ways with more, so it can turn unrelated work red (#6900). A good answer shows the test judging the counts only, or a limit for each number of cores.
 ---
 
 # Brief 44 — Hydration budget: profile a real tree and remove the dominant cost
@@ -110,14 +172,6 @@ design-fit:
 Commands run from this repository root. The named tests are planned deliverables. Each row greps
 the exact PASS line, so a selector that matches nothing fails the row.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | exit 0; PASS line printed. On the real-shape corpus the hydrated load is at most 10 times the bare load (best of three), and each countable unit the profile named is done at most once per brief |
-| 2 | check:ci +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | exit 0; PASS line printed. With the planted fixture in `testdata/hydrate-plant/` re-enabling the removed cost, the budget check reports a failure naming the ratio or the count |
-| 3 | check +flow | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | exit 0; PASS line printed (a skipped test prints no PASS line and fails the row). The same budget holds on this repository's own tree, and the test logs both wall times |
-| 4 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | exit 0; every existing statusgen test still passes, including `TestFlowQueue` (the `--gate-scores` golden), `TestEvaluationLibraryCLIParity`, `TestRunGateScoresHydratesFrontmatter` and the `TestDispatchView*` tests, so the hydrated modes' output is unchanged |
-| 5 | gate:model +dereference | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | exit 0; both lines printed. The reviewer then checks that each function named on the `dominant:` line exists in the tree at the recorded commit and that the diff changes it or its caller |
-| 6 | check | `cd statusgen && go run . --root .. --lint` | exit 0; output contains "LINT: PASS" |
 
 | Failure mode of the work | Caught by |
 |---|---|
@@ -143,11 +197,6 @@ Admitted source is merged main 283b024f33318f1d811b8e0f42df6f7f63608fa8, dispatc
 
 These are the closed witness file's bytes as the bracket steps wrote them. Host open at 14:32:22Z, container rows 1, 2 and 4 from 14:32:52Z to 14:36:08Z, host close at 14:36:53Z. `statusgen verifyrun --bracket-digest` on the closed file reported `verdict=match` with `span-lines=tree-digest:1,container-image:1,attestation:1`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:cb2f7f70554c | 2026-11-18 | assay-verifier-app[bot] @ 283b024f3331 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:df81414c6b6f | 2026-11-18 | assay-verifier-app[bot] @ 283b024f3331 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | fail exit=1 sandbox=container-netns | sha256:051bcca18646 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f3331 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:1efe6c181cc7f3cd68aeef2ed8ec2ef27c832d9b0ca1ecad663a759e8ba6f410
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -158,11 +207,6 @@ Admission-Bracket: run=b4fbf0c76467162fd387d480392da0f005f5f0af2a7338668aef47a05
 
 Rows 3, 5 and 6 are not `check:ci`, so they ran on the darwin host from 14:45:54Z to 14:46:38Z. The two selections are disjoint and together cover all six rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | pass exit=0 | sha256:75fd3ce7275a | 2026-11-18 | assay-verifier-app[bot] @ 283b024f3331 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | pass exit=0 | sha256:f83e1f0906e1 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f3331 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint` | fail exit=5 | sha256:0dd1335ca96d | 2026-11-18 | assay-verifier-app[bot] @ 283b024f3331 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6893 run=b4fbf0c76467162fd387d480392da0f005f5f0af2a7338668aef47a05ab85af4 source=283b024f33318f1d811b8e0f42df6f7f63608fa8 brief=docs/streams/statusgen/brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md model=claude-opus-5-5 tier=strong
 
 #### Execution envelope
@@ -248,11 +292,6 @@ Admitted source is merged main 37483b76bfad14f33b00940feb4115b6ea1340ec, dispatc
 
 These are the closed witness file's bytes as the bracket steps wrote them. Host open at 03:44:44Z, container rows 1, 2 and 4 from 03:45:43Z to 03:46:58Z, host close at 03:47:16Z, run from the home with no edit to it in between. `statusgen verifyrun --bracket-digest` on the closed file reported `verdict=match` with `span-lines=tree-digest:1,container-image:1,attestation:1`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:b904faaf6dc6 | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | fail exit=1 sandbox=container-netns | sha256:9417e3c306c4 | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9500b451d49414e1d333626b4de422d0a44235018580c80a02f37c4ac5948446
 Container-Image: sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -263,11 +302,6 @@ Admission-Bracket: run=6fb5d796fd0a643cee4cdabf302f71b2dccd116e164ff74aa515ce87a
 
 Rows 3, 5 and 6 are not `check:ci`, so they ran on the darwin host from 03:50:56Z to 03:51:02Z. The two selections are disjoint and together cover all six rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | pass exit=0 | sha256:f4a026ab925d | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | pass exit=0 | sha256:f83e1f0906e1 | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint` | fail exit=5 | sha256:c228ac1e441c | 2026-11-19 | assay-verifier-app[bot] @ 37483b76bfad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7139 run=6fb5d796fd0a643cee4cdabf302f71b2dccd116e164ff74aa515ce87a1799e0d source=37483b76bfad14f33b00940feb4115b6ea1340ec brief=docs/streams/statusgen/brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md model=claude-opus-5-5 tier=strong
 
 #### Execution envelope
@@ -341,22 +375,12 @@ Admitted source is merged main 77ff0f2222a28df926c38ad30fea4a368173712e, dispatc
 
 Rows 3, 5 and 6 are not `check:ci`, so they ran on the darwin host from 06:48:38Z to 06:48:45Z, before the bracket opened. The host selection and the container selection below are disjoint, and together they cover all six rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | pass exit=0 | sha256:33db35d67e47 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | pass exit=0 | sha256:f83e1f0906e1 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint` | fail exit=5 | sha256:c97a0ebdbe13 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7730 run=1b7b6b29b214823c49952a663d801af0a5dd3b22470a6acccb2979c14a9f7120 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/statusgen/brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md model=claude-opus-5-5 tier=strong
 
 #### Container execution witness (closed bracket)
 
 These are the bytes of the closed witness file as the bracket steps wrote them. The host open ran at 06:51:00Z, container rows 1, 2 and 4 ran from 06:55:47Z to 07:06:19Z, and the host close ran at 07:06:53Z. All three steps ran from the home with no edit to it in between. On the closed file, `statusgen verifyrun --bracket-digest` reported `verdict=match` with `span-lines=tree-digest:1,container-image:1,attestation:1`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:163579a2bf59 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:32bd5485c6b1 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | could-not-run exit=- sandbox=container-netns — timed out after 10m0s — no verdict was produced | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:b796c606581d958d9242d00b1c26d46f168776a4aa8ce44da633fc85f2c9a14c
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -466,22 +490,12 @@ Admitted source is merged main af683a2dfcd041f36b9a0a210cb3e69009bdc867, dispatc
 
 Rows 3, 5 and 6 are not `check:ci`, so they ran on the darwin host from 02:01:21Z to 02:01:36Z with `statusgen verifyrun --rows 3,5,6 --dry-run`, before the bracket opened. The host selection and the container selection below are disjoint, and together they cover all six rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | pass exit=0 | sha256:094669abc14f | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | pass exit=0 | sha256:f83e1f0906e1 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-44" .) && "${TMPDIR:-/tmp}/sg-44" --root . --lint` | fail exit=5 | sha256:23e973a6d2c7 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8852 run=be490ea7de46a79a75f524faa8ba928b059a743d298f0d8ee0f55ff113c00ea2 source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/statusgen/brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md model=claude-opus-5-5 tier=strong
 
 #### Container execution witness (closed bracket)
 
 These are the bytes of the closed witness file as the bracket steps wrote them. The host open started at 02:07:10Z (receipt opened=02:08:01Z), the container run of rows 1, 2 and 4 ran from 02:19:53Z to 02:31:55Z, and the host close ran at 02:32:13Z. All three steps ran with no edit to the home in between. On the closed file, `statusgen verifyrun --bracket-digest` reported `verdict=match` with `span-lines=tree-digest:1,container-image:1,attestation:1`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:c84de0965a22 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:e7dc215a240a | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | fail exit=1 sandbox=container-netns | sha256:56983150767b | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:96ab83aeaba40a753bec7729c75b8ec5f6bd703cb2ea58a39f4338863c9a709c
 Container-Image: sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
@@ -583,14 +597,6 @@ Attempt 1 ran outside any bracket. Attempt 2 is the last attempt and the closed 
 
 ### Non-implementer re-verify, 2026-12-19: claude-opus-5-5, strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudgetPlant$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudgetPlant " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:ac33082dd656 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && GOWORK=off go test -count=1 ./...)` | fail exit=1 sandbox=container-netns | sha256:168b3c588b62 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n -F -e "dominant:" -e "commit:" statusgen/bench/hydration-profile.md` | pass exit=0 sandbox=container-netns | sha256:f83e1f0906e1 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && go run . --root .. --lint` | fail exit=1 sandbox=container-netns | sha256:8e208075b139 | 2026-12-19 | assay-verifier-app[bot] @ 6f549ff8c23d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:e5ef2a261a338d785bfac6b0580e222fc05a08e296b9fe8fd641c4760d1c86b2
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

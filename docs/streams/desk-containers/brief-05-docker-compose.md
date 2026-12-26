@@ -21,6 +21,44 @@ why: >-
   a machine hosting several desks manages them as one stack.
 version: 1
 id: 59f032dd-24bb-42f6-93f6-5e736c848eea
+files:
+    - containers/compose.yaml
+    - containers/desk.env.example
+    - docs/docker.md
+checks:
+  - id: "1"
+    class: host
+    run: docker compose -f containers/compose.yaml config
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      (with a fixture PEM + env-file present)
+      the file resolves
+  - id: "2"
+    class: host
+    run: docker compose -f containers/compose.yaml config --services | sort
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "intake-desk\npr-review-desk\nthe-desk\nverify-desk\nworker-desk"}
+    text: 'exactly: intake-desk, pr-review-desk, the-desk, verify-desk, worker-desk'
+  - id: "3"
+    class: host
+    run: docker compose -f containers/compose.yaml config | grep -c '/run/secrets/assay/app.pem'
+    expect:
+      - {kind: stdout, op: '>=', value: "5"}
+    text: count ≥ 5 — every service mounts the PEM secret
+  - id: "4"
+    class: host
+    run: docker compose -f containers/compose.yaml config --volumes | wc -l
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+    text: one named work volume per desk
+  - id: "5"
+    class: host
+    run: grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' containers/compose.yaml containers/desk.env.example; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no credential-shaped value in the compose file or example env
 ---
 
 # Brief 05 — docker-compose definition
@@ -61,13 +99,6 @@ facts:
 3. Document the compose flow in `docs/docker.md`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `docker compose -f containers/compose.yaml config` (with a fixture PEM + env-file present) | exit 0 — the file resolves |
-| 2 | `docker compose -f containers/compose.yaml config --services \| sort` | exactly: intake-desk, pr-review-desk, the-desk, verify-desk, worker-desk |
-| 3 | `docker compose -f containers/compose.yaml config \| grep -c '/run/secrets/assay/app.pem'` | count ≥ 5 — every service mounts the PEM secret |
-| 4 | `docker compose -f containers/compose.yaml config --volumes \| wc -l` | 5 — one named work volume per desk |
-| 5 | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' containers/compose.yaml containers/desk.env.example; test $? -eq 1` | exit 0 — no credential-shaped value in the compose file or example env |
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer.
@@ -84,13 +115,6 @@ facts:
 
 Fresh non-implementer verification on merged main dbfa166d5d96. Admitted by the dispatcher check (exit 0, binding medici-finance/assay#5308 run=0e202752244042a1, carried in the attestation line under the table). The deliverables arrived in 022d1744c (merged by medici-finance/assay#5227, merge 379607771) with the follow-up f16f4f1e9. No Verify row is classed check:ci, so the container bracket does not apply to any row. The table below is the witness `statusgen verifyrun` (v1.0.69) wrote in write mode, run on the darwin host from the admitted home on a clean tree, with TMPDIR outside the home. Row 1's fixture: ASSAY_DESK_ENV_FILE named a one-line placeholder env-file and ASSAY_DESK_PEM_FILE_DIR named a directory of five placeholder PEM files (one line of text each, not keys), both outside the home. DOCKER_HOST named a socket that does not exist, so the docker CLI could reach no engine: every row only parsed and resolved the compose file, and no container, image pull or network call took place.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `docker compose -f containers/compose.yaml config` | pass exit=0 | sha256:97a528fd6b0d | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `docker compose -f containers/compose.yaml config --services \| sort` | pass exit=0 | sha256:687c0691217c | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `docker compose -f containers/compose.yaml config \| grep -c '/run/secrets/assay/app.pem'` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `docker compose -f containers/compose.yaml config --volumes \| wc -l` | pass exit=0 | sha256:30179a803d48 | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' containers/compose.yaml containers/desk.env.example; test $? -eq 1` | pass exit=0 | sha256:2d8d2678bc4d | 2026-11-02 | assay-verifier-app[bot] @ dbfa166d5d96 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5308 run=0e202752244042a1ed93fc5f097c721207d6af1d89de5999b19cf2ee4bc7bf7b source=dbfa166d5d967904f4b14956b8735933d48579d6 brief=docs/streams/desk-containers/brief-05-docker-compose.md model=claude-opus-5-5 tier=strong
 
 Reading of the witness (plain prose, no row credit):
@@ -113,13 +137,6 @@ Fresh non-implementer re-verification on merged main 612750a12406. Admitted by t
 
 An earlier write-mode run in this dispatch was discarded as an environment fault: its fixture's DOCKER_HOST named a missing socket under the long session scratch path, and the Compose CLI refused to start because the unix socket path was too long, so rows 1 to 4 exited 1 before reading the compose file (row 1's output digest sha256:2e1b553bcc6f, reproduced by hand under the same HOME). Its witness was removed from the home and the rows were re-run once with the short socket path above; the table below is that second run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `docker compose -f containers/compose.yaml config` | pass exit=0 | sha256:5befcf3300ef | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `docker compose -f containers/compose.yaml config --services \| sort` | pass exit=0 | sha256:687c0691217c | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `docker compose -f containers/compose.yaml config \| grep -c '/run/secrets/assay/app.pem'` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `docker compose -f containers/compose.yaml config --volumes \| wc -l` | pass exit=0 | sha256:30179a803d48 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' containers/compose.yaml containers/desk.env.example; test $? -eq 1` | pass exit=0 | sha256:2d8d2678bc4d | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5947 run=99c21efa0c3bf03bc0032178d85f74cf25935b1d48e77288aea647904cca7c69 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/desk-containers/brief-05-docker-compose.md model=claude-opus-5-5 tier=any
 
 Reading of the witness (plain prose, no row credit):
@@ -141,13 +158,6 @@ RISK-VALUE: DERIVED — name = intake-desk-work @ containers/compose.yaml:107 (a
 
 Fresh non-implementer re-verification on merged main cb4946581f6e, run under desk-tools v1.0.82. An earlier run of this item today was invalidated by the desk-tools upgrade (medici-finance/assay#6125), and none of its output is used here. Admitted by the dispatcher check (exit 0, binding medici-finance/assay#6129 run=17e473f2d4a3, carried in the attestation line under the table). containers/compose.yaml and containers/desk.env.example are unchanged since the 2026-11-10 run at 612750a12406; their last change is still f16f4f1e9, and the deliverables arrived in 022d1744c, merged by medici-finance/assay#5227. The only later change to a deliverable is b52d35cfb, a two-line edit to docs/docker.md outside every Verify row. No Verify row is classed check:ci, so the container bracket does not apply. The table below is the witness `statusgen verifyrun` (v1.0.82) wrote in write mode, run once on the darwin-arm64 host from the admitted home on a clean tree, with TMPDIR outside the home and KUBECONFIG=/dev/null. The cell's statusgen shim runs the rows with the cell's config HOME, where the docker CLI resolves Compose v2.35.1. Row 1's fixture: ASSAY_DESK_ENV_FILE named a one-line placeholder env-file and ASSAY_DESK_PEM_FILE_DIR named a directory of five placeholder PEM files (one line of text each, not keys), both outside the home. DOCKER_HOST named a short unix socket path that does not exist, so the docker CLI could reach no engine (a preflight docker info exited 1). Every row only parsed and resolved the compose file; no container was started, no image pulled and no network call made. This dispatch made one attempt and discarded none.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `docker compose -f containers/compose.yaml config` | pass exit=0 | sha256:5b9ba58d774d | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `docker compose -f containers/compose.yaml config --services \| sort` | pass exit=0 | sha256:687c0691217c | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `docker compose -f containers/compose.yaml config \| grep -c '/run/secrets/assay/app.pem'` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `docker compose -f containers/compose.yaml config --volumes \| wc -l` | pass exit=0 | sha256:30179a803d48 | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' containers/compose.yaml containers/desk.env.example; test $? -eq 1` | pass exit=0 | sha256:2d8d2678bc4d | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6129 run=17e473f2d4a3cadc7355b16e0cf6129361c3399badfe71a605c7b923292cdded source=cb4946581f6e4a95d9aa8d896fae3d0741c14e77 brief=docs/streams/desk-containers/brief-05-docker-compose.md model=claude-opus-5-5 tier=strong
 
 Reading of the witness (plain prose, no row credit):

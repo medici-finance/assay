@@ -52,6 +52,109 @@ consumers:
   - "tools/desk/cmd/scanloop/monitor.go parity mode (removed with the oracle): follow-up windows-port/14 (this brief)"
 version: 2
 id: ea048fcd-b19e-466e-bbb5-7c768c57770d
+files:
+    - ci/staged-workflows/windows-ci-leg.yml
+    - .github/workflows/windows-ci-leg.yml
+    - plugins/assay/scripts/inbound-monitor.sh
+    - plugins/assay/scripts/pr-monitor.sh
+    - plugins/assay/scripts/tick-summary.sh
+    - plugins/assay/scripts/assay-inbox.sh
+    - tools/desk/cmd/scanloop/monitor.go
+    - docs/adopting-assay.md
+    - changelog/windows-port-14-leg.md
+    - plugins/assay/references/tick-contract.md
+checks:
+  - id: "1"
+    class: host
+    tags: [risk-bearing]
+    run: grep -rlE 'windows-(latest|[0-9]+|11-arm)|runs-on:.*windows' .github/workflows/ ci/staged-workflows/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      **Retired (#4106, ruling A) — native Windows execution is no longer CI-proven.** The leg this brief would extend was removed with the rest of the native-Windows CI, so no workflow, staged or live, runs on a Windows runner:
+      no file listed. A `desk-role-paths` job has no CI home unless a new ruling restores a Windows runner.
+  - id: 1a
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d) && mkdir -p "$d/.github/workflows" && printf ''jobs:\n  plant:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    runs-on: ${{ matrix.os }}\n'' > "$d/.github/workflows/plant.yml" && (cd "$d" && grep -rlE ''windows-(latest|[0-9]+|11-arm)|runs-on:.*windows'' .github/workflows/; echo "exit=$?")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: .github/workflows/plant.yml}
+      - {kind: lines, op: contains, value: exit=0}
+    text: |-
+      **Mutation for row 1** — row 1's check goes red when a Windows workflow is planted back (a scratch tree; the working tree is not touched):
+      prints the planted `plant.yml` path, then `exit=0` — the opposite of row 1's `exit=1`, so row 1 would catch a native-Windows job added without a new ruling. The plant uses the matrix form (`runs-on: ${{ matrix.os }}` with a `windows-latest` entry) because it is the harder case: the pattern also catches a plain `runs-on: windows-…` line
+  - id: "2"
+    class: host
+    run: grep -rl 'Get-Command bash' .github/workflows/ ci/staged-workflows/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      **PATH-scrub assertion — not CI-proven since #4106.** No workflow carries it:
+      A run without bash is proved only by row 7, operator-run on a native Windows host.
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/deskmonitor ./cmd/desktick ./cmd/deskinbox ./cmd/deskpushguard ./cmd/deskboot
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **The five verbs still build for Windows** (a Linux cross-compile; no native run is CI-proven since #4106):
+      A build does not show any verb runs on native Windows.
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: grep -rlE 'windows-(latest|[0-9]+|11-arm)|runs-on:.*windows' .github/workflows/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      **DEREFERENCE — native run at this head: no CI run exists to read** (#4106). The dereference is row 7's operator run on a native Windows host, with its OS/arch and head SHA recorded in Evidence. Confirm no CI claims it:
+      the native-run half is could-not-check until row 7's host run is recorded
+  - id: "5"
+    class: human
+    target: '`git diff --name-status origin/main -- plugins/assay/scripts/ | grep -c ''^D''`'
+    text: |-
+      Retirement honest: for each deleted script, the PR body cites row 7's native-host run at this head + the parity test;
+      equals the number of scripts the body claims retired
+  - id: "6"
+    class: host
+    run: grep -c -e 'inbound-monitor.sh' -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'assay-inbox.sh' plugins/assay/skills/*/SKILL.md plugins/assay/references/*.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      No fallback wording left for retired scripts:
+      (grep exits 1 when no file matches); every printed per-file count is `0` for each retired script. Expect re-written 2026-10-03 (#1862).
+  - id: "7"
+    class: host
+    tags: [flow]
+    run: deskboot intake-desk --dry-run
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Flow — a desk boots without bash**: on a native Windows host (operator-run; no CI leg exists since #4106, so this is never CI-proven): [command] with bash absent from PATH
+      and the inbound surface reported as armed
+  - id: "8"
+    class: host
+    run: 'gh issue list -R medici-finance/assay --label needs-decision --search ''decision-gate: windows-port/14'' --json number --jq length'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    needs: [forge]
+    text: 'Decision issue:'
+  - id: "9"
+    class: host
+    run: statusgen --root . --consumers windows-port/14
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Consumers routing corroborated:'
+  - id: "10"
+    class: ci
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: PASS$'}
+      - {kind: exit, op: unknown, value: "5"}
+    text: |-
+      Board lint:
+      `0` PROBLEMs
 ---
 
 # Brief 14 — The Windows leg proves the desk-role paths; retire the oracles
@@ -86,19 +189,6 @@ single-point-of-failure: the ONE control is the PATH-scrub assertion (without it
 4. Author `## Human decision` at pickup; file the decision issue; changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | **Retired (#4106, ruling A) — native Windows execution is no longer CI-proven.** The leg this brief would extend was removed with the rest of the native-Windows CI, so no workflow, staged or live, runs on a Windows runner: `grep -rlE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/ ci/staged-workflows/; echo "exit=$?"` | `exit=1` — no file listed. A `desk-role-paths` job has no CI home unless a new ruling restores a Windows runner. | `check` |
-| 1a | **Mutation for row 1** — row 1's check goes red when a Windows workflow is planted back (a scratch tree; the working tree is not touched): `d=$(mktemp -d) && mkdir -p "$d/.github/workflows" && printf 'jobs:\n  plant:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    runs-on: ${{ matrix.os }}\n' > "$d/.github/workflows/plant.yml" && (cd "$d" && grep -rlE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/; echo "exit=$?")` | prints the planted `plant.yml` path, then `exit=0` — the opposite of row 1's `exit=1`, so row 1 would catch a native-Windows job added without a new ruling. The plant uses the matrix form (`runs-on: ${{ matrix.os }}` with a `windows-latest` entry) because it is the harder case: the pattern also catches a plain `runs-on: windows-…` line | `check +mutation` |
-| 2 | **PATH-scrub assertion — not CI-proven since #4106.** No workflow carries it: `grep -rl 'Get-Command bash' .github/workflows/ ci/staged-workflows/; echo "exit=$?"` | `exit=1`. A run without bash is proved only by row 7, operator-run on a native Windows host. | `check` |
-| 3 | **The five verbs still build for Windows** (a Linux cross-compile; no native run is CI-proven since #4106): `cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/deskmonitor ./cmd/desktick ./cmd/deskinbox ./cmd/deskpushguard ./cmd/deskboot; echo "exit=$?"` | `exit=0`. A build does not show any verb runs on native Windows. | `check` |
-| 4 | **DEREFERENCE — native run at this head: no CI run exists to read** (#4106). The dereference is row 7's operator run on a native Windows host, with its OS/arch and head SHA recorded in Evidence. Confirm no CI claims it: `grep -rlE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/; echo "exit=$?"` | `exit=1`; the native-run half is could-not-check until row 7's host run is recorded | `check +dereference` |
-| 5 | Retirement honest: for each deleted script, the PR body cites row 7's native-host run at this head + the parity test; `git diff --name-status origin/main -- plugins/assay/scripts/ \| grep -c '^D'` | equals the number of scripts the body claims retired | `check` |
-| 6 | No fallback wording left for retired scripts: `grep -c -e 'inbound-monitor.sh' -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'assay-inbox.sh' plugins/assay/skills/*/SKILL.md plugins/assay/references/*.md` | exit 1 (grep exits 1 when no file matches); every printed per-file count is `0` for each retired script. Expect re-written 2026-10-03 (#1862). | `check` |
-| 7 | **Flow — a desk boots without bash**: on a native Windows host (operator-run; no CI leg exists since #4106, so this is never CI-proven): `deskboot intake-desk --dry-run` with bash absent from PATH | exit 0 and the inbound surface reported as armed | `check +flow` |
-| 8 | Decision issue: `gh issue list -R medici-finance/assay --label needs-decision --search 'decision-gate: windows-port/14' --json number --jq length` | `1` | `check` |
-| 9 | Consumers routing corroborated: `statusgen --root . --consumers windows-port/14; echo $?` | `0` | `check` |
-| 10 | Board lint: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

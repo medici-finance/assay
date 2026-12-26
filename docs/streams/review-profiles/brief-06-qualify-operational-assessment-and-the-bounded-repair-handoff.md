@@ -19,6 +19,41 @@ exec-tier-why: "Cross-profile evidence, algorithm and authority judgments requir
 domain: "complicated"
 outcome: "none"
 consumers: ["docs/review-profile-operations.md: follow-up review-profiles/06", "tools/desk/internal/reviewprofile/operations.go: follow-up review-profiles/06", "tools/desk/internal/reviewprofile/operations_test.go: follow-up review-profiles/06", "tools/desk/internal/reviewprofile/testdata/operations/: follow-up review-profiles/06", "docs/streams/continuing-operations/proposed-briefs.md: follow-up review-profiles/06"]
+files:
+    - docs/review-profile-operations.md
+    - tools/desk/internal/reviewprofile/operations.go
+    - tools/desk/internal/reviewprofile/operations_test.go
+    - tools/desk/internal/reviewprofile/testdata/operations/
+    - docs/streams/continuing-operations/proposed-briefs.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestOperationalAssessment$'' ./internal/reviewprofile > "$o" && grep -F -- ''--- PASS: TestOperationalAssessment '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOperationalAssessment \('}
+    text: Manual offline journey works without telemetry backend; duplicate/stale/over-budget repair proposals cannot become new effects; adverse outcomes remain assessable.
+    unmatched:
+      - 'Only inside the test, not in its output: works with no telemetry; duplicate, stale or over-budget proposals have no effect.'
+      - 'Only inside the test: adverse outcomes remain assessable.'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/arch\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/deskkit\s'}
+    text: Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass.
+    unmatched:
+      - 'That no existing test was weakened or removed to pass: the reviewer reads the diff of the test files.'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief review-profiles/06
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the brief's routing claims are corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 06 — Qualify operational assessment and the bounded repair handoff
@@ -70,11 +105,6 @@ Versioned, scoped inputs and exact source revisions → explained assessment wit
 
 The named tests below are implementation deliverables, not claims that they exist today. Each must contain positive, negative and flow assertions described in Task; an empty test selection is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestOperationalAssessment$' ./internal/reviewprofile > "$o" && grep -F -- '--- PASS: TestOperationalAssessment ' "$o")` | Manual offline journey works without telemetry backend; duplicate/stale/over-budget repair proposals cannot become new effects; adverse outcomes remain assessable. |
-| 2 | check:ci | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief review-profiles/06` | exit 0; the brief's routing claims are corroborated against the implementation diff, including each changed consumer. |
 
 ## Definition of done
 

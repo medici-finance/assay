@@ -27,6 +27,51 @@ exec-tier: strong
 exec-tier-why: "this is a design decision every desk role and every desk verb inherits — where the trust roster, the role→App bindings, the repo set and the bless login are resolved from is a boundary contract, not a local edit."
 version: 1
 id: 4138b506-08e8-48bd-8d2f-b3175296a0d1
+files:
+    - docs/streams/desk-tools/brief-06-roster-from-deployment.md
+checks:
+  - id: "1"
+    class: ci
+    run: awk '/^## Verify/{exit} /Trusted logins \+ trusted bot slugs/{n++} /Scan \/ allowed repo set/{n++} /Bless login \(the maintainer/{n++} /Per-role \/ per-cell KEY MATERIAL/{n++} /Role → App bindings \(which App/{n++} END{exit(n==5?0:1)}' docs/streams/desk-tools/brief-06-roster-from-deployment.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the resolution table maps exactly five concerns (four config + key material) for pod and laptop
+  - id: "2"
+    class: ci
+    run: grep -q 'deskroster render --from cells.yaml' docs/streams/desk-tools/brief-06-roster-from-deployment.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the render verb is named
+  - id: "3"
+    class: ci
+    run: grep -q 'render verb' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'pod config-resolution path' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'sealed-secret mount contract' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'migration off' docs/streams/desk-tools/brief-06-roster-from-deployment.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all four follow-on deliverables named
+  - id: "4"
+    class: ci
+    run: grep -q '401' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'parity' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'fail-clos' docs/streams/desk-tools/brief-06-roster-from-deployment.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each named pain point (401 token age, parity drift, whole-roster fail-closed) is addressed
+  - id: "5"
+    class: ci
+    run: grep -q 'secret-custody ladder' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'OpenBao secret-store track' docs/streams/desk-tools/brief-06-roster-from-deployment.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the secret-custody ladder is stated and the store install is scoped OUT (its own gated track)
+  - id: "6"
+    class: ci
+    run: if grep -qE '[^/A-Za-z0-9_-]#[0-9]+' docs/streams/desk-tools/brief-06-roster-from-deployment.md; then echo 1; else echo 0; fi
+    expect:
+      - {kind: stdout, op: ==, value: "0"}
+    text: 'no bare `#NNN` issue reference (self-containment proxy: neutral citation only)'
+  - id: "7"
+    class: ci
+    run: statusgen --lint --root . >/dev/null 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'LINT: PASS'
 ---
 
 # Brief 06 — Roster from deployment (design direction)
@@ -147,15 +192,6 @@ Each command is hermetic (network-off, no state) and asserts on EXIT STATUS. Com
 character, per the stream convention (a bare pipe in a cell reads as a column separator); the
 mapping-count row stops at the `## Verify` heading with awk so it cannot match its own patterns.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `awk '/^## Verify/{exit} /Trusted logins \+ trusted bot slugs/{n++} /Scan \/ allowed repo set/{n++} /Bless login \(the maintainer/{n++} /Per-role \/ per-cell KEY MATERIAL/{n++} /Role → App bindings \(which App/{n++} END{exit(n==5?0:1)}' docs/streams/desk-tools/brief-06-roster-from-deployment.md; echo $?` | 0 — the resolution table maps exactly five concerns (four config + key material) for pod and laptop |
-| 2 | check:ci | `grep -q 'deskroster render --from cells.yaml' docs/streams/desk-tools/brief-06-roster-from-deployment.md; echo $?` | 0 — the render verb is named |
-| 3 | check:ci | `grep -q 'render verb' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'pod config-resolution path' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'sealed-secret mount contract' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'migration off' docs/streams/desk-tools/brief-06-roster-from-deployment.md; echo $?` | 0 — all four follow-on deliverables named |
-| 4 | check:ci | `grep -q '401' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'parity' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'fail-clos' docs/streams/desk-tools/brief-06-roster-from-deployment.md; echo $?` | 0 — each named pain point (401 token age, parity drift, whole-roster fail-closed) is addressed |
-| 5 | check:ci | `grep -q 'secret-custody ladder' docs/streams/desk-tools/brief-06-roster-from-deployment.md && grep -q 'OpenBao secret-store track' docs/streams/desk-tools/brief-06-roster-from-deployment.md; echo $?` | 0 — the secret-custody ladder is stated and the store install is scoped OUT (its own gated track) |
-| 6 | check:ci | `if grep -qE '[^/A-Za-z0-9_-]#[0-9]+' docs/streams/desk-tools/brief-06-roster-from-deployment.md; then echo 1; else echo 0; fi` | 0 — no bare `#NNN` issue reference (self-containment proxy: neutral citation only) |
-| 7 | check:ci | `statusgen --lint --root . >/dev/null 2>&1; echo $?` | 0 — LINT: PASS |
 
 Row 6 is the negative-path row: a bare cross-repo issue reference in a public brief would fail it.
 
@@ -173,29 +209,11 @@ below are the direct, non-hermetic run — genuinely executed, honestly labelled
 than as a sandboxed witness. A Linux runner (CI, or `verify-desk` at verify time) can produce the
 formal `statusgen verifyrun` witness by re-running the same command.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `awk '/^## Verify/{exit} /Trusted logins \+ trusted bot slugs/{n++} /Scan \/ allowed repo set/{n++} /Bless login \(the maintainer/{n++} /Per-role \/ per-cell KEY MATERIAL/{n++} /Role → App bindings \(which App/{n++} END{exit(n==5?0:1)}' docs/streams/desk-tools/brief-06-roster-from-deployment.md; echo $?` | manual-run exit=0 | `0` (sha256:9a271f2a916b) | 2026-09-01 | assay-worker-app[bot] (darwin, non-hermetic) |
-| 2 | `grep -q 'deskroster render --from cells.yaml' docs/streams/desk-tools/brief-06-roster-from-deployment.md; echo $?` | manual-run exit=0 | `0` (sha256:9a271f2a916b) | 2026-09-01 | assay-worker-app[bot] (darwin, non-hermetic) |
-| 3 | `grep -q 'render verb' ... && grep -q 'pod config-resolution path' ... && grep -q 'sealed-secret mount contract' ... && grep -q 'migration off' ...; echo $?` | manual-run exit=0 | `0` (sha256:9a271f2a916b) | 2026-09-01 | assay-worker-app[bot] (darwin, non-hermetic) |
-| 4 | `grep -q '401' ... && grep -q 'parity' ... && grep -q 'fail-clos' ...; echo $?` | manual-run exit=0 | `0` (sha256:9a271f2a916b) | 2026-09-01 | assay-worker-app[bot] (darwin, non-hermetic) |
-| 5 | `grep -q 'secret-custody ladder' ... && grep -q 'OpenBao secret-store track' ...; echo $?` | manual-run exit=0 | `0` (sha256:9a271f2a916b) | 2026-09-01 | assay-worker-app[bot] (darwin, non-hermetic) |
-| 6 | `if grep -qE '[^/A-Za-z0-9_-]#[0-9]+' docs/streams/desk-tools/brief-06-roster-from-deployment.md; then echo 1; else echo 0; fi` | manual-run exit=0 | `0` (sha256:9a271f2a916b) | 2026-09-01 | assay-worker-app[bot] (darwin, non-hermetic) |
-| 7 | `statusgen --lint --root . >/dev/null 2>&1; echo $?` | manual-run exit=0 | `0` — `LINT: PASS` (sha256:9a271f2a916b) | 2026-09-01 | assay-worker-app[bot] (darwin, non-hermetic) |
 
 ### Non-implementer verifier run — VERIFY: PASS — 2026-09-01 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5927efe`
 
 Runner ≠ implementer (the rows above are the implementer's; this is the independent non-implementer re-run). Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). Design-direction brief — all seven Verify rows are text/grep/lint checks over the brief's own committed content.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `awk '…5 resolution-table concerns… END{exit(n==5?0:1)}' <brief>` | 0 | resolution table maps exactly 5 concerns (4 config + key material) |
-| 2 | `grep -q 'deskroster render --from cells.yaml' <brief>` | 0 | render verb named |
-| 3 | grep for `render verb` + `pod config-resolution path` + `sealed-secret mount contract` + `migration off` | 0 | all four follow-on deliverables named |
-| 4 | grep for `401` + `parity` + `fail-clos` | 0 | three named pain points addressed |
-| 5 | grep for `secret-custody ladder` + `OpenBao secret-store track` | 0 | custody ladder stated, store install scoped OUT |
-| 6 | `grep -qE '[^/A-Za-z0-9_-]#[0-9]+' <brief>` (negative) | 0 | no bare `#NNN` issue ref (self-containment proxy) |
-| 7 | `statusgen --lint --root <worktree>` | 0 | `LINT: PASS` (only non-fatal NOTICEs) |
 
 `RISK-VALUE: N/A` — design-direction brief; implements no code, names no literal constant in any guard (config concepts `roster.env`/`cells.yaml`/`deskroster` are named neutrally, not as source values).
 

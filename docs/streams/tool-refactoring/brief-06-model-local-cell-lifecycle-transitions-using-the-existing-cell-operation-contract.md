@@ -40,6 +40,48 @@ consumers:
   - "tools/desk/cmd/cellctl/down_settle.go: follow-up tool-refactoring/06 (this brief; source implementation is still owed)"
   - "tools/desk/internal/cellcadence/interactive.go: follow-up tool-refactoring/06 (this brief; source implementation is still owed)"
   - "tools/desk/cmd/cellctl/lifecycleplan_test.go: follow-up tool-refactoring/06 (this brief; source implementation is still owed)"
+files:
+    - tools/desk/internal/cellcadence/lifecycle.go
+    - tools/desk/internal/cellcadence/lifecycle_test.go
+    - tools/desk/cmd/cellctl/down_settle.go
+    - tools/desk/internal/cellcadence/interactive.go
+    - tools/desk/cmd/cellctl/lifecycleplan_test.go
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-06.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run ''^TestCellLifecycleMatrix$'' ./internal/cellcadence > "$o" && grep -F -- ''--- PASS: TestCellLifecycleMatrix '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCellLifecycleMatrix'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCellLifecycleMatrix"; transition and ownership matrix'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run ''^TestCellLifecycleClassGuard$'' ./internal/cellcadence > "$o" && grep -F -- ''--- PASS: TestCellLifecycleClassGuard '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCellLifecycleClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCellLifecycleClassGuard"; reused pid and stale-generation plants'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run ''^TestCellLifecyclePlanFlow$'' ./cmd/cellctl > "$o" && grep -F -- ''--- PASS: TestCellLifecyclePlanFlow '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCellLifecyclePlanFlow'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCellLifecyclePlanFlow"; checkpoint/holder adapter flow'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief tool-refactoring/06 --delivery efe590fbbbb05d2251adca8353435d873e91beb4 --base 64b655c6c009e8153b161cc0dbed397935730653 > "$o" && cat "$o" && grep -Fx -- ''summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and exactly 5 corroborated, 0 disproved, 0 unchecked. Zero unchecked routes are required.
 ---
 
 # Brief 06 — Model local cell lifecycle transitions using the existing cell-operation contract
@@ -117,12 +159,6 @@ Row 4 reads the immutable delivery snapshot and its first-parent diff from local
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestCellLifecycleMatrix$' ./internal/cellcadence > "$o" && grep -F -- '--- PASS: TestCellLifecycleMatrix ' "$o")` | exit 0; output contains "--- PASS: TestCellLifecycleMatrix"; transition and ownership matrix | check:ci +dereference |
-| 2 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestCellLifecycleClassGuard$' ./internal/cellcadence > "$o" && grep -F -- '--- PASS: TestCellLifecycleClassGuard ' "$o")` | exit 0; output contains "--- PASS: TestCellLifecycleClassGuard"; reused pid and stale-generation plants | check:ci +mutation +neighbour |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestCellLifecyclePlanFlow$' ./cmd/cellctl > "$o" && grep -F -- '--- PASS: TestCellLifecyclePlanFlow ' "$o")` | exit 0; output contains "--- PASS: TestCellLifecyclePlanFlow"; checkpoint/holder adapter flow | check:ci +flow |
-| 4 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief tool-refactoring/06 --delivery efe590fbbbb05d2251adca8353435d873e91beb4 --base 64b655c6c009e8153b161cc0dbed397935730653 > "$o" && cat "$o" && grep -Fx -- 'summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 5 corroborated, 0 disproved, 0 unchecked. Zero unchecked routes are required. | check:ci +flow |
 
 ## Definition of Done
 
@@ -263,11 +299,6 @@ obligation failing.
 
 **VERIFY: BLOCKED** — 0/4 rows pass with credit at 034614a8c462; no credited row failed and no probe saw a failure. Rows 1-3 are could-not-run: verifyrun does not read their "output contains --- PASS" Expects, so its fail-first reads a base where the named tests do not exist as green (#7389). Row 4 is could-not-run because it needs a checkout at the delivery and has no admitted lane (#6978). Supplemental, no credit: the head prints each named PASS line, and the consumers gate pinned to the delivery reports 5 corroborated, 0 disproved, 0 unchecked.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && GOWORK=off go test -v ./internal/cellcadence -run '^TestCellLifecycleMatrix$' -count=1` | pass exit=0 sandbox=container-netns | sha256:e852bcceb371 | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=64b655c6c009 green rc=0 · head=034614a8c462 · delivering=efe590fbbbb0 output=sha256:0458878a898e2ba0bef3612b5c247e276e9af6271e4d4b3eaada4de7fd0b575d log=row-000001.log |
-| 2 | `cd tools/desk && GOWORK=off go test -v ./internal/cellcadence -run '^TestCellLifecycleClassGuard$' -count=1` | pass exit=0 sandbox=container-netns | sha256:744ededde509 | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=64b655c6c009 green rc=0 · head=034614a8c462 · delivering=efe590fbbbb0 output=sha256:615a38fecc35b4de3c9270a91c6f62a3ca7d91f55753e7361c48505fc2a2e126 log=row-000002.log |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./cmd/cellctl -run '^TestCellLifecyclePlanFlow$' -count=1` | pass exit=0 sandbox=container-netns | sha256:602174e83471 | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=64b655c6c009 green rc=0 · head=034614a8c462 · delivering=efe590fbbbb0 output=sha256:64b6602c8123e31931599ebbe04e4b7cc8471dece3aad8a07a56c716993a360f log=row-000003.log |
 Tree-Digest: sha256:0d2fc44c1c8d265eb7dca088c90ea5f3c8585cc0ebd893ea66e55cd0a81eb622
 Container-Image: sha256:d3d958719dea47fc611e096612c1478bcc07376b7f9783f92433ac8faeeee380
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

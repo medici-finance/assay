@@ -68,6 +68,236 @@ consumers:
   - "tools/desk/internal/forgeban/allowlist.go: out-of-scope (statusgen is a separate module and has never had a permit row; the register counts desk-tools call sites, and this brief adds none)"
 version: 7
 id: 6ccc64a7-c32b-48ba-b6ac-d3a8165f15f9
+files:
+    - tools/desk/cmd/deskread/
+    - statusgen/forgeread.go
+    - statusgen/issues.go
+    - statusgen/attribution.go
+    - statusgen/gitinfo.go
+    - statusgen/brieffile.go
+    - statusgen/main.go
+    - statusgen/linkcheck.go
+    - tools/desk/cmd/deskread/main.go
+    - docs/telemetry.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && go build ./... && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go build ./... && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: 'test -d statusgen && { grep -rnF ''"gh"'' statusgen --include=''*.go'' | grep -v -E ''^[^:]+_test\.go:'' | grep -v -E ''^[^:]+:[0-9]+:[[:space:]]*//''; } | sed -E ''s/:[0-9]+:[[:space:]]*/: /''; echo ''end of list'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: "\\Astatusgen/needs/needs\\.go: \"gh\": \\{thing: Forge, except: about\\}, \"glab\": \\{thing: Forge, except: about\\},\nend of list\\n?\\z"}
+    text: 'Outside tests and comments the double-quoted name `"gh"` stands in one line of statusgen: the table of programs that need a login, which is there so that a check that calls one is held. Nothing starts the program. What this cannot see: a name in back quotes, an escaped one, a path that ends in `gh`, a name inside a shell command, one that is put together at run time, and one from outside the file. So the reviewer still confirms the sites by reading'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; mkdir "$d/bin" && cp "$d/statusgen" "$d/bin/statusgen" && G=$(command -v git) && printf ''#!/bin/sh\necho "git $*" >> "%s/calls"\nexec "%s" "$@"\n'' "$d" "$G" > "$d/bin/git" && for x in deskread deskgit gh glab curl wget ssh git-remote-https; do printf ''#!/bin/sh\necho "NET %s" >> "%s/calls"\nexit 9\n'' "$x" "$d" > "$d/bin/$x"; done && chmod +x "$d"/bin/* || exit 1; n() { : > "$d/calls"; PATH="$d/bin:$PATH" "$d/bin/statusgen" "$@" --root "$d/r" > "$d/o" 2>&1; echo "$1 $2 rc=$?"; grep -o "NET .*" "$d/calls" | sort -u; echo "git started: $(grep -c "^git " "$d/calls")"; echo "remote reads: $(grep -cE "^git .*(ls-remote|fetch|clone|pull|push)" "$d/calls")"; }; echo CONTROL; n waiting --forge; n queue --json; echo OFFLINE; n lint --all; grep "^LINT" "$d/o"; echo NETWORKED; n lint --forge; grep "^LINT" "$d/o"; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: 'CONTROL\nwaiting --forge rc=0\n(NET .*\n)*NET deskread\n(NET .*\n)*git started: [1-9][0-9]*\nremote reads: 0\n'}
+      - {kind: stdout, op: regex, value: 'queue --json rc=[0-9]+\n(NET .*\n)*git started: [1-9][0-9]*\nremote reads: [1-9]'}
+      - {kind: stdout, op: regex, value: 'OFFLINE\nlint --all rc=0\ngit started: [1-9][0-9]*\nremote reads: 0\nLINT: PASS\nNETWORKED\nlint --forge rc=0\n(.*\n)*LINT: PASS\n'}
+    text: 'negative path**: a full `--lint` with no `--forge`, run against a harness whose network dial hook FAILS the test on any attempt and whose `PATH` contains no `gh` and no `deskread`, completes with the same verdict as a networked run. Fails if any connection is attempted or any forge process is started'
+    unmatched:
+      - 'A connection that statusgen opened itself, without a program, would not be seen: no stand-in for that exists any more.'
+      - A machine without any of these programs is not tried; the stand-ins record a start instead.
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: (cd statusgen && GOWORK=off go test ./tree ./forge ./gate ./board ./report -count=1 -v -run '^(TestNoReadIsTakenForGranted|TestFailedReadsAreMissingNotEmpty|TestMissingEvidenceIsNamedAsUnread|TestUnknownNeverPasses|TestAnUnreadForgeIsSaid|TestUnreadIsNotZero)$')
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNoReadIsTakenForGranted \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFailedReadsAreMissingNotEmpty \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMissingEvidenceIsNamedAsUnread \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestUnknownNeverPasses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAnUnreadForgeIsSaid \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestUnreadIsNotZero \('}
+      - {kind: output, op: excludes, value: '--- FAIL'}
+    text: 'negative path**: with the offline reader wired, every forge-backed check renders could-not-check AS ITSELF. The test fails if any of them renders clean, and it enumerates the checks so a newly-added one that forgets is caught rather than skipped'
+    unmatched:
+      - What each test asserts is inside it; its PASS line shows only that it ran and passed.
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; mkdir "$d/bin" && cp "$d/statusgen" "$d/bin/statusgen" && G=$(command -v git) && printf ''#!/bin/sh\necho "git $*" >> "%s/calls"\nexec "%s" "$@"\n'' "$d" "$G" > "$d/bin/git" && for x in deskread deskgit gh glab curl wget ssh git-remote-https; do printf ''#!/bin/sh\necho "NET %s" >> "%s/calls"\nexit 9\n'' "$x" "$d" > "$d/bin/$x"; done && chmod +x "$d"/bin/* || exit 1; n() { : > "$d/calls"; PATH="$d/bin:$PATH" "$d/bin/statusgen" "$@" --root "$d/r" > "$d/o" 2>&1; echo "$1 $2 rc=$?"; grep -o "NET .*" "$d/calls" | sort -u; echo "git started: $(grep -c "^git " "$d/calls")"; echo "remote reads: $(grep -cE "^git .*(ls-remote|fetch|clone|pull|push)" "$d/calls")"; }; n lint --all; grep "^LINT" "$d/o"; echo "debt lines: $(grep -ci "issue debt" "$d/o")"; n lint --forge; echo "debt lines with forge: $(grep -ci "issue debt" "$d/o")"; echo "rules: $("$d/statusgen" rules | grep -ci "issue debt")"; "$d/statusgen" --issues --root "$d/r" 2>&1; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '^lint --all rc=0\ngit started: [1-9][0-9]*\nremote reads: 0\nLINT: PASS\n'}
+      - {kind: lines, op: contains, value: 'debt lines: 0'}
+      - {kind: lines, op: contains, value: 'debt lines with forge: 0'}
+      - {kind: lines, op: contains, value: 'rules: 0'}
+      - {kind: stdout, op: regex, value: '(?m)^statusgen: --issues is gone: '}
+    text: 'negative path**: `--lint` alone emits no issue-debt line and starts no process; `--lint --forge` emits it from the verb''s JSON. The test fails if the notice appears without `--forge`'
+    unmatched:
+      - 'That `--lint --forge` emits the line: the line is gone.'
+  - id: "7"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskread/... -run TestDeskreadIssuesRoundTrip -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`deskread issues` over a repo SET returns the versioned envelope on BOTH the GitHub and the GitLab fixture backend, via `ForgeFor`, with one invocation per repo SET and not one per repo'
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskread/... -run TestDeskreadPartialIsNotAnError -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskreadPartialIsNotAnError \('}
+    text: 'negative path**: one unreadable repo in a set of three lands in `partial` with its reason, the other two in `repos`, and the exit code is 0; ALL repos unreadable exits non-zero. Fails if a partial read is rendered as an empty success'
+    unmatched:
+      - 'Only inside the test, not in its output: the unreadable repo in partial with its reason, two in repos, exit 0, and non-zero when all fail.'
+      - 'Not run by this command: rendering an unreadable repo as an empty issue list; the row must fail on the count.'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./tree -run '^TestEachBriefIsReadOnce$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestEachBriefIsReadOnce \('}
+    text: 'Loading a made-up tree of twelve briefs opens each brief file once, counted by the kernel, and a file that changed is read anew by the next load. A load that also checks the links opens each file one more time, once for all its links. Measured before: 3,351 calls over 172 distinct paths, at most 23 per file'
+  - id: "10"
+    class: ci
+    tags: [dereference, mutation]
+    run: cd statusgen && GOWORK=off go test ./tree -run '^TestWhoWroteEachFileMatchesGit$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestWhoWroteEachFileMatchesGit \('}
+    text: For every brief in a fixture tree the first and the last author that the one reading of the history gives equal what `git log` says for that one file. When the history cannot be read, the load says so, and asking who wrote a line gives an error for each brief and never a name
+  - id: "11"
+    class: ci
+    tags: [mutation]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; for e in CI=true GITHUB_ACTIONS=true NONE=1; do for a in "lint --changed-only docs/x.md" "--lint --changed-only docs/x.md" "--lint --changed docs/x.md" "--lint --changed-only=" "queue --changed-only docs/x.md"; do env -u CI -u GITHUB_ACTIONS "$e" "$d/statusgen" $a --root "$d/r" > "$d/o" 2>&1; echo "$e $a rc=$?"; grep -c "^LINT: PASS" "$d/o" | sed "s/^/passes: /"; grep "is gone" "$d/o"; done; done | tee "$d/all"; echo "refused: $(grep -c " rc=2$" "$d/all")"; echo "passed: $(grep -c "^passes: [1-9]" "$d/all")"; echo "says so: $(grep -c "is gone: lint reads the whole repository" "$d/all")"; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'refused: 15'}
+      - {kind: lines, op: contains, value: 'passed: 0'}
+      - {kind: lines, op: contains, value: 'says so: 15'}
+    text: 'negative path**: `--lint --changed-only <paths>` under the CI-gate environment REFUSES non-zero and names the requirement; outside it, it runs and prints the scope banner. The test fails if any flag combination lets a scoped lint serve as the gate'
+    unmatched:
+      - 'That a lint of some files runs outside the gate and prints its banner: it is gone.'
+      - '`statusgen lint <rule>` runs only the named rules and ends with "LINT: PASS", in the gate too and without a word that the rest was not run. The row speaks of flags, so this is not judged here.'
+  - id: "12"
+    class: host
+    tags: [dereference]
+    run: 'd=$(mktemp -d) && (cd statusgen && go build -o "$d/statusgen" .) && g=$(command -v git) && mkdir -p "$d/bin" "$d/home/.config/assay" && printf ''ASSAY_BLESS_LOGIN=example-human:1\nASSAY_TRUSTED_LOGINS=example-human:1\n'' > "$d/home/.config/assay/roster.env" && chmod 600 "$d/home/.config/assay/roster.env" && printf ''#!/bin/sh\n{ printf "git %%s" "$*" | tr "\\n" " "; echo; } >> "%s/argv"\nexec "%s" "$@"\n'' "$d" "$g" > "$d/bin/git" && chmod +x "$d/bin/git" && { HOME="$d/home" PATH="$d/bin:$PATH" "$d/statusgen" --root . --lint > "$d/out" 2>/dev/null; c=$?; test "$c" -ne 5 || exit 5; } && grep -E ''^LINT: (PASS|FAIL)'' "$d/out" && grep -c ''^git '' "$d/argv"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: (PASS|FAIL)'}
+      - {kind: stdout, op: '>=', value: "1"}
+      - {kind: stdout, op: <=, value: "100"}
+      - {kind: exit, op: unknown, value: "5"}
+    text: |-
+      git-subprocess count per `--lint`, counted with a `PATH` shim that logs every `git` argv
+      ≤ 100 after. Measured before on this repository: **254** (144 log, 62 blame, 30 show, 9 merge-base, 3 rev-parse, 2 ls-tree, 5 others)
+    unmatched:
+      - The before figure (254) is a past measurement. A checkout without origin/main makes fewer git calls, so this should run in a full clone.
+      - The roster is a made-up one, so many briefs lint as FAIL; only the number of git calls is judged.
+      - On a busy machine the lint took close to ten minutes, the default limit.
+  - id: "13"
+    class: host
+    tags: [dereference]
+    run: d=$(mktemp -d) && for x in base:a658a48db^1 cand:551a403df; do n=${x%%:*}; mkdir "$d/$n" && git archive "${x#*:}" statusgen | tar -x -C "$d/$n" && (cd "$d/$n/statusgen" && GOWORK=off go build -buildvcs=false -o "$d/$n.bin" .) || exit 2; done; b=$d/cand/statusgen/bench/lintbench.sh; bash "$b" gen "$d/f" && bash "$b" time "$d/f/tree" "$d/base.bin" "$d/cand.bin"; rc=$?; rm -rf "$d"; exit $rc
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^lintbench: [4-9][0-9]{2,} briefs, 3 run\(s\) each, offline '}
+      - {kind: stdout, op: regex, value: '(?m)^lintbench: best baseline [0-9.]+s, best candidate [0-9.]+s, improvement ([6-9][0-9]|100)\.[0-9]% '}
+      - {kind: lines, op: contains, value: 'lintbench: met'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'at least 60 % faster than the same tree before the change, offline, on a tree of 400 briefs or more, best of three. Measured before on this repository of 165 briefs: 6.05 s offline'
+  - id: "14"
+    class: ci
+    run: cd statusgen && go test ./... -run TestActingIdentityUnchanged -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`forge-neutral/07`''s Evidence-actor and witness behaviour is byte-identical before and after. The reads moved; who is recorded as having acted did not'
+  - id: "15"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeSurfaceUnchangedByDeskread -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `Forge` interface gains no method; `.github/workflows/forge-surface-control.yml`'s three controls stay green and `allowedInvocationCeiling` is unchanged at 6 (`tools/desk/internal/forgeban/allowlist.go:94`, re-checked 2026-10-06 at `11228951d`; the freshness base had 7)
+  - id: "16"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+  - id: "17"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/18
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'every `consumers:` routing claim is corroborated against this branch''s own diff. Note: a repo-wide brief-id format mismatch is open against `--consumers` (#954) and has produced a could-not-check on sibling briefs'' equivalent row; this row is satisfied by exit 0 OR by that same could-not-check citing #954, not by a silent skip'
+  - id: "18"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskread/ -run ''^TestCITransportKindsIssue$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r18.out" 2>&1 && grep -F -e ''--- PASS: TestCITransportKindsIssue'' "${TMPDIR:-/tmp}/b18-r18.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. `TestCITransportKindsIssue` (planned) asserts that `issue` is on `ciTransportKinds` and on `readKinds`, and that a `deskread issue` call under the CI transport for the job''s own repository reads, while the same call without the transport''s opt-in does not use the job token. It also asserts every other kind this brief added to `ciTransportKinds` is on `readKinds`'
+  - id: "19"
+    class: host
+    tags: [dereference]
+    run: test -f statusgen/intake/scan.go && test -f statusgen/intake/verdict.go && test -f statusgen/forge/forge.go && echo "lines=$({ grep -rnF '"gh"' statusgen/intake statusgen/forge --include='*.go' | grep -v -E '^[^:]+_test\.go:' | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//'; } | wc -l | tr -d ' ')"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: lines=0}
+    text: No line outside tests and comments carries the literal `"gh"` in the packages that hold the scan of issues and read the forge for it
+  - id: "20"
+    class: host
+    tags: [dereference]
+    run: test -f statusgen/intake/scan.go && test -f statusgen/intake/verdict.go && test -f statusgen/forge/forge.go && echo "lines=$({ grep -rnF '"gh"' statusgen/intake statusgen/forge --include='*.go' | grep -v -E '^[^:]+_test\.go:' | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//'; } | wc -l | tr -d ' ')"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: lines=0}
+    text: No line outside tests and comments carries the literal `"gh"` in the packages that hold the intake of verdicts and read the forge for it
+  - id: "21"
+    class: host
+    tags: [dereference]
+    run: test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen || [ $? -eq 1 ]; } | { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`. **Negative control for the no-credential-outside-the-library rule (amended 2026-10-25, `DR-forge-library`), keyed on the module, not on a planned path**: statusgen reaches a provider adapter only through the shared forge library (desktools-v2/75), from its forge adapter layer, never by importing the adapter itself. no non-test, non-comment statusgen line quotes an import path BELOW the shared module''s root package, whatever that subpackage is called. forge-neutral/36 lays the module out with its offline and frozen surface in the root package and every authenticated read adapter in a subpackage, so linking anything but the root is refused whether the adapter lands under `forgeread/adapters/` or any other name; an adapter put into the root package itself is held at the link point by forge-neutral/36 row 11 (the root package''s dependency closure carries no HTTP client, no process launch and no subpackage). Row 23 and desktools-v2/08 row 10 are the behavioural and import-graph backstops. Every grep stage tolerates only the no-match status, and the `test -d` leg fails the row on a missing tree. Measured at the 2026-10-08 amendment: `0` (the module did not exist yet); re-measured `0` at `d6a2ff244`; a planted import of `.../forgeread/adapters/github` counts `1`, a planted import under another subpackage name (`.../forgeread/authn`) counts `1`, and a planted import of the root package counts `0`'
+  - id: "22"
+    class: host
+    tags: [dereference]
+    run: 'test -d statusgen && { grep -rnE --include=''*.go'' --exclude=''*_test.go'' ''"(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GITLAB_TOKEN|STATUSGEN_GITLAB_TOKEN|CI_JOB_TOKEN)"'' statusgen || [ $? -eq 1 ]; } | { grep -v -E ''^[^:]+:[0-9]+:[[:space:]]*//'' || [ $? -eq 1 ]; } | cut -d: -f1 | sort | uniq -c; echo ''end of list'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '\A( *[12] statusgen/needs/needs\.go\n)?end of list\n?\z'}
+    text: '**negative control (ratchet)**: the only file that names a token of the forge is `statusgen/needs/needs.go`, in at most two lines: the names a check may never be given, and what each stands for. Any other file, or a higher count, fails: a read would have taken a token from the environment in a new place'
+  - id: "23"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd statusgen && go test ./... -run ''^TestMovedReadsUseReaderSeamOnly$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r23.out" 2>&1 && grep -F -e ''--- PASS: TestMovedReadsUseReaderSeamOnly'' "${TMPDIR:-/tmp}/b18-r23.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. `TestMovedReadsUseReaderSeamOnly` (planned) runs every site in Task 6''s table under `--forge` with a stub online `forgeReader` injected at the seam, a sentinel value in each forge-token environment variable, and the row 4 dial hook that FAILS the test on any network dial from the statusgen process. Each moved site''s read must arrive at the injected reader, no site may start a process (`gh`, `deskread` or any other) itself, and no dial may occur while that site''s read runs. After desktools-v2/77 the reader behind the seam is the library client; this row still holds every site to the seam. The test was earlier planned as `TestMovedReadsUseVerbOnly` (planned), renamed on 2026-10-25; no code carries either name yet. It enumerates the Task 6 sites, so a site that is added without an entry fails rather than being skipped. Row 22 catches a new token read; this row catches a moved read that reuses an existing in-process client'
+  - id: "24"
+    class: host
+    tags: [dereference]
+    run: (o=$(mktemp) && trap 'rm -f "$o"' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -E '^ *class c ' "$o")
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the class c line ends `statusgen=0`: no `pullRequest(` or `mergeRequest(` GraphQL block is built in non-test statusgen code, because every read that built one is on the reader (Task 6). Measured at `e07782de2`: `statusgen=3` (`autonomy.go:548`, `:557`, `autoflip.go:1470`). Added 2026-10-25 (`DR-forge-library`) so these three sites have an owner and a row'
+  - id: F1
+    class: model
+    target: 'Does check 8 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 8: Fails if a partial read is rendered as an empty success. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Does check 21 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 21: a planted import of `.../forgeread/adapters/github` counts `1`, a planted import under another subpackage name (`.../forgeread/authn`) counts `1`, and a planted import of the root package counts `0`. A fault that the test or another check of this brief plants itself counts when you name the case. The import of the root package is no fault: there, give the count `0`. For the other two, a good answer gives the failing line.'
 ---
 
 # Brief 18 — statusgen off `gh`: one desk-tools read verb on the seam
@@ -536,32 +766,6 @@ Test names are planned, created by the implementer. This brief follows the `Clas
 convention: `+dereference` marks a row that resolves a claim rather than counting its
 presence, `+flow` a row that exercises the cross-component path end to end.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go build ./... && go test ./... -count=1` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go build ./... && go test ./... -count=1` | exit 0 |
-| 3 | check +dereference | `test -d statusgen/ && { grep -rnF '"gh"' statusgen/ --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+_test\.go:' \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| { grep -v -E '^statusgen/decisionruling\.go:' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `2`, and rows 19 and 20 show those two lines are in `ghCommentResolver` and `ghVerdictIssueResolver`. If forge-neutral/35 has already landed, the output is `0`. Amended 2026-10-25 (`DR-forge-library`): the two `statusgen/claimdecay_github.go` lines (`githubDecayToken`'s `gh` lookup and `gh auth token --hostname` fallback, lines 96 and 99 at `d6a2ff244`) are counted and are this brief's own (Task 6), so the `2` is reached only once they are deleted; while they remain the output is `4` or more. Together the three rows prove one thing: no line outside test files, `//` comment lines, `statusgen/decisionruling.go`, `ghCommentResolver` and `ghVerdictIssueResolver` carries the double-quoted literal `"gh"`. That covers `exec.Command`, `exec.CommandContext` with any context argument, a variable or constant in statusgen holding the name, a call split across lines, and an aliased import. It does NOT see a launch whose name is: a back-quoted raw string; an escaped literal (hex, octal or Unicode); a path ending in `gh`, absolute or relative; inside a shell command (`sh -c "gh …"`); derived at run time (case conversion, bytes, concatenation); or supplied from outside the file (another package, an imported module, linker flags, an embedded or config file, the environment). A `0` is therefore necessary, not sufficient: 18's reviewer confirms every site in forge-neutral/33's census except `decisionruling.go:643`, `transcribescan.go:109` and `transcribeverdict.go:506` was moved onto a forge read rather than re-expressed in one of those forms. A structural guard for those forms is a named follow-up (Task 6), not part of this row. **The path filter excludes `statusgen/decisionruling.go`, and only that file.** Its one site, `:643`, is the ruling resolver's `gh auth token` fallback, which forge-neutral/35 owns because moving it rewrites the inputs of the ruling-authenticity control. The two lines it still counts are `ghCommentResolver`'s and `ghVerdictIssueResolver`'s launches, which forge-neutral/35 also owns. A path filter cannot drop them, because the same two files hold `ghAuthorResolver`'s launch (identical text) and `ghVerdictMainHealth`'s, both this brief's; rows 19 and 20 tell them apart by function. 35's own row runs this command without the filter and takes the full count to `0`. The filter is anchored at the start of the path field, like the test-file filter, so it cannot drop a line from any other file. The comment filter drops only lines that begin with `//`, so a `"gh"` inside a block comment or in a comparison is still counted, which errs toward a non-zero count. The test-file filter matches the path field only. Measured at the freshness base: 26 sites across 15 non-test files. Re-measured 2026-10-06 at `11228951d`: the command without the decisionruling filter printed `32`, one line per forge-CLI launch site. The earlier `exec.Command("gh"` form printed `31` (16 non-test files) because it missed the one `exec.CommandContext(ctx, "gh", …)` launch at `autonomy.go:539`. The one comment line naming `"gh"` (`doratiming.go:48`) is excluded by the comment filter, and forge-neutral/33's census lists each site. Re-measured 2026-10-06 at `35c303e47` with BSD and GNU grep: this command prints `31`, the same 32 less the one line at `decisionruling.go:643`. Re-measured at `e6cb7d2a0` with BSD and GNU grep: `31` again, `32` without the decisionruling filter. Of those 31, exactly two lie in 35-owned functions in files that keep other sites (`transcribescan.go:109` in `ghCommentResolver`, `transcribeverdict.go:506` in `ghVerdictIssueResolver`, per rows 19 and 20 with BSD and GNU awk), which is why the completion Expect is `2`. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 4 | check:ci +flow | `cd statusgen && go test ./... -run TestLintOfflineMakesNoNetworkCall -count=1 -v` | **negative path**: a full `--lint` with no `--forge`, run against a harness whose network dial hook FAILS the test on any attempt and whose `PATH` contains no `gh` and no `deskread`, completes with the same verdict as a networked run. Fails if any connection is attempted or any forge process is started |
-| 5 | check:ci +mutation | `cd statusgen && go test ./... -run TestForgeBackedChecksReportCouldNotCheckOffline -count=1 -v` | **negative path**: with the offline reader wired, every forge-backed check renders could-not-check AS ITSELF. The test fails if any of them renders clean, and it enumerates the checks so a newly-added one that forgets is caught rather than skipped |
-| 6 | check:ci +mutation | `cd statusgen && go test ./... -run TestIssueDebtNoticeOptInOnly -count=1 -v` | **negative path**: `--lint` alone emits no issue-debt line and starts no process; `--lint --forge` emits it from the verb's JSON. The test fails if the notice appears without `--forge` |
-| 7 | check:ci +flow | `cd tools/desk && go test ./cmd/deskread/... -run TestDeskreadIssuesRoundTrip -count=1 -v` | exit 0 — `deskread issues` over a repo SET returns the versioned envelope on BOTH the GitHub and the GitLab fixture backend, via `ForgeFor`, with one invocation per repo SET and not one per repo |
-| 8 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskread/... -run TestDeskreadPartialIsNotAnError -count=1 -v` | **negative path**: one unreadable repo in a set of three lands in `partial` with its reason, the other two in `repos`, and the exit code is 0; ALL repos unreadable exits non-zero. Fails if a partial read is rendered as an empty success |
-| 9 | check:ci +mutation | `cd statusgen && go test ./... -run TestParseBriefFileMemoDistinctPaths -count=1 -v` | exit 0 — over a fixture tree the memo instrument reports distinct-path parses equal to the file count, and a file whose mtime/size changes mid-run is re-parsed. Measured before: 3,351 calls over 172 distinct paths, max 23 per file |
-| 10 | check:ci +dereference +mutation | `cd statusgen && go test ./... -run TestAttributionOneWalkMatchesPerPathReads -count=1 -v` | exit 0 — for every brief in a fixture tree the walk-derived first/last author equals what the per-path `git log` pair returns, INCLUDING the unreadable-history case, which must still degrade loudly per brief |
-| 11 | check:ci +mutation | `cd statusgen && go test ./... -run TestChangedOnlyRefusesInCIGate -count=1 -v` | **negative path**: `--lint --changed-only <paths>` under the CI-gate environment REFUSES non-zero and names the requirement; outside it, it runs and prints the scope banner. The test fails if any flag combination lets a scoped lint serve as the gate |
-| 12 | check +dereference | git-subprocess count per `--lint`, counted with a `PATH` shim that logs every `git` argv | ≤ 100 after. Measured before on this repository: **254** (144 log, 62 blame, 30 show, 9 merge-base, 3 rev-parse, 2 ls-tree, 5 others) |
-| 13 | check +dereference | wall time of `--lint` on a tree of 400 briefs or more, offline, best of three | at least 60 % faster than the same tree's pre-change offline time. Measured before on this 165-brief repository: 6.05 s offline, 23.66 s with `gh` on `PATH` |
-| 14 | check:ci | `cd statusgen && go test ./... -run TestActingIdentityUnchanged -count=1 -v` | exit 0 — `forge-neutral/07`'s Evidence-actor and witness behaviour is byte-identical before and after. The reads moved; who is recorded as having acted did not |
-| 15 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeSurfaceUnchangedByDeskread -count=1 -v` | exit 0 — the `Forge` interface gains no method; `.github/workflows/forge-surface-control.yml`'s three controls stay green and `allowedInvocationCeiling` is unchanged at 6 (`tools/desk/internal/forgeban/allowlist.go:94`, re-checked 2026-10-06 at `11228951d`; the freshness base had 7) |
-| 16 | check | `statusgen --root . --lint` | `LINT: PASS`, exit 0 |
-| 17 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/18` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff. Note: a repo-wide brief-id format mismatch is open against `--consumers` (#954) and has produced a could-not-check on sibling briefs' equivalent row; this row is satisfied by exit 0 OR by that same could-not-check citing #954, not by a silent skip |
-| 18 | check:ci | `cd tools/desk && go test ./cmd/deskread/ -run '^TestCITransportKindsIssue$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r18.out" 2>&1 && grep -F -e '--- PASS: TestCITransportKindsIssue' "${TMPDIR:-/tmp}/b18-r18.out"` | exit 0, `--- PASS:` printed. `TestCITransportKindsIssue` (planned) asserts that `issue` is on `ciTransportKinds` and on `readKinds`, and that a `deskread issue` call under the CI transport for the job's own repository reads, while the same call without the transport's opt-in does not use the job token. It also asserts every other kind this brief added to `ciTransportKinds` is on `readKinds` |
-| 19 | check +dereference | `test -f statusgen/transcribescan.go && awk '/^func /{fn=$0; sub(/^func (\([^)]*\) )?/, "", fn); sub(/\(.*/, "", fn)} /"gh"/ && !/^[[:space:]]*\/\// {print fn}' statusgen/transcribescan.go` | output is exactly one line, `ghCommentResolver`. The command prints the name of the function enclosing each non-`//` line of `transcribescan.go` that carries `"gh"`, method receivers included. It is row 3's file-scoped twin: row 3 can drop `decisionruling.go` by path, but not this file, whose two launches are textually identical and belong to different briefs. Measured at `e6cb7d2a0` with BSD awk and GNU awk: two lines, `ghAuthorResolver` then `ghCommentResolver`. After this brief `ghAuthorResolver` reads through the reader; if forge-neutral/35 has landed, the output is empty. Any other name, or the same name twice, fails the row |
-| 20 | check +dereference | `test -f statusgen/transcribeverdict.go && awk '/^func /{fn=$0; sub(/^func (\([^)]*\) )?/, "", fn); sub(/\(.*/, "", fn)} /"gh"/ && !/^[[:space:]]*\/\// {print fn}' statusgen/transcribeverdict.go` | output is exactly one line, `ghVerdictIssueResolver`. Row 19's twin for `transcribeverdict.go`, by the same command: the file's other launch, in `ghVerdictMainHealth`, is this brief's, and `ghVerdictIssueResolver` is forge-neutral/35's, so a path filter cannot separate them. Measured at `e6cb7d2a0` with BSD awk and GNU awk: two lines, `ghVerdictIssueResolver` then `ghVerdictMainHealth`. After this brief `ghVerdictMainHealth` reads through the reader; if forge-neutral/35 has landed, the output is empty. Any other name, or the same name twice, fails the row |
-| 21 | check +dereference | `test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`. **Negative control for the no-credential-outside-the-library rule (amended 2026-10-25, `DR-forge-library`), keyed on the module, not on a planned path**: statusgen reaches a provider adapter only through the shared forge library (desktools-v2/75), from its forge adapter layer, never by importing the adapter itself. no non-test, non-comment statusgen line quotes an import path BELOW the shared module's root package, whatever that subpackage is called. forge-neutral/36 lays the module out with its offline and frozen surface in the root package and every authenticated read adapter in a subpackage, so linking anything but the root is refused whether the adapter lands under `forgeread/adapters/` or any other name; an adapter put into the root package itself is held at the link point by forge-neutral/36 row 11 (the root package's dependency closure carries no HTTP client, no process launch and no subpackage). Row 23 and desktools-v2/08 row 10 are the behavioural and import-graph backstops. Every grep stage tolerates only the no-match status, and the `test -d` leg fails the row on a missing tree. Measured at the 2026-10-08 amendment: `0` (the module did not exist yet); re-measured `0` at `d6a2ff244`; a planted import of `.../forgeread/adapters/github` counts `1`, a planted import under another subpackage name (`.../forgeread/authn`) counts `1`, and a planted import of the root package counts `0` |
-| 22 | check +dereference | `test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"(GH_TOKEN\|GITHUB_TOKEN\|GH_ENTERPRISE_TOKEN\|GITHUB_ENTERPRISE_TOKEN\|GITLAB_TOKEN\|STATUSGEN_GITLAB_TOKEN\|CI_JOB_TOKEN)"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| cut -d: -f1 \| sort \| uniq -c` | **negative control (ratchet)**: every line names one of `statusgen/claimdecay_github.go` (count at most 2; found at `d6a2ff244`, see the 2026-10-25 amendment), `statusgen/claimdecay_gitlab.go` (count at most 3), `statusgen/decisionruling.go` (at most 2; absent once forge-neutral/35 lands), `statusgen/doratiming.go` (at most 1) or `statusgen/ghfetch.go` (at most 1). Any other file, or a higher count, fails: a moved read has acquired a forge token from the environment in a new place. Measured at the 2026-10-08 amendment: four files with counts 3, 2, 1, 1. Re-measured at `d6a2ff244`: five files, `claimdecay_github.go` 2, `claimdecay_gitlab.go` 3, `decisionruling.go` 2, `doratiming.go` 1, `ghfetch.go` 1. The end state is `0` lines, owned by desktools-v2/77 (and forge-neutral/35 for `decisionruling.go`); the forge-neutral/34 CI opt-in variable read moves into the library with it |
-| 23 | check:ci +flow +mutation | `cd statusgen && go test ./... -run '^TestMovedReadsUseReaderSeamOnly$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r23.out" 2>&1 && grep -F -e '--- PASS: TestMovedReadsUseReaderSeamOnly' "${TMPDIR:-/tmp}/b18-r23.out"` | exit 0, `--- PASS:` printed. `TestMovedReadsUseReaderSeamOnly` (planned) runs every site in Task 6's table under `--forge` with a stub online `forgeReader` injected at the seam, a sentinel value in each forge-token environment variable, and the row 4 dial hook that FAILS the test on any network dial from the statusgen process. Each moved site's read must arrive at the injected reader, no site may start a process (`gh`, `deskread` or any other) itself, and no dial may occur while that site's read runs. After desktools-v2/77 the reader behind the seam is the library client; this row still holds every site to the seam. The test was earlier planned as `TestMovedReadsUseVerbOnly` (planned), renamed on 2026-10-25; no code carries either name yet. It enumerates the Task 6 sites, so a site that is added without an entry fails rather than being skipped. Row 22 catches a new token read; this row catches a moved read that reuses an existing in-process client |
-| 24 | check +dereference | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -E '^ *class c ' "$o")` | exit 0, and the class c line ends `statusgen=0`: no `pullRequest(` or `mergeRequest(` GraphQL block is built in non-test statusgen code, because every read that built one is on the reader (Task 6). Measured at `e07782de2`: `statusgen=3` (`autonomy.go:548`, `:557`, `autoflip.go:1470`). Added 2026-10-25 (`DR-forge-library`) so these three sites have an owner and a row |
 
 ### Named mutations for the `+mutation` rows
 

@@ -19,6 +19,33 @@ exec-tier: "strong"
 exec-tier-why: "Shared contracts, release paths and independent consumers require cross-component reasoning."
 domain: "complicated"
 consumers: ["core/: follow-up ci-tooling/02", "ci/tests/external_core.py: follow-up ci-tooling/02", "docs/contracts.md: follow-up ci-tooling/02", "docs/library-first.md: follow-up ci-tooling/02", "ci/staged-workflows/release.yml: follow-up ci-tooling/02"]
+files:
+    - core/
+    - ci/tests/external_core.py
+    - docs/contracts.md
+    - docs/library-first.md
+    - ci/staged-workflows/release.yml
+    - changelog/ci-tooling-02.md
+checks:
+  - id: "1"
+    class: host
+    run: (cd core && GOWORK=off go test ./...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: purity and repository-input suites pass
+  - id: "2"
+    class: host
+    tags: [flow, dereference]
+    run: python3 ci/tests/external_core.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: EXTERNAL CORE PASS; no workspace/replace/private source
+  - id: "3"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: consumer routing corroborated against the implementation diff
 ---
 
 # Brief 02 — Assay-wide result and repository input libraries
@@ -61,11 +88,6 @@ design-fit:
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `(cd core && GOWORK=off go test ./...)` | exit 0; purity and repository-input suites pass | check |
-| 2 | `python3 ci/tests/external_core.py` | exit 0; EXTERNAL CORE PASS; no workspace/replace/private source | check +flow +dereference |
-| 3 | `statusgen --root . --consumers` | exit 0; consumer routing corroborated against the implementation diff | check |
 
 ## Evidence
 

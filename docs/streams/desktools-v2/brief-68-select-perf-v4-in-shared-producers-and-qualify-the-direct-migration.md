@@ -27,6 +27,56 @@ consumers:
   - "docs/streams/desktools-v2/brief-62-instrument-desk-hot-paths-and-qualify-credential-and-startup-savings.md: follow-up desktools-v2/68"
   - "consumer binary pins: out-of-scope (ordinary published release/checksum rollout after implementation)"
   - "performance-collection/: out-of-scope (no activation in this brief)"
+files:
+    - tools/desk/internal/deskkit/perf.go
+    - tools/desk/internal/cli/
+    - tools/desk/cmd/desktoken
+    - tools/desk/cmd/verifyloop
+    - tools/desk/cmd/deskperf
+    - statusgen/perfrecord.go
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestV4SelectedProducerFlow$' ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; compiled desktoken/verifyloop → files → compiled report, explicit v4 profiles and preserved default v2
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestV4ProducerCensus$' ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; independent source enumeration equals classified inventory; deliberately omitted producer fails
+  - id: "3"
+    class: host
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run '^TestV4StatusgenExitFlow$' .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; success/refusal/early-exit real producer/report paths and separate invocation identities
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -race -count=1 -v -run '^TestV4ConsentIsolation$' ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; no-write disabled, default v2, no workflow leakage in tool profile, parent/child isolation and recorder-failure result parity; mutations removing these guards fail
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestV4CutoverCost$' ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; matched fixture p50/p95, counts and cold/warm distinction, no asserted unmeasured savings
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: reconciled dependency links and no new failures
+  - id: F2
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: mutations removing these guards fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F1
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: deliberately omitted producer fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 68 — Select perf-v4 in shared producers and qualify the direct migration
@@ -62,14 +112,6 @@ owners and completed evidence. Stop at implemented; independent verification own
 
 ## Verify
 
-| # | Command | Expect |
-|---|---|---|
-| 1 | `cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestV4SelectedProducerFlow$' ./internal/deskkit` | exit 0 and named PASS; compiled desktoken/verifyloop → files → compiled report, explicit v4 profiles and preserved default v2 |
-| 2 | `cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestV4ProducerCensus$' ./internal/deskkit` | exit 0 and named PASS; independent source enumeration equals classified inventory; deliberately omitted producer fails |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run '^TestV4StatusgenExitFlow$' .` | exit 0 and named PASS; success/refusal/early-exit real producer/report paths and separate invocation identities |
-| 4 | `cd tools/desk && GOWORK=off go test -race -count=1 -v -run '^TestV4ConsentIsolation$' ./internal/deskkit` | exit 0 and named PASS; no-write disabled, default v2, no workflow leakage in tool profile, parent/child isolation and recorder-failure result parity; mutations removing these guards fail |
-| 5 | `cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestV4CutoverCost$' ./internal/deskkit` | exit 0 and named PASS; matched fixture p50/p95, counts and cold/warm distinction, no asserted unmeasured savings |
-| 6 | `statusgen --root . --lint` | exit 0; reconciled dependency links and no new failures |
 
 Pre-mortem: two-tool-only migration hides stale producers → row 2; opt-in/default
 regression → rows 1/4; missed statusgen early exits → row 3; misleading cost claim →

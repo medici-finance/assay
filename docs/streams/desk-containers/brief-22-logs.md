@@ -29,6 +29,70 @@ consumers:
   - "tools/desk/cmd/cellctl (new logs verb): follow-up desk-containers/22 (this brief)"
   - "docs/cellctl.md: follow-up desk-containers/22 (this brief)"
   - "the console cockpit (the side panel's log view): out-of-scope (the console cockpit lives in a separate repository; follow-up PR there)"
+files:
+    - tools/desk/cmd/cellctl/logs.go
+    - tools/desk/cmd/cellctl/cobra.go
+    - docs/cellctl.md
+    - changelog/desk-containers-22-logs.md
+    - tools/desk/cmd/cellctl/logs_test.go
+checks:
+  - id: "1"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestLogs' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: stub tmux/herdr binaries record the exact read invocation per cockpit
+  - id: "2"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestLogsOwnCellOnly' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a role tab in another cell's workspace is never read; the call is refused
+  - id: "3"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestLogsNeverWrites' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: no send-keys/input call is ever made
+  - id: "4"
+    class: model
+    tags: [flow, dereference, risk-bearing]
+    target: '`cellctl logs <cell> worker-desk --lines 20`'
+    text: |-
+      What to look at: On a live herdr cell run `cellctl logs <cell> worker-desk --lines 20`. Pass: exit 0 and the lines match what the worker-desk tab shows; both are recorded.
+      On a live herdr cell:
+      output matches what the worker-desk tab shows on screen; record both
+  - id: 5j
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestLogsEmitsCellOpV1' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`logs --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb''s adoption of the desk-containers/15 contract'
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 5a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/22
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestLogsDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestLogsDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLogsDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Ambiguous role selector refuses without reading peer logs; exact instance selects only its current surface and wrong UID/foreign cell refuses. Mutation: choose the first role match makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: an ambiguous role selector is refused without reading peer logs; an exact instance selects only its current surface; a wrong UID or foreign cell is refused'
+      - 'Mutation, not run by this command: choose the first role match; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: choose the first role match makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 22 — `cellctl logs`
@@ -67,16 +131,6 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 - **Instance amendment:** Resolve logs by immutable instance binding and current generation/surface receipt. A role with several instances requires explicit instance selection or an explicitly labelled multi-instance view; never choose the first peer. Validate namespace/Pod UID/container for managed logs and retain caller/cell/custody filtering.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestLogs' -count=1 -v` | `--- PASS` — stub tmux/herdr binaries record the exact read invocation per cockpit |
-| 2 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestLogsOwnCellOnly' -count=1 -v` | `--- PASS` — a role tab in another cell's workspace is never read; the call is refused |
-| 3 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestLogsNeverWrites' -count=1 -v` | `--- PASS` — no send-keys/input call is ever made |
-| 4 | gate:model +flow +dereference | On a live herdr cell: `cellctl logs <cell> worker-desk --lines 20` | output matches what the worker-desk tab shows on screen; record both |
-| 5j | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestLogsEmitsCellOpV1' -count=1 -v` | `--- PASS` — `logs --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb's adoption of the desk-containers/15 contract |
-| 5 | check | `statusgen --root . --lint` | exit 0 |
-| 5a | check | `statusgen --root . --consumers --brief desk-containers/22` | exit 0 — the `consumers:` routing holds against the branch diff |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestLogsDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestLogsDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Ambiguous role selector refuses without reading peer logs; exact instance selects only its current surface and wrong UID/foreign cell refuses. Mutation: choose the first role match makes the test fail. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

@@ -31,6 +31,72 @@ why: >-
   Go tool was ever going to provide.
 version: 1
 id: 4b88697a-8ba8-48b9-8ca9-a69169deef31
+files:
+    - statusgen/
+    - statusgen/codeefficiency.go
+    - statusgen/trend.go
+    - statusgen/dora.go
+    - statusgen/roadmap.go
+    - statusgen/roadmap_streampage.go
+    - statusgen/roadmapdora.go
+    - statusgen/bottleneck.go
+    - statusgen/emit.go
+    - statusgen/unrun.go
+    - docs/streams/statusgen/devlake/
+    - docs/streams/statusgen/metric-map-11.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/streams/statusgen/metric-map-11.md && grep -c -e 'DevLake' -e 'ours' -e 'dropped' docs/streams/statusgen/metric-map-11.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "10"}
+    text: and a count ≥ 10 — the mapping page exists and classifies every metric into the three columns
+  - id: "2"
+    class: host
+    run: ls statusgen/dora.go statusgen/codeefficiency.go statusgen/trend.go 2>&1
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    text: non-zero — `dora.go` (standalone commodity surface removed, core rehomed to `roadmapdora.go`), `codeefficiency.go`, `trend.go` are gone (tests too). **`roadmap.go` + `roadmap_streampage.go` are RETAINED** (`ls` them → exit 0).
+  - id: 2b
+    class: host
+    run: grep -rn 'func computeDoraGrouped' statusgen/*.go | head -1 && cd statusgen && go run . --root .. --roadmap >/dev/null 2>&1; echo $?
+    text: grouped-DORA core present in a retained file AND `--roadmap` still builds+runs — the roadmap subsystem DevLake feeds into is intact
+  - id: "3"
+    class: host
+    run: ls statusgen/bottleneck.go && grep -rn 'awaiting-verification backlog' statusgen/*.go | head -2
+    text: '`bottleneck.go` present AND the backlog curve found in a retained file — the trend.go trap did not drop it'
+  - id: "4"
+    class: host
+    run: cd statusgen && GOFLAGS=-buildvcs=false go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the shrunk binary is green
+  - id: "5"
+    class: host
+    run: cd statusgen && go run . --root .. --lint 2>&1 | tail -1
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+    text: the spine is intact
+  - id: "6"
+    class: host
+    run: cd statusgen && go run . --root .. --bottleneck > /tmp/sg11r6.out 2>&1; echo $?; head -3 /tmp/sg11r6.out
+    expect:
+      - {kind: stdout, op: ==, value: "0"}
+    text: and the factory-floor per-stage WIP×dwell table renders — the retained mode is untouched
+  - id: "7"
+    class: host
+    run: ls docs/streams/statusgen/devlake/ && grep -rln 'k8s' docs/streams/statusgen/devlake/ | head -2
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: with ≥ 1 file listed — the deployment spec + runbook are staged at `docs/streams/statusgen/devlake/` naming the target cluster, cross-linked from the mapping page
+  - id: "8"
+    class: host
+    run: cd statusgen && go run . --root .. --consumers --brief statusgen/11
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the consumers: routing claims are corroborated against this branch''s own diff'
 ---
 
 # Brief 11 — DORA/insights hybrid: Apache DevLake + our methodology metrics
@@ -123,17 +189,6 @@ facts:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/streams/statusgen/metric-map-11.md && grep -c -e 'DevLake' -e 'ours' -e 'dropped' docs/streams/statusgen/metric-map-11.md` | exit 0 and a count ≥ 10 — the mapping page exists and classifies every metric into the three columns |
-| 2 | `ls statusgen/dora.go statusgen/codeefficiency.go statusgen/trend.go 2>&1; echo $?` | non-zero — `dora.go` (standalone commodity surface removed, core rehomed to `roadmapdora.go`), `codeefficiency.go`, `trend.go` are gone (tests too). **`roadmap.go` + `roadmap_streampage.go` are RETAINED** (`ls` them → exit 0). |
-| 2b | `grep -rn 'func computeDoraGrouped' statusgen/*.go \| head -1 && cd statusgen && go run . --root .. --roadmap >/dev/null 2>&1; echo $?` | grouped-DORA core present in a retained file AND `--roadmap` still builds+runs — the roadmap subsystem DevLake feeds into is intact |
-| 3 | `ls statusgen/bottleneck.go && grep -rn 'awaiting-verification backlog' statusgen/*.go \| head -2` | `bottleneck.go` present AND the backlog curve found in a retained file — the trend.go trap did not drop it |
-| 4 | `cd statusgen && GOFLAGS=-buildvcs=false go test ./...; echo $?` | `0` — the shrunk binary is green |
-| 5 | `cd statusgen && go run . --root .. --lint 2>&1 \| tail -1` | `LINT: PASS` — the spine is intact |
-| 6 | `cd statusgen && go run . --root .. --bottleneck > /tmp/sg11r6.out 2>&1; echo $?; head -3 /tmp/sg11r6.out` | `0` and the factory-floor per-stage WIP×dwell table renders — the retained mode is untouched |
-| 7 | `ls docs/streams/statusgen/devlake/ && grep -rln 'k8s' docs/streams/statusgen/devlake/ \| head -2` | exit 0 with ≥ 1 file listed — the deployment spec + runbook are staged at `docs/streams/statusgen/devlake/` naming the target cluster, cross-linked from the mapping page |
-| 8 | `cd statusgen && go run . --root .. --consumers --brief statusgen/11; echo $?` | `0` — the consumers: routing claims are corroborated against this branch's own diff |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -144,17 +199,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); rows run from inside `statusgen/`. **The code half PASSES; two required DOC deliverables (Task 1, Task 4) are entirely absent — the brief does NOT advance.** (deskfile budget exhausted this session — #274/#305/#315; this FAIL is recorded here durably and surfaced to the desk to file a tracking bug.)
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `test -f docs/streams/statusgen/metric-map-11.md && grep -c …` | 1 | **checked-FAILED** — `docs/streams/statusgen/metric-map-11.md` (planned) does not exist (Task 1 mapping page); absent under any name (`git ls-files \| grep metric-map` → none) |
-| 2 | `ls statusgen/dora.go statusgen/codeefficiency.go statusgen/trend.go` | 1 | checked-clean — all three removed (rc 1); `statusgen/roadmap.go` + `statusgen/roadmap_streampage.go` retained |
-| 2b | grep `computeDoraGrouped` + `go run . --root .. --roadmap` | 0 | checked-clean — `computeDoraGrouped` rehomed to `statusgen/roadmapdora.go:308`; `--roadmap` builds+runs |
-| 3 | `ls statusgen/bottleneck.go && grep 'awaiting-verification backlog' …` | 0 | checked-clean — `statusgen/bottleneck.go` present; backlog curve rehomed to `statusgen/methmetrics.go:13,16` |
-| 4 | `GOFLAGS=-buildvcs=false go test ./...` | 0 | checked-clean — `ok …/statusgen` |
-| 5 | `go run . --root .. --lint` | 0 | checked-clean — `LINT: PASS` |
-| 6 | `go run . --root .. --bottleneck` | 0 | checked-clean — per-stage WIP×dwell table renders |
-| 7 | `ls docs/streams/statusgen/devlake/` | 1 | **checked-FAILED** — the Task-4 DevLake deployment spec+runbook directory does not exist; `devlake` appears only in the brief's own filename |
-| 8 | `go run . --root .. --consumers --brief statusgen/11` | 2 | could-not-check — the code landed via forward-sync commit `18b521c`, not brief-11's own PR diff, so `--consumers` corroborates nothing at this SHA (target is the sync commit) |
 
 `RISK-VALUE: N/A` — commodity-metrics split, all risk axes `no`, gate `model`; no guard carries a risk-bearing literal.
 
@@ -164,17 +208,6 @@ Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFI
 
 The FAIL above (rows 1 & 7, docs deliverables absent) ran against `3287ec1`, BEFORE the docs landed. Both docs deliverables merged in `#574` (merge `d8dd0648`, "docs(statusgen/11): metric map + staged DevLake spec/runbook"), an ancestor of the re-verify head. Re-verified against current merged main `553dc2ae5` (two-protocol confirmed), offline, isolated worktree; statusgen built from source.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `test -f docs/streams/statusgen/metric-map-11.md && grep -c -e DevLake -e ours -e dropped …` | 0 | count `43` (≥10); DevLake 33 / ours 12 / dropped 12 | PASS |
-| 2 | `ls statusgen/{dora,codeefficiency,trend}.go` / retained set | 1 / 0 | all three removed; `roadmap.go` + `roadmap_streampage.go` retained | PASS |
-| 2b | `grep computeDoraGrouped` + `go run . --root .. --roadmap` | 0 | `computeDoraGrouped` in retained `roadmapdora.go:308`; `--roadmap` builds+runs | PASS |
-| 3 | `ls statusgen/bottleneck.go` + `grep 'awaiting-verification backlog'` | 0 | `bottleneck.go` present; backlog curve retained in `main.go` (`--verif-backlog`/`--trend` alias) | PASS |
-| 4 | `cd statusgen && GOFLAGS=-buildvcs=false go test ./...` | 0 | `ok …/statusgen 29.2s` | PASS |
-| 5 | `go run . --root .. --lint \| tail -1` | 0 | `LINT: PASS` | PASS |
-| 6 | `go run . --root .. --bottleneck` | 0 | per-stage WIP×dwell table renders | PASS |
-| 7 | `ls docs/streams/statusgen/devlake/ && grep -rln k8s …` | 0 | 4 files (README.md, runbook.md, values.yaml, github-connection.yaml) naming the platform k8s cluster; cross-linked from the mapping page | PASS |
-| 8 | `go run . --root .. --consumers --brief statusgen/11` | 2 | COULD-NOT-CHECK — `no brief-v1 file` (statusgen/11 is `schema: brief-v2`; `--consumers` corroborates v1 only). Not a FAIL; a corroboration nicety, not a deliverable | COULD-NOT-CHECK |
 
 **Rehoming (the derived correctness property):** the grouped-DORA core (`computeDoraGrouped`) survived deletion of `dora.go` by moving to retained `roadmapdora.go` (row 2b), and the awaiting-verification backlog curve survived deletion of `trend.go` (retained in `main.go`; row 3) — nothing methodology-owned was dropped with the removed commodity files. `RISK-VALUE: N/A — commodity-metrics split + docs map; all risk axes no, no guard carries a risk-bearing literal.`
 

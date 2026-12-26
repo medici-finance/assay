@@ -42,6 +42,186 @@ consumers:
   - "statusgen/verifieradmission.go: follow-up desk-containers/36 (admittedRowEnv takes the declared dev-env names)"
   - "statusgen/verifyrun.go: follow-up desk-containers/36 (load, attest and redact around each row's run)"
   - "statusgen/devenv.go (planned): follow-up desk-containers/36 (file parse, trust checks, digest)"
+files:
+    - statusgen/verifieradmission.go
+    - statusgen/verifyrun.go
+    - statusgen/devenv.go
+    - statusgen/devenv_test.go
+    - changelog/verifier-dev-env-admission.md
+checks:
+  - id: "1"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAdmitsDeclared$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAdmitsDeclared '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvAdmitsDeclared \('}
+    text: Named PASS; a row declaring two `DEVENV_` names sees exactly those from the file; an inherited value under a declared name is replaced; an undeclared file name is absent.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a row declaring two `DEVENV_` names sees exactly those from the file; an inherited value under a declared name is replaced; an undeclared file name is absent'
+  - id: "2"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvMissingIsCNC$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvMissingIsCNC '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvMissingIsCNC \('}
+    text: Named PASS; unset path, missing file, a malformed line, a name on two lines of the file, a declared name absent from the file and a declared value of 7 characters each yield could-not-check, never pass, and no reason contains a fixture value or a file line.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: unset path, missing file, malformed line, a name on two lines, a declared name absent from the file and a declared value of 7 characters each give could-not-check, never pass; no reason contains a fixture value or a file line'
+  - id: "3"
+    class: host
+    env: tree
+    run: 'o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvTrustRefusal$'' > "$o" 2>&1; rc=$?; grep -E ''^--- PASS: TestDevEnvTrustRefusal '' "$o"; echo "cases=$(grep -c -E ''^    --- PASS: TestDevEnvTrustRefusal/'' "$o") not-passed=$(grep -c -E ''^ *--- (FAIL|SKIP): TestDevEnvTrustRefusal'' "$o")"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvTrustRefusal \('}
+      - {kind: stdout, op: regex, value: '(?m)^cases=(59|[6-9][0-9]|[1-9][0-9]{2,}) not-passed=0$'}
+    text: 'Named PASS; each of these refuses: a symlink; a file inside a worktree; a file the verifier can write; a group-writable file; a file owned by a non-coordinator role''s identity with mode 0644; a parent or higher directory writable by an identity other than its owner, or owned by `example-operator` (neither administrator, launcher nor coordinator); a sticky-bit parent directory writable by other identities, even where the next component is owned by the coordinator; ownership or access-control state that cannot be determined (a failing stat or ACL query stub); a host cell with no identity record, and a host cell whose identity record is unreadable; planted bypass records, each refused: one owned by `example-operator`, an identity the record names as no role, which a role-identity deny-list admits; one owned by the coordinator identity; one at the right path whose anchor directory''s parent another identity can write; one at the right path whose anchor directory itself another identity can write, by a group or other write bit or an ACL entry; one with an ACL entry granting write to `example-operator`; one that is a symlink; and an anchor owned by the coordinator or by the verifier''s own identity; a directory above the anchor owned by the coordinator identity and writable only by its owner; an anchor and record both owned by `example-operator`, which is not the pinned launcher identity; a parent directory whose only grant to another identity is an ACL right to delete, or to add an entry; a directory above the dev-env file, and a directory above the anchor, whose only grant to another identity is an ACL right to change permissions, and each whose only such grant is an ACL right to change owner; a dev-env file, and a record, whose only grant to another identity is an ACL right to append, to change permissions or to change owner; a file on a filesystem whose kind a stub reports as outside the allow-list of known local kinds, and one on an allow-listed kind mounted to ignore ownership, and a record, an anchor, a directory above the dev-env file and a directory above the anchor on each of those two; an anchor directory whose only grant to another identity is an ACL right to delete, one whose only such grant is an ACL right to add an entry, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; a pin source the verifier cannot read; a pin, and an install-file path, offered through a variable, which are never read, so a record only that pin would admit is refused; an extra filesystem kind offered through a variable, which is never read, so a dev-env file on that kind still refuses; a record offered at another path through a variable, which is never opened; a container cell whose record is not a read-only file mount at the fixed in-container path; an unknown surface kind; a container cell with no mount record. Every case above holds whichever pin source `DR-desk-containers-35` picks. Only where it picks the install file, each of these install files also refuses, so no record is admitted: one owned by a role identity, one owned by the launcher identity, and one owned by `example-operator`, which is not the system administrator and which a deny-list of role and launcher identities admits; one with a group or other write bit; one with an ACL entry granting write to another identity; one whose only grant to another identity is an ACL right to append, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one that is a symlink; one under a directory the system administrator does not own, one under a group-writable directory, one under an other-writable directory, and one under a directory that is a symlink; one under a directory whose only grant to another identity is an ACL right to delete, one whose only such grant is an ACL right to add an entry, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one whose parent is clean but whose directory two levels up is owned by `example-operator`; one on a filesystem whose kind a stub reports as outside the allow-list, one on an allow-listed kind mounted to ignore ownership, and one under a directory on either of those two kinds; and, on a container cell, one that is not a read-only file mount at the fixed in-container path. A record owned by the pinned launcher identity `example-launcher`, at the fixed name, with a clean anchor path (and, under the install file, a clean install file), is accepted. A file swapped after the check is not read: checks and read use one descriptor.'
+    unmatched:
+      - 'That the subtests are the listed cases and not others: the reviewer ticks the list off against the names. The 59 are 57 refusals (a failing stat and a failing ACL query are two, a group or other write bit and an ACL entry on the anchor are two), the accepted record, and the file swapped after the check.'
+      - If DR-desk-containers-35 picks the install file, 23 more cases apply and the least count becomes 82.
+  - id: "4"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAttestsDigest$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAttestsDigest '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvAttestsDigest \('}
+    text: Named PASS; the attestation carries the sorted names and the file sha256 and no fixture value.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the attestation carries the sorted names and the file sha256 and no fixture value'
+  - id: "5"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvRedactsOutput$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvRedactsOutput '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvRedactsOutput \('}
+    text: Named PASS; a row that prints an admitted value leaves `[redacted:<NAME>]` in the captured output and the output hash equals the hash of the redacted bytes; with two admitted values where one is a substring of the other, no part of either is left in the output.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: an admitted value printed by a row becomes `[redacted:<NAME>]` in the captured output and the output hash is that of the redacted bytes; with one admitted value inside another, no part of either is left'
+  - id: "6"
+    class: host
+    env: tree
+    run: 'o=$(mktemp) && trap ''rm -f "$o"'' 0; (cd statusgen && GOWORK=off go test ./runner -count=1 -v -run ''^(TestHonest|TestAdversarial|TestNothingSurvives|TestGrantedVariable|TestHostEnvironmentStaysOutside|TestSurroundings|TestNamesTheDelivery|TestRequestRefusals|TestNoCheckSeesWhatAnotherLeft)$'') > "$o" 2>&1; rc=$?; cat "$o"; if grep -q -- "--- SKIP" "$o"; then echo "could-not-check: this machine cannot start the sandbox"; exit 3; fi; exit "$rc"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHonest \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAdversarial \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNothingSurvives \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestGrantedVariable \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHostEnvironmentStaysOutside \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSurroundings \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNamesTheDelivery \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRequestRefusals \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNoCheckSeesWhatAnotherLeft \('}
+      - {kind: output, op: excludes, value: '--- FAIL'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: The existing admission tests (`TestAdmitted*`) still pass, none fails.
+    unmatched:
+      - 'Admission itself no longer exists: no bound copy of the brief, no admission receipt. Its tests have no counterpart.'
+  - id: "7"
+    class: host
+    env: host
+    run: statusgen --root . --lint --acceptance-forge
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [forge]
+    text: 'exit 0; output contains "LINT: PASS".'
+  - id: "8"
+    class: host
+    env: tree
+    run: statusgen --consumers --brief desk-containers/36 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+    unmatched:
+      - The tool prints UNCHECKED for every entry the branch leaves word for word, so the change must reword at least one entry with a path (for example to `fixed-here`), or this fails; a branch that does not touch the brief file gets exit 2.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
+  - id: "9"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvStripsRoleSecret$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvStripsRoleSecret '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvStripsRoleSecret \('}
+    text: Named PASS; with an `ASSAY_ROLE_SECRET_*` variable in the inherited environment, a row that declares names runs without it, and a row that declares none keeps today's environment. Defence in depth only; row 16 is the separation.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: with an `ASSAY_ROLE_SECRET_*` variable inherited, a row that declares names runs without it, and a row that declares none keeps the environment it has today'
+  - id: "10"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAllowList$/^path$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAllowList/path '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDevEnvAllowList/path \('}
+    text: Named PASS; a row declaring `PATH`, `HOME` or `XDG_CONFIG_HOME` (lint bypassed) is could-not-check naming the path class, and the file's value never reaches the row.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a row declaring `PATH`, `HOME` or `XDG_CONFIG_HOME` with the lint bypassed is could-not-check naming the path class, and the file''s value never reaches the row'
+  - id: "11"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAllowList$/^loader$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAllowList/loader '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDevEnvAllowList/loader \('}
+    text: Named PASS; `LD_PRELOAD`, `LD_LIBRARY_PATH` or `DYLD_INSERT_LIBRARIES` is could-not-check naming the loader class.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: `LD_PRELOAD`, `LD_LIBRARY_PATH` or `DYLD_INSERT_LIBRARIES` is each could-not-check naming the loader class'
+  - id: "12"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAllowList$/^interpreter$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAllowList/interpreter '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDevEnvAllowList/interpreter \('}
+    text: Named PASS; `NODE_OPTIONS` or `PYTHONPATH` is could-not-check naming the interpreter class.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: `NODE_OPTIONS` or `PYTHONPATH` is each could-not-check naming the interpreter class'
+  - id: "13"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAllowList$/^toolconfig$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAllowList/toolconfig '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDevEnvAllowList/toolconfig \('}
+    text: Named PASS; `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is could-not-check naming the tool-configuration class.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is each could-not-check naming the tool-configuration class'
+  - id: "14"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAllowList$/^socket$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAllowList/socket '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDevEnvAllowList/socket \('}
+    text: Named PASS; `SSH_AUTH_SOCK` is could-not-check naming the agent-socket class.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: `SSH_AUTH_SOCK` is could-not-check naming the agent-socket class'
+  - id: "15"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvAllowList$/^assay$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvAllowList/assay '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDevEnvAllowList/assay \('}
+    text: Named PASS; an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is could-not-check naming the Assay class; a name outside every class and outside `DEVENV_` is still could-not-check (deny by default).
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is could-not-check naming the Assay class; a name outside every class and outside `DEVENV_` is still could-not-check'
+  - id: "16"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C statusgen test -count=1 -v . -run ''^TestDevEnvNoSecretReach$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDevEnvNoSecretReach '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDevEnvNoSecretReach \('}
+    text: Named PASS; a row that declares names is could-not-check when every `ASSAY_ROLE_SECRET_*` variable is already removed but a fixture role-secret file the launcher record lists is still openable from the row's environment (strip-only does not admit); when the record lists a role secret for this window; when the record is missing or unreadable; and when a role-secret path the record lists only under another window's or another cell's entry is still openable from the row's environment. A listed path that is a named pipe does not stall the probe, and no probe reads a byte. It is admitted only when the record lists none for the window and an open of every role-secret path the whole record lists fails. No reason contains a fixture value.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: could-not-check when a role-secret file the record lists is still openable although every variable was removed, when the record lists a role secret for this window, when the record is missing or unreadable, and when a path listed only under another window or cell is openable; a named pipe does not stall the probe and no probe reads a byte; admitted only when the record lists none for the window and every listed path fails to open; no reason contains a fixture value'
 ---
 
 # Brief 36 — Verifier admits only declared dev-env names
@@ -233,24 +413,6 @@ Named tests must execute and are written to fail first against the unchanged cod
 matches or a skip fails independent verification. Rows 3 and 16 apply under brief 35's option
 1 and are re-derived with Tasks 2 and 4 if `DR-desk-containers-35` chooses otherwise.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAdmitsDeclared$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAdmitsDeclared ' "$o")` | Named PASS; a row declaring two `DEVENV_` names sees exactly those from the file; an inherited value under a declared name is replaced; an undeclared file name is absent. |
-| 2 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvMissingIsCNC$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvMissingIsCNC ' "$o")` | Named PASS; unset path, missing file, a malformed line, a name on two lines of the file, a declared name absent from the file and a declared value of 7 characters each yield could-not-check, never pass, and no reason contains a fixture value or a file line. |
-| 3 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvTrustRefusal$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvTrustRefusal ' "$o")` | Named PASS; each of these refuses: a symlink; a file inside a worktree; a file the verifier can write; a group-writable file; a file owned by a non-coordinator role's identity with mode 0644; a parent or higher directory writable by an identity other than its owner, or owned by `example-operator` (neither administrator, launcher nor coordinator); a sticky-bit parent directory writable by other identities, even where the next component is owned by the coordinator; ownership or access-control state that cannot be determined (a failing stat or ACL query stub); a host cell with no identity record, and a host cell whose identity record is unreadable; planted bypass records, each refused: one owned by `example-operator`, an identity the record names as no role, which a role-identity deny-list admits; one owned by the coordinator identity; one at the right path whose anchor directory's parent another identity can write; one at the right path whose anchor directory itself another identity can write, by a group or other write bit or an ACL entry; one with an ACL entry granting write to `example-operator`; one that is a symlink; and an anchor owned by the coordinator or by the verifier's own identity; a directory above the anchor owned by the coordinator identity and writable only by its owner; an anchor and record both owned by `example-operator`, which is not the pinned launcher identity; a parent directory whose only grant to another identity is an ACL right to delete, or to add an entry; a directory above the dev-env file, and a directory above the anchor, whose only grant to another identity is an ACL right to change permissions, and each whose only such grant is an ACL right to change owner; a dev-env file, and a record, whose only grant to another identity is an ACL right to append, to change permissions or to change owner; a file on a filesystem whose kind a stub reports as outside the allow-list of known local kinds, and one on an allow-listed kind mounted to ignore ownership, and a record, an anchor, a directory above the dev-env file and a directory above the anchor on each of those two; an anchor directory whose only grant to another identity is an ACL right to delete, one whose only such grant is an ACL right to add an entry, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; a pin source the verifier cannot read; a pin, and an install-file path, offered through a variable, which are never read, so a record only that pin would admit is refused; an extra filesystem kind offered through a variable, which is never read, so a dev-env file on that kind still refuses; a record offered at another path through a variable, which is never opened; a container cell whose record is not a read-only file mount at the fixed in-container path; an unknown surface kind; a container cell with no mount record. Every case above holds whichever pin source `DR-desk-containers-35` picks. Only where it picks the install file, each of these install files also refuses, so no record is admitted: one owned by a role identity, one owned by the launcher identity, and one owned by `example-operator`, which is not the system administrator and which a deny-list of role and launcher identities admits; one with a group or other write bit; one with an ACL entry granting write to another identity; one whose only grant to another identity is an ACL right to append, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one that is a symlink; one under a directory the system administrator does not own, one under a group-writable directory, one under an other-writable directory, and one under a directory that is a symlink; one under a directory whose only grant to another identity is an ACL right to delete, one whose only such grant is an ACL right to add an entry, one whose only such grant is an ACL right to change permissions, and one whose only such grant is an ACL right to change owner; one whose parent is clean but whose directory two levels up is owned by `example-operator`; one on a filesystem whose kind a stub reports as outside the allow-list, one on an allow-listed kind mounted to ignore ownership, and one under a directory on either of those two kinds; and, on a container cell, one that is not a read-only file mount at the fixed in-container path. A record owned by the pinned launcher identity `example-launcher`, at the fixed name, with a clean anchor path (and, under the install file, a clean install file), is accepted. A file swapped after the check is not read: checks and read use one descriptor. |
-| 4 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAttestsDigest$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAttestsDigest ' "$o")` | Named PASS; the attestation carries the sorted names and the file sha256 and no fixture value. |
-| 5 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvRedactsOutput$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvRedactsOutput ' "$o")` | Named PASS; a row that prints an admitted value leaves `[redacted:<NAME>]` in the captured output and the output hash equals the hash of the redacted bytes; with two admitted values where one is a substring of the other, no part of either is left in the output. |
-| 6 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestAdmitted' > "$o" 2>&1 && grep -F -- '--- PASS: TestAdmittedRowEnvShape ' "$o" && ! grep -F -- '--- FAIL' "$o")` | The existing admission tests (`TestAdmitted*`) still pass, none fails. |
-| 7 | check | host | `statusgen --root . --lint --acceptance-forge` | exit 0; output contains "LINT: PASS". |
-| 8 | check | tree | `statusgen --consumers --brief desk-containers/36 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
-| 9 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvStripsRoleSecret$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvStripsRoleSecret ' "$o")` | Named PASS; with an `ASSAY_ROLE_SECRET_*` variable in the inherited environment, a row that declares names runs without it, and a row that declares none keeps today's environment. Defence in depth only; row 16 is the separation. |
-| 10 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAllowList$/^path$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAllowList/path ' "$o")` | Named PASS; a row declaring `PATH`, `HOME` or `XDG_CONFIG_HOME` (lint bypassed) is could-not-check naming the path class, and the file's value never reaches the row. |
-| 11 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAllowList$/^loader$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAllowList/loader ' "$o")` | Named PASS; `LD_PRELOAD`, `LD_LIBRARY_PATH` or `DYLD_INSERT_LIBRARIES` is could-not-check naming the loader class. |
-| 12 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAllowList$/^interpreter$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAllowList/interpreter ' "$o")` | Named PASS; `NODE_OPTIONS` or `PYTHONPATH` is could-not-check naming the interpreter class. |
-| 13 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAllowList$/^toolconfig$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAllowList/toolconfig ' "$o")` | Named PASS; `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is could-not-check naming the tool-configuration class. |
-| 14 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAllowList$/^socket$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAllowList/socket ' "$o")` | Named PASS; `SSH_AUTH_SOCK` is could-not-check naming the agent-socket class. |
-| 15 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvAllowList$/^assay$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvAllowList/assay ' "$o")` | Named PASS; an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is could-not-check naming the Assay class; a name outside every class and outside `DEVENV_` is still could-not-check (deny by default). |
-| 16 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestDevEnvNoSecretReach$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDevEnvNoSecretReach ' "$o")` | Named PASS; a row that declares names is could-not-check when every `ASSAY_ROLE_SECRET_*` variable is already removed but a fixture role-secret file the launcher record lists is still openable from the row's environment (strip-only does not admit); when the record lists a role secret for this window; when the record is missing or unreadable; and when a role-secret path the record lists only under another window's or another cell's entry is still openable from the row's environment. A listed path that is a named pipe does not stall the probe, and no probe reads a byte. It is admitted only when the record lists none for the window and an open of every role-secret path the whole record lists fails. No reason contains a fixture value. |
 
 ## Threat model / pre-mortem
 

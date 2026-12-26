@@ -22,6 +22,75 @@ sources:
   - "composability/01, composability/02, composability/03, composability/04 — the shipped behaviour the spec describes"
 version: 1
 id: 8434eb43-806c-4a54-b5a5-6c3c2e88c0bf
+files:
+    - spec/component-v1.md
+    - spec/README.md
+    - docs/adopting-assay.md
+    - docs/streams/composability/component-model.md
+    - docs/distribution.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f spec/component-v1.md && grep -c '^\*\*Version:\*\*|^\*\*Status:\*\*|^\*\*Describes reference implementation:\*\*' spec/component-v1.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "3"}
+  - id: "2"
+    class: host
+    run: grep -n 'component-v1.md' spec/README.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "1"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:\|.*component-v1\.md'}
+    text: one table row
+  - id: "3"
+    class: host
+    run: grep -n -i 'Removing a component' docs/adopting-assay.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "4"
+    class: host
+    run: grep -n 'components/KEYS.md' docs/adopting-assay.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "5"
+    class: host
+    run: grep -c 'MUST' spec/component-v1.md
+    expect:
+      - {kind: stdout, op: '>=', value: "20"}
+    text: ≥ 20 (the normative content survived the move)
+  - id: "6"
+    class: host
+    run: f=docs/streams/composability/component-model.md; grep -q 'spec/component-v1\.md' "$f" && wc -l < "$f"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: <=, value: "15"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≤ 15 (reduced to a pointer)
+    unmatched:
+      - That the few lines left are only the pointer.
+  - id: "7"
+    class: host
+    run: grep -n 'Known divergences' spec/component-v1.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "1"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:#+ .*Known divergences'}
+    text: one heading
+  - id: "8"
+    class: host
+    run: statusgen --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (link check covers the new cross-references)
+  - id: "9"
+    class: host
+    run: grep -n 'brief-v1.md|registers-v1.md|lifecycle-v1.md' spec/README.md | wc -l
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+    text: |-
+      neighbour:
+      ≥ 3 (existing rows intact)
 ---
 
 # Brief 05 — Promote the draft to `spec/component-v1.md` (planned) + adopter doc delta
@@ -65,17 +134,6 @@ facts:
 
 ## Verify
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f spec/component-v1.md && grep -c '^\*\*Version:\*\*\|^\*\*Status:\*\*\|^\*\*Describes reference implementation:\*\*' spec/component-v1.md` | exit 0; 3 |
-| 2 | `grep -n 'component-v1.md' spec/README.md` | one table row |
-| 3 | `grep -n -i 'Removing a component' docs/adopting-assay.md` | ≥ 1 |
-| 4 | `grep -n 'components/KEYS.md' docs/adopting-assay.md` | ≥ 1 |
-| 5 | `grep -c 'MUST' spec/component-v1.md` | ≥ 20 (the normative content survived the move) |
-| 6 | `wc -l docs/streams/composability/component-model.md` | ≤ 15 (reduced to a pointer) |
-| 7 | `grep -n 'Known divergences' spec/component-v1.md` | one heading |
-| 8 | `statusgen --lint` (link check covers the new cross-references) | exit 0 |
-| 9 | neighbour: `grep -n 'brief-v1.md\|registers-v1.md\|lifecycle-v1.md' spec/README.md \| wc -l` | ≥ 3 (existing rows intact) |
 
 ## Evidence
 

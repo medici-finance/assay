@@ -41,6 +41,89 @@ exec-tier-why: >-
 domain: complicated
 version: 2
 id: a8da9afb-a695-4ee1-bbb0-87064d9eae86
+files:
+    - tools/desk/cmd/deskpushguard/main.go
+    - tools/desk/cmd/deskpushguard/foreigncommit.go
+    - tools/desk/cmd/deskpushguard/registerid.go
+    - tools/desk/internal/deskkit/pushtransport.go
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the existing guard suites still pass — no assertion weakened
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestForeignCommitCheckUsesThePushedRemotesMain'}
+    text: 'output contains the literal line `--- PASS: TestForeignCommitCheckUsesThePushedRemotesMain` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) — the #1201 misfire no longer reproduces'
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin'}
+    text: 'output contains the literal line `--- PASS: TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin` — the negative path: no silent fall-back to `origin`'
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestPushTransportRefusesInsteadOfRewrittenToSSH'}
+      - {kind: stdout, op: contains, value: '--- PASS: TestPushTransportRefusesPushInsteadOfRewrittenToSSH'}
+    text: 'output contains BOTH literal lines `--- PASS: TestPushTransportRefusesInsteadOfRewrittenToSSH` and `--- PASS: TestPushTransportRefusesPushInsteadOfRewrittenToSSH` — #884 in both rewrite forms; one line alone is a fail'
+  - id: "6"
+    class: host
+    run: grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and no line printed — the literal is gone from the URL fallback and the liveness probe (comments spelling `refs/remotes/origin/main` in prose are not matched: the pattern is the quoted Go string)'
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'baseline GREEN, positive control CAUGHT, `Totals: 7 caught, 0 NOT CAUGHT`: putting `origin` back in place of the pushed remote on any one path (the run() default, the foreign-commit base or its empty-name branch, the register-id base, its empty-name branch, its sibling candidates, its liveness probe) reddens rows 3–4''s tests'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'baseline GREEN, positive control CAUGHT, `Totals: 30 caught, 0 NOT CAUGHT`: deciding from the configured url, falling back to it when no resolver is wired or it fails, passing a url-less remote git resolves to its bare name, dropping the insteadOf / pushInsteadOf attribution or its longest-prefix and alias rules, a remedy not decided by whether insteadOf rewrites its https target back to SSH, a two-step remedy collapsed to the rule alone, a set-url line that cannot run on a multi-valued pushurl, deskwt reading only the first push url, and either caller wiring no resolver each redden a test'
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestGitLabPushRewriteRefusesSSH \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/insteadOf/self_managed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/insteadOf/non22_port \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/insteadOf/nested_subgroup \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/insteadOf/oauth2_user \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/pushInsteadOf/self_managed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/pushInsteadOf/non22_port \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/pushInsteadOf/nested_subgroup \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestGitLabPushRewriteRefusesSSH/pushInsteadOf/oauth2_user \('}
+    text: output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); top-level TestGitLabPushRewriteRefusesSSH PASS; both rewrite forms, self-managed host, non-22 port, nested subgroup and oauth2 user (desktools-v2/12 GitLab row)
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPrePushCmdForwardsArgs \('}
+    text: output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); top-level TestPrePushCmdForwardsArgs PASS; generated Windows wrapper forwards remote arguments (desktools-v2/12 Windows row)
+    unmatched:
+      - 'Only inside the test, not in its output: that the generated Windows wrapper forwards the remote arguments.'
 ---
 
 # Brief 05 — the push guards judge the remote actually being pushed to
@@ -106,18 +189,6 @@ facts:
 4. Quote the three red runs in the PR body under `## Fail-first`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | exit 0 |
-| 2 | check +flow | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | exit 0; the existing guard suites still pass — no assertion weakened |
-| 3 | check +dereference | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | output contains the literal line `--- PASS: TestForeignCommitCheckUsesThePushedRemotesMain` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) — the #1201 misfire no longer reproduces |
-| 4 | check | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | output contains the literal line `--- PASS: TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin` — the negative path: no silent fall-back to `origin` |
-| 5 | check +dereference | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | output contains BOTH literal lines `--- PASS: TestPushTransportRefusesInsteadOfRewrittenToSSH` and `--- PASS: TestPushTransportRefusesPushInsteadOfRewrittenToSSH` — #884 in both rewrite forms; one line alone is a fail |
-| 6 | check | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | exit 0 and no line printed — the literal is gone from the URL fallback and the liveness probe (comments spelling `refs/remotes/origin/main` in prose are not matched: the pattern is the quoted Go string) |
-| 7 | check +mutation | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | exit 0 — baseline GREEN, positive control CAUGHT, `Totals: 7 caught, 0 NOT CAUGHT`: putting `origin` back in place of the pushed remote on any one path (the run() default, the foreign-commit base or its empty-name branch, the register-id base, its empty-name branch, its sibling candidates, its liveness probe) reddens rows 3–4's tests |
-| 8 | check +mutation | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | exit 0 — baseline GREEN, positive control CAUGHT, `Totals: 30 caught, 0 NOT CAUGHT`: deciding from the configured url, falling back to it when no resolver is wired or it fails, passing a url-less remote git resolves to its bare name, dropping the insteadOf / pushInsteadOf attribution or its longest-prefix and alias rules, a remedy not decided by whether insteadOf rewrites its https target back to SSH, a two-step remedy collapsed to the rule alone, a set-url line that cannot run on a multi-valued pushurl, deskwt reading only the first push url, and either caller wiring no resolver each redden a test |
-| 9 | check | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); top-level TestGitLabPushRewriteRefusesSSH PASS; both rewrite forms, self-managed host, non-22 port, nested subgroup and oauth2 user (desktools-v2/12 GitLab row) |
-| 10 | check | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); top-level TestPrePushCmdForwardsArgs PASS; generated Windows wrapper forwards remote arguments (desktools-v2/12 Windows row) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -127,16 +198,6 @@ What moved since the last run: this is the first verify pass. There was no earli
 
 Grounded expectation, written before running anything: rows 1–8 pass on merged main. The four named tests exist and pass with no SKIP. The two muhar specs report 7/0 and 30/0. The quoted origin literal is gone from main.go and registerid.go.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | exit 0 | Verify row 1. Exit 0 with no output from build or vet (go1.27.1 darwin/arm64). | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | exit 0; the existing guard suites still pass | Verify row 2. Exit 0: deskpushguard ok 50.077s, deskpr ok 44.483s, deskwt ok 80.560s. I also ran the same three packages with `-v` to make any skip visible: exit 0, 418 PASS lines, 0 SKIP lines, 0 FAIL lines. | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | the literal `--- PASS:` line for the selected test | Verify row 3 (the #1201 dereference). Exit 0. The expected `--- PASS:` line for the selected test was printed (1.67s), with no SKIP and no FAIL anywhere in the output. Package ok 2.016s. | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | the literal `--- PASS:` line for the selected test | Verify row 4 (negative path: no fall-back to origin). Exit 0. The expected `--- PASS:` line for the selected test was printed (0.74s), with no SKIP and no FAIL. Package ok 1.022s. | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | BOTH `--- PASS:` lines (the insteadOf form and the pushInsteadOf form) | Verify row 5 (the #884 dereference, both rewrite forms). Exit 0. Two `--- PASS:` lines were printed, one for the insteadOf test (0.09s) and one for the pushInsteadOf test (0.07s), with no SKIP and no FAIL. Package ok 0.562s. | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | exit 0 and no line printed | Verify row 6 (removal check). I ran it from the repo root. grep printed nothing and the final exit was 0. | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | exit 0; baseline GREEN, positive control CAUGHT, 7 caught, 0 NOT CAUGHT | Verify row 7 (mutation). Exit 0. Output: "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 7 caught, 0 NOT CAUGHT, 0 could-not-mutate." All seven mutants were CAUGHT: the run() default, the foreign-commit base, the foreign-commit empty-name branch, the register-id base, the register-id empty-name branch, the sibling candidates, and the liveness probe. | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | exit 0; baseline GREEN, positive control CAUGHT, 30 caught, 0 NOT CAUGHT | Verify row 8 (mutation). Exit 0. Output: "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 30 caught, 0 NOT CAUGHT, 0 could-not-mutate." The caught mutants include: deciding from the configured url, falling back to it when no resolver is wired, the insteadOf and pushInsteadOf attribution, the longest-prefix and alias rules, the remedy decided by its https target, the multi-valued pushurl set-url form, deskwt reading only the first push url, and both callers wiring no resolver. | 2026-10-01 | assay-verifier-app[bot] @ 4b1f8fc8bfaf (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Scope traceability: each of the eight rows above discharges the Verify row with the same number. #1918 also changed some things that no Verify row checks: the tools/desk README section on push transport and the deskpr help text (both documentation), and a changelog fragment. The help-text change is covered indirectly, because row 1 builds that package. The brief's Task 4 asks for a "## Fail-first" section in the PR body quoting three red runs. No Verify row checks it, and I did not read the PR body in this pass.
 
@@ -169,18 +230,6 @@ What moved since the last run: the Verify table is now version 2. Rows 9 and 10 
 
 Grounded expectation, written from the brief text before running anything: the pre-push guard takes the remote from the hook's first argument, so a two-remote repository compares against the pushed remote's main (row 3) and a remote with no main refuses instead of using origin (row 4); the transport gate refuses a remote whose effective push URL is rewritten to SSH by either rewrite form (row 5), including on a self-managed GitLab host, a non-22 port, a nested subgroup and an oauth2 user (row 9); no quoted origin literal remains in the two named guard files (row 6); putting origin back on any of seven paths, or any of thirty transport-gate regressions, reddens a test (rows 7, 8); the existing suites still pass (rows 1, 2); and the generated Windows hook wrapper passes its arguments through to the guard (row 10).
 
-| # | Command | Expect | Result (exit + real output line) | Date | Runner |
-|---|---------|--------|----------------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | exit 0 | Verify row 1. Exit 0. Build and vet printed nothing. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | exit 0; the existing guard suites still pass | Verify row 2. Exit 0. Three package lines, all ok: deskpushguard 40.953s, deskpr 34.412s, deskwt 63.883s. No FAIL line. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | the literal PASS line for the selected test | Verify row 3 (the #1201 dereference). Exit 0. Output contains "--- PASS: TestForeignCommitCheckUsesThePushedRemotesMain (1.60s)"; no SKIP, no FAIL; package ok 2.045s. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | the literal PASS line for the selected test | Verify row 4 (negative path, no fall-back to origin). Exit 0. Output contains "--- PASS: TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin (0.85s)"; no SKIP, no FAIL; package ok 1.132s. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | BOTH literal PASS lines | Verify row 5 (the #884 dereference, both rewrite forms). Exit 0. Output contains "--- PASS: TestPushTransportRefusesInsteadOfRewrittenToSSH (0.09s)" and "--- PASS: TestPushTransportRefusesPushInsteadOfRewrittenToSSH (0.07s)"; no SKIP, no FAIL; package ok 0.560s. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | exit 0 and no line printed | Verify row 6 (removal check). Run at the repo root. Exit 0; zero bytes of output. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | exit 0; baseline GREEN, positive control CAUGHT, 7 caught, 0 NOT CAUGHT | Verify row 7 (mutation). Exit 0. "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 7 caught, 0 NOT CAUGHT, 0 could-not-mutate." The seven CAUGHT mutants are the run() default, the foreign-commit base, its empty-name branch, the register-id base, its empty-name branch, the sibling candidates and the liveness probe — the seven paths the row names. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | exit 0; baseline GREEN, positive control CAUGHT, 30 caught, 0 NOT CAUGHT | Verify row 8 (mutation). Exit 0. "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 30 caught, 0 NOT CAUGHT, 0 could-not-mutate." | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | the named top-level PASS line; both rewrite forms, self-managed host, non-22 port, nested subgroup, oauth2 user | Verify row 9 (new in version 2). Exit 0. Output contains "--- PASS: TestGitLabPushRewriteRefusesSSH (0.47s)" and eight subtest PASS lines: insteadOf and pushInsteadOf, each with self_managed, non22_port, nested_subgroup and oauth2_user. No SKIP, no FAIL; package ok 0.664s. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 10 | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | the named top-level PASS line; generated Windows wrapper forwards remote arguments | Verify row 10 (new in version 2). Exit 0. Output contains "--- PASS: TestPrePushCmdForwardsArgs (0.00s)"; no SKIP, no FAIL; package ok 0.260s. | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
 
 Execution witness (`statusgen verifyrun --brief <this brief> --dry-run`, statusgen v1.0.30, host darwin/arm64): exit 0, ten rows, ten pass, zero fail. Every row reported "pass exit=0". For rows 3, 4, 5, 9 and 10 the witness added the note "expect: exit-status only (nothing else in the Expect cell is machine-decidable — the output hash is the record a reviewer weighs)": the witness decided those five on exit status alone, and the required PASS lines were confirmed by hand in the table above. No row in this table is classed check:ci, so nothing needed the network-off Linux sandbox. The dry run wrote nothing into the brief. An audit of the brief as it stands on main (`statusgen verifyrun --check`) reports 0 pass, 0 fail, 10 missing of 10 and exits 2: main carries no witness table for this brief yet, so the witness has to be written by a non-dry run before the brief is witness-complete.
 
@@ -210,57 +259,9 @@ rows_passed=10 rows_total=10
 
 VERIFY: PASS — all ten Verify rows passed by hand and in the dry-run witness at cca9028244d9, with every required PASS line and both mutation totals observed.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | pass exit=0 | sha256:2b7a6b9d9a80 | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | pass exit=0 | sha256:74faf798ab34 | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | pass exit=0 | sha256:170158f9943a | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | pass exit=0 | sha256:58a024bf94b1 | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | pass exit=0 | sha256:f931a67481b2 | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | pass exit=0 | sha256:94ffe5f9fa4b | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | pass exit=0 | sha256:5ff36abadb41 | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | pass exit=0 | sha256:44863cc451fd | 2026-10-02 | assay-verifier-app[bot] @ beb5461ca66e (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | pass exit=0 | sha256:17f1ccf8c362 | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | pass exit=0 | sha256:694d3bdea73d | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | pass exit=0 | sha256:1f76ededa3c0 | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | pass exit=0 | sha256:8dc022741782 | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | pass exit=0 | sha256:2bea5e0b0198 | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | pass exit=0 | sha256:60f8006717ed | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | pass exit=0 | sha256:1cf421507384 | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | pass exit=0 | sha256:c24982ce3aed | 2026-10-02 | assay-verifier-app[bot] @ 443a1ca91fc1 (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | pass exit=0 | sha256:1fbf571c1a12 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | pass exit=0 | sha256:30d14f048bd4 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | pass exit=0 | sha256:623b6d494521 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | pass exit=0 | sha256:e867aa8ab24c | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | pass exit=0 | sha256:513683523f30 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | pass exit=0 | sha256:eb24af297d50 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | pass exit=0 | sha256:7f3b7197bbb9 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | pass exit=0 | sha256:ab59af972ff3 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | pass exit=0 | sha256:14f8518b9cf2 | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | pass exit=0 | sha256:dea82f58f482 | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | pass exit=0 | sha256:5d09365ba6e6 | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | pass exit=0 | sha256:37c75e54c364 | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | pass exit=0 | sha256:a2311a3f9bee | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | pass exit=0 | sha256:16a2f7594ff4 | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | pass exit=0 | sha256:44d2132b216a | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | pass exit=0 | sha256:3c3d36cac5f0 | 2026-10-02 | assay-verifier-app[bot] @ 454982f91a72 (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier run — 2026-10-08 assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian)
 
@@ -272,18 +273,6 @@ The pass also ran `statusgen verifyrun` (v1.0.32) on this brief: exit 0, ten row
 
 The deskpr gate binding and resolver now sit at lines 117 and 122 of the deskpr exec file (106 and 111 in the earlier blocks; the file moved under #2023).
 
-| # | Command | Expect | Result (exit + real output line) | Date | Runner |
-|---|---------|--------|----------------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | exit 0 | Exit 0. Build and vet printed zero bytes. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | exit 0; the existing guard suites still pass | Exit 0. Three package lines, all ok: deskpushguard 77.979s, deskpr 138.624s, deskwt 256.832s. No FAIL line. This is the second execution of the row; the first exited 1 on one deskwt test because of where this verifier had put the temp directory (see the paragraph above), and is superseded. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | the literal PASS line for the selected test | Exit 0. Output contains "--- PASS: TestForeignCommitCheckUsesThePushedRemotesMain (2.17s)" plus one subtest PASS line (a collision on the pushed remote still refuses). Zero SKIP, zero FAIL. Package ok 2.549s. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | the literal PASS line for the selected test | Exit 0. Output contains "--- PASS: TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin (0.73s)" plus one subtest PASS line (no remote name). Zero SKIP, zero FAIL. Package ok 1.087s. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | BOTH literal PASS lines | Exit 0. Output contains "--- PASS: TestPushTransportRefusesInsteadOfRewrittenToSSH (0.16s)" and "--- PASS: TestPushTransportRefusesPushInsteadOfRewrittenToSSH (0.38s)", each with one subtest PASS line. Zero SKIP, zero FAIL. Package ok 1.264s. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | exit 0 and no line printed | Exit 0. Zero bytes of output: the quoted origin literal is in neither file. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | exit 0; baseline GREEN, positive control CAUGHT, 7 caught, 0 NOT CAUGHT | Exit 0. "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 7 caught, 0 NOT CAUGHT, 0 could-not-mutate." The seven CAUGHT mutants are the run() default, the foreign-commit base, its empty-name branch, the register-id base, its empty-name branch, the sibling candidates and the liveness probe. Tracked files were unchanged afterwards. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | exit 0; baseline GREEN, positive control CAUGHT, 30 caught, 0 NOT CAUGHT | Exit 0. "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 30 caught, 0 NOT CAUGHT, 0 could-not-mutate." Thirty CAUGHT lines listed, none NOT CAUGHT. Tracked files were unchanged afterwards. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | the named top-level PASS line; both rewrite forms, self-managed host, non-22 port, nested subgroup, oauth2 user | Exit 0. Output contains "--- PASS: TestGitLabPushRewriteRefusesSSH (1.31s)" and eight subtest PASS lines: insteadOf and pushInsteadOf, each with self_managed, non22_port, nested_subgroup and oauth2_user. Zero SKIP, zero FAIL. Package ok 1.632s. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 10 | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | the named top-level PASS line; generated Windows wrapper forwards remote arguments | Exit 0. Output contains "--- PASS: TestPrePushCmdForwardsArgs (0.00s)". Zero SKIP, zero FAIL. Package ok 0.374s. | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 RISK-VALUE: DERIVED — Remote = "origin" @ tools/desk/cmd/deskpr/exec.go:117 (and tools/desk/cmd/deskwt/exec.go:39) — the gate must judge the remote the caller itself pushes to. deskpr's own push resolves its destination from origin's push URL (tools/desk/cmd/deskpr/push.go:71) and refuses any other count than one; deskwt's transport fix operates on remote.origin.pushurl (tools/desk/cmd/deskwt/transport.go:278 and :306). So origin is the real target for these two callers. The assumed-remote defect applied only to the pre-push hook, whose target git supplies as its first argument.
 RISK-VALUE: DERIVED — resolver argv "remote get-url --push --all origin" @ tools/desk/cmd/deskpr/exec.go:122 (and tools/desk/cmd/deskwt/exec.go:44) — git-remote(1): get-url expands insteadOf and pushInsteadOf, --push selects push URLs, --all lists every URL a push fans out to; it reads local config and contacts no remote. That is the effective-URL question the brief's facts state.
@@ -318,18 +307,6 @@ RISK-VALUE: DERIVED — base = "refs/remotes/" + remoteName + "/main" @ tools/de
 
 **VERIFY: PASS** — all ten Verify rows passed at 2c6c21336a60 (witness 10 of 10; every required PASS line and both mutation totals observed by hand).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskpushguard/ ./internal/deskkit/` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./cmd/deskpushguard/ ./cmd/deskpr/ ./cmd/deskwt/` | pass exit=0 | sha256:448789f5d721 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestForeignCommitCheckUsesThePushedRemotesMain -v` | pass exit=0 | sha256:18b0bb047f98 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskpushguard/ -run TestNoMainOnPushedRemoteIsCouldNotCheckNotOrigin -v` | pass exit=0 | sha256:847afec12fbf | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestPushTransportRefuses.*RewrittenToSSH' -v` | pass exit=0 | sha256:1937610df97b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -nE '"origin"' tools/desk/cmd/deskpushguard/main.go tools/desk/cmd/deskpushguard/registerid.go; test $? -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json` | pass exit=0 | sha256:79e04ed7a13e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json` | pass exit=0 | sha256:0f7e317d1ba0 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v` | pass exit=0 | sha256:2bd6c923a41b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskpushguard/ -run '^TestPrePushCmdForwardsArgs$' -v` | pass exit=0 | sha256:216c48ee246a | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5252 run=f01383d1949cf8a319ec1fae1b2d4a5237f77ec7f300a2c3e8b3d1c89774894b source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/desktools-v2/brief-05-push-guards-judge-the-real-remote.md model=claude-opus-5-5 tier=strong
 
 
@@ -339,3 +316,10 @@ remote; no capability is removed and no credential is touched). The security-rel
 handled by the no-weakening carve-out in Ground rules plus the negative-path rows. Row 3
 dereferences #1201, row 4 is its negative path, row 5 dereferences #884 in both rewrite forms,
 row 6 is the removal check. Reviewer records verdict + date in the stream README table.
+
+## For the next verification
+
+This brief was verified before these were asked, and its passes stand. Whoever verifies it again answers them too.
+
+- **Check 7:** run ``cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json``, exit == ``0``, stdout regex ``(?m)^Totals: ([7-9]|[1-9][0-9]+) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$``, stdout contains ``positive control CAUGHT``. The words ask that every planted fault is caught. The program `muhar` ends with 0 also when one was not caught; only its line of totals tells it, and the result did not ask for that line.
+- **Check 8:** run ``cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json``, exit == ``0``, stdout regex ``(?m)^Totals: ([3-9][0-9]|[1-9][0-9]{2,}) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$``, stdout contains ``positive control CAUGHT``. The words ask that every planted fault is caught. The program `muhar` ends with 0 also when one was not caught; only its line of totals tells it, and the result did not ask for that line.

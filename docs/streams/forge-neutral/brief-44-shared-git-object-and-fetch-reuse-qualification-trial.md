@@ -41,6 +41,49 @@ consumers:
   - "statusgen/evaluation/: out-of-scope (existing domain evaluation meaning preserved)"
   - "plugins/assay/skills/: out-of-scope (no caller wired to an unshipped service)"
   - "tools/desk/internal/gitcore/reviewreuse_test.go: follow-up forge-neutral/44"
+files:
+    - tools/desk/internal/gitcore/sharedreuse_test.go
+    - tools/desk/internal/gitcore/testdata/sharedreuse/
+    - docs/research/2026-10-14-scion-git-reuse/README.md
+    - docs/cellctl-maintenance.md
+    - changelog/scion-git-reuse-trial.md
+    - tools/desk/internal/gitcore/reviewreuse_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSharedGitReuseExperiment$'' ./internal/gitcore/... > "$r" && grep -F -- ''--- PASS: TestSharedGitReuseExperiment '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Run matched A–E arms (or justified bounded omissions), predeclared thresholds/sample plan and per-technique deltas against optimized B; include access-check and aggregate memory cost. Run the reproducible local-only experiment; exact-source answers match independent literals, raw metrics identify baseline/subject/seeds and no forge network requests occur. A deliberately wrong cached result fails correctness regardless of speed.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSharedGitReuseLifecycle$'' ./internal/gitcore/... > "$r" && grep -F -- ''--- PASS: TestSharedGitReuseLifecycle '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Canceled owner leaves admitted waiters usable; failed fills retry within bounds; corrupt/oversized/evicting entries preserve memory bounds and exact coverage. Concurrent disposable clients retain access after another workspace retires; interrupted fetch, removed alternate, maintenance overlap and disk pressure expose safe held/unavailable states. Required evidence survives.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSharedGitReuseAuthorization$'' ./internal/gitcore/... > "$r" && grep -F -- ''--- PASS: TestSharedGitReuseAuthorization '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Revocation during fill and denied/coalesced readers preserve credential and quarantine/private-alternate isolation. Shared bytes cannot disclose a private canary through another repo/admission. Query fixture bypasses the route and tests source membership, not only an upper UI filter.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/44
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes.
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewGitReuseTrial$'' ./internal/gitcore/... > "$o" && grep -F -- ''--- PASS: TestReviewGitReuseTrial '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. A planted wrong baseline or omitted access/maintenance cost cannot justify adoption. Complete preparation cohort isolates context deduplication from optional Git reuse, preserves assigned-head oracle and includes failure/maintenance cost; a wrong cached object fails regardless of latency.
 ---
 
 # Brief 44 — Shared Git object and fetch reuse qualification trial
@@ -195,13 +238,6 @@ the inherited graph-execution/19 explicitly disposable PostgreSQL harness and fa
 unavailable; no live context or silent skip. Faulty controls exercise the actual production
 boundary and independent expectation, not another implementation of the same checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestSharedGitReuseExperiment$' ./internal/gitcore/... > "$r" && grep -F -- '--- PASS: TestSharedGitReuseExperiment ' "$r")` | exit 0; named PASS. Run matched A–E arms (or justified bounded omissions), predeclared thresholds/sample plan and per-technique deltas against optimized B; include access-check and aggregate memory cost. Run the reproducible local-only experiment; exact-source answers match independent literals, raw metrics identify baseline/subject/seeds and no forge network requests occur. A deliberately wrong cached result fails correctness regardless of speed. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestSharedGitReuseLifecycle$' ./internal/gitcore/... > "$r" && grep -F -- '--- PASS: TestSharedGitReuseLifecycle ' "$r")` | exit 0; named PASS. Canceled owner leaves admitted waiters usable; failed fills retry within bounds; corrupt/oversized/evicting entries preserve memory bounds and exact coverage. Concurrent disposable clients retain access after another workspace retires; interrupted fetch, removed alternate, maintenance overlap and disk pressure expose safe held/unavailable states. Required evidence survives. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestSharedGitReuseAuthorization$' ./internal/gitcore/... > "$r" && grep -F -- '--- PASS: TestSharedGitReuseAuthorization ' "$r")` | exit 0; named PASS. Revocation during fill and denied/coalesced readers preserve credential and quarantine/private-alternate isolation. Shared bytes cannot disclose a private canary through another repo/admission. Query fixture bypasses the route and tests source membership, not only an upper UI filter. |
-| 4 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/44` | exit 0; implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes. |
-| 5 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewGitReuseTrial$' ./internal/gitcore/... > "$o" && grep -F -- '--- PASS: TestReviewGitReuseTrial ' "$o")` | exit 0; named PASS. A planted wrong baseline or omitted access/maintenance cost cannot justify adoption. Complete preparation cohort isolates context deduplication from optional Git reuse, preserves assigned-head oracle and includes failure/maintenance cost; a wrong cached object fails regardless of latency. |
 
 ## Pre-mortem and detection
 

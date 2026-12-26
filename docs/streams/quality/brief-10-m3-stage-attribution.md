@@ -25,6 +25,55 @@ sources:
   - "docs/streams/quality/spec.md §10 — honest-claims discipline (stage attribution is evidence-assembled, judgment-classified, spot-audited; never measured)"
 version: 1
 id: 080eab91-2a49-444b-8200-dca9e0f61bd9
+files:
+    - qualgen/attribution/provenance.go
+    - qualgen/attribution/dossier.go
+    - qualgen/attribution/stage.go
+    - qualgen/attribution/ledger.go
+    - qualgen/attribution/commitissue_adapter.go
+    - qualgen/szz/
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./attribution/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./attribution/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: provenance-adapter, dossier-determinism, stage, and ledger tests pass
+  - id: "3"
+    class: host
+    run: cd qualgen && go test ./attribution/ -run TestDossierDeterministic -count=2
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the same trace input yields a byte-identical (same content hash) dossier across runs
+  - id: 4 (DEREFERENCING)
+    class: host
+    run: cd qualgen && go test ./attribution/ -run TestStagePlantedBriefGap -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: fixture repo has a planted defect whose inducing change FAITHFULLY implements its brief while the brief text does NOT cover the defect surface — the deterministic classifier returns stage `brief` (plan-gap), NOT `implementation` and NOT `spec`
+  - id: 5 (DEREFERENCING)
+    class: host
+    run: cd qualgen && go test ./attribution/ -run TestStageUntraceableNotZeroed -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture inducing commit with a BROKEN provenance chain classifies as `untraceable` and is counted in the `untraceable` bucket — never silently placed in `implementation`
+  - id: "6"
+    class: host
+    run: cd qualgen && go test ./attribution/ -run TestReviewEscapeOverlay
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the overlay for a defect lists exactly the lanes recorded as approving its inducing PR at head (the seam brief-12 consumes)
+  - id: "7"
+    class: host
+    run: cd qualgen && go test ./attribution/ -run TestLedgerAppendOnlyTombstone
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a correction adds a tombstone amendment; the prior dossier file is unchanged on disk
 ---
 
 # Brief 10 — M3 stage attribution: dossier + ledger + pluggable provenance-linkage adapter
@@ -100,15 +149,6 @@ facts:
    `review-escape` overlay schema) in package doc comments, and keep them stable.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./attribution/` | exit 0 |
-| 2 | `cd qualgen && go test ./attribution/` | exit 0; provenance-adapter, dossier-determinism, stage, and ledger tests pass |
-| 3 | `cd qualgen && go test ./attribution/ -run TestDossierDeterministic -count=2` | exit 0; the same trace input yields a byte-identical (same content hash) dossier across runs |
-| 4 (DEREFERENCING) | `cd qualgen && go test ./attribution/ -run TestStagePlantedBriefGap -v` | exit 0; fixture repo has a planted defect whose inducing change FAITHFULLY implements its brief while the brief text does NOT cover the defect surface — the deterministic classifier returns stage `brief` (plan-gap), NOT `implementation` and NOT `spec` |
-| 5 (DEREFERENCING) | `cd qualgen && go test ./attribution/ -run TestStageUntraceableNotZeroed -v` | exit 0; a fixture inducing commit with a BROKEN provenance chain classifies as `untraceable` and is counted in the `untraceable` bucket — never silently placed in `implementation` |
-| 6 | `cd qualgen && go test ./attribution/ -run TestReviewEscapeOverlay` | exit 0; the overlay for a defect lists exactly the lanes recorded as approving its inducing PR at head (the seam brief-12 consumes) |
-| 7 | `cd qualgen && go test ./attribution/ -run TestLedgerAppendOnlyTombstone` | exit 0; a correction adds a tombstone amendment; the prior dossier file is unchanged on disk |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -118,15 +158,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); rows run from inside `qualgen/` (nested module). Package present: `qualgen/attribution/` (provenance.go, dossier.go, stage.go, ledger.go, commitissue_adapter.go + tests).
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `go build ./... && go vet ./attribution/` | 0 | builds + vets clean |
-| 2 | `go test ./attribution/` | 0 | `ok …attribution`; provenance/dossier/stage/ledger tests pass |
-| 3 | `go test -run TestDossierDeterministic -count=2` | 0 | byte-identical dossier across runs; hash order-invariant, 64-hex, pinned to golden content address |
-| 4 | `go test -run TestStagePlantedBriefGap -v` | 0 | planted defect surface OUTSIDE brief coverage, change faithful to brief → classifier returns `brief`, not `implementation`/`spec`; companion pins all branches |
-| 5 | `go test -run TestStageUntraceableNotZeroed -v` | 0 | broken chain (adapter finds no PR/issue rung) → `untraceable`, in its own ledger bucket, never binned into `implementation` |
-| 6 | `go test -run TestReviewEscapeOverlay` | 0 | overlay lists exactly the approving lanes at head (sorted, de-duped; non-approving excluded) |
-| 7 | `go test -run TestLedgerAppendOnlyTombstone` | 0 | correction adds a tombstone; the prior dossier file is unchanged on disk |
 
 `RISK-VALUE: N/A` — no risk-bearing literal in a guard. `Classify` (stage.go:75-109) is a pure rule-based function over set-subset relations (`subset()`, no numeric thresholds, no clock/I/O). The only literals are the Stage string values (stage.go:21-32) — an on-disk contract keyed by the ledger/brief-12, not a guard threshold. The deterministic, content-addressed dossier is assembled independently of the call (the brief's single-point-of-failure control). Verify-gate checks confirmed: (a) dossier re-derivable & call-independent (row 3 + golden hash); (b) a broken chain → `untraceable`, never guessed (row 5; `ClassifyWith` refuses a refiner overriding untraceable, stage.go:130,138-142); (c) per-stage ledger + review-escape seams stable.
 

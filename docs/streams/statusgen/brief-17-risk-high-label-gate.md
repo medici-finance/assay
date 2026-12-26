@@ -33,6 +33,260 @@ sources:
 consumers:
   - "statusgen/placeholder.go: fixed-here statusgen/17 (this brief; one entry in the base label set and its comment)"
   - "plugins/assay/skills/intake-desk/SKILL.md: fixed-here statusgen/17 (this brief; the scored-triage section gains one bullet: what `risk:high` does at first write, and what a triage session does when the placeholder came first)"
+files:
+    - statusgen/placeholder.go
+    - statusgen/placeholder_test.go
+    - statusgen/scanissues_test.go
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - docs/streams/statusgen/brief-17-risk-high-label-gate.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd statusgen || exit 3
+      cat > "$T/row_test.go" <<'EOF'
+      package tree
+
+      import "testing"
+
+      func TestRowRiskHigh(t *testing.T) {
+      	for _, c := range []struct {
+      		name   string
+      		labels []string
+      		title  string
+      		want   string
+      	}{
+      		{"risk:high label", []string{"bug", "risk:high"}, "frontend keydown bubbles to card", "human"},
+      		{"upper-case label", []string{"Risk:High"}, "", "human"},
+      		{"padded label", []string{" risk:high "}, "", "human"},
+      		{"risk:med", []string{"bug", "risk:med"}, "frontend keydown bubbles to card", "model"},
+      		{"risk:low", []string{"risk:low"}, "", "model"},
+      		{"med and low together", []string{"risk:med", "risk:low"}, "", "model"},
+      		{"risk:higher", []string{"risk:higher"}, "", "model"},
+      		{"bare risk", []string{"risk"}, "", "model"},
+      		{"only the title says it", []string{"bug"}, "raise to risk:high after triage", "model"},
+      		{"security beside risk:med", []string{"risk:med", "security"}, "", "human"},
+      		{"bare auth", []string{"auth"}, "", "human"},
+      	} {
+      		if got := (&Config{}).PlaceholderGate(append(append([]string{}, c.labels...), c.title)); got != c.want {
+      			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+      		}
+      	}
+      }
+      EOF
+      over() { n=$1; shift; s=''; printf '{"Replace": {' > "$T/$n.json"; while [ $# -gt 0 ]; do printf '%s"%s": "%s"' "$s" "$PWD/$1" "$T/$2" >> "$T/$n.json"; s=', '; shift 2; done; echo '}}' >> "$T/$n.json"; }
+      try() { GOWORK=off go test -overlay="$T/$1.json" ./tree -count=1 -v -run '^(TestRowRiskHigh|TestPlaceholderGate)$'; }
+      change() { sed "$1" "$2" > "$T/$3" && ! cmp -s "$2" "$T/$3" || { echo "the change does not fit $2 any more"; exit 3; }; }
+      over now tree/zz_row_test.go row_test.go
+      try now || exit 1
+      change 's/return text == riskHigh || /return /' tree/risk.go fault1.go
+      over fault1 tree/zz_row_test.go row_test.go tree/risk.go fault1.go
+      if try fault1 > "$T/out" 2>&1; then echo 'risk:high is no label that asks a person: not caught'; exit 1; fi
+      grep -q '^--- FAIL: TestRowRiskHigh ' "$T/out" && echo 'risk:high is no label that asks a person: caught' || { cat "$T/out"; exit 3; }
+      change 's/^var riskWords = \[\]string{"auth", /var riskWords = []string{riskHigh, "auth", /' tree/risk.go fault2.go
+      over fault2 tree/zz_row_test.go row_test.go tree/risk.go fault2.go
+      if try fault2 > "$T/out" 2>&1; then echo 'risk:high counts as a word anywhere: not caught'; exit 1; fi
+      grep -q '^--- FAIL: TestRowRiskHigh ' "$T/out" && echo 'risk:high counts as a word anywhere: caught' || { cat "$T/out"; exit 3; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRowRiskHigh \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlaceholderGate \('}
+      - {kind: lines, op: contains, value: 'risk:high is no label that asks a person: caught'}
+      - {kind: lines, op: contains, value: 'risk:high counts as a word anywhere: caught'}
+    text: 'a `risk:high` label derives `human`, including the upper-case and padded forms; `risk:med`, `risk:low`, `risk:higher`, `risk` and a title that only mentions `risk:high` all derive `model`; a bare `auth` label derives `human`. Mutation: with the label taken out of `AsksPerson` the test fails, and with it added to `riskWords` instead it fails too'
+  - id: "3"
+    class: ci
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd statusgen || exit 3
+      cat > "$T/row_test.go" <<'EOF'
+      package tree
+
+      import "testing"
+
+      func TestRowRiskHighWithARoster(t *testing.T) {
+      	with, _ := parseConfig(map[string]string{riskSetting: "settlement/"})
+      	without, _ := parseConfig(map[string]string{})
+      	if with.PlaceholderGate([]string{"settlement"}) != "human" || without.PlaceholderGate([]string{"settlement"}) != "model" {
+      		t.Fatal("the word of the roster does not count, or counts without it")
+      	}
+      	for name, c := range map[string]*Config{"with a word of the roster": with, "without one": without} {
+      		if got := c.PlaceholderGate([]string{"risk:high", ""}); got != "human" {
+      			t.Errorf("%s: risk:high gives %s", name, got)
+      		}
+      		if got := c.PlaceholderGate([]string{"risk:med", ""}); got != "model" {
+      			t.Errorf("%s: risk:med gives %s", name, got)
+      		}
+      	}
+      }
+      EOF
+      over() { n=$1; shift; s=''; printf '{"Replace": {' > "$T/$n.json"; while [ $# -gt 0 ]; do printf '%s"%s": "%s"' "$s" "$PWD/$1" "$T/$2" >> "$T/$n.json"; s=', '; shift 2; done; echo '}}' >> "$T/$n.json"; }
+      try() { GOWORK=off go test -overlay="$T/$1.json" ./tree -count=1 -v -run '^(TestRowRiskHighWithARoster)$'; }
+      over now tree/zz_row_test.go row_test.go
+      try now || exit 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRowRiskHighWithARoster \('}
+    text: with a deployment extension registered, and again with it cleared, `risk:high` still derives `human` and `risk:med` still derives `model`
+  - id: "4"
+    class: ci
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd statusgen || exit 3
+      cat > "$T/row_test.go" <<'EOF'
+      package tree
+
+      import "testing"
+
+      func TestRowWordsOfRisk(t *testing.T) {
+      	for _, c := range []struct {
+      		name   string
+      		labels []string
+      		title  string
+      		want   string
+      	}{
+      		{"plain bug", []string{"bug"}, "frontend keydown bubbles to card", "model"},
+      		{"no labels, no title", nil, "", "model"},
+      		{"security label", []string{"bug", "security"}, "x", "human"},
+      		{"funds label", []string{"funds"}, "", "human"},
+      		{"auth in the title", []string{"bug"}, "unauthenticated caller — no auth gate", "human"},
+      		{"funds in the title", []string{"bug"}, "funds leak on settlement", "human"},
+      		{"security in the title", []string{"bug"}, "security-sensitive token path", "human"},
+      		{"authored is not auth", []string{"bug"}, "authored by someone", "model"},
+      		{"label in capitals", []string{"SECURITY"}, "", "human"},
+      		{"a product word nobody registered", []string{"settlement"}, "settlement algebra drift", "model"},
+      	} {
+      		if got := (&Config{}).PlaceholderGate(append(append([]string{}, c.labels...), c.title)); got != c.want {
+      			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+      		}
+      	}
+      	c, bad := readConfig([]string{riskSetting + "=settlement/,auth/"})
+      	if bad != nil {
+      		t.Fatalf("the roster does not read: %q", bad)
+      	}
+      	for _, labels := range [][]string{{"settlement", ""}, {"bug", "algebra drift in settlement"}, {"bug", "SETTLEMENT algebra drift"}} {
+      		if got := c.PlaceholderGate(labels); got != "human" {
+      			t.Errorf("with the word in the roster %q gives %s", labels, got)
+      		}
+      	}
+      	if c, _ = readConfig([]string{}); c.PlaceholderGate([]string{"settlement", ""}) != "model" {
+      		t.Error("without a roster the product word still asks a person")
+      	}
+      }
+      EOF
+      over() { n=$1; shift; s=''; printf '{"Replace": {' > "$T/$n.json"; while [ $# -gt 0 ]; do printf '%s"%s": "%s"' "$s" "$PWD/$1" "$T/$2" >> "$T/$n.json"; s=', '; shift 2; done; echo '}}' >> "$T/$n.json"; }
+      try() { GOWORK=off go test -overlay="$T/$1.json" ./tree -count=1 -v -run '^(TestRowWordsOfRisk|TestPlaceholderGate|TestWordsThatAskAPerson|TestPlaceholderWithoutAGate)$'; }
+      over now tree/zz_row_test.go row_test.go
+      try now || exit 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRowWordsOfRisk \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlaceholderGate \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWordsThatAskAPerson \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlaceholderWithoutAGate \('}
+    text: '`funds` and `security` labels and the words `auth`, `funds` and `security` in a title ask for a person, `authored` does not, an unregistered product word derives `model`, and a word from the setting of the deployment asks for a person. The command holds the cases, so none can be edited or deleted unseen'
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd statusgen || exit 3
+      cat > "$T/row_test.go" <<'EOF'
+      package intake
+
+      import (
+      	"strings"
+      	"testing"
+
+      	"github.com/medici-finance/assay/statusgen/fact"
+      )
+
+      func TestRowRiskHighAtFirstWrite(t *testing.T) {
+      	const at = "docs/streams/issue-loop/issue-"
+      	page := func(n, text string) string {
+      		return strings.NewReplacer("issue-7", "issue-"+n, "issue: 7", "issue: "+n, "#7", "#"+n).Replace(text)
+      	}
+      	old := page("404", ph("todo", "model", "labels: [\"risk:high\"]\n"))
+      	p, _ := scanOf(t, files{at + "404.md": old}, issue(401, writer, "bug", "risk:high"), issue(402, writer, "bug", "risk:med"),
+      		issue(403, writer, "security"), issue(404, writer, "risk:high"))
+      	want := map[string]string{"401": "human", "402": "model", "403": "human"}
+      	back := files{"docs/streams/issue-loop/README.md": readmeText}
+      	for name, raw := range p.Files {
+      		if n, ok := strings.CutPrefix(name, at); ok {
+      			n = strings.TrimSuffix(n, ".md")
+      			if want[n] == "" || !strings.Contains(string(raw), "\ngate: "+want[n]+"\n") {
+      				t.Errorf("%s was written, want gate %q:\n%s", name, want[n], raw)
+      			}
+      			back[name] = string(raw)
+      		}
+      	}
+      	if len(back) != 4 {
+      		t.Errorf("%d files were written, want 3", len(back)-1)
+      	}
+      	want["404"], back[at+"404.md"] = "model", old
+      	want["405"], back[at+"405.md"] = "human", strings.Replace(page("405", ph("todo", "model", "labels: [\"risk:high\"]\n")), "gate: model\n", "", 1)
+      	if strings.Contains(back[at+"405.md"], "gate:") {
+      		t.Fatal("the file that should have no gate has one")
+      	}
+      	read := board(t, back)
+      	for n, gate := range want {
+      		if b := read.ByID[fact.ID("issue-loop/issue-"+n)]; b == nil || b.Gate != gate {
+      			t.Errorf("issue %s reads back as %+v, want gate %s", n, b, gate)
+      		}
+      	}
+      }
+      EOF
+      over() { n=$1; shift; s=''; printf '{"Replace": {' > "$T/$n.json"; while [ $# -gt 0 ]; do printf '%s"%s": "%s"' "$s" "$PWD/$1" "$T/$2" >> "$T/$n.json"; s=', '; shift 2; done; echo '}}' >> "$T/$n.json"; }
+      try() { GOWORK=off go test -overlay="$T/$1.json" ./intake -count=1 -v -run '^(TestRowRiskHighAtFirstWrite|TestGate)$'; }
+      over now intake/zz_row_test.go row_test.go
+      try now || exit 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRowRiskHighAtFirstWrite \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestGate \('}
+    text: 'through the scan of the issues, the placeholder written for a `risk:high` issue carries `gate: human`, the one for a `risk:med`-only issue carries `gate: model`, the `security` one carries `gate: human`, each reads back with the same gate, an existing `gate: model` placeholder is neither re-planned nor re-read as `human`, and a gate-less file with a stored `risk:high` label reads `human`'
+  - id: "6"
+    class: ci
+    run: cd statusgen && GOWORK=off go test -count=1 -timeout 600s .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole package passes, so no other test depended on `risk:high` deriving `model`
+  - id: "7"
+    class: ci
+    tags: [dereference]
+    run: 'grep -q -F -e ''const riskHigh = "risk:high"'' statusgen/tree/risk.go && grep -q -F -e ''text == riskHigh'' statusgen/tree/risk.go && awk ''/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}'' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e ''first writes its placeholder derives .gate: human.'' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e ''.risk:med. and .risk:low. do not'' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e ''does not change its gate'' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e ''already reads .gate: model., label the issue .help wanted.'' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e ''must set .gate: human. in it by hand'' "${TMPDIR:-/tmp}/sg17-r7.txt"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the base vocabulary names the label, and the skill''s scored-triage section, read with its lines joined so that re-wrapping does not matter, carries all five clauses: the label at first write derives `gate: human`; `risk:med` and `risk:low` do not; a later label does not change the gate; a session that finds `gate: model` labels the issue `help wanted`; and what it asks for is the hand edit. A `.` in a pattern stands for a backtick. Red when the bullet is absent, sits outside that section, or lacks any one clause. The row reads the skill''s text; it does not observe whether a session follows the instruction'
+  - id: "8"
+    class: ci
+    run: cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the intake-desk skill still passes every skill check after the one-bullet edit, and no generated block drifted
+  - id: "9"
+    class: host
+    run: '! grep -q -e ''[:] follow-up statusgen/17'' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --delivery 69ca08c699a1fec7d76dace08859578d262b4ec0 --base a65c313f8c71e0fefae32808e4c498b437f2543d > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e ''summary: 2 corroborated, 0 disproved, 0 unchecked'' "${TMPDIR:-/tmp}/sg17-r9.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on any full-history checkout whose HEAD descends from the delivering commit 69ca08c699a1 (merged main and every later commit); exit 2, `COULD-NOT-CHECK`, where that commit is not an ancestor of HEAD (the implementing branch before merge included) or the history is shallow. The command pins the delivery range, `--delivery` naming the delivering commit 69ca08c699a1 and `--base` its single parent a65c313f8c71, so the instrument judges that delivered snapshot rather than a diff against HEAD. No `consumers:` entry still routes to this brief as a follow-up, and with both rewritten to `fixed-here` both paths are in the delivering diff. Red when the routings are left as authored (the first grep), and red when either path is missing from the delivering diff (the instrument reports `DISPROVED` and exits 1)
+  - id: "10"
+    class: ci
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 || exit 3
+      { awk '/^func TestWhatAPlaceholderSaysCounts\(/,/^}/' statusgen/intake/placeholder_read_test.go && awk '/^func (TestTheLintTakesWhatAScanWrites|TestAPlaceholderIsQueuedUntilItIsClaimed)\(/,/^}/' statusgen/cli/placeholder_test.go; } > "$T/t" && test "$(git hash-object "$T/t")" = 2994304e58928e9bda5909bcea394ba7f6d68fcc || exit 1
+      (cd statusgen && GOWORK=off go test ./intake -run '^(TestWhatAPlaceholderSaysCounts|TestTheFirstScanSetsTheGate|TestGate)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./cli -run '^(TestTheLintTakesWhatAScanWrites|TestAPlaceholderIsQueuedUntilItIsClaimed)$' -count=1 -v)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestWhatAPlaceholderSaysCounts \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTheFirstScanSetsTheGate \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestGate \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTheLintTakesWhatAScanWrites \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAPlaceholderIsQueuedUntilItIsClaimed \('}
+    text: 'named PASS; the cases of the old tests that ask for a person and that checks 2 to 5 don''t carry still hold: a placeholder without a gate line gets `human` from the label `security` and `model` from `bug`, and a stated gate and effort count; it is in the queue with its gate in the title until a branch works on its issue; the files a scan writes keep their gate, the lint has nothing against them, and a second scan writes nothing. The three tests written for this keep their wording, byte for byte: red when a case in one of them is edited, deleted or reordered'
 ---
 
 # Brief 17 — `risk:high` label derives the human gate on a placeholder
@@ -214,18 +468,6 @@ delivering commit and its first parent) and needs a full-history checkout whose 
 from the delivering commit, so it passes on merged main and exits 2 on the implementing branch
 before merge; its Expect states both.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | exit 0 | check:ci |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | exit 0; a `risk:high` label derives `human`, including the upper-case and padded forms; `risk:med`, `risk:low`, `risk:higher`, `risk` and a title that only mentions `risk:high` all derive `model`; a bare `auth` label derives `human`. Mutation: with `"risk:high"` removed from `riskGateLabels` the row exits 1 on the `risk:high` case (`model`, want `human`); with it added to `riskGateKeywords` instead the row exits 1 on the title-only case | check:ci +mutation |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | exit 0; with a deployment extension registered, and again with it cleared, `risk:high` still derives `human` and `risk:med` still derives `model` | check:ci |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | exit 0; the three named tests run and pass as the tree carries them: `funds` and `security` labels and the `auth` / `funds` / `security` keywords gate, `authored` does not, an unregistered product word derives `model`, and the config-driven extension gates. The row runs whatever cases the file holds. It cannot see a case that was edited or deleted; row 10 does | check:ci |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | exit 0; through `planScan`, the placeholder written for a `risk:high` issue carries `gate: human`, the one for a `risk:med`-only issue carries `gate: model`, the `security` one carries `gate: human`, each reads back with the same gate, an existing `gate: model` placeholder is neither re-planned nor re-read as `human`, and a gate-less file with a stored `risk:high` label reads `human` | check:ci +flow |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | exit 0; the whole package passes, so no other test depended on `risk:high` deriving `model` | check:ci |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | exit 0; the base vocabulary names the label, and the skill's scored-triage section, read with its lines joined so that re-wrapping does not matter, carries all five clauses: the label at first write derives `gate: human`; `risk:med` and `risk:low` do not; a later label does not change the gate; a session that finds `gate: model` labels the issue `help wanted`; and what it asks for is the hand edit. A `.` in a pattern stands for a backtick. Red when the bullet is absent, sits outside that section, or lacks any one clause. The row reads the skill's text; it does not observe whether a session follows the instruction | check:ci +dereference |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | exit 0; the intake-desk skill still passes every skill check after the one-bullet edit, and no generated block drifted | check:ci |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --delivery 69ca08c699a1fec7d76dace08859578d262b4ec0 --base a65c313f8c71e0fefae32808e4c498b437f2543d > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | exit 0 on any full-history checkout whose HEAD descends from the delivering commit 69ca08c699a1 (merged main and every later commit); exit 2, `COULD-NOT-CHECK`, where that commit is not an ancestor of HEAD (the implementing branch before merge included) or the history is shallow. The command pins the delivery range, `--delivery` naming the delivering commit 69ca08c699a1 and `--base` its single parent a65c313f8c71, so the instrument judges that delivered snapshot rather than a diff against HEAD. No `consumers:` entry still routes to this brief as a follow-up, and with both rewritten to `fixed-here` both paths are in the delivering diff. Red when the routings are left as authored (the first grep), and red when either path is missing from the delivering diff (the instrument reports `DISPROVED` and exits 1) | check |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = a8f51dbad1199759b4d304a84f5cea784baf7bf8` | exit 0; the seven existing test functions that assert a human gate (five in `statusgen/placeholder_test.go`, two in `statusgen/scanissues_test.go`) are byte-identical to their current text, whose 308 lines hash to the value in the command (true on main from 5e8a17073 on; 54c024fca36e and later carry it). That text differs from main at 82caf63b2, the anchor the original pin named, and the same extraction hashes to 60bbdc98a3e2, only in three call lines that gained the trailing test-only `labelHoldClearAll` argument when the scan planner's signature changed (medici-finance/assay#2541); no human-gate case was edited, deleted or reordered. Red when a case in any of them is edited, deleted or reordered, when a line is inserted into one (an early return, a skip), and when one is renamed or removed. New test functions elsewhere in the two files do not change it. It pins those functions' text only, not the helpers they call, and it does not run them: rows 4 and 6 do | check:ci |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -233,18 +475,6 @@ before merge; its Expect states both.
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --base "$(git merge-base refs/remotes/origin/main HEAD)" > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | fail exit=2 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = 60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2664 run=9ee14495fcc5ac71483d7446dead01a9565f0b347fb65fcdbe101fade4601b47 source=18d752a4c9318e27bcfd49fa44f9cfb62923b691 brief=docs/streams/statusgen/brief-17-risk-high-label-gate.md model=gpt-6.1-sol tier=any
 
 
@@ -401,18 +631,6 @@ Literal enumeration covers every added Go literal on changed lines and every int
 
 </details>
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --base "$(git merge-base refs/remotes/origin/main HEAD)" > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | fail exit=2 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = 60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ bfef0dab238a (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2546 run=8adbb999e55178c9c76e3dbd29868210e53cf079ee09d3e22ae66cc847494d24 source=bfef0dab238ad5aad468f736d78daa8c4c236dd7 brief=docs/streams/statusgen/brief-17-risk-high-label-gate.md model=claude-opus-5-5 tier=any
 
 Independent verifier, hand run on merged main at bfef0dab238a (delivering change 69ca08c699a1,
@@ -425,18 +643,6 @@ statusgen v1.0.37. Row 9 is the brief's pre-merge row; on merged main it exits 2
 Expect (the witness records that as fail exit=2), so it was also executed by the brief's
 post-merge recipe in a fresh clone at the delivering commit, with its parent as the base.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | Verify row 1 command, verbatim | exit 0 | pass exit=0; go build and go vet print nothing | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | Verify row 2 command, verbatim | exit 0; risk:high derives human, med/low/higher/bare/title-only derive model, bare auth derives human | pass exit=0; `--- PASS: TestPlaceholderGateRiskHighLabel (0.00s)` with all 11 subtests PASS. Mutation A (risk:high removed from riskGateLabels, in a scratch clone, restored with git checkout): exit 1, `derivePlaceholderGate([bug risk:high], ...) = "model", want "human"`, also the upper-case and padded cases. Mutation B (moved to riskGateKeywords instead): exit 1, `derivePlaceholderGate([bug], "raise to risk:high after triage") = "human", want "model"` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | Verify row 3 command, verbatim | exit 0 | pass exit=0; `--- PASS: TestPlaceholderGateRiskHighSurvivesExtension (0.00s)` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | Verify row 4 command, verbatim | exit 0; the three named tests pass | pass exit=0; `--- PASS: TestDerivePlaceholderGate (0.00s)`, `--- PASS: TestPlaceholderGateFromConfigRiskExtra (0.25s)`, `--- PASS: TestRiskGateVocabularyExtension (0.00s)` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | Verify row 5 command, verbatim | exit 0 | pass exit=0; `--- PASS: TestScanRiskHighPlaceholderGate (0.56s)` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | Verify row 6 command, verbatim | exit 0 | pass exit=0; `ok github.com/medici-finance/assay/statusgen 481.628s` (inside the row's 600s timeout) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | Verify row 7 command, verbatim | exit 0; label in base vocabulary, all five skill clauses present | pass exit=0; the joined Scored-triage section is 2880 bytes and all five greps match | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 8 | Verify row 8 command, verbatim | exit 0 | pass exit=0; skillslint reports PASS on every check, last lines `ENFORCEMENT-BLOCK: PASS` and `POSIX-TOKEN: PASS — 16 skill file(s)` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 9 | Verify row 9 command, verbatim; then the post-merge recipe | exit 0 pre-merge; exit 2 on merged main | on merged main: exit 2, `--consumers: COULD-NOT-CHECK: assay:assay:statusgen:17 is not in the diff against bfef0dab238a...`, as the row's Expect says. Post-merge recipe, fresh clone checked out at 69ca08c699a1 (single parent a65c313f8c71), same command with `--base a65c313f8c71e0fefae32808e4c498b437f2543d`: pass exit=0; both entries CORROBORATED, `summary: 2 corroborated, 0 disproved, 0 unchecked`; the follow-up grep finds no leftover routing | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 10 | Verify row 10 command, verbatim | exit 0; hash 60bbdc98a3e2 | pass exit=0; 308 lines, git hash-object `60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Risk-bearing value (gate: model, all four risk answers no, irreversible: no; enumerated anyway
 over the delivering diff's non-test Go change, statusgen/placeholder.go, which introduces one
@@ -459,18 +665,6 @@ Verification-Attestation: medici-finance/assay#2935 run=457e98dbcd3764d858efe66d
 
 Fresh verifier, not the implementer, admitted by the dispatcher check before the first row and again before handback. Every row ran by hand from the detached home at 946fd67330e5 (delivering change 69ca08c699a1, single parent a65c313f8c71), with TMPDIR on a scratch directory outside the home and KUBECONFIG=/dev/null. Toolchain: go1.27.2 darwin/arm64, git 2.56.0. Row 9 is the brief's pre-merge row: on merged main the merge-base is HEAD, so it exits 2 as its Expect says. Its post-merge recipe ran in a scratch clone at the delivering commit, with that commit's parent as the base. The row 2 mutations ran in the same scratch clone and were reverted there. The home was never edited.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | build and vet print nothing | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | pass exit=0 | `--- PASS: Test Placeholder Gate Risk High Label (0.00s)`, all 11 subtests PASS. Mutation, risk:high removed from riskGateLabels: exit 1, `derivePlaceholderGate([bug risk:high], ...) = "model", want "human"`, and the upper-case and padded cases fail the same way. Mutation, moved to riskGateKeywords instead: exit 1, `derivePlaceholderGate([bug], "raise to risk:high after triage") = "human", want "model"` | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | pass exit=0 | `--- PASS: Test Placeholder Gate Risk High Survives Extension (0.00s)` | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | pass exit=0 | `--- PASS: Test Derive Placeholder Gate (0.00s)`, `--- PASS: Test Placeholder Gate From Config Risk Extra (0.00s)`, `--- PASS: Test Risk Gate Vocabulary Extension (0.00s)` | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | pass exit=0 | `--- PASS: Test Scan Risk High Placeholder Gate (0.02s)` | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | pass exit=0 | `ok github.com/medici-finance/assay/statusgen 382.245s` (inside the 600s timeout) | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | pass exit=0 | the joined Scored-triage section is 2880 bytes; the label grep and all five clause greps match | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | pass exit=0 | no FAIL line; last lines `ENFORCEMENT-BLOCK: PASS` and `POSIX-TOKEN: PASS — 17 skill file(s)` | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --base "$(git merge-base refs/remotes/origin/main HEAD)" > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | pass exit=0 (post-merge recipe) | on merged main: exit 2, `--consumers: COULD-NOT-CHECK: assay:assay:statusgen:17 is not in the diff against 946fd67330e5...`, which is what the row's Expect predicts. Post-merge recipe in a scratch clone at 69ca08c699a1, same command with `--base a65c313f8c71e0fefae32808e4c498b437f2543d`: exit 0, both entries CORROBORATED, `summary: 2 corroborated, 0 disproved, 0 unchecked`; the follow-up grep finds no leftover routing | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = 60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a` | pass exit=0 | 308 lines, git hash-object `60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a` | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
 
 Risk-bearing value. The brief is gate: model with all four risk answers no and irreversible: no. The enumeration covered the delivering diff's non-test changes anyway. In placeholder.go there is one new literal. The skill bullet adds no new value: it uses the existing `help wanted` and `gate: human` vocabulary.
 
@@ -478,18 +672,6 @@ RISK-VALUE: DERIVED — riskGateLabels entry = "risk:high" @ statusgen/placehold
 
 **VERIFY: PASS** — 10 of 10 rows observed green at 946fd67330e5. Row 9 passed through its post-merge recipe at the delivering commit; on merged main it exits 2 by design.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --base "$(git merge-base refs/remotes/origin/main HEAD)" > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | fail exit=2 | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = 60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3072 run=231bf67d21496be4b67b50f39a483ecd4883901c50ae1f80a229fc9f0c593ddf source=a39ad90497c10cdc16413695c3ce9b74c2b098d6 brief=docs/streams/statusgen/brief-17-risk-high-label-gate.md model=claude-opus-5-5 tier=any
 
 ### Non-implementer verifier run — 2026-10-15 claude-opus-5-5 verifier at a39ad90497c1 (10 of 10 green by hand under a network-off sandbox; row 9 through its post-merge recipe; both row 2 mutations red)
@@ -498,18 +680,6 @@ Verification-Attestation: medici-finance/assay#3072 run=231bf67d21496be4b67b50f3
 
 Fresh verifier, not the implementer, admitted by the dispatcher check before the first row. The witness table directly above is the execution witness from this same run, taken on the clean tree first: on this darwin host its check:ci rows come back could-not-run because its network-off sandbox needs Linux `unshare --net`, and its row 9 records exit 2, which the row's own Expect predicts on merged main. Every row was then executed by hand from the detached home at a39ad90497c1 (delivering change 69ca08c699a1, single parent a65c313f8c71, an ancestor of a39ad90497c1), each inside macOS sandbox-exec with the profile `(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))`. The deny was proved inside that sandbox before the runs: curl to a public host by name exit 6, curl to 1.1.1.1:443 exit 7 (Couldn't connect), loopback TCP connect succeeded; the same IP curl unsandboxed exit 0. Environment: throwaway HOME, the real GOCACHE and GOMODCACHE, GOPROXY=off, GOTOOLCHAIN=local, TMPDIR on a scratch directory outside the home, KUBECONFIG=/dev/null. Toolchain: go1.27.2 darwin/arm64, git 2.56.0, statusgen v1.0.44. Row 9's merged-main run and its post-merge recipe, and both row 2 mutations, ran in a scratch clone outside the home; each mutation was reverted there and an empty git diff over statusgen/ was confirmed. The home was edited only in this Evidence section.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 | build and vet print nothing | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | pass exit=0 | PASS line for TestPlaceholderGateRiskHighLabel (0.00s); all 11 subtests PASS. Mutation A, risk:high removed from riskGateLabels: exit 1, derivePlaceholderGate([bug risk:high], "frontend keydown bubbles to card") = "model", want "human", and the upper-case and padded subtests fail the same way. Mutation B, moved to riskGateKeywords instead: exit 1, derivePlaceholderGate([bug], "raise to risk:high after triage") = "human", want "model". Restored, diff empty, re-run exit 0 | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | pass exit=0 | PASS line for TestPlaceholderGateRiskHighSurvivesExtension (0.00s) | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | pass exit=0 | PASS lines for TestDerivePlaceholderGate, TestPlaceholderGateFromConfigRiskExtra and TestRiskGateVocabularyExtension, each (0.00s) | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | pass exit=0 | PASS line for TestScanRiskHighPlaceholderGate (0.01s) | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | pass exit=0 | ok github.com/medici-finance/assay/statusgen 281.463s (inside the 600s timeout) | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | pass exit=0 | the joined Scored-triage section is 2880 bytes; the label grep and all five clause greps match | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | pass exit=0 | no FAIL line; last lines GUARDRAILS: PASS (33 copies), ENFORCEMENT-BLOCK: PASS, POSIX-TOKEN: PASS for 17 skill files | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --base "$(git merge-base refs/remotes/origin/main HEAD)" > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | pass exit=0 (post-merge recipe) | on clean merged main (scratch clone at a39ad90497c1): exit 2, the instrument says the brief is not in the diff against a39ad90497c1, which the row's Expect predicts. In the home after the witness had appended its table, the dirty brief puts it in the working-tree diff and the instrument reports 2 unchecked, so that run exits 1 on the final grep; this is the order of this run, not the code. Post-merge recipe in a scratch clone at 69ca08c699a1, same command with --base a65c313f8c71e0fefae32808e4c498b437f2543d: exit 0, both entries CORROBORATED, summary: 2 corroborated, 0 disproved, 0 unchecked; the follow-up grep finds no leftover routing | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = 60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a` | pass exit=0 | 308 lines, git hash-object 60bbdc98a3e2fd04a4acc263c251c3c61f95ee6a | 2026-10-15 | claude-opus-5-5 verifier @ a39ad90497c1 |
 
 Risk-bearing value. The brief is gate: model with all four risk answers no and irreversible: no. The enumeration covered the delivering diff's non-test changes anyway (changelog fragment, stream README row, brief consumers routing, the intake-desk skill bullet, statusgen/placeholder.go). The only new code literal is one entry in placeholder.go; the skill bullet reuses the existing `help wanted`, `gate: human` and `gate: model` vocabulary and adds no number. No later commit after 69ca08c699a1 touched statusgen/placeholder.go or the two test files.
 
@@ -517,18 +687,6 @@ RISK-VALUE: DERIVED — riskGateLabels entry = "risk:high" @ statusgen/placehold
 
 **VERIFY: PASS** — 10 of 10 rows observed green by hand at a39ad90497c1 under a network-off sandbox. Row 9 passed through its post-merge recipe at the delivering commit; on clean merged main it exits 2 by design.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | pass exit=0 sandbox=container-netns | sha256:381b9635cf57 | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | pass exit=0 sandbox=container-netns | sha256:6feabfc0bffd | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | pass exit=0 sandbox=container-netns | sha256:296b8e505628 | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | pass exit=0 sandbox=container-netns | sha256:0402bb278da5 | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | pass exit=0 sandbox=container-netns | sha256:e94a94d24cde | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | pass exit=0 sandbox=container-netns | sha256:841dcf5186ae | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --delivery 69ca08c699a1fec7d76dace08859578d262b4ec0 --base a65c313f8c71e0fefae32808e4c498b437f2543d > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = a8f51dbad1199759b4d304a84f5cea784baf7bf8` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 54c024fca36e (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier run — 2026-10-19 claude-opus-5-5 verifier at 54c024fca36e (re-wake; 10 of 10 green in the container witness; by hand 9 green and row 6 environment-only; both row 2 mutations red)
 
@@ -546,18 +704,6 @@ RISK-VALUE: DERIVED — riskGateLabels entry = "risk:high" @ statusgen/placehold
 
 **VERIFY: PASS** — 10 of 10 Verify rows pass at 54c024fca36e in the container witness (verifyrun rc 0, sandbox=container-netns), every row also passes by hand on darwin (row 6 once a host-load timeout is ruled out as environment-only), and both row 2 mutations go red as the Expect cell says.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighLabel$' -v . > "${TMPDIR:-/tmp}/sg17-r2.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighLabel' "${TMPDIR:-/tmp}/sg17-r2.out"` | pass exit=0 sandbox=container-netns | sha256:381b9635cf57 | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateRiskHighSurvivesExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r3.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateRiskHighSurvivesExtension' "${TMPDIR:-/tmp}/sg17-r3.out"` | pass exit=0 sandbox=container-netns | sha256:6feabfc0bffd | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestDerivePlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r4a.out" 2>&1 && grep -F -e '--- PASS: TestDerivePlaceholderGate' "${TMPDIR:-/tmp}/sg17-r4a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestPlaceholderGateFromConfigRiskExtra$' -v . > "${TMPDIR:-/tmp}/sg17-r4b.out" 2>&1 && grep -F -e '--- PASS: TestPlaceholderGateFromConfigRiskExtra' "${TMPDIR:-/tmp}/sg17-r4b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestRiskGateVocabularyExtension$' -v . > "${TMPDIR:-/tmp}/sg17-r4c.out" 2>&1 && grep -F -e '--- PASS: TestRiskGateVocabularyExtension' "${TMPDIR:-/tmp}/sg17-r4c.out"` | pass exit=0 sandbox=container-netns | sha256:296b8e505628 | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg17-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg17-r5.out"` | pass exit=0 sandbox=container-netns | sha256:0402bb278da5 | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | pass exit=0 sandbox=container-netns | sha256:944a62417885 | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -q -F -e '"risk:high"' statusgen/placeholder.go && awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'first writes its placeholder derives .gate: human.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e '.risk:med. and .risk:low. do not' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'does not change its gate' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'already reads .gate: model., label the issue .help wanted.' "${TMPDIR:-/tmp}/sg17-r7.txt" && grep -q -e 'must set .gate: human. in it by hand' "${TMPDIR:-/tmp}/sg17-r7.txt"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg17-skl" . && "${TMPDIR:-/tmp}/sg17-skl" --root ../..` | pass exit=0 sandbox=container-netns | sha256:56a89da54908 | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 9 | `! grep -q -e '[:] follow-up statusgen/17' docs/streams/statusgen/brief-17-risk-high-label-gate.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg17c" . && cd .. && "${TMPDIR:-/tmp}/sg17c" --root . --consumers --brief statusgen/17 --delivery 69ca08c699a1fec7d76dace08859578d262b4ec0 --base a65c313f8c71e0fefae32808e4c498b437f2543d > "${TMPDIR:-/tmp}/sg17-r9.out" 2>&1 && grep -q -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "${TMPDIR:-/tmp}/sg17-r9.out"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
-| 10 | `awk '/^func TestDerivePlaceholderGate\(/,/^}/ {print} /^func TestPlaceholderGateFromConfigRiskExtra\(/,/^}/ {print} /^func TestRiskGateVocabularyExtension\(/,/^}/ {print} /^func TestParsePlaceholderFileValid\(/,/^}/ {print} /^func TestPlaceholderNextUpFirstClass\(/,/^}/ {print}' statusgen/placeholder_test.go > "${TMPDIR:-/tmp}/sg17-r10.txt" && awk '/^func TestScanIssuesPlan\(/,/^}/ {print} /^func TestScanIssuesEmittedFilesRoundTrip\(/,/^}/ {print}' statusgen/scanissues_test.go >> "${TMPDIR:-/tmp}/sg17-r10.txt" && test "$(git hash-object "${TMPDIR:-/tmp}/sg17-r10.txt")" = a8f51dbad1199759b4d304a84f5cea784baf7bf8` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ d1825924860f (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier run — 2026-10-20 claude-opus-5-5 verifier at d1825924860f (receipt-bearing re-pass; 10 of 10 green in the container witness)
 

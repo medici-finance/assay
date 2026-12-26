@@ -47,6 +47,109 @@ consumers:
   - "docs/contributor-trust.md: follow-up contributor-trust/03 (this brief; the published model gains the sanctioned admission path)"
   - "CONTRIBUTING.md: follow-up contributor-trust/06 (the contributor-facing statement of how admission happens is authored there, against the wording decision recorded for that brief, not here)"
 version: 1
+files:
+    - tools/desk/cmd/deskbless/main.go
+    - tools/desk/cmd/deskbless/testdata/
+    - statusgen/trustgate.go
+    - tools/desk/internal/deskkit/trust.go
+    - docs/contributor-trust.md
+    - changelog/contributor-trust-bless.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Bless' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    tags: [neighbour]
+    run: cd statusgen && GOWORK=off go test ./intake ./tree -run '^(TestTrust|TestUnreadIsNotTrusted|TestRosterVectors)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTrust \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUnreadIsNotTrusted \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestRosterVectors \('}
+    text: 'named PASS of the three tests in statusgen: that a roster is refused when the one who may bless has no id, is a list or is an app; who may bless, by login and account id together; that a comment, an edit or a changed text after it, or at the same moment, ends a blessing; and that an issue whose history was not read is not trusted'
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go build ./cmd/deskbless && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'scoped test' --fixture cmd/deskbless/testdata/authority.json; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: rc=0}
+      - {kind: stdout, op: contains, value: blessed-once}
+    text: output contains `rc=0`; output contains `blessed-once`
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessUnmarkedCommentDoesNotAdmit' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `PASS` (the narrowing: a free-text comment by the authority admits nothing)'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessThenEditVoids' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (the pre-existing safeguard survives the marker change)
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessMarkerByNonAuthority' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (a copied marker posted by anybody else admits nothing)
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessScopedToOneItem' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (a blessing on one item does not admit another)
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/not-authority.json; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: rc=5}
+      - {kind: output, op: excludes, value: blessed-once}
+    text: output contains `rc=5`; output does not contain `blessed-once`
+  - id: "9"
+    class: host
+    run: cd tools/desk && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/unreadable-item.json; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: rc=6}
+      - {kind: stdout, op: excludes, value: rc=0}
+    text: output contains `rc=6`; output does not contain `rc=0`
+  - id: "10"
+    class: host
+    tags: [flow, neighbour]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustReaderCoupling' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok` (the two duplicate evaluators agree on every vector, marker included)
+  - id: "11"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessPublishedMarkerMatchesEmitted' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (the test reads the marker documented in `docs/contributor-trust.md` (planned) and compares it to the one the verb emits and the evaluator matches, so a documented admission path that does not admit fails)
+  - id: "12"
+    class: host
+    run: statusgen --root . --consumers --brief assay:assay:contributor-trust:03
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: 'COULD-NOT-CHECK:'}
+      - {kind: stdout, op: contains, value: corroborated}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 03 — The blessing verb and its audit row
@@ -147,20 +250,6 @@ into automation.
 4. Add the sanctioned admission path to the published model, and the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Bless' -count=1` | exit 0; output contains `ok` | check |
-| 2 | `cd statusgen && GOWORK=off go test . -run 'Bless' -count=1` | exit 0; output contains `ok` | check +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go build ./cmd/deskbless && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'scoped test' --fixture cmd/deskbless/testdata/authority.json; echo rc=$?` | output contains `rc=0`; output contains `blessed-once` | check |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessUnmarkedCommentDoesNotAdmit' -count=1 -v` | exit 0; output contains `PASS` (the narrowing: a free-text comment by the authority admits nothing) | check +mutation |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessThenEditVoids' -count=1 -v` | exit 0; output contains `PASS` (the pre-existing safeguard survives the marker change) | check +mutation |
-| 6 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessMarkerByNonAuthority' -count=1 -v` | exit 0; output contains `PASS` (a copied marker posted by anybody else admits nothing) | check +mutation |
-| 7 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessScopedToOneItem' -count=1 -v` | exit 0; output contains `PASS` (a blessing on one item does not admit another) | check |
-| 8 | `cd tools/desk && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/not-authority.json; echo rc=$?` | output contains `rc=5`; output does not contain `blessed-once` | check +mutation |
-| 9 | `cd tools/desk && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/unreadable-item.json; echo rc=$?` | output contains `rc=6`; output does not contain `rc=0` | check |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustReaderCoupling' -count=1` | exit 0; output contains `ok` (the two duplicate evaluators agree on every vector, marker included) | check +flow +neighbour |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'BlessPublishedMarkerMatchesEmitted' -count=1 -v` | exit 0; output contains `PASS` (the test reads the marker documented in `docs/contributor-trust.md` (planned) and compares it to the one the verb emits and the evaluator matches, so a documented admission path that does not admit fails) | check +dereference |
-| 12 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:03` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "The marker form lands but the old free-text path is left in as a
 fallback, so nothing actually narrows" is caught by row 4. "Adding the marker check

@@ -28,6 +28,51 @@ consumers:
   - "comms/client/testdata: fixed-here"
   - "tools/desk/cmd/cellctl: out-of-scope (existing invocation remains compatible)"
   - "desktools-v2/42 CLI adapters: follow-up desktools-v2/42"
+files:
+    - comms/client/testdata
+    - tools/desk/cmd/deskcomms
+    - tools/desk/internal/commstransport
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - tools/desk/scripts/test-comms-consumer.sh
+    - docs/cellctl-comms.md
+    - docs/library-first.md
+    - changelog/comms-client.md
+    - comms/client/
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: 'cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskcomms -run ''^TestClientCLIParity$'' > ${TMPDIR:-/tmp}/comms-core-03-flow.log 2>&1 && grep -F -- ''--- PASS: TestClientCLIParity '' ${TMPDIR:-/tmp}/comms-core-03-flow.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the test runs where the `deskcomms` command lives (package main, unreachable from `comms/`): the CLI and a direct `comms/client` call return equal results for allowed, refused, peer-impersonation, timeout and cancellation cases'
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'cd comms && GOWORK=off go test -count=1 -v ./... -run ''^TestClientDependencyBoundary$'' > ${TMPDIR:-/tmp}/comms-core-03-boundary.log 2>&1 && grep -F -- ''--- PASS: TestClientDependencyBoundary '' ${TMPDIR:-/tmp}/comms-core-03-boundary.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`TestClientDependencyBoundary` walks the `comms/client` transitive imports and fails on server, backend, deskkit, environment-discovery or executor packages; a disallowed import fixture is rejected'
+  - id: "3"
+    class: host
+    run: (cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/deskcomms/... ./internal/commstransport/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing and moved tests pass
+  - id: "4"
+    class: host
+    run: (cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Windows compile/vet only, not a native-runtime witness
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: bash tools/desk/scripts/test-comms-consumer.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: independent module positive build and flow pass, prohibited import/API fixture fails, no external network or workspace dependency
 ---
 
 # Brief 03 — Extract the client SDK and make deskcomms an adapter
@@ -96,13 +141,6 @@ test names below are deliverables, not claims they already exist.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskcomms -run '^TestClientCLIParity$' > ${TMPDIR:-/tmp}/comms-core-03-flow.log 2>&1 && grep -F -- '--- PASS: TestClientCLIParity ' ${TMPDIR:-/tmp}/comms-core-03-flow.log` | exit 0; the test runs where the `deskcomms` command lives (package main, unreachable from `comms/`): the CLI and a direct `comms/client` call return equal results for allowed, refused, peer-impersonation, timeout and cancellation cases |
-| 2 | check +flow | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestClientDependencyBoundary$' > ${TMPDIR:-/tmp}/comms-core-03-boundary.log 2>&1 && grep -F -- '--- PASS: TestClientDependencyBoundary ' ${TMPDIR:-/tmp}/comms-core-03-boundary.log` | exit 0; `TestClientDependencyBoundary` walks the `comms/client` transitive imports and fails on server, backend, deskkit, environment-discovery or executor packages; a disallowed import fixture is rejected |
-| 3 | check | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/deskcomms/... ./internal/commstransport/...)` | exit 0; existing and moved tests pass |
-| 4 | check | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | exit 0; Windows compile/vet only, not a native-runtime witness |
-| 5 | check +flow | `bash tools/desk/scripts/test-comms-consumer.sh` | exit 0; independent module positive build and flow pass, prohibited import/API fixture fails, no external network or workspace dependency |
 
 ## Pre-mortem
 

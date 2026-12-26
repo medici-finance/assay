@@ -32,6 +32,66 @@ consumers:
   - "an operator console rendering the JSON: out-of-scope (a private consumer; the schema is the contract it reads)"
 version: 2
 id: d4b9a526-24ee-45f7-a449-ad3903bd0416
+files:
+    - tools/desk/cmd/desksupervise/main.go
+    - tools/desk/cmd/desksupervise/status.go
+    - schemas/desksupervise-status-v1.json
+    - tools/desk/cmd/desksupervise/testdata/
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run 'Status|Snapshot' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise status --json --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/mixed-obs.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["schema"], len(d["claims"]), d["claims"][0]["tokens"])'
+    expect:
+      - {kind: lines, op: contains, value: desksupervise-status-v1 3 could-not-check}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `desksupervise-status-v1 3 could-not-check`
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestStatusJSONValidatesAgainstSchema -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestStatusJSONValidatesAgainstSchema'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestStatusJSONValidatesAgainstSchema`'
+  - id: "4"
+    class: host
+    run: cd tools/desk && ./desksupervise status --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/blind-obs.json; echo rc=$?
+    text: output contains `blind_sources` or `BLIND`, contains `could-not-check`, does not contain ` 0s` as a remaining timer for the blind claim, and contains `rc=6`
+  - id: "5"
+    class: host
+    run: cd tools/desk && ./desksupervise status --stops --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/mixed-obs.json --stops-fixture cmd/desksupervise/testdata/stops.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The row wants exactly the keys of `stops.json` in the output and no other claim key, and the condition only asks for exit code 0. That is put right in the next pull request.
+    text: output contains exactly the keys in `stops.json` and no other claim key
+  - id: "6"
+    class: host
+    run: test -f schemas/desksupervise-status-v1.json && grep -c '"tokens"' schemas/desksupervise-status-v1.json
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: output is `1` or more
+  - id: "7"
+    class: host
+    run: n=$(grep -l 'desksupervise status' plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md | wc -l); echo $n; test $n -eq 3
+    expect:
+      - {kind: lines, op: contains, value: "3"}
+    text: output is `3`
+  - id: "8"
+    class: host
+    run: statusgen --root . --consumers --brief desk-supervision/07
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
 ---
 
 # Brief 07 — Runtime snapshot
@@ -81,16 +141,6 @@ facts:
    lines; capability vocabulary only.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run 'Status\|Snapshot' -count=1` | exit 0; output contains `ok` |
-| 2 | `cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise status --json --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/mixed-obs.json \| python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["schema"], len(d["claims"]), d["claims"][0]["tokens"])'` | exit 0; output is `desksupervise-status-v1 3 could-not-check` |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestStatusJSONValidatesAgainstSchema -v -count=1` | exit 0; output contains `--- PASS: TestStatusJSONValidatesAgainstSchema` |
-| 4 | `cd tools/desk && ./desksupervise status --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/blind-obs.json; echo rc=$?` | output contains `blind_sources` or `BLIND`, contains `could-not-check`, does not contain ` 0s` as a remaining timer for the blind claim, and contains `rc=6` |
-| 5 | `cd tools/desk && ./desksupervise status --stops --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/mixed-obs.json --stops-fixture cmd/desksupervise/testdata/stops.json` | exit 0; output contains exactly the keys in `stops.json` and no other claim key |
-| 6 | `test -f schemas/desksupervise-status-v1.json && grep -c '"tokens"' schemas/desksupervise-status-v1.json` | output is `1` or more |
-| 7 | `n=$(grep -l 'desksupervise status' plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md \| wc -l); echo $n; test $n -eq 3` | output is `3` |
-| 8 | `statusgen --root . --consumers --brief desk-supervision/07` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "tokens render as 0 and someone reads it as free" → row 2; "a blind
 tick prints a clean-looking table with exit 0" → row 4; "the JSON drifts from the schema
@@ -100,16 +150,6 @@ the console reads" → row 3; "only the worker desk reads stops" → row 7.
 ### Non-implementer verifier run — VERIFY: PASS (8/8 rows) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5d20ff9`
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`, `GOWORK=off`); desk rows module-scoped from `tools/desk`. `gate: model`, all risk `no`, `irreversible: no`. Impl commit `cb920f2`.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | go test ./cmd/desksupervise -run Status/Snapshot | exit 0, ok | exit 0, ok — 6 tests PASS (status-snapshot-mixed, tokens-never-zero, snapshot-blind, stops-filter, json-validates-against-schema, snapshot-from-sweep-atomic-write) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | desksupervise status --json mixed | exit 0; desksupervise-status-v1 3 could-not-check | exit 0 — final line "desksupervise-status-v1 3 could-not-check" | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | go test -run status-json-validates-against-schema -v | exit 0; PASS | exit 0 — PASS (0.00s) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | desksupervise status blind-obs | blind_sources/BLIND, could-not-check, no ` 0s` timer for blind claim, rc=6 | exit 6 — "blind_sources (COULD-NOT-CHECK this tick): forge unreachable"; tokens=could-not-check; blind timers all n/a (no ` 0s`); rc=6 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | desksupervise status --stops stops.json | exit 0; exactly the keys in stops.json | exit 0 — only claim key rendered is the sole key in stops.json; other claims in aggregates only | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | test -f schemas/desksupervise-status-v1.json && grep -c '"tokens"' | ≥1 | exit 0 — 2 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | grep -l 'desksupervise status' in worker/pr-review/verify-desk SKILL.md | 3 | exit 0 — 3 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | statusgen --root . --consumers --brief desk-supervision/07 | exit 0; no DISPROVED | PASS — exit 0, no DISPROVED (post-merge could-not-check for corroboration: brief not in the diff vs 5d20ff9). Re-run with a statusgen built from current public main; the verifier's first pass used the pinned v0.27.0 which aborted on the decisions register (the #557 STALE-ORACLE, now closed — current source skips it) | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — statusSchemaID = "desksupervise-status-v1" @ tools/desk/cmd/desksupervise/status.go:40 — equals the published schema's own const (schemas/desksupervise-status-v1.json:17) and the deliverable filename; row 2 asserted the emitted JSON schema field equals it, so producer/contract/consumer agree by construction. The liveness thresholds it renders come from loopengine.LivenessPolicy (brief 01), not introduced here; blind exit 6 is the house deskkit.Unverifiable convention. Reversible.`
 **VERIFY: PASS** — rows 1-7 PASS; row 8 re-run clean with a current-source statusgen (its earlier could-not-check was the #557 stale-oracle pinned binary). `gate: model`, all risk `no` — advances `implemented → verified`.

@@ -25,6 +25,66 @@ sources:
 exec-tier: strong
 exec-tier-why: "(b) the counter's dimension definitions are the shared measuring stick for the review stage (06), the PR Weight report (05) and an adopting project's baseline/close-out; they must be exact and reproducible at old SHAs."
 domain: clear
+files:
+    - tools/desk/internal/weight/weight.go
+    - tools/desk/internal/weight/weight_test.go
+    - tools/desk/internal/weight/ceiling.txt
+    - tools/desk/internal/weight/testdata/tree/
+    - changelog/build-less-brittle-03.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go test ./internal/weight/ -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./internal/weight/ -run TestCountsFixture -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCountsFixture'}
+    text: the log names `verbs=2 flags=3 refusals=4 ruletext=10`
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/desk && awk ''BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}'' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -args -mode=blocking > /tmp/bl03-mut.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -ne 0 && grep -c ''refusals: .* > ceiling'' /tmp/bl03-mut.out'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (red on planted growth in blocking mode, and it names the dimension)
+  - id: 3a
+    class: host
+    run: cd tools/desk && awk 'BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -v > /tmp/bl03-adv.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -eq 0 && grep -c 'GROWTH-NOTICE refusals:' /tmp/bl03-adv.out
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: '(D-A: in the landing state the same growth is a notice and the test passes)'
+  - id: 3b
+    class: host
+    run: head -1 tools/desk/internal/weight/ceiling.txt
+    expect:
+      - {kind: stdout, op: contains, value: '# mode: advisory'}
+    text: (the landing state; the promotion is a later recorded decision)
+  - id: "4"
+    class: host
+    run: 'cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v | grep -cE ''weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+  - id: "5"
+    class: host
+    run: 'cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -rev=f7bde6bfa | grep -cE ''weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (the counter re-applies to a revision that predates it, which a project's baseline and close-out need)
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -root="$(mktemp -d)" | grep -c 'ruletext=could-not-check'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: '(three-state: an absent plugin tree is could-not-check, never 0)'
+  - id: "7"
+    class: host
+    run: 'v=$(for d in tools/desk/cmd/*/; do grep -lq ''^package main'' "$d"*.go 2>/dev/null && echo x; done | wc -l | tr -d '' ''); cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v | grep -c "weight: verbs=$v "'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: '(dereference: the counter''s verbs figure equals an independent shell count over the same tree)'
 ---
 
 # Brief 03 — Weight counter and CI ratchet
@@ -130,17 +190,6 @@ Rows run from the root of `medici-finance/assay`. Row 3 is the mutation row requ
 brief that adds a check. It plants **50** refusals, more than any plausible slack between
 monthly tightenings.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && go test ./internal/weight/ -count=1` | `ok` |
-| 2 | check | `cd tools/desk && go test ./internal/weight/ -run TestCountsFixture -count=1 -v` | `--- PASS: TestCountsFixture`; the log names `verbs=2 flags=3 refusals=4 ruletext=10` |
-| 3 | check +mutation | `cd tools/desk && awk 'BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -args -mode=blocking > /tmp/bl03-mut.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -ne 0 && grep -c 'refusals: .* > ceiling' /tmp/bl03-mut.out` | `1` (red on planted growth in blocking mode, and it names the dimension) |
-| 3a | check | `cd tools/desk && awk 'BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -v > /tmp/bl03-adv.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -eq 0 && grep -c 'GROWTH-NOTICE refusals:' /tmp/bl03-adv.out` | `1` (D-A: in the landing state the same growth is a notice and the test passes) |
-| 3b | check | `head -1 tools/desk/internal/weight/ceiling.txt` | `# mode: advisory` (the landing state; the promotion is a later recorded decision) |
-| 4 | check | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v \| grep -cE 'weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'` | `1` |
-| 5 | check | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -rev=f7bde6bfa \| grep -cE 'weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'` | `1` (the counter re-applies to a revision that predates it, which a project's baseline and close-out need) |
-| 6 | check | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -root="$(mktemp -d)" \| grep -c 'ruletext=could-not-check'` | `1` (three-state: an absent plugin tree is could-not-check, never 0) |
-| 7 | check | `v=$(for d in tools/desk/cmd/*/; do grep -lq '^package main' "$d"*.go 2>/dev/null && echo x; done \| wc -l \| tr -d ' '); cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v \| grep -c "weight: verbs=$v "` | `1` (dereference: the counter's verbs figure equals an independent shell count over the same tree) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code,
@@ -190,47 +239,14 @@ its own unit test rather than leaving the SPOF note's claim unimplemented.
 **Witness table.** Written by `statusgen verifyrun --brief`, the Evidence write path; each Output
 cell is a digest of the row's output, not the output itself.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/weight/ -count=1` | pass exit=0 | sha256:a87ff370ce4f | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/weight/ -run TestCountsFixture -count=1 -v` | pass exit=0 | sha256:25650e32d16a | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && awk 'BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -args -mode=blocking > /tmp/bl03-mut.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -ne 0 && grep -c 'refusals: .* > ceiling' /tmp/bl03-mut.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 3a | `cd tools/desk && awk 'BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -v > /tmp/bl03-adv.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -eq 0 && grep -c 'GROWTH-NOTICE refusals:' /tmp/bl03-adv.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 3b | `head -1 tools/desk/internal/weight/ceiling.txt` | pass exit=0 | sha256:280c55048373 | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v \| grep -cE 'weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -rev=f7bde6bfa \| grep -cE 'weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -root="$(mktemp -d)" \| grep -c 'ruletext=could-not-check'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `v=$(for d in tools/desk/cmd/*/; do grep -lq '^package main' "$d"*.go 2>/dev/null && echo x; done \| wc -l \| tr -d ' '); cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v \| grep -c "weight: verbs=$v "` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-worker-app[bot] @ 01694a03fc14 (on-behalf-of human:ian) (forge-identity) |
 
 ### Verification — 2026-09-25 (assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian))
 
 Witness rows written by `statusgen verifyrun --brief` (built from this tree) at merged main 7aa3835d7f33, landed verbatim:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/weight/ -count=1` | pass exit=0 | sha256:cde346682cf2 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/weight/ -run TestCountsFixture -count=1 -v` | pass exit=0 | sha256:3c84ea865876 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && awk 'BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -args -mode=blocking > /tmp/bl03-mut.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -ne 0 && grep -c 'refusals: .* > ceiling' /tmp/bl03-mut.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 3a | `cd tools/desk && awk 'BEGIN{print "package main"; print "import \"github.com/medici-finance/assay/tools/desk/internal/deskkit\""; for(i=0;i<50;i++) print "var _ = deskkit.Refused(\"weight mutation\")"}' > cmd/deskfile/zz_weight_mutation.go && go test ./internal/weight/ -run TestCeiling -count=1 -v > /tmp/bl03-adv.out 2>&1; rc=$?; rm -f cmd/deskfile/zz_weight_mutation.go; test $rc -eq 0 && grep -c 'GROWTH-NOTICE refusals:' /tmp/bl03-adv.out` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 3b | `head -1 tools/desk/internal/weight/ceiling.txt` | pass exit=0 | sha256:280c55048373 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v \| grep -cE 'weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -rev=f7bde6bfa \| grep -cE 'weight: verbs=[0-9]+ flags=[0-9]+ refusals=[0-9]+ ruletext=[0-9]+ golines=[0-9]+$'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v -args -root="$(mktemp -d)" \| grep -c 'ruletext=could-not-check'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `v=$(for d in tools/desk/cmd/*/; do grep -lq '^package main' "$d"*.go 2>/dev/null && echo x; done \| wc -l \| tr -d ' '); cd tools/desk && go test ./internal/weight/ -run TestPrintWeight -count=1 -v \| grep -c "weight: verbs=$v "` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
 
 Hand-written rows: the Expect cell of each row, checked against the real output of a direct re-run of the same command at 7aa3835d7f33 (the witness above records exit status and an output digest only). Every go test ran under a throwaway HOME.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | Verify row 1 command, re-run directly | ok | exit 0; "ok github.com/medici-finance/assay/tools/desk/internal/weight 3.649s" — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | Verify row 2 command, re-run directly | --- PASS: TestCountsFixture; log names verbs=2 flags=3 refusals=4 ruletext=10 | exit 0; "weight_test.go:42: verbs=2 flags=3 refusals=4 ruletext=10 golines=50" then "--- PASS: TestCountsFixture" — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | Verify row 3 command; the captured blocking-mode test output read back | 1, red in blocking mode naming the dimension | exit 0, stdout 1 (witness digest sha256:4355a46b19d3 is the digest of "1"); captured output: "--- FAIL: TestCeiling/refusals" and "refusals: 898 > ceiling 848 (+50). Reduce, or ..."; the same output also carries "--- FAIL: TestCeiling/ruletext" at +1, which predates the mutation (see the observation below). The refusals line appears only with the planted growth, so the row still tells the two cases apart. The planted file was removed afterwards and the worktree was clean — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3a | Verify row 3a command; the captured advisory-mode test output read back | 1, notice and pass in advisory mode | exit 0, stdout 1; captured output: "GROWTH-NOTICE refusals: 898 > ceiling 848 (+50)" and "--- PASS: TestCeiling/refusals", "--- PASS: TestCeiling", "ok" — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3b | Verify row 3b command | # mode: advisory | exit 0; "# mode: advisory" (witness digest sha256:280c55048373 is the digest of that line) — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | Verify row 4 command; weight line read back | 1 | exit 0, stdout 1; line "weight: verbs=66 flags=370 refusals=848 ruletext=6296 golines=156614" — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | Verify row 5 command; weight line read back | 1, the counter re-applies to a revision that predates it | exit 0, stdout 1; line "weight: verbs=65 flags=353 refusals=840 ruletext=6172 golines=153318"; verbs=65 matches the brief's own fact of 65 cmd directories at f7bde6bfa; flags and refusals sit within the brief's grep-proxy estimates (about 345 and about 845) — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | Verify row 6 command; weight line read back | 1, absent plugin tree is could-not-check, never 0 | exit 0, stdout 1; line "weight: verbs=0 flags=0 refusals=0 ruletext=could-not-check golines=0" — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | Verify row 7 command; independent shell count read back | 1, counter verbs equals an independent shell count | exit 0, stdout 1; shell count of cmd directories holding a package main file = 66, counter verbs=66 — PASS | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Observation (no Verify row asserts it; not a fail). On merged main the counter reports ruletext=6296 against the landed ceiling of 6295, so TestCeiling already logs "GROWTH-NOTICE ruletext: 6296 > ceiling 6295 (+1)" in advisory mode, and blocking mode already fails on it: an unmutated "go test ./internal/weight/ -run TestCeiling -count=1 -args -mode=blocking" exits 1 with "--- FAIL: TestCeiling/ruletext" and "ruletext: 6296 > ceiling 6295 (+1)". Row 3's non-zero-exit half is therefore met on main without the mutation. Its refusals grep is what makes the row discriminate. The ceiling satisfies the brief's ground rule: the counter at the implementer's branch head 72034484e reports ruletext=6295. The extra line was already on main before the squash merge: the counter at the merge commit ba35739bd and at its parent both report 6296. This needs reconciling (a one-line ceiling edit with a grow line, or trimming a rule-text line) before any promotion to blocking mode.
 

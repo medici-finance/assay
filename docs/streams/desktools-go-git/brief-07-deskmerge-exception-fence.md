@@ -24,6 +24,51 @@ why: >-
   trial merge and nothing more.
 version: 1
 id: bf949de7-254e-4de8-ad13-467d892136f7
+files:
+    - tools/desk/cmd/deskmerge/assess.go
+    - tools/desk/cmd/deskmerge/merge.go
+    - tools/desk/cmd/deskmerge/currency.go
+    - tools/desk/cmd/deskmerge/exec.go
+    - tools/desk/internal/gitexec/
+    - docs/streams/desktools-go-git/inventory.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./cmd/deskmerge/ ./internal/gitexec/ && go vet ./cmd/deskmerge/ ./internal/gitexec/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskmerge/ ./internal/gitexec/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: trial-merge (clean + conflict) and allowlist goldens pass
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskmerge/ -run ConflictEnumeratedAndAborted
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a conflicting trial merge still enumerates conflicted files and aborts (posture preserved)
+  - id: "4"
+    class: host
+    run: cd tools/desk && grep -cE 'no-ff' cmd/deskmerge/assess.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the trial merge is still the `--no-ff --no-commit` form, not a server-side merge)
+  - id: "5"
+    class: host
+    run: grep -cE -e 'sole sanctioned' -e 'deskmerge' tools/desk/internal/gitexec/gitexec.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the exception is documented at the allowlist)
+  - id: "6"
+    class: host
+    run: sh tools/desk/scripts/count-git-exec.sh
+    expect:
+      - {kind: stdout, op: contains, value: 'git-exec sites: <N>'}
+    text: 'prints `git-exec sites: <N>`; N reduced to the deskmerge trial-merge allowlist entries only (below the pre-brief count)'
 ---
 
 # Brief 07 — deskmerge exception: fence the trial merge, migrate the rest
@@ -74,14 +119,6 @@ facts:
    conflicting trial merge enumerates conflicts and aborts.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./cmd/deskmerge/ ./internal/gitexec/ && go vet ./cmd/deskmerge/ ./internal/gitexec/` | exit 0 |
-| 2 | `cd tools/desk && go test ./cmd/deskmerge/ ./internal/gitexec/` | exit 0; trial-merge (clean + conflict) and allowlist goldens pass |
-| 3 | `cd tools/desk && go test ./cmd/deskmerge/ -run ConflictEnumeratedAndAborted` | exit 0; a conflicting trial merge still enumerates conflicted files and aborts (posture preserved) |
-| 4 | `cd tools/desk && grep -cE 'no-ff' cmd/deskmerge/assess.go` | exit 0; count >= 1 (the trial merge is still the `--no-ff --no-commit` form, not a server-side merge) |
-| 5 | `grep -cE -e 'sole sanctioned' -e 'deskmerge' tools/desk/internal/gitexec/gitexec.go` | exit 0; count >= 1 (the exception is documented at the allowlist) |
-| 6 | `sh tools/desk/scripts/count-git-exec.sh` | prints `git-exec sites: <N>`; N reduced to the deskmerge trial-merge allowlist entries only (below the pre-brief count) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -89,14 +126,6 @@ facts:
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline (KUBECONFIG=/dev/null).
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | build + vet the fenced command | exit 0 | exit 0 both | 2026-09-15 | sonnet-5-verifier |
-| 2 | full package test suite | exit 0, trial-merge and allowlist goldens pass | exit 0, both packages ok, all named goldens PASS | 2026-09-15 | sonnet-5-verifier |
-| 3 | conflict still enumerated and aborted | exit 0 | exit 0, posture preserved exactly (checked-failed message names the file outside the regenerable list) | 2026-09-15 | sonnet-5-verifier |
-| 4 | no-ff literal present | count >=1 | count=2, confirmed with explanatory comment at the call site | 2026-09-15 | sonnet-5-verifier |
-| 5 | exception documented at the allowlist | count >=1 | count=15 | 2026-09-15 | sonnet-5-verifier |
-| 6 | git-exec site count reduced | lower than pre-brief baseline | independently derived baseline from the parent commit (109) vs the implementing commit (97) vs current (82) -- real reduction confirmed; remaining deskmerge seam calls use only the allowlisted verb set, none of the migrated verbs appear as runGit calls anymore | 2026-09-15 | sonnet-5-verifier |
 
 RISK-VALUE: DERIVED -- enumerated every safety property of the fenced exception (hard-coded no-ff/no-commit literal argv, read-only conflict enumeration, unconditional rollback, single Allowed() chokepoint before any spawn, literal-slice argv with no shell interpolation, scrubbed environment, human-gate upstream of any run, never-merges-to-main/no-force-escape-hatch tests) at file:line; ranked the allowlist-map edit itself as the highest-irreversibility widening vector (mitigated by a pinning golden test); derived the fence is genuinely tight -- three independent layers (code chokepoint, passing pinning tests, documentation) agree, with no scope creep beyond what the brief and inventory document as in-scope.
 

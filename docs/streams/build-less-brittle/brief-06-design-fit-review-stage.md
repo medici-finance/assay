@@ -36,6 +36,83 @@ consumers:
   - "docs/contracts.md rule register (R-design-fit-basis row): fixed-here"
   - "the review-scope case corpus scored against ScopeBases(), if present: fixed-here (docs/streams/desk-supervision/review-scope-cases.md names five bases)"
   - "installed deskdispatch binaries (kits are embedded): out-of-scope (reach consumers on the next desk-tools release and pin bump)"
+files:
+    - tools/desk/internal/deskkit/reviewscope.go
+    - tools/desk/cmd/deskdispatch/reviewscope_test.go
+    - tools/desk/cmd/deskdispatch/references/review-prompt.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - docs/contracts.md
+    - changelog/build-less-brittle-06.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/deskkit\s+[0-9.]+s$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/deskdispatch\s+[0-9.]+s$'}
+    text: '`ok` for both'
+    unmatched:
+      - 'Which tests ran: the row names no test, only the two packages.'
+  - id: "2"
+    class: host
+    run: grep -c 'BasisDesignFit ScopeBasis = "design-fit"' tools/desk/internal/deskkit/reviewscope.go
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && f=cmd/deskdispatch/references/review-prompt.md && cp "$f" ../../bl06-kit.bak && awk '!/^[|] design-fit [|]/' ../../bl06-kit.bak > "$f" && go test ./cmd/deskdispatch/ -run TestReviewScopeKitMatchesModel -count=1 > ../../bl06-mut.out 2>&1; rc=$?; cp ../../bl06-kit.bak "$f"; test $rc -ne 0 && echo RED-ON-DRIFT
+    expect:
+      - {kind: stdout, op: contains, value: RED-ON-DRIFT}
+    text: (dropping the kit row while the model keeps the basis fails the pin; the backup and the mutant's test log stay in the checkout root, where `*.bak` and `*.out` are gitignored, and the log is left there to read)
+  - id: "4"
+    class: host
+    run: grep -cE '^## [0-9]+\. Design fit first' tools/desk/cmd/deskdispatch/references/review-prompt.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+  - id: "5"
+    class: host
+    run: grep -cE '^[|] design-fit [|] advisory [|]' plugins/assay/skills/pr-review-desk/SKILL.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: '(D-A: the class lands `advisory`; the promotion to `blocking` is a later recorded decision, a one-cell edit)'
+  - id: "6"
+    class: host
+    run: grep -cE '^[|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (the new rule is registered and serves an existing S- row)
+  - id: "7"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/06$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "${tip}:tools/desk/cmd/deskdispatch/references/review-prompt.md" | wc -l)" -le "$(git show "${base}:tools/desk/cmd/deskdispatch/references/review-prompt.md" | wc -l)" && echo NET-OK'
+    expect:
+      - {kind: stdout, op: contains, value: NET-OK}
+    text: '(the revision variables are braced: unbraced, zsh reads `:t` as a path modifier, both reads fail, and 0 ≤ 0 would pass)'
+  - id: "8"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/06$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/pr-review-desk/SKILL.md" | wc -l)" -le "$(git show "$base:plugins/assay/skills/pr-review-desk/SKILL.md" | wc -l)" && echo NET-OK'
+    expect:
+      - {kind: stdout, op: contains, value: NET-OK}
+  - id: "9"
+    class: host
+    run: grep -q '^func TestPrintWeight' tools/desk/internal/weight/weight_test.go && grep -c 'go test ./internal/weight/ -run TestPrintWeight' tools/desk/cmd/deskdispatch/references/review-prompt.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: '≥ `1` (one line: how often the kit''s clause names the counter command, printed only after the counter test that command runs is found; without that test the row prints nothing and fails)'
+  - id: "10"
+    class: host
+    run: d=$(mktemp -d "${TMPDIR:-/tmp}/bl06-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach d1258928da48 && statusgen --consumers --root "$d" --brief build-less-brittle/06 --base d1258928da48~1; s=$?; rm -rf "$d"; exit $s
+    expect:
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output is `summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` (the check runs in a throwaway shared clone, made in owned scratch outside the checkout and removed afterwards, checked out at d1258928da48, the squash that delivered this brief in #1879, with the base pinned to its parent, so the diff it reads is exactly the delivering change: never main''s later commits, never the runner''s own working tree. The four `fixed-here` path entries are corroborated by that diff. The two UNCHECKED entries stay the reviewer''s call per brief-rule 9, never a pass: the case-corpus entry names its file in prose, and the installed-binaries entry is `out-of-scope`)'
+  - id: "11"
+    class: host
+    run: s=$(sed -n '/^## [0-9]*\. Design fit first/,/^## [0-9]*\. /p' tools/desk/cmd/deskdispatch/references/review-prompt.md); echo "$s" | grep -c 'Brittle marks'; echo "$s" | grep -c 'internal/arch'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: two counts, each ≥ `1` (a marked module and a red arch test both trigger the stage)
 ---
 
 # Brief 06 — The design-fit review stage
@@ -144,65 +221,22 @@ its scratch files in the checkout root (both gitignored), row 7 braces its revis
 prints one count, and row 10 corroborates the `consumers:` claims against the delivering change
 itself, pinned so it still has that diff to read after merge.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | `ok` for both |
-| 2 | check | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' tools/desk/internal/deskkit/reviewscope.go` | `1` |
-| 3 | check +mutation | `cd tools/desk && f=cmd/deskdispatch/references/review-prompt.md && cp "$f" ../../bl06-kit.bak && awk '!/^[\|] design-fit [\|]/' ../../bl06-kit.bak > "$f" && go test ./cmd/deskdispatch/ -run TestReviewScopeKitMatchesModel -count=1 > ../../bl06-mut.out 2>&1; rc=$?; cp ../../bl06-kit.bak "$f"; test $rc -ne 0 && echo RED-ON-DRIFT` | `RED-ON-DRIFT` (dropping the kit row while the model keeps the basis fails the pin; the backup and the mutant's test log stay in the checkout root, where `*.bak` and `*.out` are gitignored, and the log is left there to read) |
-| 4 | check | `grep -cE '^## [0-9]+\. Design fit first' tools/desk/cmd/deskdispatch/references/review-prompt.md` | `1` |
-| 5 | check | `grep -cE '^[\|] design-fit [\|] advisory [\|]' plugins/assay/skills/pr-review-desk/SKILL.md` | `1` (D-A: the class lands `advisory`; the promotion to `blocking` is a later recorded decision, a one-cell edit) |
-| 6 | check | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | `1` (the new rule is registered and serves an existing S- row) |
-| 7 | check | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "${tip}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" -le "$(git show "${base}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" && echo NET-OK` | `NET-OK` (the revision variables are braced: unbraced, zsh reads `:t` as a path modifier, both reads fail, and 0 ≤ 0 would pass) |
-| 8 | check | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" && echo NET-OK` | `NET-OK` |
-| 9 | check | `grep -q '^func TestPrintWeight' tools/desk/internal/weight/weight_test.go && grep -c 'go test ./internal/weight/ -run TestPrintWeight' tools/desk/cmd/deskdispatch/references/review-prompt.md` | ≥ `1` (one line: how often the kit's clause names the counter command, printed only after the counter test that command runs is found; without that test the row prints nothing and fails) |
-| 10 | check | `d=$(mktemp -d "${TMPDIR:-/tmp}/bl06-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach d1258928da48 && statusgen --consumers --root "$d" --brief build-less-brittle/06 --base d1258928da48~1; s=$?; rm -rf "$d"; exit $s` | exit 0; output is `summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` (the check runs in a throwaway shared clone, made in owned scratch outside the checkout and removed afterwards, checked out at d1258928da48, the squash that delivered this brief in #1879, with the base pinned to its parent, so the diff it reads is exactly the delivering change: never main's later commits, never the runner's own working tree. The four `fixed-here` path entries are corroborated by that diff. The two UNCHECKED entries stay the reviewer's call per brief-rule 9, never a pass: the case-corpus entry names its file in prose, and the installed-binaries entry is `out-of-scope`) |
-| 11 | check | `s=$(sed -n '/^## [0-9]*\. Design fit first/,/^## [0-9]*\. /p' tools/desk/cmd/deskdispatch/references/review-prompt.md); echo "$s" \| grep -c 'Brittle marks'; echo "$s" \| grep -c 'internal/arch'` | two counts, each ≥ `1` (a marked module and a red arch test both trigger the stage) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code,
      output line(s) or hash, date, runner). "verified" requires a NON-implementer. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
 ### Verify pass — 2026-10-01, non-implementer verifier, merged main ca81ea0a9603 (contains the #1879 squash d1258928da48)
 
 What moved since the last run: nothing to compare against. This is the first verify pass, and the brief's Evidence table was empty at ca81ea0a9603. All rows ran from the repository root of a clean detached worktree at refs/remotes/origin/main = ca81ea0a960387bb34f9dbc22b188802097d5251. The only commit after the implementation squash is a STATUS.md regeneration.
 
 Grounded expectation, written before running anything: the squash d1258928da48 adds the basis, the kit row, clause 3, the register row and the R- row, so rows 1–9 and 11 should meet Expect. Row 10's Expect is written "at the PR head", so on merged main its diff against HEAD is empty, and the as-authored form is expected to come back could-not-check.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 (Verify row 1) | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | `ok` for both | exit 0. `ok …/tools/desk/internal/deskkit 66.374s` and `ok …/tools/desk/cmd/deskdispatch 12.743s` | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 1b (Verify row 1, skip audit) | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1 -v 2>&1 \| grep -e '^ok' -e '^FAIL' -e '--- FAIL' -e '--- SKIP' -e '--- PASS: TestReviewScope' -e '--- PASS: TestDesignFit'` | no FAIL, and no SKIP among the brief's own tests | Both packages `ok`, 0 `--- FAIL`. The brief's own tests all report `--- PASS`: the four TestReviewScope* tests (including the kit-model pin and all four RequiredAndUnrelated subtests) and TestDesignFitIsAScopeBasis. There are 18 `--- SKIP`, and each one is fixture- or env-gated outside this brief: a fixture absent from the published file set (`.github/`, `.claude/skills`, go.work, the leak-sweep token map), live census needing network, the released-binary smoke with no pinned binary path, and the withheld-token half of the kit leak guard with no token list. None of the skipped tests touches reviewscope or design-fit. | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 (Verify row 2) | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' tools/desk/internal/deskkit/reviewscope.go` | `1` | exit 0, output `1` (the line is reviewscope.go:74) | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 (Verify row 3, +mutation) | `cd tools/desk && f=cmd/deskdispatch/references/review-prompt.md && cp "$f" ../../bl06-kit.bak && awk '!/^[\|] design-fit [\|]/' ../../bl06-kit.bak > "$f" && go test ./cmd/deskdispatch/ -run 'TestReviewScopeKit.*Model' -count=1 -v > ../../bl06-mut.out 2>&1; rc=$?; cp ../../bl06-kit.bak "$f"; test $rc -ne 0 && echo RED-ON-DRIFT` | `RED-ON-DRIFT` | exit 0, prints `RED-ON-DRIFT`, test_rc=1. The mutant run failed with `reviewscope_test.go:299: the model names basis "design-fit" but the review kit's block does not`. The awk dropped exactly 1 of the kit's 461 lines, and `git diff --quiet -- tools/` confirmed the kit was restored afterwards. Correction note: the as-authored command keeps its backup and output files in the system temp directory, outside the verifier's worktree. The isolation clause kept this hand run inside the worktree, so the two backup paths are moved to gitignored repo-root files and the -run name is a regex. The test, the mutation and the assertion are unchanged. The as-authored text itself was run by the execution witness below (row 3 pass, exit 0). | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 (Verify row 4) | `grep -cE '^## [0-9]+\. Design fit first' tools/desk/cmd/deskdispatch/references/review-prompt.md` | `1` | exit 0, output `1` (the heading is review-prompt.md:36, `## 3. Design fit first — before correctness, when a PR adds weight or a rule`) | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 (Verify row 5) | `grep -cE '^[\|] design-fit [\|] advisory [\|]' plugins/assay/skills/pr-review-desk/SKILL.md` | `1` | exit 0, output `1` (the row is SKILL.md:554, `\| design-fit \| advisory \|`) | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 (Verify row 6) | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | `1` | exit 0, output `1` (the row is contracts.md:246) | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 (Verify row 7) | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" -le "$(git show "$base:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" && echo NET-OK` | `NET-OK` | exit 0, prints `NET-OK`. Run under bash (from a script file holding exactly this text) with impl=d1258928da48 and base=impl~1: review-prompt.md is 461 lines at the tip and 461 at the base, so net 0. Shell note: under zsh this exact text prints a FALSE `NET-OK`, because zsh reads `"$tip:t…"` as the `:t` history modifier. Both `git show` calls then fail, both counts read 0, and 0 ≤ 0 passes. That is why the bash run is the one recorded. | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 (Verify row 8) | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" && echo NET-OK` | `NET-OK` | exit 0, prints `NET-OK`. Run under bash: SKILL.md is 1023 lines at the tip and 1023 at the base, so net 0. | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 (Verify row 9) | `grep -c 'go test ./internal/weight/ -run TestPrintWeight' tools/desk/cmd/deskdispatch/references/review-prompt.md && test -f tools/desk/internal/weight/weight_test.go && echo COUNTER-EXISTS` | a count ≥ `1`, then `COUNTER-EXISTS` | exit 0, outputs `1` and then `COUNTER-EXISTS` | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 (Verify row 10, as authored) | `statusgen --consumers --root "$(git rev-parse --show-toplevel)" --brief build-less-brittle/06; echo "exit=$?"` | `exit=0` at the PR head | COULD-NOT-CHECK: prints `exit=2`. statusgen v1.0.29 reports `--consumers: COULD-NOT-CHECK: assay:assay:build-less-brittle:06 is not in the diff against ca81ea0a9603…`. On merged main the diff against HEAD is empty, so the as-authored form carries no evidence. The command ran from a clean tree before the witness wrote back. The only change from the as-authored text is the root: the desk requires an absolute `--root`, so the worktree's absolute root was passed and is written here in the equivalent repo-relative form. | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10b (Verify row 10, corrected per statusgen's own re-run instruction) | `statusgen --consumers --root "$(git rev-parse --show-toplevel)" --brief build-less-brittle/06 --base d1258928da48~1; echo "exit=$?"` | `exit=0`, 0 disproved | exit 0. Base 2adf73c2a791 (the squash's parent). The tool reports `summary: 4 corroborated, 0 disproved, 2 unchecked`. The 4 CORROBORATED claims are reviewscope.go, review-prompt.md, pr-review-desk SKILL.md and contracts.md. The 2 UNCHECKED: the review-scope case corpus (a prose name, so it was hand-checked: review-scope-cases.md lines 17–18 name five bases ending `design-fit`) and the installed binaries (out-of-scope, and this branch made no claim about them). The result was the same when re-run after the witness modified the brief. | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 11 (Verify row 11) | `s=$(sed -n '/^## [0-9]*\. Design fit first/,/^## [0-9]*\. /p' tools/desk/cmd/deskdispatch/references/review-prompt.md); echo "$s" \| grep -c 'Brittle marks'; echo "$s" \| grep -c 'internal/arch'` | two counts, each ≥ `1` | exit 0, outputs `1` and `1` | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Scope traceability: every hand row above names the Verify row it discharges. Two deliverables have no Verify row, so they were checked by reading the files. (a) Task 2's "≤ 14 lines" bound on the clause: clause 3 runs from review-prompt.md:36 to :49, 14 lines, so it is met. (b) Task 3's "≤ 5 lines" bound on the growth-approval step: SKILL.md:565–568, 4 lines, so it is met. Both are findings in the sense of addendum item 8, because each is a Deliverables bound with no executable row.
 
 #### Execution witness (`statusgen verifyrun --root <worktree> --brief docs/streams/build-less-brittle/brief-06-design-fit-review-stage.md`, writing form, statusgen v1.0.29, clean tree, exit 2). Emitted verbatim:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | pass exit=0 | sha256:3721da8cb7dd | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' tools/desk/internal/deskkit/reviewscope.go` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && f=cmd/deskdispatch/references/review-prompt.md && cp "$f" /tmp/bl06-kit.bak && awk '!/^[\|] design-fit [\|]/' /tmp/bl06-kit.bak > "$f" && go test ./cmd/deskdispatch/ -run TestReviewScopeKitMatchesModel -count=1 > /tmp/bl06-mut.out 2>&1; rc=$?; cp /tmp/bl06-kit.bak "$f"; test $rc -ne 0 && echo RED-ON-DRIFT` | pass exit=0 | sha256:cd183bfd8e84 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^## [0-9]+\. Design fit first' tools/desk/cmd/deskdispatch/references/review-prompt.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -cE '^[\|] design-fit [\|] advisory [\|]' plugins/assay/skills/pr-review-desk/SKILL.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" -le "$(git show "$base:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -c 'go test ./internal/weight/ -run TestPrintWeight' tools/desk/cmd/deskdispatch/references/review-prompt.md && test -f tools/desk/internal/weight/weight_test.go && echo COUNTER-EXISTS` | could-not-run exit=0 — Expect requires a count ≥ 1 but the output carries no number to read | sha256:bd8115622356 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --consumers --root . --brief build-less-brittle/06; echo "exit=$?"` | fail exit=0 | sha256:2cc011a2a512 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `s=$(sed -n '/^## [0-9]*\. Design fit first/,/^## [0-9]*\. /p' tools/desk/cmd/deskdispatch/references/review-prompt.md); echo "$s" \| grep -c 'Brittle marks'; echo "$s" \| grep -c 'internal/arch'` | pass exit=0 | sha256:ad0fadf63cc7 | 2026-10-01 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
 
 Reading the witness (the tool's own lines on stderr):
 - Row 9 is `could-not-run — Expect requires a count ≥ 1 but the output carries no number to read`. The row prints two lines (`1`, then `COUNTER-EXISTS`), and the witness's Expect parser does not read a count from it. The hand run (row 9 above) shows the count is `1`.
@@ -241,19 +275,6 @@ Verify-row re-authoring is filed as #1977.
 
 VERIFY: BLOCKED. All implementation checks meet Expect, so the deliverable itself checks out. The block comes from Verify-table authoring: row 10 is could-not-check on merged main as authored, and rows 9 and 10 cannot be machine-witnessed. Re-authoring those two rows (findings 1–2) and re-running the witness clears it.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | pass exit=0 | sha256:b054b76ba812 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' tools/desk/internal/deskkit/reviewscope.go` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && f=cmd/deskdispatch/references/review-prompt.md && cp "$f" ../../bl06-kit.bak && awk '!/^[\|] design-fit [\|]/' ../../bl06-kit.bak > "$f" && go test ./cmd/deskdispatch/ -run TestReviewScopeKitMatchesModel -count=1 > ../../bl06-mut.out 2>&1; rc=$?; cp ../../bl06-kit.bak "$f"; test $rc -ne 0 && echo RED-ON-DRIFT` | pass exit=0 | sha256:cd183bfd8e84 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^## [0-9]+\. Design fit first' tools/desk/cmd/deskdispatch/references/review-prompt.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -cE '^[\|] design-fit [\|] advisory [\|]' plugins/assay/skills/pr-review-desk/SKILL.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "${tip}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" -le "$(git show "${base}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -q '^func TestPrintWeight' tools/desk/internal/weight/weight_test.go && grep -c 'go test ./internal/weight/ -run TestPrintWeight' tools/desk/cmd/deskdispatch/references/review-prompt.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `d=$(mktemp -d "$PWD/.bl06-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach d1258928da48 && statusgen --consumers --root "$d" --brief build-less-brittle/06 --base d1258928da48~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 | sha256:85136008240b | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `s=$(sed -n '/^## [0-9]*\. Design fit first/,/^## [0-9]*\. /p' tools/desk/cmd/deskdispatch/references/review-prompt.md); echo "$s" \| grep -c 'Brittle marks'; echo "$s" \| grep -c 'internal/arch'` | pass exit=0 | sha256:ad0fadf63cc7 | 2026-10-02 | assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) (forge-identity) |
 
 ### Verify pass — 2026-10-02, non-implementer verifier, merged main 2a6460e85c78 (re-witness of the Verify table as amended by #2030)
 
@@ -270,19 +291,6 @@ What moved since the 2026-10-01 pass at ca81ea0a9603: Verify rows 3, 7, 9 and 10
 
 #### Hand runs (each row's as-authored text, extracted from the Verify table, run in a fresh `bash -c` at the worktree root)
 
-| # | command (abbreviated) | exit | key observed output | result |
-|---|---|---|---|---|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | 0 | `ok …/tools/desk/internal/deskkit 111.203s` and `ok …/tools/desk/cmd/deskdispatch 27.991s` | meets Expect (`ok` for both) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 2 | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' …/reviewscope.go` | 0 | `1` (line 74) | meets Expect (`1`) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 3 | mutation: drop the kit's design-fit block row, run `TestReviewScopeKitMatchesModel`, restore, `test $rc -ne 0 && echo RED-ON-DRIFT` | 0 | `RED-ON-DRIFT`. The mutant's log reads `--- FAIL: TestReviewScopeKitMatchesModel` / `reviewscope_test.go:299: the model names basis "design-fit" but the review kit's block does not`. The awk removed exactly one line (kit line 277); the restored kit is byte-identical to the backup and the tree shows no change under tools/. Backup and log stayed in the checkout root and are gitignored. | meets Expect; the mutation is real (the pin went red for the stated reason, not for a build error) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 4 | `grep -cE '^## [0-9]+\. Design fit first' …/review-prompt.md` | 0 | `1` (line 36, `## 3. Design fit first — before correctness, when a PR adds weight or a rule`) | meets Expect (`1`) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 5 | `grep -cE '^[\|] design-fit [\|] advisory [\|]' …/pr-review-desk/SKILL.md` | 0 | `1` (line 558) | meets Expect (`1`) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 6 | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | 0 | `1` (line 246) | meets Expect (`1`) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 7 | net-lines row for review-prompt.md, braced `${tip}` / `${base}` | 0 | `NET-OK`. impl resolves to d1258928da48 (the only first-parent commit carrying the trailer outside docs/streams and changelog), base is its parent, base ≠ tip; 461 lines at the tip, 461 at the base, net 0. Re-run under zsh: also `NET-OK`, now with real reads (the braced form no longer triggers the `:t` modifier). | meets Expect; not vacuous — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 8 | net-lines row for the pr-review-desk skill, unbraced `$tip:plugins/…` | 0 | `NET-OK`. Same impl and base; 1023 lines at the tip, 1023 at the base, net 0. Checked under zsh: `$tip:plugins` expands literally (`:p` is not applied to a parameter), so the unbraced text reads correctly there too. | meets Expect; not vacuous — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 9 | `grep -q '^func TestPrintWeight' …/weight_test.go && grep -c 'go test ./internal/weight/ -run TestPrintWeight' …/review-prompt.md` | 0 | `1` (one output line; the counter test is at weight_test.go line 301) | meets Expect (≥ 1) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 10 | shared clone at d1258928da48, `statusgen --consumers --root "$d" --brief build-less-brittle/06 --base d1258928da48~1; s=$?; rm -rf "$d"; exit $s` | 0 | `summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`. CORROBORATED: reviewscope.go, review-prompt.md, pr-review-desk SKILL.md, contracts.md. UNCHECKED: the review-scope case corpus (named in prose) and the installed binaries (out-of-scope). The throwaway clone was removed afterwards. | meets Expect verbatim. The row carries its real exit status (no trailing echo masks it) and reads the delivering diff, so it is not vacuous on merged main. The two UNCHECKED entries are not passes; they remain the reviewer's call — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
-| 11 | clause-3 extract, `grep -c 'Brittle marks'`; `grep -c 'internal/arch'` | 0 | `1` and `1` | meets Expect (two counts, each ≥ 1) — 2026-10-02 assay-verifier-app[bot] @ 2a6460e85c78 (on-behalf-of human:ian) |
 
 Rows that did not execute on this host: none.
 
@@ -329,19 +337,6 @@ VERIFY: PASS. All eleven rows of the amended table ran on merged main 2a6460e85c
 
 Grounded expectation, written from the brief text before running anything: the merged work should carry a fifth scope basis `design-fit` in the deskkit model (constant plus `ScopeBases()` row), the same row in the review kit's `reviewscope` block, a kit clause "Design fit first" after the CI-first clause naming the weight-counter command, Brittle marks and `internal/arch`, a `design-fit | advisory` row in the pr-review-desk finding-class register with a weight-keyed strong tier and a growth-approval step, and an `R-design-fit-basis` row serving `S-review-verdict` in the rule register. All of that is present at this head.
 
-| Verify row discharged | command | Expect | Observed | Result | Date | Runner |
-|---|---|---|---|---|---|---|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | `ok` for both | exit 0. `ok …/tools/desk/internal/deskkit 89.071s`, `ok …/tools/desk/cmd/deskdispatch 32.167s`. Not vacuous: with the `{BasisDesignFit, …}` row removed from the model, TestDesignFitIsAScopeBasis fails (`ScopeBases() does not list "design-fit"`) and the kit pin fails (`the review kit names basis "design-fit" but the model does not carry it`); the model was restored byte-identical afterwards. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 2 | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' …/deskkit/reviewscope.go` | `1` | exit 0, output `1` (reviewscope.go line 74). On the squash's parent 2adf73c2a791 the same command prints `0`, exit 1. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 3 (+mutation) | drop the kit's `\| design-fit \|` block row, run `TestReviewScopeKitMatchesModel`, restore, `test $rc -ne 0 && echo RED-ON-DRIFT` (as authored) | `RED-ON-DRIFT` | exit 0, prints `RED-ON-DRIFT`. The mutant log reads `--- FAIL: TestReviewScopeKitMatchesModel` / `reviewscope_test.go:299: the model names basis "design-fit" but the review kit's block does not`. The awk removed exactly one line (kit line 298); the kit's sha256 matched before and after, and the tree showed no change under tools/. On the squash's parent the same command prints nothing and exits 1 (the test passes there, nothing to drop). | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 4 | `grep -cE '^## [0-9]+\. Design fit first' …/references/review-prompt.md` | `1` | exit 0, output `1` (line 36, `## 3. Design fit first — before correctness, when a PR adds weight or a rule`). Parent: `0`, exit 1. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 5 | `grep -cE '^[\|] design-fit [\|] advisory [\|]' …/pr-review-desk/SKILL.md` | `1` | exit 0, output `1` (line 565). Parent: `0`, exit 1. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 6 | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | `1` | exit 0, output `1` (line 246). Parent: `0`, exit 1. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 7 | net-lines row for the review kit, braced `${tip}` / `${base}` (as authored) | `NET-OK` | exit 0, `NET-OK`. impl resolves to d1258928da48 (the only first-parent commit with the trailer outside docs/streams and changelog); base is its parent; base ≠ tip; 461 lines at tip, 461 at base, net 0. Not vacuous: with no trailer commit, base and tip both fall back to HEAD and the `!=` guard stops the row before `NET-OK`. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 8 | net-lines row for the pr-review-desk skill (as authored) | `NET-OK` | exit 0, `NET-OK`. Same impl and base; 1023 lines at tip, 1023 at base, net 0. Run under bash. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 9 | `grep -q '^func TestPrintWeight' …/weight_test.go && grep -c 'go test ./internal/weight/ -run TestPrintWeight' …/review-prompt.md` | ≥ `1` | exit 0, one line `1` (the counter test is weight_test.go line 301; the clause names the command at review-prompt.md line 40). Parent: `0`, exit 1. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 10 | throwaway shared clone at d1258928da48, `statusgen --consumers --root "$d" --brief build-less-brittle/06 --base d1258928da48~1`, clone removed (as authored) | exit 0; `summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` | exit 0, `summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`. CORROBORATED: reviewscope.go, review-prompt.md, pr-review-desk SKILL.md, contracts.md. UNCHECKED: the review-scope case corpus (named in prose) and the installed binaries (out-of-scope). The clone directory was gone afterwards. The case-corpus entry was read by hand: review-scope-cases.md lines 17–18 list five bases ending `design-fit`. UNCHECKED entries are not passes. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
-| 11 | clause extract, `grep -c 'Brittle marks'`; `grep -c 'internal/arch'` | two counts, each ≥ `1` | exit 0, `1` and `1`. Parent: `0` and `0`, exit 1. | PASS | 2026-10-04 | claude-opus-5-5-verifier (assay-verifier-app[bot]) @ d6662bbc6b4f (on-behalf-of human:ian) |
 
 Rows that did not execute on this host: none. Rows found vacuous: none. Rows 2, 4, 5, 6, 9 and 11 were also run in a throwaway shared clone at the squash's parent 2adf73c2a791, where each prints a zero count and exits 1, so each one discriminates the deliverable. Row 1 at that parent exits 0 (`ok` for both packages, because TestDesignFitIsAScopeBasis does not exist there yet), so the parent run does not discriminate it; its discrimination rests on the model mutation in its Observed cell, which goes red. Row 1 needs an origin the forge resolves (the GitHub URL): with a local-path, `--shared` or git-archive origin, deskdispatch cannot resolve the forge and its stamp-identity tests fail, which is unrelated to this brief.
 
@@ -358,19 +353,6 @@ Observations, none of which changes a result:
 
 docs/streams/build-less-brittle/brief-06-design-fit-review-stage.md: 11 pass, 0 fail, 0 could-not-run/missing (of 11 Verify rows)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | pass exit=0 | sha256:fed43c277c92 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' tools/desk/internal/deskkit/reviewscope.go` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && f=cmd/deskdispatch/references/review-prompt.md && cp "$f" ../../bl06-kit.bak && awk '!/^[\|] design-fit [\|]/' ../../bl06-kit.bak > "$f" && go test ./cmd/deskdispatch/ -run TestReviewScopeKitMatchesModel -count=1 > ../../bl06-mut.out 2>&1; rc=$?; cp ../../bl06-kit.bak "$f"; test $rc -ne 0 && echo RED-ON-DRIFT` | pass exit=0 | sha256:cd183bfd8e84 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^## [0-9]+\. Design fit first' tools/desk/cmd/deskdispatch/references/review-prompt.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -cE '^[\|] design-fit [\|] advisory [\|]' plugins/assay/skills/pr-review-desk/SKILL.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "${tip}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" -le "$(git show "${base}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -q '^func TestPrintWeight' tools/desk/internal/weight/weight_test.go && grep -c 'go test ./internal/weight/ -run TestPrintWeight' tools/desk/cmd/deskdispatch/references/review-prompt.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 10 | `d=$(mktemp -d "$PWD/.bl06-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach d1258928da48 && statusgen --consumers --root "$d" --brief build-less-brittle/06 --base d1258928da48~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 | sha256:85136008240b | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 11 | `s=$(sed -n '/^## [0-9]*\. Design fit first/,/^## [0-9]*\. /p' tools/desk/cmd/deskdispatch/references/review-prompt.md); echo "$s" \| grep -c 'Brittle marks'; echo "$s" \| grep -c 'internal/arch'` | pass exit=0 | sha256:ad0fadf63cc7 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
 
 
 #### Risk-bearing value
@@ -403,19 +385,6 @@ VERIFY: PASS. All eleven rows ran on merged main d6662bbc6b4f, and each meets it
 
 `statusgen verifyrun --brief docs/streams/build-less-brittle/brief-06-design-fit-review-stage.md`, writing form, statusgen v1.0.69, run from the admitted home at 2c6c21336a60 (clean tree, exit 0; 11 of 11 rows `pass exit=0`). Emitted verbatim:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ ./cmd/deskdispatch/ -count=1` | pass exit=0 | sha256:65740e9f1910 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c 'BasisDesignFit ScopeBasis = "design-fit"' tools/desk/internal/deskkit/reviewscope.go` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && f=cmd/deskdispatch/references/review-prompt.md && cp "$f" ../../bl06-kit.bak && awk '!/^[\|] design-fit [\|]/' ../../bl06-kit.bak > "$f" && go test ./cmd/deskdispatch/ -run TestReviewScopeKitMatchesModel -count=1 > ../../bl06-mut.out 2>&1; rc=$?; cp ../../bl06-kit.bak "$f"; test $rc -ne 0 && echo RED-ON-DRIFT` | pass exit=0 | sha256:cd183bfd8e84 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^## [0-9]+\. Design fit first' tools/desk/cmd/deskdispatch/references/review-prompt.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -cE '^[\|] design-fit [\|] advisory [\|]' plugins/assay/skills/pr-review-desk/SKILL.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -cE '^[\|] *R-design-fit-basis .*S-review-verdict' docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "${tip}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" -le "$(git show "${base}:tools/desk/cmd/deskdispatch/references/review-prompt.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/06$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/pr-review-desk/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -q '^func TestPrintWeight' tools/desk/internal/weight/weight_test.go && grep -c 'go test ./internal/weight/ -run TestPrintWeight' tools/desk/cmd/deskdispatch/references/review-prompt.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `d=$(mktemp -d "${TMPDIR:-/tmp}/bl06-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach d1258928da48 && statusgen --consumers --root "$d" --brief build-less-brittle/06 --base d1258928da48~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 | sha256:fd6235f65cc3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `s=$(sed -n '/^## [0-9]*\. Design fit first/,/^## [0-9]*\. /p' tools/desk/cmd/deskdispatch/references/review-prompt.md); echo "$s" \| grep -c 'Brittle marks'; echo "$s" \| grep -c 'internal/arch'` | pass exit=0 | sha256:ad0fadf63cc7 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5236 run=2efd22172cd3516d426eb9886b61ed758ea315235ade44ccc1511e4969c98a6c source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/build-less-brittle/brief-06-design-fit-review-stage.md model=claude-opus-5-5 tier=strong
 
 `statusgen verifyrun --check` on the brief afterwards (exit 0): `11 pass, 0 fail, 0 could-not-run/missing (of 11 Verify rows); 0 author-added with no acceptance credit`.
@@ -426,19 +395,6 @@ Verification-Attestation: medici-finance/assay#5236 run=2efd22172cd3516d426eb988
 
 The witness decides each row on exit status. What each row printed, read by hand at the same head (row 1 re-run once by hand; row 3 read from the mutant log the witness run left behind):
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | go test of internal/deskkit and cmd/deskdispatch, `-count=1` (as authored) | `ok` for both | exit 0; `ok …/tools/desk/internal/deskkit 440.173s`, `ok …/tools/desk/cmd/deskdispatch 143.316s` | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | grep -c the `BasisDesignFit` constant in reviewscope.go (as authored) | `1` | exit 0, `1` (reviewscope.go line 74) | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | kit-row mutation of `TestReviewScopeKitMatchesModel` (as authored) | `RED-ON-DRIFT` | exit 0, `RED-ON-DRIFT`; mutant log: `--- FAIL: TestReviewScopeKitMatchesModel` / `reviewscope_test.go:299: the model names basis "design-fit" but the review kit's block does not`; the restored kit is byte-identical to the backup. The row's backup and log were then moved out of the home to the verifier's scratch so the home holds only this Evidence edit | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | grep -c the "Design fit first" clause heading (as authored) | `1` | exit 0, `1` (review-prompt.md line 36) | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | grep -c the `design-fit` register row with status advisory (as authored) | `1` | exit 0, `1` (SKILL.md line 708) | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | grep -c the `R-design-fit-basis` row serving `S-review-verdict` (as authored) | `1` | exit 0, `1` (contracts.md line 283) | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | net-lines row for the review kit (as authored) | `NET-OK` | exit 0, `NET-OK`; impl d1258928da48, base 2adf73c2a, 461 lines at tip and 461 at base | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 8 | net-lines row for the pr-review-desk skill (as authored) | `NET-OK` | exit 0, `NET-OK`; same impl and base, 1023 lines at tip and 1023 at base | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 9 | counter-test presence, then grep -c the counter command in the kit (as authored) | ≥ `1` | exit 0, one line `1` | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 10 | throwaway shared clone at d1258928da48 in owned scratch, `statusgen --consumers` with base d1258928da48~1, clone removed (as authored) | exit 0; `summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` | exit 0, `summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`. CORROBORATED: reviewscope.go, review-prompt.md, pr-review-desk SKILL.md, contracts.md. UNCHECKED: the review-scope case corpus (named in prose; its line 18 lists `design-fit` as the fifth basis) and the installed binaries (out-of-scope). UNCHECKED entries are not passes. The clone directory was gone afterwards | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 11 | clause extract, grep -c `Brittle marks` and `internal/arch` (as authored) | two counts, each ≥ `1` | exit 0, `1` and `1` | 2026-11-02 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 #### Risk-bearing value
 

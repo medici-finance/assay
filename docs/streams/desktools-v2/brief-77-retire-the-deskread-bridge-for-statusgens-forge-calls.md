@@ -37,6 +37,135 @@ consumers:
   - "tools/desk/scripts/forge-ban.sh, tools/desk/internal/forgeban/allowlist.go: follow-up desktools-v2/77 (the combined gh/glab ratchet desktools-v2/75 adds is lowered to its clean count, which the ruling caps at 7; and the script's statusgen gate, which desktools-v2/08 limits to class a, widens to the whole statusgen total plus a statusgen API-base count, Task 7)"
   - ".github/workflows/forge-surface-control.yml: follow-up desktools-v2/77 (the step desktools-v2/08 makes a gate for the class a column gates the widened statusgen condition, Task 7)"
   - "docs/library-first.md, forgeread/README.md: follow-up desktools-v2/77"
+files:
+    - statusgen/forgeread.go
+    - statusgen/forgeread_test.go
+    - statusgen/go.mod
+    - statusgen/claimdecay.go
+    - statusgen/claimdecay_github.go
+    - statusgen/claimdecay_gitlab.go
+    - statusgen/doratiming.go
+    - statusgen/ghfetch.go
+    - statusgen/forge.go
+    - statusgen/forgeclient_nogh_test.go
+    - statusgen/forge_offline_test.go
+    - tools/desk/scripts/forge-ban.sh
+    - tools/desk/internal/forgeban/allowlist.go
+    - docs/library-first.md
+    - forgeread/README.md
+    - changelog/statusgen-forge-library.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run ''^TestLibraryReaderParity$'' . > "$out" && grep -F -- ''--- PASS: TestLibraryReaderParity '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; over the forgeread parity fixtures the library reader returns the same three-state results the `deskread` reader did; one planted partial-as-complete fails
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GITLAB_TOKEN|STATUSGEN_GITLAB_TOKEN|CI_JOB_TOKEN)"' statusgen || [ $? -eq 1 ]; } | { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: output is `0` once forge-neutral/35 has landed; forge-neutral/18 row 22's ratchet at its end state
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run ''^TestNoGhAuthTokenFallback$'' . > "$out" && grep -F -- ''--- PASS: TestNoGhAuthTokenFallback '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; with a `gh` stub first on `PATH` that records any call and no minted token, every online site refuses and the stub records no call; planting the old fallback fails. A regression hold: forge-neutral/18 deletes the claim-decay fallback, so this row proves it stays gone with the library behind the seam'
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: (cd statusgen && GOWORK=off go list -deps ./evaluation/ | { grep -E -e '/forgeclient(/.*)?$' -e '/forgeread(/.*)?$' || [ $? -eq 1 ]; } | wc -l)
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: output is `0`; the pure evaluation package links neither the library nor forgeread
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run ''^TestMovedReadsUseReaderSeamOnly$'' ./... > "$out" && grep -F -- ''--- PASS: TestMovedReadsUseReaderSeamOnly '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; forge-neutral/18 row 23 still holds with the library behind the seam
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desktools-v2/77 --base "$(git merge-base refs/remotes/origin/main HEAD)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope|follow-up forge-neutral/35)\b[^\n]*\n)*\z'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'pre-merge, on the implementation branch: exit 0; the declared routing corroborates the actual diff; out-of-scope judgments remain UNCHECKED and reviewer-owned; a could-not-check is never recorded as a pass'
+    unmatched:
+      - Whether each out-of-scope reason holds, and whether the consumer list is complete (reviewer).
+      - Run on the implementation branch before the merge; on merged main it can only answer could not check (exit 2).
+      - The entries route to this brief itself; the tool leaves them UNCHECKED until the change rewords them, for example to `fixed-here`.
+      - The follow-up to forge-neutral/35 stays UNCHECKED.
+  - id: "7"
+    class: host
+    tags: [dereference, mutation]
+    run: o=$(cd statusgen && GOWORK=off go list -f '{{.ImportPath}}{{range .Deps}} {{.}}{{end}}' ./... | { grep -E -e '/forgeclient$' -e '/forgeclient[/ ]' || [ $? -eq 1 ]; } | cut -d' ' -f1) && printf '%s\n' "$o" && test "$o" = github.com/medici-finance/assay/statusgen
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: github.com/medici-finance/assay/statusgen}
+    text: 'output is exactly one line, `github.com/medici-finance/assay/statusgen`: of every statusgen package, only the root package (the forge adapter layer) depends on the library, directly or transitively. If /75''s gate settled a different module path, substitute it in the pattern and in the closing `test`. A planted import of the library in `statusgen/workref` (or any other subpackage) adds a line and fails the row; an empty output means the swap did not happen and also fails'
+    unmatched:
+      - 'Mutation, not run by this command: a planted import of the library in `statusgen/workref` must add a line and fail the row'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: sh tools/desk/scripts/forge-ban.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the clean tree; the combined gh/glab line /75 row 6 added prints a count N of at most 7 over the surface /75's gate settled (built into the ratchet; the script takes no surface input), and the ratchet's recorded ceiling equals N. Planting one launch site (`exec.Command("gh", …)` in a new non-test desk-tools file) raises the count to N + 1, above the ceiling, and makes the script exit non-zero. A recorded ceiling above N fails the row, because that mutation would then pass
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -x -F ''statusgen sites: 0'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the line `statusgen sites: 0`: every class `forge-ban.sh` sums for statusgen is at `0`, a and c through forge-neutral/18 and /35, b and d through Tasks 6 and 2. Measured at `e07782de2` and at `8169a8281`: the line reads `statusgen sites: 38` (a 30, b 1, c 3, d 4), so the row is red there. A landing check: a planted `var _ = "https://api.github.com"` in a new non-test statusgen file prints `statusgen sites: 1` and fails the row. The row proves the count was `0` when read; it cannot prove the script would refuse a later site, which row 11 does'
+  - id: "10"
+    class: host
+    tags: [dereference, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -x -F ''statusgen api base: 0'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the line `statusgen api base: 0`: no non-test statusgen line carries a quoted string holding `/api/v4`. Before Task 7 the line does not exist, so the row is red; the equivalent count `grep -rEn ''"[^"]*/api/v4'' statusgen --include=''*.go''` over non-test files is `1` at `8169a8281` (`claimdecay_gitlab.go:129`). A planted `var _ = "/api/v4"` in a new non-test statusgen file prints `statusgen api base: 1` and fails the row. A base assembled from separate string pieces is not seen; the library''s client builds its own base, and row 2 and row 7 keep any other credential-bearing path out'
+  - id: "11"
+    class: host
+    tags: [flow, mutation]
+    run: sh -c 'b=statusgen/zz_banprobe.go; f=statusgen/zz_forgeprobe.go; g=statusgen/zz_gqlprobe.go; a=statusgen/zz_apiprobe.go; trap "rm -f $b $f $g $a" 0; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r0=$?; printf "package main\nvar _ = \"https://api.github.com\"\n" > $b; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r1=$?; rm -f $b; printf "package main\nvar _ = \"origin\"\n" > $f; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r2=$?; rm -f $f; printf "package main\nvar _ = \"pullRequest(number:1)\"\n" > $g; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r3=$?; rm -f $g; printf "package main\nvar _ = \"/api/v4\"\n" > $a; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r4=$?; rm -f $a; echo "clean-rc=$r0 class-d-rc=$r1 class-b-rc=$r2 class-c-rc=$r3 api-base-rc=$r4"; test "$r0" -eq 0 && test "$r1" -ne 0 && test "$r2" -ne 0 && test "$r3" -ne 0 && test "$r4" -ne 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: clean-rc=0}
+    text: 'exit 0; prints `clean-rc=0` and a non-zero `rc` for each of four planted sites, one at a time (d: an API host literal; b: an `"origin"` string in a file whose name holds `forge` or `resolve`, the only files the class b matcher reads; c: a `pullRequest(` block; api-base: a quoted `/api/v4` string, which only the new `statusgen api base:` count sees, so this plant proves the second exit condition of Task 7 on its own). **What it asserts, and when**: it asserts the post-landing tree, after Tasks 2, 6 and 7, where the clean run exits 0 and every plant exits non-zero. It cannot pass earlier, and it does not claim to: it is a landing check on the end state. **Fail-first** (measured at `8169a8281`, before Task 7): the clean run exits 0 because class b to d are advisory, and every plant also exits 0, so it prints `clean-rc=0 class-d-rc=0 class-b-rc=0 class-c-rc=0 api-base-rc=0` and exits 1. On a tree where Task 7 has landed but a statusgen site was left (Tasks 2 or 6 incomplete) it prints a non-zero `clean-rc` and fails, so the row reads green only together with rows 9 and 10. The row fails if the script merely prints counts and exits 0. The probe files are removed whatever the result. Class a is the same leg in desktools-v2/08 row 3'
+  - id: "12"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./cli -run '^TestForgeDetectionIsOffline$' -count=1 -v -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestForgeDetectionIsOffline \('}
+    text: '`TestForgeDetectionIsOffline` in `statusgen/cli/forge_offline_test.go` (planned) asks every place that tells the forge from the origin (`tree.Origin` with its caller in statusgen/cli, and the scaffold that `init` runs) in temporary checkouts whose origin names GitHub, GitLab, a host naming neither, and no remote at all, with no `--forge`. The harness gives the library a fake credential provider that fails the test on any credential request, and stand-ins that fail it on any connection. The three-state answers match those before the change. **+mutation**: swapping Task 6''s call for a resolver entry that takes a credential provider records a request and fails the test; so does an entry that dials. **Fail-first**: run against the entry that reaches for the credential first and quote the red line under `## Fail-first` in the PR'
+  - id: "13"
+    class: host
+    tags: [dereference, mutation]
+    run: test -d statusgen && { grep -rn --include='*.go' --exclude='*_test.go' remoteOriginURL statusgen || [ $? -eq 1 ]; } | { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    waits: The files it searches are gone with the switch, so it finds nothing and would pass. The name it counts went with them, before this brief has begun. The check has to look for the calls that the brief takes out of the program as it is now. That is put right in the next pull request.
+    text: 'output is `0`: the `remoteOriginURL` var and its five non-test callers are gone (`6` non-comment lines at `8169a8281`: the var, `forge.go:126` and `:146`, `claimdecay.go:168`, `claimdecay_github.go:134`, `claimdecay_gitlab.go:120`), so the row is red until Task 6 and Task 2 land. The search is `grep -r`, not `git grep`, so an untracked file is seen: a planted `var remoteOriginURL = func(string) (string, error) { return "", nil }` in a new, unstaged non-test statusgen file adds one line, so it prints `1` on the landed tree and fails the row (measured at `8169a8281`, where the clean count is `6`: the plant prints `7`; `git grep` skips untracked files and would still print `6`). The row holds the symbol, not every `git remote get-url origin` launch: the five other launches are repo-name lookups owned by desktools-v2/76 (Task 6)'
+  - id: F1
+    class: model
+    target: 'Does check 7 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 7: A planted import of the library in `statusgen/workref` (or any other subpackage) adds a line and fails the row. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 3, 8, 9, 10, 12 and 13 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: one planted partial-as-complete fails. Check 3: planting the old fallback fails. Check 8: Planting one launch site (`exec.Command("gh", …)` in a new non-test desk-tools file) raises the count to N + 1, above the ceiling, and makes the script exit non-zero. A recorded ceiling above N fails the row, because that mutation would then pass. Check 9: a planted `var _ = "https://api.github.com"` in a new non-test statusgen file prints `statusgen sites: 1` and fails the row. The row proves the count was `0` when read; it cannot prove the script would refuse a later site, which row 11 does. Check 10: A planted `var _ = "/api/v4"` in a new non-test statusgen file prints `statusgen api base: 1` and fails the row. A base assembled from separate string pieces is not seen; the library''s client builds its own base, and row 2 and row 7 keep any other credential-bearing path out. Check 12: swapping Task 6''s call for a resolver entry that takes a credential provider records a request and fails the test; so does an entry that dials. Check 13: a planted `var remoteOriginURL = func(string) (string, error) { return "", nil }` in a new, unstaged non-test statusgen file adds one line, so it prints `1` on the landed tree and fails the row. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 77 — Retire the deskread bridge for statusgen's forge calls
@@ -202,21 +331,6 @@ connection (row 12).
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestLibraryReaderParity$' . > "$out" && grep -F -- '--- PASS: TestLibraryReaderParity ' "$out")` | exit 0; named PASS; over the forgeread parity fixtures the library reader returns the same three-state results the `deskread` reader did; one planted partial-as-complete fails |
-| 2 | check +dereference | `test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"(GH_TOKEN\|GITHUB_TOKEN\|GH_ENTERPRISE_TOKEN\|GITHUB_ENTERPRISE_TOKEN\|GITLAB_TOKEN\|STATUSGEN_GITLAB_TOKEN\|CI_JOB_TOKEN)"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` once forge-neutral/35 has landed; forge-neutral/18 row 22's ratchet at its end state |
-| 3 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestNoGhAuthTokenFallback$' . > "$out" && grep -F -- '--- PASS: TestNoGhAuthTokenFallback ' "$out")` | exit 0; named PASS; with a `gh` stub first on `PATH` that records any call and no minted token, every online site refuses and the stub records no call; planting the old fallback fails. A regression hold: forge-neutral/18 deletes the claim-decay fallback, so this row proves it stays gone with the library behind the seam |
-| 4 | check +dereference | `(cd statusgen && GOWORK=off go list -deps ./evaluation/ \| { grep -E -e '/forgeclient(/.*)?$' -e '/forgeread(/.*)?$' \|\| [ $? -eq 1 ]; } \| wc -l)` | output is `0`; the pure evaluation package links neither the library nor forgeread |
-| 5 | check:ci +flow | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestMovedReadsUseReaderSeamOnly$' ./... > "$out" && grep -F -- '--- PASS: TestMovedReadsUseReaderSeamOnly ' "$out")` | exit 0; named PASS; forge-neutral/18 row 23 still holds with the library behind the seam |
-| 6 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/77 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pre-merge, on the implementation branch: exit 0; the declared routing corroborates the actual diff; out-of-scope judgments remain UNCHECKED and reviewer-owned; a could-not-check is never recorded as a pass |
-| 7 | check +dereference +mutation | `o=$(cd statusgen && GOWORK=off go list -f '{{.ImportPath}}{{range .Deps}} {{.}}{{end}}' ./... \| { grep -E -e '/forgeclient$' -e '/forgeclient[/ ]' \|\| [ $? -eq 1 ]; } \| cut -d' ' -f1) && printf '%s\n' "$o" && test "$o" = github.com/medici-finance/assay/statusgen` | output is exactly one line, `github.com/medici-finance/assay/statusgen`: of every statusgen package, only the root package (the forge adapter layer) depends on the library, directly or transitively. If /75's gate settled a different module path, substitute it in the pattern and in the closing `test`. A planted import of the library in `statusgen/workref` (or any other subpackage) adds a line and fails the row; an empty output means the swap did not happen and also fails |
-| 8 | check +mutation | `sh tools/desk/scripts/forge-ban.sh` | exit 0 on the clean tree; the combined gh/glab line /75 row 6 added prints a count N of at most 7 over the surface /75's gate settled (built into the ratchet; the script takes no surface input), and the ratchet's recorded ceiling equals N. Planting one launch site (`exec.Command("gh", …)` in a new non-test desk-tools file) raises the count to N + 1, above the ceiling, and makes the script exit non-zero. A recorded ceiling above N fails the row, because that mutation would then pass |
-| 9 | check +dereference | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -x -F 'statusgen sites: 0' "$o")` | exit 0 and the line `statusgen sites: 0`: every class `forge-ban.sh` sums for statusgen is at `0`, a and c through forge-neutral/18 and /35, b and d through Tasks 6 and 2. Measured at `e07782de2` and at `8169a8281`: the line reads `statusgen sites: 38` (a 30, b 1, c 3, d 4), so the row is red there. A landing check: a planted `var _ = "https://api.github.com"` in a new non-test statusgen file prints `statusgen sites: 1` and fails the row. The row proves the count was `0` when read; it cannot prove the script would refuse a later site, which row 11 does |
-| 10 | check +dereference +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -x -F 'statusgen api base: 0' "$o")` | exit 0 and the line `statusgen api base: 0`: no non-test statusgen line carries a quoted string holding `/api/v4`. Before Task 7 the line does not exist, so the row is red; the equivalent count `grep -rEn '"[^"]*/api/v4' statusgen --include='*.go'` over non-test files is `1` at `8169a8281` (`claimdecay_gitlab.go:129`). A planted `var _ = "/api/v4"` in a new non-test statusgen file prints `statusgen api base: 1` and fails the row. A base assembled from separate string pieces is not seen; the library's client builds its own base, and row 2 and row 7 keep any other credential-bearing path out |
-| 11 | check +flow +mutation | `sh -c 'b=statusgen/zz_banprobe.go; f=statusgen/zz_forgeprobe.go; g=statusgen/zz_gqlprobe.go; a=statusgen/zz_apiprobe.go; trap "rm -f $b $f $g $a" 0; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r0=$?; printf "package main\nvar _ = \"https://api.github.com\"\n" > $b; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r1=$?; rm -f $b; printf "package main\nvar _ = \"origin\"\n" > $f; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r2=$?; rm -f $f; printf "package main\nvar _ = \"pullRequest(number:1)\"\n" > $g; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r3=$?; rm -f $g; printf "package main\nvar _ = \"/api/v4\"\n" > $a; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; r4=$?; rm -f $a; echo "clean-rc=$r0 class-d-rc=$r1 class-b-rc=$r2 class-c-rc=$r3 api-base-rc=$r4"; test "$r0" -eq 0 && test "$r1" -ne 0 && test "$r2" -ne 0 && test "$r3" -ne 0 && test "$r4" -ne 0'` | exit 0; prints `clean-rc=0` and a non-zero `rc` for each of four planted sites, one at a time (d: an API host literal; b: an `"origin"` string in a file whose name holds `forge` or `resolve`, the only files the class b matcher reads; c: a `pullRequest(` block; api-base: a quoted `/api/v4` string, which only the new `statusgen api base:` count sees, so this plant proves the second exit condition of Task 7 on its own). **What it asserts, and when**: it asserts the post-landing tree, after Tasks 2, 6 and 7, where the clean run exits 0 and every plant exits non-zero. It cannot pass earlier, and it does not claim to: it is a landing check on the end state. **Fail-first** (measured at `8169a8281`, before Task 7): the clean run exits 0 because class b to d are advisory, and every plant also exits 0, so it prints `clean-rc=0 class-d-rc=0 class-b-rc=0 class-c-rc=0 api-base-rc=0` and exits 1. On a tree where Task 7 has landed but a statusgen site was left (Tasks 2 or 6 incomplete) it prints a non-zero `clean-rc` and fails, so the row reads green only together with rows 9 and 10. The row fails if the script merely prints counts and exits 0. The probe files are removed whatever the result. Class a is the same leg in desktools-v2/08 row 3 |
-| 12 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestForgeDetectionIsOffline$' . > "$out" && grep -F -- '--- PASS: TestForgeDetectionIsOffline ' "$out")` | exit 0; named PASS. `TestForgeDetectionIsOffline` in `statusgen/forge_offline_test.go` (planned) runs `detectForge`, `detectForgeForScaffold` and their three offline callers (`runInit`, `forgeRoleRunner`, `decayReader`) in temp checkouts whose origin names GitHub, GitLab, a host naming neither, and no remote at all, with no `--forge`. The harness gives the library a fake credential provider that fails the test on any credential request, and uses the network dial hook of forge-neutral/18 row 4 (`TestLintOfflineMakesNoNetworkCall`) that fails on any connection. The three-state answers match the pre-swap answers. **+mutation**: swapping Task 6's call for a resolver entry that takes a credential provider records a request and fails the test; so does an entry that dials. **Fail-first**: run against the custody-reaching entry first and quote the red line under `## Fail-first` in the PR |
-| 13 | check +dereference +mutation | `test -d statusgen && { grep -rn --include='*.go' --exclude='*_test.go' remoteOriginURL statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: the `remoteOriginURL` var and its five non-test callers are gone (`6` non-comment lines at `8169a8281`: the var, `forge.go:126` and `:146`, `claimdecay.go:168`, `claimdecay_github.go:134`, `claimdecay_gitlab.go:120`), so the row is red until Task 6 and Task 2 land. The search is `grep -r`, not `git grep`, so an untracked file is seen: a planted `var remoteOriginURL = func(string) (string, error) { return "", nil }` in a new, unstaged non-test statusgen file adds one line, so it prints `1` on the landed tree and fails the row (measured at `8169a8281`, where the clean count is `6`: the plant prints `7`; `git grep` skips untracked files and would still print `6`). The row holds the symbol, not every `git remote get-url origin` launch: the five other launches are repo-name lookups owned by desktools-v2/76 (Task 6) |
 
 ## Pre-mortem and detection
 

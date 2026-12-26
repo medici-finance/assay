@@ -21,6 +21,42 @@ outcome: "none"
 consumers: ["tools/desk/internal/deskkit/reviewlanes.go: follow-up review-profiles/05", "tools/desk/internal/deskkit/reviewlanes_test.go: follow-up review-profiles/05", "tools/desk/internal/deskkit/reviewfinding.go: follow-up review-profiles/05", "tools/desk/internal/deskkit/reviewfinding_lane_test.go: follow-up review-profiles/05", "tools/desk/internal/deskkit/reviewscope.go: follow-up review-profiles/05", "tools/desk/cmd/deskdispatch/references/review-prompt.md: follow-up review-profiles/05", "plugins/assay/skills/pr-review-desk/SKILL.md: follow-up review-profiles/05"]
 gate-why: "Select the concrete advisory routing, publication scope and budget from the calibration evidence; this does not authorize blocking status."
 decision-trigger: "spec"
+files:
+    - tools/desk/internal/deskkit/reviewlanes.go
+    - tools/desk/internal/deskkit/reviewlanes_test.go
+    - tools/desk/internal/deskkit/reviewfinding.go
+    - tools/desk/internal/deskkit/reviewfinding_lane_test.go
+    - tools/desk/internal/deskkit/reviewscope.go
+    - tools/desk/cmd/deskdispatch/references/review-prompt.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestReviewProfileIntegration$'' ./internal/deskkit > "$o" && grep -F -- ''--- PASS: TestReviewProfileIntegration '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReviewProfileIntegration \('}
+    text: Full dispatch-to-readiness fixtures preserve current required approvals and round counts; stale/advisory evidence never substitutes for required current-head evidence.
+    unmatched:
+      - 'Only inside the test, not in its output: approvals and round counts kept, stale evidence never standing in.'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/arch\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/deskkit\s'}
+    text: Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass.
+    unmatched:
+      - 'That no existing test was weakened or removed to pass: the reviewer reads the diff of the test files.'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief review-profiles/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the brief's routing claims are corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 05 — Integrate approved advisory routing and finding continuity
@@ -85,11 +121,6 @@ Versioned, scoped inputs and exact source revisions → explained assessment wit
 
 The named tests below are implementation deliverables, not claims that they exist today. Each must contain positive, negative and flow assertions described in Task; an empty test selection is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestReviewProfileIntegration$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestReviewProfileIntegration ' "$o")` | Full dispatch-to-readiness fixtures preserve current required approvals and round counts; stale/advisory evidence never substitutes for required current-head evidence. |
-| 2 | check:ci | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief review-profiles/05` | exit 0; the brief's routing claims are corroborated against the implementation diff, including each changed consumer. |
 
 ## Definition of done
 

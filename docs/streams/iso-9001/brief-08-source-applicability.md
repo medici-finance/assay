@@ -35,6 +35,58 @@ consumers:
 - 'docs/evidence-bundle.md: out-of-scope (this brief defines upstream source records)'
 version: 2
 id: 7722e206-2451-45b4-b077-5c6f17ecf540
+files:
+    - spec/project-obligations-v1.md
+    - schemas/project-obligations-v1.json
+    - statusgen/projectobligations.go
+    - statusgen/projectobligations_test.go
+    - statusgen/testdata/projectobligations/
+    - statusgen/decisiongateanchor.go
+    - statusgen/decisionruling.go
+    - spec/registers-v1.md
+    - docs/iso9001-mapping.md
+    - changelog/iso-9001-08-source-applicability.md
+holds:
+    - id: Q1
+      ask: Is 600 characters short enough for a paraphrase, so that licensed standard text stays out of a public record?
+      why: poMaxParaphrase = 600 @ statusgen/projectobligations.go:66 — the spec (line 57), the schema (line 66) and the loader agree on 600 characters, but neither the spec nor the brief derives why 600 characters is short enough to keep licensed clause text out of a public record. That is a permitted-use policy judgment for the accountable owner, and the brief makes the paraphrase's adequacy review-only.
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: cd statusgen && GOWORK=off go test ./obligations -run '^TestAssuranceSourcePermissions$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssuranceSourcePermissions \('}
+    text: 'A1: stable revisions and metadata-only input; denied AI use never enters the model payload'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./obligations -run '^TestAssuranceApplicability$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssuranceApplicability \('}
+    text: 'A2: a forged identity, a stale decision and going round the validation of candidates are rejected'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./obligations -run '^TestAssuranceReqDereference$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssuranceReqDereference \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssuranceReqDereference/a_real_fixture_REQ_resolves \('}
+    text: 'A3: a real fixture REQ resolves; a dangling REQ fails through the production parser'
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && GOWORK=off go test ./rules ./obligations -run '^(TestCleanTreeIsSilent|TestAssuranceReqDereference)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestCleanTreeIsSilent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssuranceReqDereference/a_real_fixture_REQ_resolves \('}
+    text: existing requirements without the new mappings still parse unchanged
 ---
 
 # Brief 08 — Versioned source obligations and project applicability
@@ -144,12 +196,6 @@ Permitted source revisions + authenticated project applicability decisions → m
 
 These commands are future implementation obligations. No execution evidence is asserted by authoring. The named test must exist and execute; a zero-test exit is not evidence.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +dereference | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceSourcePermissions$" .` | exit 0; named TestAssuranceSourcePermissions executes, with no [no tests to run]; A1: stable revisions and metadata-only input; denied AI use never enters model payload |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceApplicability$" .` | exit 0; named TestAssuranceApplicability executes, with no [no tests to run]; A2: forged identity, stale decision and bypass of candidate validation are rejected |
-| 3 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceReqDereference$" .` | exit 0; named TestAssuranceReqDereference executes, with no [no tests to run]; A3: a real fixture REQ resolves; dangling REQ fails through the production parser |
-| 4 | check:ci +neighbour | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestRequirementValidEntryIsClean$" .` | exit 0; existing requirements without new mappings still parse unchanged |
 
 ## Pre-mortem and detection
 
@@ -169,12 +215,6 @@ Delivery: the work landed in medici-finance/assay#2380 (b7217d55004a68182290209f
 
 Runner class: local container, `--network none`. Every row is check:ci and the darwin host has no `unshare --net`, so all four rows ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host, then `statusgen verifyrun --sandbox=container-netns` inside the container, then `statusgen verifyrun --close-bracket` on the host, with no edit to the home between the steps. `statusgen verifyrun --bracket-digest` on the closed witness reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The image is the published verify-runner v1.0.67 image, run by digest (ghcr.io/medici-finance/verify-runner@sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa; linux/amd64, go1.27.3, its own installed statusgen v1.0.67, the same release as the host's), read-only root, all capabilities dropped, no-new-privileges, as the host user. Mounts: the home read-only at its own path; the home's repository git directory read-only at its own path; the admission receipt read-only; a new directory for the witness file, the only writable mount. No module cache was mounted; the rows build with GOPROXY=off, GOFLAGS=-mod=readonly, GOTOOLCHAIN=local, KUBECONFIG=/dev/null, and no forge token in the environment. The container step recomputed the mounted home's tree digest and matched the value the host recorded at the open step. The Output cell is a digest of each row's stdout.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceSourcePermissions$" .` | pass exit=0 sandbox=container-netns | sha256:0108a32b5866 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceApplicability$" .` | pass exit=0 sandbox=container-netns | sha256:3b77a3207bf7 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceReqDereference$" .` | pass exit=0 sandbox=container-netns | sha256:15ca1981bc89 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestRequirementValidEntryIsClean$" .` | pass exit=0 sandbox=container-netns | sha256:442c6a8887e0 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:cfdf07f40a2df989e39bf8731b9ab1560820a9f060814e7bcda533b83a0590da
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#4988 run=c9b6c82f71f0f76e9874d73b256a33ef5be1bfc1e16544f7044254ca8bec5a7a source=5fdae0d07b58aba9042b112258727ac33862bd93 brief=docs/streams/iso-9001/brief-08-source-applicability.md model=claude-opus-5-5 tier=strong

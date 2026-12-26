@@ -21,6 +21,40 @@ domain: "complicated"
 consumers: ["ci/cmd/claimsguard/: follow-up ci-tooling/05", "ci/cmd/closecheck/: follow-up ci-tooling/05", "ci/cmd/releaseguard/: follow-up ci-tooling/05", "ci/cmd/claimguard/: follow-up ci-tooling/05", "ci/tests/moved_suites.py: follow-up ci-tooling/05", "ci/tests/pilot_parity.py: follow-up ci-tooling/05", "ci/migration/inventory.json: follow-up ci-tooling/05", "Makefile: follow-up ci-tooling/05", "scripts/build-windows.ps1: follow-up ci-tooling/05", "ci/staged-workflows/release.yml: follow-up ci-tooling/05", "ci/staged-workflows/ci.yml: follow-up ci-tooling/05"]
 gate-why: "This is the only point where adopter-held check logic may enter this public tree, and it changes workflow execution boundaries. Each imported tool needs its source owner's recorded per-tool human publication ruling; review the cleared set, concrete pins, scope and negative controls before activation."
 decision-trigger: "start"
+files:
+    - ci/cmd/claimsguard/
+    - ci/cmd/closecheck/
+    - ci/cmd/releaseguard/
+    - ci/cmd/claimguard/
+    - ci/tests/moved_suites.py
+    - ci/tests/pilot_parity.py
+    - ci/migration/inventory.json
+    - scripts/build-windows.ps1
+    - ci/staged-workflows/release.yml
+    - ci/staged-workflows/ci.yml
+    - changelog/ci-tooling-05.md
+    - Makefile
+checks:
+  - id: "1"
+    class: host
+    tags: [mutation]
+    run: python3 ci/tests/moved_suites.py --brief ci-tooling/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'for every pilot command the inventory marks moved by this brief, the new package exists and `go test -json` (GOWORK=off) reports at least the recorded pre-move test count; an empty set is refused. Fail-first: the same command at brief 04''s merged head exits non-zero (pilot packages absent), and that red output is quoted in Evidence'
+  - id: "2"
+    class: host
+    tags: [flow, dereference]
+    run: python3 ci/tests/pilot_parity.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: PILOT PARITY PASS; built binaries and actions cover clean/fail/incomplete states
+  - id: "3"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: consumer routing corroborated against the implementation diff
 ---
 
 # Brief 05 — Pilot command migration and release packaging
@@ -83,11 +117,6 @@ Activation blocks until answered.
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `python3 ci/tests/moved_suites.py --brief ci-tooling/05` | exit 0; for every pilot command the inventory marks moved by this brief, the new package exists and `go test -json` (GOWORK=off) reports at least the recorded pre-move test count; an empty set is refused. Fail-first: the same command at brief 04's merged head exits non-zero (pilot packages absent), and that red output is quoted in Evidence | check +mutation |
-| 2 | `python3 ci/tests/pilot_parity.py` | exit 0; PILOT PARITY PASS; built binaries and actions cover clean/fail/incomplete states | check +flow +dereference |
-| 3 | `statusgen --root . --consumers` | exit 0; consumer routing corroborated against the implementation diff | check |
 
 ## Evidence
 

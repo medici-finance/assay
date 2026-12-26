@@ -60,6 +60,58 @@ consumers:
   - "plugins/assay/skills/author-brief/SKILL.md: follow-up statusgen/29 (this brief; change is owed at implementation)"
   - "plugins/assay/skills/worker-desk/SKILL.md: follow-up statusgen/29 (this brief; change is owed at implementation)"
   - "changelog/newbrief-row-refusal.md: follow-up statusgen/29 (this brief; change is owed at implementation)"
+files:
+    - statusgen/newbrief.go
+    - statusgen/newbrief_test.go
+    - statusgen/verifyrows.go
+    - plugins/assay/skills/author-brief/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - changelog/newbrief-row-refusal.md
+    - statusgen/lifecyclepreflight.go
+    - statusgen/lifecyclepreflight_test.go
+    - statusgen/lifecycleworkflow_test.go
+    - statusgen/lifecycle-preflight-mutations.json
+    - statusgen/main.go
+    - statusgen/README.md
+    - tools/desk/cmd/deskflip/lifecycle.go
+    - tools/desk/cmd/deskflip/lifecycle_test.go
+    - tools/desk/cmd/deskflip/flip.go
+    - tools/desk/cmd/deskflip/main.go
+    - tools/desk/cmd/deskflip/deskflip_test.go
+    - tools/desk/cmd/deskflip/lifecycle-mutations.json
+    - tools/desk/cmd/deskdispatch/references/review-prompt.md
+    - tools/desk/cmd/deskdispatch/reviewlane_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - docs/lifecycle-preflight.md
+    - docs/consumer-delivery-checks.md
+    - docs/brief-template.md
+    - ci/staged-workflows/lifecycle-preflight.yml
+    - ci/staged-workflows/README.md
+    - ci/staged-workflows/declared-changes.json
+    - changelog/lifecycle-preflight.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestNewBriefRowRefusal$" -count=1 -v > "${TMPDIR:-/tmp}/notice-29.log" 2>&1 && grep -F -e "--- PASS: TestNewBriefRowRefusal " "${TMPDIR:-/tmp}/notice-29.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: one rejected fixture per structural rule; planned and unplanned names; no partial writes to dependencies or README; valid portable commands pass; a hand-authored second bad brief bypasses the generator and is still caught by the PR ratchet'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 29 — Run the existing structural row checks before writing a new brief
@@ -207,11 +259,6 @@ delivery-binding section above. The Verify table and Evidence are unchanged.
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestNewBriefRowRefusal$" -count=1 -v > "${TMPDIR:-/tmp}/notice-29.log" 2>&1 && grep -F -e "--- PASS: TestNewBriefRowRefusal " "${TMPDIR:-/tmp}/notice-29.log"` | exit 0; output contains the named PASS line. Matrix: one rejected fixture per structural rule; planned and unplanned names; no partial writes to dependencies or README; valid portable commands pass; a hand-authored second bad brief bypasses the generator and is still caught by the PR ratchet | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 

@@ -34,6 +34,80 @@ consumers:
   - "docs/telemetry.md (§Retention gains one link to the records page): follow-up desk-supervision/35 (this brief; flips to fixed-here when the implementation edits the path)"
   - "docs/adopting-assay.md (one sentence after the §2 Component inventory table): follow-up desk-supervision/35 (this brief; flips to fixed-here when the implementation edits the path)"
   - "the schema homes the page links (verify-wake-v1.md, review-finding-v1.md, decide.md, tools/desk/README.md, spec/registers-v1.md, and the homes briefs 28-34 create): out-of-scope (linked, never edited — they stay the single source for their field lists)"
+files:
+    - docs/records-and-retention.md
+    - docs/telemetry.md
+    - docs/adopting-assay.md
+    - changelog/desk-supervision-35.md
+checks:
+  - id: "1"
+    class: ci
+    run: statusgen --lint --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (link-check over `docs/**` passes)
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: cd docs && n=0 && for l in $(grep -oE '\]\([^)#]+' records-and-retention.md); do l=${l#??}; case "$l" in http*) continue;; esac; n=$((n+1)); if ! test -e "$l"; then echo "MISSING $l"; exit 1; fi; done; echo "resolved=$n"; test "$n" -ge 20
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "4"}
+    text: prints `resolved=` with a value of 20 or more (12 links today + at least 4 existing schema homes + 7 analysis-record homes, deduplication aside) and no `MISSING` line
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd docs && cp records-and-retention.md "${TMPDIR:-/tmp}/b35-mut.md" && printf '\n[x](streams/no-such-record-home.md)\n' >> "${TMPDIR:-/tmp}/b35-mut.md" && for l in $(grep -oE '\]\([^)#]+' "${TMPDIR:-/tmp}/b35-mut.md"); do l=${l#??}; if ! test -e "$l"; then echo "MISSING $l"; fi; done
+    expect:
+      - {kind: stdout, op: contains, value: MISSING streams/no-such-record-home.md}
+    text: output contains `MISSING streams/no-such-record-home.md` (the row 2 loop goes red on a planted dead link)
+  - id: "4"
+    class: host
+    run: cd docs && for p in streams/verify-outcomes/README.md streams/desk-supervision/verify-wake-v1.md ../tools/desk/README.md ../tools/desk/internal/deskkit/decide.md ../spec/decision-assessment-v1.md streams/desk-supervision/review-finding-v1.md ../spec/registers-v1.md desk-supervision/27 desk-supervision/28 desk-supervision/29 desk-supervision/30 desk-supervision/31 desk-supervision/32 desk-supervision/33 desk-supervision/34; do if ! grep -qF "$p" records-and-retention.md; then echo "ABSENT $p"; exit 1; fi; done; echo all-present
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: all-present}
+    text: exit 0; prints `all-present`
+  - id: "5"
+    class: host
+    run: '! grep -n -e rows_passed -e blocker_kind -e wake_schema -e argsDigest -e bodyDigest -e contextDigest -e evidenceHead -e originHead docs/records-and-retention.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ""}
+    text: exit 0, no output (the page restates no schema field names)
+  - id: "6"
+    class: host
+    run: grep -n '^## What is never recorded' docs/records-and-retention.md && for w in transcript per-person 'tier slug' digest ranking 'dispatched-' title; do if ! grep -qiF "$w" docs/records-and-retention.md; then echo "ABSENT $w"; exit 1; fi; done; echo never-list-ok
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints the heading line and `never-list-ok`
+  - id: "7"
+    class: host
+    tags: [flow]
+    run: grep -qF '](records-and-retention.md' docs/telemetry.md && grep -qF '](records-and-retention.md' docs/adopting-assay.md && echo both-link
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: both-link}
+    text: 'exit 0; prints `both-link` — the adopter-facing pages reach the index, and row 2 proves the index reaches every schema home: the two together walk adoption page → records page → schema home'
+  - id: "8"
+    class: ci
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (every `consumers:` routing is corroborated by the implementation diff)
+  - id: "9"
+    class: model
+    tags: [dereference]
+    run: grep -n -A8 'func deskDir' tools/desk/internal/deskkit/killswitch.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:func deskDir\('}
+    text: |-
+      What to look at: Take three new table rows and open the code their Writer and Location cells name. Pass: a verdict per row that location, writer and retention match the code; any retention period not backed by a mechanism fails the row.
+      then the reviewer reads three new table rows and, for each, opens the code the Writer and Location cells name (for example `tools/desk/internal/deskkit/killswitch.go` `deskDir()` for the audit log path, `tools/desk/cmd/deskevidence/outcomerecord.go` for the verify-outcome writer), and checks each Retention cell against the mechanism it names
+      verdict records, per row checked, that location, writer and retention match the code; any retention period not backed by a mechanism fails the row
+    unmatched:
+      - The three verdicts in `look`.
 ---
 
 # Brief 35 — Records and retention page lists every analysis record and what is never recorded
@@ -127,17 +201,6 @@ facts:
    analysis record; the never-recorded list).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `statusgen --lint --root .` | exit 0 (link-check over `docs/**` passes) | check:ci |
-| 2 | `cd docs && n=0 && for l in $(grep -oE '\]\([^)#]+' records-and-retention.md); do l=${l#??}; case "$l" in http*) continue;; esac; n=$((n+1)); if ! test -e "$l"; then echo "MISSING $l"; exit 1; fi; done; echo "resolved=$n"; test "$n" -ge 20` | exit 0; prints `resolved=` with a value of 20 or more (12 links today + at least 4 existing schema homes + 7 analysis-record homes, deduplication aside) and no `MISSING` line | check +dereference |
-| 3 | `cd docs && cp records-and-retention.md "${TMPDIR:-/tmp}/b35-mut.md" && printf '\n[x](streams/no-such-record-home.md)\n' >> "${TMPDIR:-/tmp}/b35-mut.md" && for l in $(grep -oE '\]\([^)#]+' "${TMPDIR:-/tmp}/b35-mut.md"); do l=${l#??}; if ! test -e "$l"; then echo "MISSING $l"; fi; done` | output contains `MISSING streams/no-such-record-home.md` (the row 2 loop goes red on a planted dead link) | check +mutation |
-| 4 | `cd docs && for p in streams/verify-outcomes/README.md streams/desk-supervision/verify-wake-v1.md ../tools/desk/README.md ../tools/desk/internal/deskkit/decide.md ../spec/decision-assessment-v1.md streams/desk-supervision/review-finding-v1.md ../spec/registers-v1.md desk-supervision/27 desk-supervision/28 desk-supervision/29 desk-supervision/30 desk-supervision/31 desk-supervision/32 desk-supervision/33 desk-supervision/34; do if ! grep -qF "$p" records-and-retention.md; then echo "ABSENT $p"; exit 1; fi; done; echo all-present` | exit 0; prints `all-present` | check |
-| 5 | `! grep -n -e rows_passed -e blocker_kind -e wake_schema -e argsDigest -e bodyDigest -e contextDigest -e evidenceHead -e originHead docs/records-and-retention.md` | exit 0, no output (the page restates no schema field names) | check |
-| 6 | `grep -n '^## What is never recorded' docs/records-and-retention.md && for w in transcript per-person 'tier slug' digest ranking 'dispatched-' title; do if ! grep -qiF "$w" docs/records-and-retention.md; then echo "ABSENT $w"; exit 1; fi; done; echo never-list-ok` | exit 0; prints the heading line and `never-list-ok` | check |
-| 7 | `grep -qF '](records-and-retention.md' docs/telemetry.md && grep -qF '](records-and-retention.md' docs/adopting-assay.md && echo both-link` | exit 0; prints `both-link` — the adopter-facing pages reach the index, and row 2 proves the index reaches every schema home: the two together walk adoption page → records page → schema home | check +flow |
-| 8 | `statusgen --consumers --root .` | exit 0 (every `consumers:` routing is corroborated by the implementation diff) | check:ci |
-| 9 | `cmd: grep -n -A8 'func deskDir' tools/desk/internal/deskkit/killswitch.go` then the reviewer reads three new table rows and, for each, opens the code the Writer and Location cells name (for example `tools/desk/internal/deskkit/killswitch.go` `deskDir()` for the audit log path, `tools/desk/cmd/deskevidence/outcomerecord.go` for the verify-outcome writer), and checks each Retention cell against the mechanism it names | verdict records, per row checked, that location, writer and retention match the code; any retention period not backed by a mechanism fails the row | gate:model +dereference |
 
 Pre-mortem → detection map:
 

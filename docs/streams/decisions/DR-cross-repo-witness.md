@@ -13,6 +13,7 @@ accepted:
   - "Unchanged: `--network none`, the read-only home and receipt mounts, the host UID/GID as the container user, no credential passed into the bracket, the image digest on every credited row, the home tree digest, the attestation line naming both repositories and both commits, and the credit rule (the tracking repository is the brief's own; the source repository is in the configured repository set)."
   - "Threat-model delta: rows may now read and execute any file of the tracking tree, not just the brief. Those bytes come from the same repository and the same attested commit as the brief whose Verify commands already run in the bracket, and they are digest-bound and read-only."
   - "Implementation is a separate brief. This record changes no code, no skill text and no rule text."
+status: draft
 ---
 
 **Status:** draft

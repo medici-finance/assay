@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # CI tooling, shared mechanisms and source migration
 
 **Status:** draft

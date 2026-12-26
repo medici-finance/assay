@@ -65,6 +65,90 @@ consumers:
   - "docs/adopting-assay.md (the Windows execution-witness statement): fixed-here"
 version: 3
 id: dc58ba3f-4326-430a-b183-2a37d3843290
+files:
+    - statusgen/verifyrun.go
+    - statusgen/verifyincontainer.go
+    - statusgen/verifyincontainer_test.go
+    - plugins/assay/paired-versions.yaml
+    - ci/staged-workflows/windows-ci-leg.yml
+    - docs/adopting-assay.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go build -o /tmp/wp10-sg . && /tmp/wp10-sg verifyrun --help | grep -c -e '--in-container' -e '--env-file'
+    expect:
+      - {kind: stdout, op: contains, value: ≥ 2}
+    text: the two flags are documented
+  - id: "2"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: cd statusgen && go test -run TestVIC -count=1 .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the launcher''s hermetic suite passes (fake `docker` on PATH; no real container): argv composition, digest-pin validation, and the fake-docker end-to-end are all under this one prefix'
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: (cd statusgen && go build -o /tmp/wp10-sg .) && d=$(mktemp -d) && mkdir -p "$d/plugins/assay" && sed -E 's/^([[:space:]]*digest:).*/\1 PENDING-HARVEST-placeholder/' plugins/assay/paired-versions.yaml > "$d/plugins/assay/paired-versions.yaml" && cp docs/streams/windows-port/brief-10-verify-in-container.md "$d/" && DOCKER_HOST="unix://$d/no-such.sock" /tmp/wp10-sg verifyrun --in-container --root "$d" --brief "$d/brief-10-verify-in-container.md" 2> "$d/err"; echo "exit=$? refused=$(grep -c 'refusing to run' "$d/err")"
+    expect:
+      - {kind: lines, op: contains, value: exit=2 refused=1}
+    text: 'output is `exit=2 refused=1` — the launcher REFUSES a placeholder digest (fail-closed pin control) with its own refusal line, never runs an un-digest-pinned image. The placeholder is planted in a SCRATCH root (a copy of the manifest with its `digest:` swapped for a placeholder, plus this brief), because the committed pin now carries a real registry digest (#1478) and no longer exercises the control. `DOCKER_HOST` names a socket that does not exist, so a broken control fails at the docker connect (`exit=1 refused=0`) and never pulls or runs an image; a scratch setup that fails for any other reason also prints `refused=0`. _Re-written 2026-09-30 per #1433: the former command ran the launcher against the COMMITTED manifest, which assumed the placeholder digest; once the real digest was pinned it printed `exit=1` (accepted pin, unreachable daemon) and could no longer show the refusal._'
+  - id: "4"
+    class: host
+    run: bash plugins/assay/scripts/check-paired-versions.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new `harness:` block keeps the manifest's single-tag + hash-shape invariants
+  - id: "5"
+    class: host
+    run: grep -qE '^[[:space:]]*image:[[:space:]]+ghcr\.io/.+/desk-tools$' plugins/assay/paired-versions.yaml && grep -qE '^[[:space:]]*digest:' plugins/assay/paired-versions.yaml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the harness image is pinned (image + digest fields present)
+  - id: "6"
+    class: host
+    tags: [flow, risk-bearing]
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    target: '**Retired (#4106, ruling A) — native Windows execution is no longer CI-proven.** The staged `windows-ci-leg.yml` that was to carry the `verify-in-container` job was removed with the rest of the native-Windows CI, so no workflow, staged or live, drives statusgen → docker → verifyrun → Evidence: `grep -rl ''verifyrun --in-container'' .github/workflows/ ci/staged-workflows/; echo "exit=$?"`'
+    text: no file listed. The CI-leg proof of the full path has no CI home; the live discharge (the witness landing host-owned) is could-not-check until a Docker+Linux-container runner leg is restored by a new ruling, or an operator run on such a host is recorded in Evidence. Rows 1–5 still prove the wrapper offline.
+  - id: "7"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    target: '**Offline envelope — retired with the leg (#4106).** No workflow carries a `verify-in-container` job, so there is no CI mechanism job whose verbs could be checked: `grep -rl ''verify-in-container'' .github/workflows/ ci/staged-workflows/; echo "exit=$?"`'
+    text: no file listed. Native Windows execution is no longer CI-proven; if a leg is restored, this row is re-authored against its job before it can pass
+  - id: "8"
+    class: host
+    run: M=f2c158769d3a8029938595d16a08cafa7f6aa8fa && ! git diff --quiet "$M^1" "$M" -- statusgen/verifyincontainer.go && git diff --quiet "$M^1" "$M" -- statusgen/mergecheck.go tools/desk/cmd/muhar/main.go tools/desk/cmd/verifyloop/verdictrun.go tools/desk/internal/deskkit/hooks.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Boundary**, judged against the IMPLEMENTING diff itself, pinned to PR #1432's squash-merge commit M (M^1 to M):
+      the four sh-c execution sites (`statusgen/mergecheck.go`, `tools/desk/cmd/muhar/main.go`, `tools/desk/cmd/verifyloop/verdictrun.go`, `tools/desk/internal/deskkit/hooks.go`) are untouched by the implementing diff. The `!` leg is the positive control: the same range DOES add `statusgen/verifyincontainer.go`, so the pinned range is the real change and a zero is a real absence, not a vacuous empty diff. Exit 1 if the implementation touched any of the four sites; a checkout that cannot resolve M (a shallow clone) fails `git diff` with a missing-object error, which is could-not-check, never a pass. _Re-written 2026-09-30 per #1433 / #1657: the former command diffed `$(git merge-base refs/remotes/origin/main HEAD)..HEAD`, which is HEAD itself on any merged checkout, so it printed `0` whether or not the property held; and its first code span was the prose token sh-c, which verifyrun lifted and ran as the command._
+  - id: "9"
+    class: host
+    run: grep -qi 'supported execution-witness runner on Windows' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The adoption doc names the container as the Windows execution-witness runner:'
+  - id: "10"
+    class: host
+    run: M=f2c158769d3a8029938595d16a08cafa7f6aa8fa && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief windows-port/10 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Consumers routing corroborated by the implementing diff:
+      the four declared consumers (launcher, pin, CI leg, adoption doc) are proved by the implementing diff: the summary line reads `4 corroborated, 0 disproved, 0 unchecked`. Pinned to PR #1432's squash-merge commit M (same anchor as row 8) and run inside a detached worktree of M, so the window is exactly `M^1..M` and does not degrade to every consumer UNCHECKED on merged main (the default base is HEAD there) or grow with main
+  - id: "11"
+    class: host
+    tags: [mutation]
+    run: cp statusgen/verifyincontainer.go /tmp/wp10-vic.bak && perl -0pi -e 's/if !pinDigestRe\.MatchString/if false \&\& !pinDigestRe.MatchString/' statusgen/verifyincontainer.go && (cd statusgen && go test -run TestVICRunRefusePlaceholder -count=1 . >/dev/null 2>&1); rc=$?; cp /tmp/wp10-vic.bak statusgen/verifyincontainer.go; echo "mutated-rc=$rc"
+    expect:
+      - {kind: lines, op: contains, value: mutated-rc=1}
+    text: |-
+      **Mutation** — the digest-pin control reddens when broken:
+      output is `mutated-rc=1` — bypassing the digest check makes the fail-closed refusal test FAIL, proving the control is load-bearing (the file is restored)
 ---
 
 # Brief 10 — Verify in the harness container: the supported execution-witness runner on Windows
@@ -187,19 +271,6 @@ meantime. Status stays `implemented`.
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go build -o /tmp/wp10-sg . && /tmp/wp10-sg verifyrun --help \| grep -c -e '--in-container' -e '--env-file'` | `≥ 2` — the two flags are documented | check |
-| 2 | `cd statusgen && go test -run TestVIC -count=1 .` | exit 0 — the launcher's hermetic suite passes (fake `docker` on PATH; no real container): argv composition, digest-pin validation, and the fake-docker end-to-end are all under this one prefix | check +dereference |
-| 3 | `(cd statusgen && go build -o /tmp/wp10-sg .) && d=$(mktemp -d) && mkdir -p "$d/plugins/assay" && sed -E 's/^([[:space:]]*digest:).*/\1 PENDING-HARVEST-placeholder/' plugins/assay/paired-versions.yaml > "$d/plugins/assay/paired-versions.yaml" && cp docs/streams/windows-port/brief-10-verify-in-container.md "$d/" && DOCKER_HOST="unix://$d/no-such.sock" /tmp/wp10-sg verifyrun --in-container --root "$d" --brief "$d/brief-10-verify-in-container.md" 2> "$d/err"; echo "exit=$? refused=$(grep -c 'refusing to run' "$d/err")"` | output is `exit=2 refused=1` — the launcher REFUSES a placeholder digest (fail-closed pin control) with its own refusal line, never runs an un-digest-pinned image. The placeholder is planted in a SCRATCH root (a copy of the manifest with its `digest:` swapped for a placeholder, plus this brief), because the committed pin now carries a real registry digest (#1478) and no longer exercises the control. `DOCKER_HOST` names a socket that does not exist, so a broken control fails at the docker connect (`exit=1 refused=0`) and never pulls or runs an image; a scratch setup that fails for any other reason also prints `refused=0`. _Re-written 2026-09-30 per #1433: the former command ran the launcher against the COMMITTED manifest, which assumed the placeholder digest; once the real digest was pinned it printed `exit=1` (accepted pin, unreachable daemon) and could no longer show the refusal._ | check +dereference |
-| 4 | `bash plugins/assay/scripts/check-paired-versions.sh` | exit 0 — the new `harness:` block keeps the manifest's single-tag + hash-shape invariants | check |
-| 5 | `grep -qE '^[[:space:]]*image:[[:space:]]+ghcr\.io/.+/desk-tools$' plugins/assay/paired-versions.yaml && grep -qE '^[[:space:]]*digest:' plugins/assay/paired-versions.yaml; echo $?` | `0` — the harness image is pinned (image + digest fields present) | check |
-| 6 | **Retired (#4106, ruling A) — native Windows execution is no longer CI-proven.** The staged `windows-ci-leg.yml` that was to carry the `verify-in-container` job was removed with the rest of the native-Windows CI, so no workflow, staged or live, drives statusgen → docker → verifyrun → Evidence: `grep -rl 'verifyrun --in-container' .github/workflows/ ci/staged-workflows/; echo "exit=$?"` | `exit=1` — no file listed. The CI-leg proof of the full path has no CI home; the live discharge (the witness landing host-owned) is could-not-check until a Docker+Linux-container runner leg is restored by a new ruling, or an operator run on such a host is recorded in Evidence. Rows 1–5 still prove the wrapper offline. | check +flow |
-| 7 | **Offline envelope — retired with the leg (#4106).** No workflow carries a `verify-in-container` job, so there is no CI mechanism job whose verbs could be checked: `grep -rl 'verify-in-container' .github/workflows/ ci/staged-workflows/; echo "exit=$?"` | `exit=1` — no file listed. Native Windows execution is no longer CI-proven; if a leg is restored, this row is re-authored against its job before it can pass | check |
-| 8 | **Boundary**, judged against the IMPLEMENTING diff itself, pinned to PR #1432's squash-merge commit M (M^1 to M): `M=f2c158769d3a8029938595d16a08cafa7f6aa8fa && ! git diff --quiet "$M^1" "$M" -- statusgen/verifyincontainer.go && git diff --quiet "$M^1" "$M" -- statusgen/mergecheck.go tools/desk/cmd/muhar/main.go tools/desk/cmd/verifyloop/verdictrun.go tools/desk/internal/deskkit/hooks.go` | exit 0 — the four sh-c execution sites (`statusgen/mergecheck.go`, `tools/desk/cmd/muhar/main.go`, `tools/desk/cmd/verifyloop/verdictrun.go`, `tools/desk/internal/deskkit/hooks.go`) are untouched by the implementing diff. The `!` leg is the positive control: the same range DOES add `statusgen/verifyincontainer.go`, so the pinned range is the real change and a zero is a real absence, not a vacuous empty diff. Exit 1 if the implementation touched any of the four sites; a checkout that cannot resolve M (a shallow clone) fails `git diff` with a missing-object error, which is could-not-check, never a pass. _Re-written 2026-09-30 per #1433 / #1657: the former command diffed `$(git merge-base refs/remotes/origin/main HEAD)..HEAD`, which is HEAD itself on any merged checkout, so it printed `0` whether or not the property held; and its first code span was the prose token sh-c, which verifyrun lifted and ran as the command._ | check |
-| 9 | The adoption doc names the container as the Windows execution-witness runner: `grep -qi 'supported execution-witness runner on Windows' docs/adopting-assay.md; echo $?` | `0` | check |
-| 10 | Consumers routing corroborated by the implementing diff: `M=f2c158769d3a8029938595d16a08cafa7f6aa8fa && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief windows-port/10 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0; echo $?` | `0` — the four declared consumers (launcher, pin, CI leg, adoption doc) are proved by the implementing diff: the summary line reads `4 corroborated, 0 disproved, 0 unchecked`. Pinned to PR #1432's squash-merge commit M (same anchor as row 8) and run inside a detached worktree of M, so the window is exactly `M^1..M` and does not degrade to every consumer UNCHECKED on merged main (the default base is HEAD there) or grow with main | check |
-| 11 | **Mutation** — the digest-pin control reddens when broken: `cp statusgen/verifyincontainer.go /tmp/wp10-vic.bak && perl -0pi -e 's/if !pinDigestRe\.MatchString/if false \&\& !pinDigestRe.MatchString/' statusgen/verifyincontainer.go && (cd statusgen && go test -run TestVICRunRefusePlaceholder -count=1 . >/dev/null 2>&1); rc=$?; cp /tmp/wp10-vic.bak statusgen/verifyincontainer.go; echo "mutated-rc=$rc"` | output is `mutated-rc=1` — bypassing the digest check makes the fail-closed refusal test FAIL, proving the control is load-bearing (the file is restored) | check +mutation |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item (command, exit, output hash, date,
@@ -209,19 +280,6 @@ meantime. Status stays `implemented`.
      not fakeable here. The native-Windows-Docker row is BLOCKED until a Linux-container-capable
      Windows runner exists. "verified" requires a non-implementer; this brief is gate:human. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go build -o /tmp/wp10-sg . && /tmp/wp10-sg verifyrun --help \| grep -c -e '--in-container' -e '--env-file'` | pass exit=0 | sha256:1121cfccd591 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test -run TestVIC -count=1 .` | pass exit=0 | sha256:da02f54b70ef | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && go build -o /tmp/wp10-sg .) && /tmp/wp10-sg verifyrun --in-container --root . --brief docs/streams/windows-port/brief-10-verify-in-container.md; echo "exit=$?"` | pass exit=0 | sha256:4bd199fcb53e | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 4 | `bash plugins/assay/scripts/check-paired-versions.sh` | pass exit=0 | sha256:955321a16be7 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -qE '^[[:space:]]*image:[[:space:]]+ghcr\.io/.+/desk-tools$' plugins/assay/paired-versions.yaml && grep -qE '^[[:space:]]*digest:' plugins/assay/paired-versions.yaml; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -rlE 'verifyrun --in-container' ci/staged-workflows/windows-ci-leg.yml` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -A60 'verify-in-container:' ci/staged-workflows/windows-ci-leg.yml \| grep -qiE -e 'deskpost' -e 'deskpr' -e 'gh pr create' -e 'gh issue create' -e 'git push'; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 8 | `sh -c` | fail exit=2 | sha256:93710cfbdcc6 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -qi 'supported execution-witness runner on Windows' docs/adopting-assay.md; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --root . --consumers windows-port/10; echo $?` | pass exit=0 | sha256:37de28eccd46 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cp statusgen/verifyincontainer.go /tmp/wp10-vic.bak && perl -0pi -e 's/if !pinDigestRe\.MatchString/if false \&\& !pinDigestRe.MatchString/' statusgen/verifyincontainer.go && (cd statusgen && go test -run TestVICRunRefusePlaceholder -count=1 . >/dev/null 2>&1); rc=$?; cp /tmp/wp10-vic.bak statusgen/verifyincontainer.go; echo "mutated-rc=$rc"` | pass exit=0 | sha256:5e67acbcf39d | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
 
 **Post-merge verify notes — 2026-09-27, non-implementer verifier (assay-verifier-app[bot], model claude-opus-5-5), merged main b227b40768db, implementing PR #1432 (merge f2c158769) plus follow-ups #1468 (d84ddab64) and #1478 (9ebb8125a, harness digest pin).**
 
@@ -329,20 +387,6 @@ clean (rows 1, 2, 4, 5, 7, 9, 11, plus out-of-tree placeholder and latest refusa
 
 Environment: darwin/arm64, go1.27.1, statusgen on PATH v1.0.29. Offline envelope: every in-container command ran with DOCKER_HOST set to a socket that does not exist, so no image was pulled or run. All commands ran from the worktree root. The worktree was clean after row 11 restored its file (git status empty).
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd statusgen && go build -o /tmp/wp10-sg . && /tmp/wp10-sg verifyrun --help \| grep -c -e '--in-container' -e '--env-file'` | ≥ 2 | Verify row 1. Exit 0, printed `3`. PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd statusgen && go test -run TestVIC -count=1 .` | exit 0 | Verify row 2. Exit 0, `ok github.com/medici-finance/assay/statusgen`. With `-v` added: 12 tests show `--- PASS` and 0 show `--- SKIP` (pin validate, ref digest, compose POSIX/Windows/safe-directory/no-env, inner flags, read pin, read pin missing, fake-docker run, refuse placeholder, refuse brief outside root). PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `(cd statusgen && go build -o /tmp/wp10-sg .) && d=$(mktemp -d) && mkdir -p "$d/plugins/assay" && sed -E 's/^([[:space:]]*digest:).*/\1 PENDING-HARVEST-placeholder/' plugins/assay/paired-versions.yaml > "$d/plugins/assay/paired-versions.yaml" && cp docs/streams/windows-port/brief-10-verify-in-container.md "$d/" && DOCKER_HOST="unix://$d/no-such.sock" /tmp/wp10-sg verifyrun --in-container --root "$d" --brief "$d/brief-10-verify-in-container.md" 2> "$d/err"; echo "exit=$? refused=$(grep -c 'refusing to run' "$d/err")"` | `exit=2 refused=1` | Verify row 3 (re-baselined form). Printed `exit=2 refused=1`. stderr: `refusing to run — harness digest "PENDING-HARVEST-placeholder" is not a full sha256:<64 hex> ...`. PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `bash plugins/assay/scripts/check-paired-versions.sh` | exit 0 | Verify row 4. Exit 0: `ok pairing: plugin 1.0.30 == plugin.json version 1.0.30`, `ok single tag: every section and pin line names v1.0.29 (10 pin lines)`, `ok hash shape: 10 sha256 values are 64 lowercase hex`, `check-paired-versions: OK`. PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `grep -qE '^[[:space:]]*image:[[:space:]]+ghcr\.io/.+/desk-tools$' plugins/assay/paired-versions.yaml && grep -qE '^[[:space:]]*digest:' plugins/assay/paired-versions.yaml; echo $?` | `0` | Verify row 5. Printed `0`. PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `grep -rlE 'verifyrun --in-container' ci/staged-workflows/windows-ci-leg.yml` | at least one file listed | Verify row 6 (the check:ci grep). Exit 0, listed the staged leg file. PASS for the row's command. The row's LIVE discharge, a witness landing host-owned through the promoted leg, is apply-gated and has not happened yet. No live workflow on main contains `in-container` (grep over the workflows directory exit 1), so promotion (human act 2) is still owed. The native-Windows-Docker job is still held with `if: false` | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `grep -A60 'verify-in-container:' ci/staged-workflows/windows-ci-leg.yml \| grep -qiE -e 'deskpost' -e 'deskpr' -e 'gh pr create' -e 'gh issue create' -e 'git push'; echo $?` | `1` | Verify row 7. Printed `1`. PASS. Coverage: the job now spans staged lines 239–366, so `-A60` reaches only line 299. I also scanned the whole of both jobs (lines 239–375) and found 0 forge-verb matches | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | `M=f2c158769d3a8029938595d16a08cafa7f6aa8fa && ! git diff --quiet "$M^1" "$M" -- statusgen/verifyincontainer.go && git diff --quiet "$M^1" "$M" -- statusgen/mergecheck.go tools/desk/cmd/muhar/main.go tools/desk/cmd/verifyloop/verdictrun.go tools/desk/internal/deskkit/hooks.go` | exit 0 | Verify row 8 (re-baselined form). Exit 0. The repository is not shallow. M is `feat(windows-port/10) ... (#1432)`. Positive control: M adds 308 lines to the launcher file, and M touches 11 files in total. Extra check: follow-ups d84ddab64, 9ebb8125a, a9e0e62f9 and efce9e9ff each show 0 diff lines on the four sh-c sites. PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | `grep -qi 'supported execution-witness runner on Windows' docs/adopting-assay.md; echo $?` | `0` | Verify row 9. Printed `0`. PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10a | `statusgen --root "$(git rev-parse --show-toplevel)" --consumers windows-port/10; echo $?` | `0`, with the four consumers proved by the branch diff | Verify row 10, as authored. The root is spelled absolutely instead of `.` because a `.` root is write-guarded; it is the same tree. Printed `consumers: no brief files in the diff against 024c87b01aba... — nothing to corroborate` and `0`. The exit code matches, but the result is vacuous: the row was written for the implementer's branch, and merged main has no branch diff | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10b | `statusgen --root "$(git rev-parse --show-toplevel)" --consumers --brief windows-port/10 --base f2c158769d3a8029938595d16a08cafa7f6aa8fa^1` | 4 consumers corroborated, 0 disproved | Verify row 10, corrected to diff from the implementing commit's parent. Exit 0: `summary: 4 corroborated, 0 disproved, 0 unchecked`. This diff runs from M^1 to HEAD, which is wider than M alone. An independent check narrows it: `git diff --name-only` M^1 to M alone lists all four consumer paths (statusgen launcher and verifyrun flags, the harness pin, the staged leg, the adoption doc). PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 11 | `cp statusgen/verifyincontainer.go /tmp/wp10-vic.bak && perl -0pi -e 's/if !pinDigestRe\.MatchString/if false \&\& !pinDigestRe.MatchString/' statusgen/verifyincontainer.go && (cd statusgen && go test -run TestVICRunRefusePlaceholder -count=1 . >/dev/null 2>&1); rc=$?; cp /tmp/wp10-vic.bak statusgen/verifyincontainer.go; echo "mutated-rc=$rc"` | `mutated-rc=1` | Verify row 11. Printed `mutated-rc=1`. On a second run with `-v`, the mutation was present (1 match) and the test failed for the right reason: `runInContainer must REFUSE a placeholder digest, got pass`. The file was restored and git status is empty. PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Extra checks that no Verify row asks for (recorded, not counted in rows_passed):
 - Staged-step discrimination half, run locally. I copied the committed manifest into a scratch root and ran the launcher with DOCKER_HOST set to a socket that does not exist. It printed the digest-pinned reference `ghcr.io/medici-finance/assay/desk-tools@sha256:c0a5ab86438e37882c1d1fe60dcbd087476a3c39c850977f8feddc37cb2aaa4f` and the composed docker argv, including `-e GIT_CONFIG_VALUE_0=/work --user 501:20`. It then ended `exit=1 refused=0` at the docker connect. So the committed pin passes the control and the placeholder is refused (row 3).

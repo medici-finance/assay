@@ -27,6 +27,69 @@ consumers:
   - "docs/desk-tools/deskavatar.md: fixed-here (new)"
 version: 1
 id: e4b0a613-87e6-4798-916c-5ba0a89c62b2
+files:
+    - tools/desk/cmd/deskavatar/
+    - tools/desk/internal/avatar/
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/desk-tools/deskavatar.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./cmd/deskavatar/ ./internal/avatar/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && D=$(mktemp -d) && /tmp/deskavatar --org example-org --tier family --out $D && ls $D | grep -cE -e '\.png$'
+    expect:
+      - {kind: stdout, op: ==, value: "6"}
+  - id: "3"
+    class: host
+    run: D=$(mktemp -d) && /tmp/deskavatar --org example-org --tier team --out $D && ls $D | grep -cE -e 'example-org-read\.png' -e 'example-org-act\.png'
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+  - id: "4"
+    class: host
+    run: D1=$(mktemp -d); D2=$(mktemp -d); /tmp/deskavatar --org example-org --tier family --out $D1 && /tmp/deskavatar --org example-org --tier family --out $D2 && diff -rq $D1 $D2
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no diff lines; (deterministic)
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/avatar/ -run 'TestGolden20px' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./internal/avatar/ -run 'TestProofFailsOnCollapsedPalette' -count=1 -v 2>&1 | grep -cE -e 'reviewer.*worker' -e 'exit 5'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: '≥ 1 — with every role hue forced to #3366FF the proof reddens (the guarded distinguishability control) and names a colliding pair'
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./internal/avatar/ -run 'TestUploadedOmitsFinenessMark' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the generated SVG contains no `A·999` text node
+  - id: "8"
+    class: host
+    run: cd tools/desk && ! go list -deps ./cmd/deskavatar 2>/dev/null | grep -qxE 'C'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (no cgo dependency)
+  - id: "9"
+    class: host
+    run: grep -cE -e '20 px' -e 'ΔE' -e 'deterministic' docs/desk-tools/deskavatar.md
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief apps-installer/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
 ---
 
 # Brief 05 — `deskavatar`
@@ -78,18 +141,6 @@ facts:
    sentence that the uploaded avatar omits the fineness mark by design.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && go build ./... && go test ./cmd/deskavatar/ ./internal/avatar/ -count=1` | exit 0 |
-| 2 | check | `cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && D=$(mktemp -d) && /tmp/deskavatar --org example-org --tier family --out $D && ls $D \| grep -cE -e '\.png$'` | 6 |
-| 3 | check | `D=$(mktemp -d) && /tmp/deskavatar --org example-org --tier team --out $D && ls $D \| grep -cE -e 'example-org-read\.png' -e 'example-org-act\.png'` | 2 |
-| 4 | check | `D1=$(mktemp -d); D2=$(mktemp -d); /tmp/deskavatar --org example-org --tier family --out $D1 && /tmp/deskavatar --org example-org --tier family --out $D2 && diff -rq $D1 $D2; echo $?` | no diff lines; exit 0 (deterministic) |
-| 5 | check | `cd tools/desk && go test ./internal/avatar/ -run 'TestGolden20px' -count=1` | exit 0 |
-| 6 | check +mutation | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofFailsOnCollapsedPalette' -count=1 -v 2>&1 \| grep -cE -e 'reviewer.*worker' -e 'exit 5'` | ≥ 1 — with every role hue forced to #3366FF the proof reddens (the guarded distinguishability control) and names a colliding pair |
-| 7 | check | `cd tools/desk && go test ./internal/avatar/ -run 'TestUploadedOmitsFinenessMark' -count=1` | exit 0 — the generated SVG contains no `A·999` text node |
-| 8 | check | `cd tools/desk && ! go list -deps ./cmd/deskavatar 2>/dev/null \| grep -qxE 'C'` | exit 0 (no cgo dependency) |
-| 9 | check | `grep -cE -e '20 px' -e 'ΔE' -e 'deterministic' docs/desk-tools/deskavatar.md` | ≥ 3 |
-| 10 | check | `statusgen --root . --consumers --brief apps-installer/05` | exit 0 (routing claims corroborated against the diff) |
 
 ## Evidence
 <!-- appended at implementation time -->
@@ -102,18 +153,6 @@ the `oksvg`/`rasterx` rasteriser dependency in `tools/desk/go.mod`.
 
 Verify table run locally (all pass):
 
-| # | Result |
-|---|--------|
-| 1 | `go build ./... && go test ./cmd/deskavatar/ ./internal/avatar/ -count=1` → exit 0 |
-| 2 | family tier → 6 PNGs |
-| 3 | team tier → `example-org-read.png`, `example-org-act.png` (2) |
-| 4 | two family runs byte-identical (`diff -rq` exit 0) |
-| 5 | `TestGolden20px` → exit 0 |
-| 6 | `TestProofFailsOnCollapsedPalette` names `reviewer / worker` (grep count 1 ≥ 1) |
-| 7 | `TestUploadedOmitsFinenessMark` → exit 0 (no `A·999` node) |
-| 8 | `go list -deps ./cmd/deskavatar` has no `C` (no cgo) → exit 0 |
-| 9 | docs grep `20 px`/`ΔE`/`deterministic` → 15 (≥ 3) |
-| 10 | `statusgen --root . --consumers --brief apps-installer/05` → exit 0 |
 
 Design note recorded in `docs/desk-tools/deskavatar.md`: the palette has hues
 under the 20 px ΔE floor, so every colour-close pair is routed through a
@@ -124,18 +163,6 @@ are the independent layer behind the proof metric.
 
 Pin: `medici-finance/assay` main `86c7d62c8081189147baf37424b602f907b139aa` (git rev-parse == gh api commits/main). Fresh clone. `gate: model`, `risk {all no}`, `irreversible: no`.
 
-| # | Result |
-|---|---|
-| 1 | PASS — exit 0, both packages `ok` |
-| 2 | **FAIL as literally written (stale count, not an implementation defect)** — got **7** PNGs, not 6. Root cause: PR #898 (`bcff2126`, "add board-writer tile to the family suite") landed AFTER this brief's own implementation commit and after the brief-v1→v2 flag day — a genuine, unrelated later change grew the family tier from 6 to 7 roles. The golden `family-20px.png` (row 5) was already regenerated to include board-writer; row 6's collapse test still correctly targets reviewer/worker. |
-| 3 | PASS — 2 (read/act) |
-| 4 | PASS — byte-identical across two runs (7 files each) |
-| 5 | PASS — `TestGolden20px`, confirmed via source it's `bytes.Equal` against a committed golden, not a fuzzy metric |
-| 6 | PASS — collapse test genuinely forces every family accent to one hex color via a real `forceAccent` option, confirmed the proof reddens naming reviewer/worker specifically |
-| 7 | PASS — confirmed via source: asserts absence of the fineness mark AND a positive presence of the identity text node (not vacuous) |
-| 8 | PASS — no cgo |
-| 9 | PASS — docs grep count 15 (≥3) |
-| 10 | **FAIL (known class)** — same tool-wide gap as `apps-installer/01`/`composability/00` (`#822`): both the short-id and colon-id forms of `--brief` fail, for the id-format break and the inherent diff-scoping-on-merged-main reasons respectively. Not a new defect. |
 
 **Substance checks (traced code, extended beyond the implementer's own coverage):**
 1. The 20px proof metric is real: `toLab` is a correct sRGB→CIELAB (D65) conversion; `deltaE` is genuine CIE76 Euclidean distance; `collides()` is a real two-condition AND (`ΔE<25 && IoU>0.6`), not a single-condition shortcut. Silhouette computed from the glyph layer alone, so the shared frame can't swamp it.

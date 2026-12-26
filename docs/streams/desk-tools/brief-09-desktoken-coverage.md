@@ -31,6 +31,62 @@ exec-tier-why: "(c) auth plumbing — a per-installation token written into the 
   slot, or echoed in a debug line, survives every test that only checks the repo list."
 version: 1
 id: b6f9d6c9-7432-49a8-b8d6-9f3767e6881b
+files:
+    - tools/desk/cmd/desktoken/main.go
+    - tools/desk/cmd/desktoken/coverage.go
+    - tools/desk/cmd/desktoken/coverage_test.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageListsEveryInstallation$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: two installations, sorted, repo counts match the fixture including the paginated one
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageRepoFilterExitCodes$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a seen repo exits 0 naming its installation; an unseen repo exits 5
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoveragePageFailureIsUnverifiable$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a 500 on page two exits 6 and the output carries NO repository lines (never a shorter list read as complete)
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageWritesNoCacheAndPrintsNoToken$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the config-home head directory is unchanged and the fixture token bytes appear nowhere on stdout, stderr or the audit line
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageRefusesGitLabForge$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 5 before any network call
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "8"
+    class: ci
+    run: gofmt -l tools/desk/cmd/desktoken > /tmp/dt-fmt.out; test ! -s /tmp/dt-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "9"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 09 — `desktoken coverage <role>`: list the repositories a role's App installations can see
@@ -105,17 +161,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageListsEveryInstallation$' -count=1` | exit 0 — two installations, sorted, repo counts match the fixture including the paginated one |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageRepoFilterExitCodes$' -count=1` | exit 0 — a seen repo exits 0 naming its installation; an unseen repo exits 5 |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoveragePageFailureIsUnverifiable$' -count=1` | exit 0 — a 500 on page two exits 6 and the output carries NO repository lines (never a shorter list read as complete) |
-| 5 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageWritesNoCacheAndPrintsNoToken$' -count=1` | exit 0 — the config-home head directory is unchanged and the fixture token bytes appear nowhere on stdout, stderr or the audit line |
-| 6 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestCoverageRefusesGitLabForge$' -count=1` | exit 0 — exit 5 before any network call |
-| 7 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 |
-| 8 | check:ci | `gofmt -l tools/desk/cmd/desktoken > /tmp/dt-fmt.out; test ! -s /tmp/dt-fmt.out` | exit 0 |
-| 9 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -133,17 +178,6 @@ Pre-mortem → detection map:
 
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`); module-scoped from `tools/desk/`. Frontmatter: `gate: model`, all risk `no`, `irreversible: no`.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | tools/desk go build ./... && go vet ./... | exit 0 | exit 0, clean | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | go test ./cmd/desktoken/ -run coverage-lists-every-installation | exit 0 | exit 0 — RUN + PASS; ok desktoken | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | go test ./cmd/desktoken/ -run coverage-repo-filter-exit-codes | exit 0 | exit 0 — RUN + PASS | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | go test ./cmd/desktoken/ -run coverage-page-failure-is-unverifiable | exit 0 | exit 0 — RUN + PASS | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | go test ./cmd/desktoken/ -run coverage-writes-no-cache-and-prints-no-token | exit 0 | exit 0 — ok desktoken (token bytes appear nowhere on stdout/stderr/audit) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | go test ./cmd/desktoken/ -run coverage-refuses-gitlab-forge | exit 0 | exit 0 — ok desktoken | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | cd tools/desk && go test ./... -count=1 | exit 0 | **exit 1 FAIL** — two deterministic reds in internal/deskkit (registry-covers-cmd-binaries: `deskinstall` not registered in canonical tool-keys; restamp-recovery floor: below-floor tier = notice-allow, want floor-refuse). PRE-EXISTING on merged main 67abbac, OUTSIDE dt09's deliverables (cmd/desktoken); last touched by unrelated PRs. Filed medici-finance/assay#555 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | gofmt -l tools/desk/cmd/desktoken | empty | exit 0, empty (nothing unformatted) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 9 | statusgen --root .. --lint | exit 0 | exit 0 — LINT: PASS (notices only) | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — coveragePerPage = 100 @ tools/desk/cmd/desktoken/coverage.go:58 — GitHub REST's documented per_page maximum. The completion test len(page) < coveragePerPage @ coverage.go:323 is only sound when the requested size does not exceed the server cap: a value above 100 would silently truncate (server returns ≤100, the break fires after page one, dropping later pages); 100 sits exactly at the cap. Reversible (edit + rebuild).`
 `RISK-VALUE: N/A (token-redaction) — no literal constant governs redaction; the control is the absence of token bytes from output/audit, verified structurally by row 5.`
@@ -156,17 +190,6 @@ Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=
 
 Runner ≠ implementer. Own detached temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). Independent re-run following the 2026-09-06 `opus-4.8[1m]-verifier` FAIL (row 7 — `go test ./...` whole-module red in `internal/deskkit`, unrelated to this brief's own deliverable, filed `medici-finance/assay#555`). Merged main `e9fa19d3`.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | exit 0, clean | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 2 | `go test ./cmd/desktoken/ -run '^TestCoverageListsEveryInstallation$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 3 | `go test ./cmd/desktoken/ -run '^TestCoverageRepoFilterExitCodes$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 4 | `go test ./cmd/desktoken/ -run '^TestCoveragePageFailureIsUnverifiable$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 5 | `go test ./cmd/desktoken/ -run '^TestCoverageWritesNoCacheAndPrintsNoToken$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 6 | `go test ./cmd/desktoken/ -run '^TestCoverageRefusesGitLabForge$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 7 | `cd tools/desk && go test ./... -count=1` | exit 0 | **exit 0** — every package `ok`, including `internal/deskkit` and `cmd/deskinstall`; the 2026-09-06 red (assay#555) no longer reproduces on this main. **Row 7 flips this brief from FAIL to PASS.** | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 8 | `gofmt -l tools/desk/cmd/desktoken` | empty | exit 0, empty output | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
-| 9 | `cd statusgen && go run . --root .. --lint` | rc 0 | rc 0 — LINT: PASS | 2026-09-16 | verify-desk (desk-tools/09 dispatched verifier) |
 
 No invented scope, no unrun rows. Structural corroboration: `deskkit.Refused` (exit 5) used for both `--forge gitlab` and a `--repo` miss; `deskkit.Unverifiable` (exit 6) used for installation-list/page failures — matches the brief's exit-code contract exactly. `--repo` filter matches on `full_name`, not bare `name` (excludes the same-named-repo-under-another-owner false-positive the brief's pre-mortem names). No cache/`.perms` write path in `coverage.go`; token exchange result used only in-memory. README contract present at `tools/desk/README.md:2051`.
 

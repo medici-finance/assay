@@ -43,6 +43,49 @@ consumers:
   - "statusgen/evaluation/declared_api.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
   - "tools/desk/internal/deskkit/declaredscope.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
   - "tools/desk/internal/deskkit/verificationdefinition_test.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
+files:
+    - statusgen/briefdoc/verification.go
+    - statusgen/briefdoc/verification_test.go
+    - statusgen/verifyrun.go
+    - statusgen/evaluation/declared_api.go
+    - tools/desk/internal/deskkit/declaredscope.go
+    - tools/desk/internal/deskkit/verificationdefinition_test.go
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-03.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionMatrix$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestVerificationDefinitionMatrix'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestVerificationDefinitionMatrix"; document and row grammar matrix'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionClassGuard$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestVerificationDefinitionClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestVerificationDefinitionClassGuard"; no prose execution and second-parser plant'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestVerificationDefinitionFlow$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestVerificationDefinitionFlow'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestVerificationDefinitionFlow"; runner to landing scope flow'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: statusgen --root . --consumers --brief tool-refactoring/03 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 
 # Brief 03 — Compile Verify rows and declared inputs through the existing document owner
@@ -119,12 +162,6 @@ Row 4 runs only in a clean isolated checkout of the independently resolved imple
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionMatrix$' -count=1` | exit 0; output contains "--- PASS: TestVerificationDefinitionMatrix"; document and row grammar matrix | check:ci +dereference |
-| 2 | `cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestVerificationDefinitionClassGuard"; no prose execution and second-parser plant | check:ci +mutation +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestVerificationDefinitionFlow$' -count=1` | exit 0; output contains "--- PASS: TestVerificationDefinitionFlow"; runner to landing scope flow | check:ci +flow |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/03 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done
 
@@ -256,11 +293,6 @@ Tally: 0 of 4 rows pass. Rows 1-4 are could-not-run, and no credited row failed.
 
 **VERIFY: BLOCKED** — 0/4 rows pass at f8a8dad43f8d; no credited row failed, and a no-credit probe at the delivery shows row 4's Expect unmet. Rows 1-3 are could-not-run: verifyrun does not read their "output contains --- PASS" Expects, so its fail-first reads a base with no such test as green (#7389). Row 4 is could-not-run because it needs a checkout at the delivery and has no admitted lane (#6978). A supplemental probe at the delivery reports 1 unchecked consumer route.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionMatrix$' -count=1` | pass exit=0 sandbox=container-netns | sha256:4c7becbd8c24 | 2026-11-21 | assay-verifier-app[bot] @ f8a8dad43f8d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=995d1308d7f7 green rc=0 · head=f8a8dad43f8d · delivering=128fd2eafec6 output=sha256:6386466e2731d2f2ce0d214bfac06206b04c2948f6809937157789816d51b8bd log=row-000001.log |
-| 2 | `cd statusgen && GOWORK=off go test -v ./briefdoc -run '^TestVerificationDefinitionClassGuard$' -count=1` | pass exit=0 sandbox=container-netns | sha256:1fe196a998de | 2026-11-21 | assay-verifier-app[bot] @ f8a8dad43f8d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=995d1308d7f7 green rc=0 · head=f8a8dad43f8d · delivering=128fd2eafec6 output=sha256:6386466e2731d2f2ce0d214bfac06206b04c2948f6809937157789816d51b8bd log=row-000002.log |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestVerificationDefinitionFlow$' -count=1` | pass exit=0 sandbox=container-netns | sha256:bdceb83781b2 | 2026-11-21 | assay-verifier-app[bot] @ f8a8dad43f8d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=995d1308d7f7 green rc=0 · head=f8a8dad43f8d · delivering=128fd2eafec6 output=sha256:f06b221dad411e4c5c0c347dba3f0cb0e1747ab97d0f72fe454a36b24ee48901 log=row-000003.log |
 Tree-Digest: sha256:f7547b5f941d9e923b299c8059e1e6ca9c72cb052fb28dbced711e3319afaee7
 Container-Image: sha256:4e8e3c80a075c552de0966c886784c6020153c27e624f8a1ce988aa3b0590217
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

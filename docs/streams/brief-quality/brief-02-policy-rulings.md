@@ -19,6 +19,24 @@ exec-tier-why: "Cross-contract design and attribution errors can survive happy-p
 outcome: "none"
 gate-why: "Human authority selects review obligations and data/budget policy; a model cannot ratify these choices."
 decision-trigger: "creation"
+files:
+    - docs/streams/brief-quality/decisions.md
+    - docs/streams/brief-quality/spec.md
+checks:
+  - id: "1"
+    class: host
+    run: python3 -c "from pathlib import Path; s=Path('docs/streams/brief-quality/decisions.md').read_text(); assert all(x in s for x in ['D2','D3','D4','D5','source','actor','observation'])"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: ruling record structure present; human independently confirms source and authority
+  - id: "91"
+    class: host
+    tags: [dereference]
+    run: 'python3 -c "from pathlib import Path; p=Path(''statusgen/briefdoc/document.go''); assert ''func ParseMapping('' in p.read_text(); assert ''f.num(\"version\")'' in Path(''statusgen/tree/brief.go'').read_text(); assert Path(''qualgen/telemetry/source.go'').is_file(); print(''found: parser, version, telemetry'')"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'found: parser, version, telemetry'}
+    text: cited parser and telemetry seams resolve in this checkout; this does not prove document adequacy
 ---
 
 # Brief 02 — Ratify acceptance-review and pilot policy
@@ -63,10 +81,6 @@ Policy implementation blocks until answered.
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check | `python3 -c "from pathlib import Path; s=Path('docs/streams/brief-quality/decisions.md').read_text(); assert all(x in s for x in ['D2','D3','D4','D5','source','actor','observation'])"` | exit 0; ruling record structure present; human independently confirms source and authority |
-| 91 | check +dereference | `python3 -c "from pathlib import Path; assert Path('statusgen/briefv2.go').is_file(); assert 'parseBriefV2Keys' in Path('statusgen/briefv2.go').read_text(); assert Path('qualgen/telemetry/source.go').is_file()"` | exit 0; cited parser and telemetry seams resolve in this checkout; this does not prove document adequacy |
 
 ## Pre-mortem
 

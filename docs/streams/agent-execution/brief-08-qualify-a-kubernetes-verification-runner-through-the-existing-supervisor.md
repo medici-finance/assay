@@ -27,6 +27,79 @@ consumers:
   - "loopadmin/supervisor: fixed-here"
   - "workflow/controller: fixed-here"
   - "operator deployment: out-of-scope (separate profile activation)"
+files:
+    - loopadmin/adapters/kubernetes/
+    - loopadmin/adapters/kubernetes/testdata/
+    - loopadmin/supervisor/
+    - workflow/controller/
+    - docs/kubernetes-verifier-profile.md
+    - changelog/kubernetes-verifier-profile.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeRunnerContract$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeRunnerContract " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; production adapter passes v1 conformance; unsupported mandatory profile and tag-only/malformed image references refuse before any create; mutations: ignore required isolation or accept a mutable image tag — test fails'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeLostCreate$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeLostCreate " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; lost create acknowledgment reconciles one logical Job; duplicate and stale completion cannot advance; mutation: mint a new Job on timeout — test fails'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeCredentialFence$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeCredentialFence " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; no publisher/operator or default API credentials in candidate Jobs, including direct adapter invocation; mutation: accept caller service account — test fails'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeCancelRecovery$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeCancelRecovery " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; crash, cancellation and pending delete preserve reconciliation/evidence/retirement; mutation: treat delete request as completed retirement — test fails'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeControllerSeam$" ./controller/ > "$out" && grep -Fq -- "--- PASS: TestKubeControllerSeam " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; production supervisor/controller consumes real adapter observations through the injected API; process success without acceptance remains unaccepted; mutation: advance on Job success — test fails'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubePodSecurityFloor$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubePodSecurityFloor " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; inspect every submitted container and volume in the fake API; privileged/escalation/root/host namespace/hostPath/capability-add/writable-root cases refuse; mutation: accept a hostPath or privileged container — test fails'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeNetworkFloor$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeNetworkFloor " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; missing/default-allow/stale/unavailable network profile or forbidden metadata/API/database/forge destinations refuse before create; mutation: allow a profile with no default-deny reference — test fails'
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeCredentialSource$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeCredentialSource " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; absent explicit credential/target/opt-in refuses with zero API calls even with ambient kubeconfig/in-cluster settings present; validates narrow profile permissions, prints sanitized target before contact, exposes no credential; mutation: fall back to ambient credentials — test fails'
+  - id: "9"
+    class: ci
+    run: statusgen --consumers --brief agent-execution/08 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer sites corroborate against the implementation diff; out-of-scope claims remain reviewer-owned, not a proof of completeness
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5, 6, 7 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: ignore required isolation or accept a mutable image tag — test fails. Check 2: mutation: mint a new Job on timeout — test fails. Check 3: mutation: accept caller service account — test fails. Check 4: mutation: treat delete request as completed retirement — test fails. Check 5: mutation: advance on Job success — test fails. Check 6: mutation: accept a hostPath or privileged container — test fails. Check 7: mutation: allow a profile with no default-deny reference — test fails. Check 8: mutation: fall back to ambient credentials — test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 08 — Qualify a Kubernetes verification runner through the existing supervisor
@@ -134,17 +207,6 @@ No new scheduler, queue store, public CLI or credential-minting service.
 These named tests are implementation deliverables, not executed authoring evidence. Each
 must call the production adapter; expected results are fixed independently of its output.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeRunnerContract$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeRunnerContract " "$out")` | exit 0; named PASS; production adapter passes v1 conformance; unsupported mandatory profile and tag-only/malformed image references refuse before any create; mutations: ignore required isolation or accept a mutable image tag — test fails |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeLostCreate$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeLostCreate " "$out")` | exit 0; named PASS; lost create acknowledgment reconciles one logical Job; duplicate and stale completion cannot advance; mutation: mint a new Job on timeout — test fails |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeCredentialFence$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeCredentialFence " "$out")` | exit 0; named PASS; no publisher/operator or default API credentials in candidate Jobs, including direct adapter invocation; mutation: accept caller service account — test fails |
-| 4 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeCancelRecovery$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeCancelRecovery " "$out")` | exit 0; named PASS; crash, cancellation and pending delete preserve reconciliation/evidence/retirement; mutation: treat delete request as completed retirement — test fails |
-| 5 | check:ci +flow +mutation | `(cd workflow && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeControllerSeam$" ./controller/ > "$out" && grep -Fq -- "--- PASS: TestKubeControllerSeam " "$out")` | exit 0; named PASS; production supervisor/controller consumes real adapter observations through the injected API; process success without acceptance remains unaccepted; mutation: advance on Job success — test fails |
-| 6 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubePodSecurityFloor$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubePodSecurityFloor " "$out")` | exit 0; named PASS; inspect every submitted container and volume in the fake API; privileged/escalation/root/host namespace/hostPath/capability-add/writable-root cases refuse; mutation: accept a hostPath or privileged container — test fails |
-| 7 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeNetworkFloor$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeNetworkFloor " "$out")` | exit 0; named PASS; missing/default-allow/stale/unavailable network profile or forbidden metadata/API/database/forge destinations refuse before create; mutation: allow a profile with no default-deny reference — test fails |
-| 8 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestKubeCredentialSource$" ./adapters/kubernetes/ > "$out" && grep -Fq -- "--- PASS: TestKubeCredentialSource " "$out")` | exit 0; named PASS; absent explicit credential/target/opt-in refuses with zero API calls even with ambient kubeconfig/in-cluster settings present; validates narrow profile permissions, prints sanitized target before contact, exposes no credential; mutation: fall back to ambient credentials — test fails |
-| 9 | check:ci | `statusgen --consumers --brief agent-execution/08 --base $(git merge-base origin/main HEAD)` | exit 0; declared consumer sites corroborate against the implementation diff; out-of-scope claims remain reviewer-owned, not a proof of completeness |
 
 ## Pre-mortem
 

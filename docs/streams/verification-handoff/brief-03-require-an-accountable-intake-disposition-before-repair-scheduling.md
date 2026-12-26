@@ -54,6 +54,95 @@ consumers:
   - "tools/desk/internal/reviewtest/issue_projection_test.go: follow-up verification-handoff/03 (named production fault controls)"
   - "statusgen/testdata/verification-handoff/03-mutations.json: follow-up verification-handoff/03 (this delivery; existing owner or planned extension)"
   - "changelog/verification-handoff-03.md: follow-up verification-handoff/03 (this delivery; existing owner or planned extension)"
+files:
+    - .cursor/skills/intake-desk/SKILL.md
+    - .cursor/assay-managed.json
+    - tools/desk/internal/reviewtest/issue_projection_test.go
+    - deskcore/issueflow/intake.go
+    - tools/desk/cmd/scanloop/run.go
+    - tools/desk/cmd/scanloop/monitor.go
+    - tools/desk/cmd/scanloop/observations.go
+    - tools/desk/cmd/scanloop/landverb.go
+    - tools/desk/cmd/scanloop/handoffrecord.go
+    - statusgen/main.go
+    - statusgen/model.go
+    - statusgen/nextup.go
+    - statusgen/placeholder.go
+    - statusgen/registerentries.go
+    - statusgen/intakehandoffs.go
+    - spec/intake-handoff-v1.md
+    - docs/contracts.md
+    - statusgen/testdata/verification-handoff/mutate.py
+    - tools/desk/cmd/scanloop/adapter.go
+    - tools/desk/cmd/scanloop/lane.go
+    - tools/desk/cmd/scanloop/exitrecord.go
+    - tools/desk/cmd/issueboard/
+    - statusgen/scanissues.go
+    - statusgen/intakeexits.go
+    - spec/intake-exit-v1.md
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - statusgen/testdata/verification-handoff/03-mutations.json
+    - changelog/verification-handoff-03.md
+holds:
+    - id: A5
+      ask: An item is held back when its thread is too long to read in full. A comment in the code does not mention that case. Do you accept it?
+      why: observation type comment still says clean quarantine read, omitting overflowed threads.
+      state: open
+      on-card: true
+      ruling: https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192
+    - id: A6
+      ask: A run can end as successful (exit 0) while some items were put off. Do you accept that?
+      why: deferred items can coexist with exit 0 because Blind counts degraded/burst reports.
+      state: open
+      on-card: true
+      ruling: https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192
+    - id: A7
+      ask: Old history is kept without a limit, because no clean-up rule exists. Do you accept that?
+      why: retained history has no pruning policy.
+      state: open
+      on-card: true
+      ruling: https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192
+    - id: A8
+      ask: May an event be retired when access to it is lost between two reads? The first pass still records that it could not check.
+      why: access-change 404 between poll and probe can retire an event; first pass still records could-not-check.
+      state: open
+      on-card: true
+      ruling: https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192
+    - id: N4
+      ask: Archiving a record leaves its companion file behind, so old files pile up. Do you accept this?
+      why: archive copy leaves source companion JSON, and retained history grows.
+      state: open
+      on-card: true
+      ruling: https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192
+    - id: N5
+      ask: A placeholder always says "classification needed", even when that is no longer true. Do you accept this?
+      why: static placeholder classification-needed line can go stale.
+      state: open
+      on-card: true
+      ruling: https://github.com/medici-finance/assay/pull/4995#issuecomment-6530834192
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIntakeHandoffDisposition$'' ./cmd/scanloop > "$handoff_out" && grep -q -- ''--- PASS: TestIntakeHandoffDisposition '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual lane/land path distinguishes needs-authoring, simple repair, already-delivered qualification and external prerequisite; restart retains unacknowledged work; a bare routing comment or mechanical placeholder cannot satisfy readiness.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: (cd statusgen && GOWORK=off go test ./cli -run '^(TestAnIssueIsWorkOnceItIsJudged|TestIntakeHandoffsPrintsLines|TestAJudgmentLeavesTheExitsAlone)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./intake -run '^(TestHandoffScanner|TestRetireAndReopen)$' -count=1 -v)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAnIssueIsWorkOnceItIsJudged \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIntakeHandoffsPrintsLines \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHandoffScanner \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRetireAndReopen \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAJudgmentLeavesTheExitsAlone \('}
+    text: exit 0 and named PASS; the intake export shows a record from before as not judged yet (classification-needed), and the scan does not retire one when its issue is closed; an issue is work only once it is judged and the judgment names the issue itself; one with an address (to:worker), a question, a decision or a review to wait for is held, and so is one whose judgment can't be read or is older than its last opening; scheduling before the judgment or ignoring the address fails; a judgment put beside an idea leaves the export of the exits as it was, byte for byte
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: scheduling before disposition or ignoring the addressed exclusion fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 03 — Require an accountable intake disposition before repair scheduling
@@ -192,10 +281,6 @@ DoD: deliver the production behavior, regression and fault-injection coverage na
 
 These named tests and mutation manifests are FUTURE DELIVERABLES, not authoring-time evidence. Each exercises the actual entrypoint/adapter, with the wrong-but-plausible mutation named in Expect. Implement executable mutation commands in the declared manifest and record fail-first/red/green observations. The named PASS assertion prevents an absent test selector from passing.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$handoff_out" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$handoff_out")` | exit 0 and named PASS; actual lane/land path distinguishes needs-authoring, simple repair, already-delivered qualification and external prerequisite; restart retains unacknowledged work; a bare routing comment or mechanical placeholder cannot satisfy readiness. |
-| 2 | check:ci +flow +mutation | sh | `(cd statusgen && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$handoff_out" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$handoff_out")` | exit 0 and named PASS; actual scanner and intake export preserve legacy records as unknown and align ordinary/addressed/held eligibility with issueboard fixtures; scheduling before disposition or ignoring the addressed exclusion fails. |
 
 ## Evidence
 
@@ -209,10 +294,6 @@ The delivery is [PR #4413](https://github.com/medici-finance/assay/pull/4413), f
 
 The following table and four binding lines are the closed native witness bytes, copied without rewriting Runner cells. The native bracket digest reports `verdict=match`, computed/recorded SHA256 `200a0fb935880ca8fb22291676ed4168a538c4ed1aa7651e8441e44e7ee01585`. This local digest match is not landed per-line credit; the publishing desk must preserve the witness and complete native landing checks.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$handoff_out" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 5e65f6de3585 (on-behalf-of human:ian) (forge-identity) | base=7445d569bbe9 red rc=1 · head=5e65f6de3585 |
-| 2 | `(cd statusgen && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$handoff_out" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 5e65f6de3585 (on-behalf-of human:ian) (forge-identity) | base=7445d569bbe9 red rc=1 · head=5e65f6de3585 |
 Tree-Digest: sha256:058190f77a79abd3d81329095746a642499b596626ebb385db9e9990bef0a07d
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4606 run=dad16689ac0e7b1214c0a2e40bf2366496d6456744a1cfc665713537611e650a source=5e65f6de3585909c96fd8004552be6cc33ef6b3c brief=docs/streams/verification-handoff/brief-03-require-an-accountable-intake-disposition-before-repair-scheduling.md model=gpt-6-astra tier=strong
@@ -333,10 +414,6 @@ Verification-Table: delivery=0426c579e3a2bacd843381e9d57d612befff7bd2 base=7445d
 
 These are the closed witness file's bytes as the bracket steps wrote them. Host open at 18:39:06Z, container rows with fail-first against the delivery parent, host close at 18:45:06Z; `statusgen verifyrun --bracket-digest` on the closed file reported `verdict=match` with `span-lines=tree-digest:1,container-image:1,attestation:1`.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestIntakeHandoffDisposition$' ./cmd/scanloop > "$handoff_out" && grep -q -- '--- PASS: TestIntakeHandoffDisposition ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 3a140e111928 (on-behalf-of human:ian) (forge-identity) | base=7445d569bbe9 red rc=1 · head=3a140e111928 |
-| 2 | `(cd statusgen && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestScanHandoffAdmission$' . > "$handoff_out" && grep -q -- '--- PASS: TestScanHandoffAdmission ' "$handoff_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 3a140e111928 (on-behalf-of human:ian) (forge-identity) | base=7445d569bbe9 red rc=1 · head=3a140e111928 |
 Tree-Digest: sha256:60739cd7cd47c269cc1c35d0c634ace19ed97562a41e7d8e2a15173dda6010ba
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4617 run=3123a6bc4cdcb2d06d32d030d90479220cc01c3c3ac9fc517d2a35957de70346 source=3a140e11192866bf4c06bae7a318333d576d6f09 brief=docs/streams/verification-handoff/brief-03-require-an-accountable-intake-disposition-before-repair-scheduling.md model=claude-opus-5-5 tier=strong

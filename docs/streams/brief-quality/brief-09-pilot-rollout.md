@@ -19,6 +19,16 @@ exec-tier-why: "Cross-contract design and attribution errors can survive happy-p
 outcome: "none"
 gate-why: "Human authority selects review obligations and data/budget policy; a model cannot ratify these choices."
 decision-trigger: "spec"
+files:
+    - docs/streams/brief-quality/pilot-report.md
+    - docs/streams/brief-quality/rollout.md
+checks:
+  - id: "1"
+    class: host
+    run: python3 -c "from pathlib import Path; s=Path('docs/streams/brief-quality/pilot-report.md').read_text(); assert all(x in s for x in ['cohort','coverage','cost','censor','ruling'])"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: report structure exists; rerun the report command recorded in report against retained inputs and compare digest
 ---
 
 # Brief 09 — Evaluate authoring quality and decide whether to expand
@@ -52,9 +62,6 @@ layering: Extend existing tools; pure assessment/reduction rules in qualgen/brie
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check | `python3 -c "from pathlib import Path; s=Path('docs/streams/brief-quality/pilot-report.md').read_text(); assert all(x in s for x in ['cohort','coverage','cost','censor','ruling'])"` | exit 0; report structure exists; rerun the report command recorded in report against retained inputs and compare digest |
 
 ## Pre-mortem
 

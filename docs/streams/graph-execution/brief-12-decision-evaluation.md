@@ -27,6 +27,35 @@ consumers:
 - 'tools/desk/internal/deskkit/admission.go: follow-up graph-execution/13'
 version: 2
 id: d77c1094-2fd6-46eb-a453-2dafd933ebf8
+files:
+    - evaluation/decisions/evaluate.py
+    - evaluation/decisions/test_evaluate.py
+    - evaluation/decisions/fixtures/
+    - evaluation/decisions/README.md
+    - schemas/calibration-manifest-v1.json
+    - changelog/graph-execution-12-decision-evaluation.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: python3 -m unittest discover -s evaluation/decisions -p test_evaluate.py -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named suite tests execute
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: python3 -m unittest discover -s evaluation/decisions -p test_evaluate.py -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestSplitLeakageRejected executes and rejects the negative fixture
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: python3 -m unittest discover -s evaluation/decisions -p test_evaluate.py -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestMetricsRegenerateFromRecords reproduces metrics from fixture input records
 ---
 
 # Brief 12 — Reproducible decision evaluation and calibration manifests
@@ -76,11 +105,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `python3 -m unittest discover -s evaluation/decisions -p test_evaluate.py -v` | exit 0; named suite tests execute |
-| 2 | check:ci +mutation | `python3 -m unittest discover -s evaluation/decisions -p test_evaluate.py -v` | exit 0; TestSplitLeakageRejected executes and rejects the negative fixture |
-| 3 | check:ci +dereference | `python3 -m unittest discover -s evaluation/decisions -p test_evaluate.py -v` | exit 0; TestMetricsRegenerateFromRecords reproduces metrics from fixture input records |
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
 

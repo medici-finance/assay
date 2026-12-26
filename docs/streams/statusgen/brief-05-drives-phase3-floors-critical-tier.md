@@ -46,6 +46,61 @@ why: >-
   land, a drive can starve the rest of the board or bury a fire.
 version: 1
 id: 3e27b6ba-5b63-4e96-9bd8-7b12836d6b78
+files:
+    - statusgen/nextup.go
+    - statusgen/drivecritical.go
+    - statusgen/drives.go
+    - statusgen/main.go
+    - statusgen/nextup_test.go
+    - statusgen/drivecritical_test.go
+    - plugins/assay/skills/worker-desk/SKILL.md
+checks:
+  - id: "5"
+    class: host
+    run: cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "3"}
+    text: the lexicographic (criticalTier, score) order ranks main-red / stamped-security / high-unblocks(blockedCount≥3) / reviewer-finding rows above ALL scores; no intensity, surge included, can pass the critical tier; membership is machine-derived / stamped, never self-declared
+  - id: "6"
+    class: host
+    run: (cd statusgen && GOWORK=off go test ./board -run '^(TestADriveFillsWhatNobodyElseNeeds|TestADriveLeavesRoomForOtherWork)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./cli -run '^(TestDriveFloor|TestTheLastPlaceOfADriveGoesToTheCriticalBrief)$' -count=1 -v)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestADriveFillsWhatNobodyElseNeeds \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestADriveLeavesRoomForOtherWork \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestDriveFloor \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTheLastPlaceOfADriveGoesToTheCriticalBrief \('}
+    text: exit 0 — drive work is capped at 15 of 20 board slots via a 2-pass fill (held-back counted under `heldByDriveCap`) and takes all 20 when there is no other work; at most 6 briefs of drives are under way, the last free place goes to the critical brief, and other work is never held back for it; effectiveCap = min(drive-stream-cap, max-concurrent); spanOfControl 20 and perStreamCap 4 unchanged
+  - id: "7"
+    class: host
+    run: cd statusgen && GOWORK=off go test ./board -run '^(TestAWideDriveCountsLess|TestTheStrongerDriveCounts|TestDrives)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAWideDriveCountsLess \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTheStrongerDriveCounts \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestDrives \('}
+    text: 'exit 0 — NO REGRESSION: the phase-1 overlap (max not sum) + coverage>40% notice + concave scale-down still hold as the floor + critical tier land beside them; three drives at once are refused'
+  - id: R
+    class: host
+    run: cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The lint gives no notice when only one of two briefs names a dependency.
+    text: the dependency-edge reciprocity lint rejects a dangling / self-referential / one-sided depends edge (so blockedCount cannot be gamed into the high-unblocks arm) as a --lint PROBLEM, and passes a genuine reciprocated edge
+  - id: A
+    class: host
+    run: cd statusgen && GOWORK=off go test ./cli -run '^(TestNoDriveChangesNothing)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNoDriveChangesNothing \('}
+    text: 'exit 0 — SAFETY BAR preserved: with no manifest the board is byte-identical to the no-drive baseline, also with an empty folder and with a drive that has ended; the floor + tier reshape ordering only when a drive is active'
+  - id: L
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: this brief and its README row lint clean
 ---
 
 # Brief 05 — Drives phase 3: anti-starvation floors + the hard critical tier
@@ -144,14 +199,6 @@ The phase-3 subset of the ratified design's Verify table, plus the lint-clean ro
 `TestDriveOverlapAndCoverage` landed in phase 1 and is listed here as a **no-regression** guard, not
 new work.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 5 | `cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v` | exit 0 — the lexicographic (criticalTier, score) order ranks main-red / stamped-security / high-unblocks(blockedCount≥3) / reviewer-finding rows above ALL scores; no intensity, surge included, can pass the critical tier; membership is machine-derived / stamped, never self-declared |
-| 6 | `cd statusgen && go test ./ -run TestDriveAntiStarvationFloor -v` | exit 0 — drive work is capped at 15 of 20 board slots via a 2-pass fill (held-back to HeldByDriveCap) and 6 of 8 workers; effectiveCap = min(driveStreamCap, maxConcurrent); spanOfControl 20 and perStreamCap 4 unchanged |
-| 7 | `cd statusgen && go test ./ -run TestDriveOverlapAndCoverage -v` | exit 0 — NO REGRESSION: the phase-1 overlap (max not sum) + coverage>40% NOTICE + concave scale-down still hold as the floor + critical tier land beside them |
-| R | `cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v` | exit 0 — the dependency-edge reciprocity lint rejects a dangling / self-referential / one-sided depends edge (so blockedCount cannot be gamed into the high-unblocks arm) as a --lint PROBLEM, and passes a genuine reciprocated edge |
-| A | `cd statusgen && go test ./ -run TestDriveAbsentIsInert -v` | exit 0 — SAFETY BAR preserved: with no manifest the board is byte-identical to the no-drive baseline; the floor + tier reshape ordering only when a drive is active |
-| L | `cd statusgen && go run . --root .. --lint` | exit 0 — this brief and its README row lint clean |
 
 ## Evidence
 <!-- appended at implementation/verification time -->
@@ -165,29 +212,10 @@ roster copy lacked that annotation, failed --lint, and was discarded uncommitted
 execution witness written by `statusgen verifyrun` built from this tree, landed as the tool wrote
 it. No Verify row is `check:ci` and no row needs a sibling checkout.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v` | could-not-run exit=0 — Expect requires a count ≥ 3 but the output carries no number to read | sha256:f1f48520c340 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && go test ./ -run TestDriveAntiStarvationFloor -v` | pass exit=0 | sha256:979e1c8b43bd | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test ./ -run TestDriveOverlapAndCoverage -v` | pass exit=0 | sha256:10fa214324b0 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| R | `cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v` | pass exit=0 | sha256:755692f89178 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| A | `cd statusgen && go test ./ -run TestDriveAbsentIsInert -v` | pass exit=0 | sha256:0477afd45094 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
-| L | `cd statusgen && go run . --root .. --lint` | pass exit=0 | sha256:de68c1b5faf1 | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (on-behalf-of human:ian) (forge-identity) |
 
 Expect-conformance, read row by row against merged main. A green exit proves the test ran; each
 Expect cell also names behaviour, and three of those clauses do not hold on main.
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---|---|---|---|---|
-| 5 | `cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v` | main-red / stamped-security / high-unblocks / reviewer-finding rows rank above ALL scores | FAIL — exit 0; --- PASS with 5 subtests. The witness row carries the tool's third state (no verdict derived) because the Expect's blockedCount≥3 is parsed as a numeric floor over the test output; a --dry-run of the same tree earlier the same day derived pass (output sha256:a9870a3c3e9e), so the tool verdict on this row turns on incidental numbers in go test output. Read directly, only ONE of the four arms can lift a row on merged main: main-red is a stub (mainRedCritical returns false, statusgen/drivecritical.go line 100, and its subtest asserts the arm stays off); stamped-security is inert (criticalStampAuthorities is an empty map, drivecritical.go line 62, so no stamp is authorized); reviewer-finding cannot reach the board (a finding-named brief carries StaleRef, a hard Next-up exclusion at statusgen/nextup.go line 430). Only high-unblocks is live. Expected condition NOT met → row FAILS. | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `cd statusgen && go test ./ -run TestDriveAntiStarvationFloor -v` | 15 of 20 slots via a 2-pass fill (held-back to HeldByDriveCap) AND 6 of 8 workers; effectiveCap min; span 20 / perStreamCap 4 unchanged | FAIL — exit 0; --- PASS with 4 subtests. The slot floor holds: 15 drive + 5 non-drive picks, 5 held-back picks attributed to HeldByDriveCap, backfill when no non-drive work exists, effectiveCap = min(driveStreamCap, maxConcurrent), and the spanOfControl 20 / perStreamCap 4 asserts. The worker floor does not: driveWorkerCap = 6 (statusgen/drives.go line 88) has no reader (line 93 is `var _ = driveWorkerCap`), no test asserts it, and the worker-desk skill carries no drive worker floor (row S2). Expected condition NOT met → row FAILS. | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go test ./ -run TestDriveOverlapAndCoverage -v` | no regression of overlap max-not-sum, coverage>40% NOTICE, concave scale-down | PASS — exit 0; --- PASS with 4 subtests (overlap-max-not-sum, coverage-over-40pct-taxes-and-notices, concave-monotonic, at-most-2-concurrent) | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| R | `cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v` | dangling / self-referential / one-sided depends edge is a --lint PROBLEM; a reciprocated edge passes | FAIL — exit 0; --- PASS with 6 subtests. Self-referential and dangling edges are PROBLEMs and a reciprocated edge passes, as expected. A one-sided edge is NOT a PROBLEM: the subtest one-sided-depends-is-a-notice-not-a-problem pins it at NOTICE (statusgen/brieffile.go line 1731 routes reciprocityNotices into the notices channel), per the ruling recorded on #92; this Expect cell predates that ruling. blockedCount still counts one-sided edges (buildRevDeps, statusgen/nextup.go line 293, walks every declared depends edge with no reciprocity filter), so three manufactured one-sided inbound edges lift a brief into the high-unblocks arm while --lint exits 0. Expected condition NOT met → row FAILS. | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| A | `cd statusgen && go test ./ -run TestDriveAbsentIsInert -v` | no manifest → byte-identical to the no-drive baseline | PASS — exit 0; --- PASS: TestDriveAbsentIsInert. The critical-tier mark is applied only when a drive is active (statusgen/nextup.go line 736), which is what keeps the no-drive board identical | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| L | `cd statusgen && go run . --root .. --lint` | exit 0, no PROBLEM | PASS — exit 0, no PROBLEM line (witness above); re-run after this Evidence append, still exit 0 with no PROBLEM | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| S1 | `cd statusgen && go test ./ -run TestOneSidedDependsIsNoticeNotProblem -v` | supporting row R: how a one-sided edge surfaces end to end | exit 0; --- PASS: TestOneSidedDependsIsNoticeNotProblem — the fixture-level check that a one-sided edge is a NOTICE and never a PROBLEM | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| S2 | `grep -rn -E 'driveWorkerCap\|6 of 8' plugins/assay/skills/worker-desk/` | supporting row 6: the worker-desk skill carries the 6-of-8 drive worker floor | exit 1; no match. The only other mention of driveWorkerCap in the tree is its declaration and the blank reference in statusgen/drives.go | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| S3 | `grep -n 'for _, dep := range b.Depends' statusgen/nextup.go` | supporting row R: whether blockedCount filters unreciprocated edges | exit 0; line 293 (buildRevDeps) and line 479 — both add every declared depends edge, with no reciprocity check | 2026-09-25 | assay-verifier-app[bot] @ 7aa3835d7f33 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **VERIFY: FAIL** — 3 of 6 Verify rows meet their Expect (7, A, L); rows 5, 6 and R do not, on
 clauses merged main does not implement. Gate: human, so this is Evidence only and the status stays
@@ -234,26 +262,10 @@ decides whether the only live arm of the critical tier can be gamed.
 Re-run after #1825 and #1822 (the 2026-09-25 FAIL rows 5 and 6). gate: human, so this is Evidence only: status stays implemented, and the sign-off belongs to the human gate.
 
 **Hand run**:
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 5 | `cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v` | main-red / stamped-security / high-unblocks / reviewer-finding rows rank above ALL scores; no intensity passes the tier; membership machine-derived or stamped | PASS — exit 0; --- PASS with 9 subtests. An isolated sub-verification drove each of the four arms end to end through nextUp: each lifts a P2 row (total 1000) above a P0 surge row (total 7700), each stays off without its input, and a critical-looking flag in a brief's own frontmatter grants nothing. In deployment two arms have no input: nothing in the repo passes the main-health flag, and the critical-stamp authority key is absent from the deployed roster (named for the human below) | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | `cd statusgen && go test ./ -run TestDriveAntiStarvationFloor -v` | 15 of 20 slots via a 2-pass fill held back to HeldByDriveCap; 6 of 8 workers; effectiveCap min; span 20 and perStreamCap 4 unchanged | PASS — exit 0; --- PASS with 10 subtests. Independent probes: 25 drive plus 10 non-drive picks give 15 drive and 5 non-drive with HeldByDriveCap 10; drive-only backfills to 20; worker floor offers 6, 2, 0, 0 drive rows at 0, 4, 6, 9 in flight and none when claims are unknown; the worker-desk skill states the 6-of-8 floor; span 20 and perStreamCap 4 match the pre-phase-3 source | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go test ./ -run TestDriveOverlapAndCoverage -v` | no regression of overlap max-not-sum, coverage over 40 percent NOTICE, concave scale-down | PASS — exit 0; --- PASS with 4 subtests (overlap-max-not-sum, coverage-over-40pct-taxes-and-notices, concave-monotonic, at-most-2-concurrent) | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (claude-opus-5-5) (on-behalf-of human:ian) |
-| R | `cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v` | dangling / self-referential / one-sided depends edge is a --lint PROBLEM; a reciprocated edge passes | FAIL — exit 0; --- PASS with 9 subtests, but they call the lint helpers with brief-v1 style ids. End to end on a brief-v2 fixture, a brief whose depends and unblocks name itself lints exit 0 with LINT: PASS and no self-referential PROBLEM, and a one-sided edge emits no line at all; the same fixtures in brief-v1 give 2 self-referential PROBLEMs (exit 1) and a one-sided NOTICE. Every brief in the tree is brief-v2. Dangling edges are a PROBLEM in both schemas and a reciprocated edge passes. The anti-gaming purpose holds: the high-unblocks arm reads a reciprocated-only graph, so three one-sided inbound edges do not lift a brief and three reciprocated ones do. Expected condition NOT met → row FAILS. | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (claude-opus-5-5) (on-behalf-of human:ian) |
-| A | `cd statusgen && go test ./ -run TestDriveAbsentIsInert -v` | no manifest gives a board byte-identical to the no-drive baseline; floor and tier reshape order only with a drive | PASS — exit 0; --- PASS: TestDriveAbsentIsInert. Independent end-to-end probe: with all four critical inputs present and no manifest, the Next-up board and the next-up JSON are byte-identical across each phase-3 merge and its parent, and toggling the critical inputs changes nothing until a drive is active | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (claude-opus-5-5) (on-behalf-of human:ian) |
-| L | `cd statusgen && go run . --root .. --lint` | exit 0, this brief and its README row lint clean | PASS — exit 0; LINT: PASS, zero PROBLEM lines | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (claude-opus-5-5) (on-behalf-of human:ian) |
 
 **Execution witness**:
 Command: `HOME=<throwaway> verifyrun --brief docs/streams/statusgen/brief-05-drives-phase3-floors-critical-tier.md --root <wt>` (statusgen built from <wt>/statusgen at b0088804294b, --version=dev; HOME is a throwaway holding only a copy of the roster) — exit 0; `verifyrun --check` on the written table, exit 0: "6 pass, 0 fail, 0 could-not-run/missing (of 6 Verify rows)". No row is check:ci, so the Linux docker recipe was not needed. The worktree brief was restored with git checkout after the table was captured.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v` | pass exit=0 | sha256:34dc00237460 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && go test ./ -run TestDriveAntiStarvationFloor -v` | pass exit=0 | sha256:64030c75d0fd | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test ./ -run TestDriveOverlapAndCoverage -v` | pass exit=0 | sha256:8831b926569f | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| R | `cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v` | pass exit=0 | sha256:ad40e71604e9 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| A | `cd statusgen && go test ./ -run TestDriveAbsentIsInert -v` | pass exit=0 | sha256:3afd3bf25cba | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| L | `cd statusgen && go run . --root .. --lint` | pass exit=0 | sha256:a12a79f62f3d | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
 
 **check-verified** (hypothetical README flip on a throwaway clone):
 Throwaway clone: <wt>/.cv (git clone --no-hardlinks, detached at b0088804294b, refs/remotes/origin/main set to the same SHA).
@@ -309,14 +321,6 @@ VERIFY: FAIL — row R: the dependency-edge reciprocity lint does not report a s
 
 Witness from `statusgen verifyrun` (installed statusgen v1.0.67, darwin-arm64; no GH_TOKEN in the run environment; KUBECONFIG=/dev/null). No row is check:ci, so all rows ran on the host:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v` | could-not-run exit=0 — Expect requires a count ≥ 3 but the output carries no number to read | sha256:1ca8e9a95d9b | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && go test ./ -run TestDriveAntiStarvationFloor -v` | pass exit=0 | sha256:a0ea5343128e | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test ./ -run TestDriveOverlapAndCoverage -v` | pass exit=0 | sha256:e4f821da3005 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| R | `cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v` | pass exit=0 | sha256:449de70a13e4 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| A | `cd statusgen && go test ./ -run TestDriveAbsentIsInert -v` | pass exit=0 | sha256:0477afd45094 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| L | `cd statusgen && go run . --root .. --lint` | fail exit=1 | sha256:e60a91ded167 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5003 run=29bdd09214993c88f0d4a3b7b2f5204555cb19090a5c59236d3c7ba48776ae46 source=5fdae0d07b58aba9042b112258727ac33862bd93 brief=docs/streams/statusgen/brief-05-drives-phase3-floors-critical-tier.md model=claude-opus-5-5 tier=strong
 
 Hand-run rows at the same source (5fdae0d07b58), re-run with `-v` so the subtests can be read:

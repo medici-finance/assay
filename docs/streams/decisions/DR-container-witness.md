@@ -15,6 +15,7 @@ accepted:
   - "Every credited container row records its image digest. A run whose digest cannot be read is could-not-run, never a pass."
   - "Cross-repository (version 2) admission receipts are refused in container mode. A later brief may admit them."
   - "Building the container image, choosing the runtime and writing runner scripts stay with the adopter."
+status: draft
 ---
 
 **Status:** draft — the pull request that adds this record does not mark it approved. Approving a

@@ -22,6 +22,53 @@ why: >-
   the transport briefs that follow.
 version: 1
 id: eb4e2008-8df1-42eb-bc90-ed3a3dec4523
+files:
+    - tools/desk/cmd/writeguard/guard.go
+    - tools/desk/cmd/writeguard/main.go
+    - tools/desk/cmd/desksourceguard/verify.go
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/cmd/deskboard/main.go
+    - tools/desk/cmd/deskscanbody/main.go
+    - tools/desk/internal/deskkit/preflight.go
+    - tools/desk/cmd/deskwt/deskwt.go
+    - tools/desk/cmd/deskwt/prune.go
+    - tools/desk/cmd/deskwt/ambiguousbase.go
+    - tools/desk/cmd/deskwt/roleinit.go
+    - tools/desk/cmd/deskgit/deskgit.go
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskreply/deskreply.go
+    - docs/streams/desktools-go-git/inventory.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./cmd/writeguard/ ./cmd/desksourceguard/ ./cmd/deskboard/ ./cmd/deskscanbody/ ./cmd/deskwt/ ./cmd/deskgit/ ./cmd/deskpr/ ./cmd/deskreply/ ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/writeguard/ ./cmd/desksourceguard/ ./cmd/deskboard/ ./cmd/deskscanbody/ ./cmd/deskwt/ ./cmd/deskgit/ ./cmd/deskpr/ ./cmd/deskreply/ ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: migrated reads pass their outcome goldens
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskscanbody/ -run Rename
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: diff rename-detection parity golden passes
+  - id: "4"
+    class: host
+    run: sh tools/desk/scripts/count-git-exec.sh
+    expect:
+      - {kind: stdout, op: contains, value: 'git-exec sites: <N>'}
+    text: 'prints `git-exec sites: <N>`; N strictly below the brief-01 baseline recorded in this stream''s PRs'
+  - id: "5"
+    class: host
+    run: cd tools/desk && grep -rcE 'gitcore\.' cmd/deskboard/board.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (deskboard rev reads now route through gitcore)
 ---
 
 # Brief 03 — migrate read/plumbing verbs to gitcore
@@ -76,13 +123,6 @@ facts:
    rows explicitly un-ticked with their owning brief noted.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/writeguard/ ./cmd/desksourceguard/ ./cmd/deskboard/ ./cmd/deskscanbody/ ./cmd/deskwt/ ./cmd/deskgit/ ./cmd/deskpr/ ./cmd/deskreply/ ./internal/deskkit/` | exit 0 |
-| 2 | `cd tools/desk && go test ./cmd/writeguard/ ./cmd/desksourceguard/ ./cmd/deskboard/ ./cmd/deskscanbody/ ./cmd/deskwt/ ./cmd/deskgit/ ./cmd/deskpr/ ./cmd/deskreply/ ./internal/deskkit/` | exit 0; migrated reads pass their outcome goldens |
-| 3 | `cd tools/desk && go test ./cmd/deskscanbody/ -run Rename` | exit 0; diff rename-detection parity golden passes |
-| 4 | `sh tools/desk/scripts/count-git-exec.sh` | prints `git-exec sites: <N>`; N strictly below the brief-01 baseline recorded in this stream's PRs |
-| 5 | `cd tools/desk && grep -rcE 'gitcore\.' cmd/deskboard/board.go` | exit 0; count >= 1 (deskboard rev reads now route through gitcore) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -91,13 +131,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off origin/main, `KUBECONFIG=/dev/null`. Confirmed the brief's implementation commit is an ancestor of merged main, and its two named dependencies are both already done. Nothing was blocked.
 
-| # | Command | Expect | Observed | Date / Runner |
-|---|---------|--------|----------|---------------|
-| 1 | build + vet the migrated tool packages | exit 0 | exit 0, no output | 2026-09-12 sonnet-5-verifier |
-| 2 | test the migrated tool packages | exit 0 | exit 0, all 9 packages ok | 2026-09-12 sonnet-5-verifier |
-| 3 | targeted rename-tracking test | exit 0 | exit 0, PASS | 2026-09-12 sonnet-5-verifier |
-| 4 | direct-git-exec count script | prints count, strictly below the brief-01 baseline | exit 0, printed count below baseline (one higher than this brief's own merge-point count, consistent with later merges in the same stream adding a site after this brief landed — still strictly below the baseline) | 2026-09-12 sonnet-5-verifier |
-| 5 | grep for the new git-core helper's use in the migrated call site | exit 0, count >=1 | exit 0, count 1 | 2026-09-12 sonnet-5-verifier |
 
 **VERIFY: PASS** — all 5 rows clean.
 

@@ -23,6 +23,47 @@ domain: complex
 consumers:
   - "tools/desk/cmd/deskwt/prune-mutations.json: fixed-here (Task 3 only: an empty, inert `select.always`; the selected lane is not adopted and classic stays this manifest's lane, ruled at https://github.com/medici-finance/assay/issues/7874#issuecomment-7296879463)"
   - "docs/streams/desk-tools/brief-26-deskwt-prune-one-walk-and-a-lock.md: out-of-scope (the selected lane is not adopted, so row 11 keeps its classic invocation unchanged and gains no selected pre-check, ruled at https://github.com/medici-finance/assay/issues/7874#issuecomment-7296879463)"
+files:
+    - tools/desk/cmd/muhar/selection.go
+    - tools/desk/cmd/muhar/selection_test.go
+    - tools/desk/cmd/deskwt/prune-mutations.json
+    - docs/streams/desk-tools/brief-26-deskwt-prune-one-walk-and-a-lock.md
+    - tools/desk/cmd/muhar/README.md
+    - changelog/muhar-prune-selection.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/muhar -run '^(TestCoverSelectorEndToEnd|TestCoverSelectorRootSpellings)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCoverSelectorEndToEnd '}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCoverSelectorRootSpellings '}
+    text: named PASS and mutated files are instrumented on the host
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-select.XXXXXX") && go test ./cmd/muhar -run ''^TestSelect'' -count=1 -v > "$L" 2>&1 && grep -F -- ''--- PASS: TestSelectCarriesSkip '' "$L" && grep -F -- ''--- PASS: TestSelectSubsetRedOnPristine '' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: skip preservation and pristine-set refusal both pass
+  - id: "3"
+    class: host
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && N=$(jq ''.mutations | length'' cmd/deskwt/prune-mutations.json) && test "$N" -gt 0 && D=$(mktemp -d "${TMPDIR:-/tmp}/dt55.XXXXXX") && go run ./cmd/muhar -j 2 -spec cmd/deskwt/prune-mutations.json > "$D/classic.out" && go run ./cmd/muhar -j 2 -select -spec cmd/deskwt/prune-mutations.json > "$D/selected.out" && grep ''^  [A-Z]'' "$D/classic.out" | sed -E ''s/  \([^)]*\)$//'' > "$D/classic.verdicts" && grep ''^  [A-Z]'' "$D/selected.out" | sed -E ''s/  \([^)]*\)$//'' > "$D/selected.verdicts" && diff -u "$D/classic.verdicts" "$D/selected.verdicts" && grep -F "Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate." "$D/classic.out" && grep -F "Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate." "$D/selected.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: byte-identical per-mutant verdict sequences (Result and mutation name, timeout and error suffixes stripped before the diff) and exact totals in both lanes
+  - id: "4"
+    class: host
+    tags: [flow, dereference]
+    run: git merge-base --is-ancestor 0ed3429957c4bcdeaedf02f8d546cbb65f9e64e6 HEAD && git cat-file -e "0ed3429957c4bcdeaedf02f8d546cbb65f9e64e6:docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md" && echo "follow-ups=$(git show "0ed3429957c4bcdeaedf02f8d546cbb65f9e64e6:docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/55 --delivery "0ed3429957c4bcdeaedf02f8d546cbb65f9e64e6" --base "afc01d2f9a2450a9ae6bbafa67fe36e7640178ff"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 1 corroborated, 0 disproved, 1 unchecked\b'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: no consumer is still routed to this brief; the manifest's empty `select` block is in the delivery diff and corroborates, and the desk-tools/26 exclusion is the one UNCHECKED entry, weighed by the reviewer
 ---
 
 # Brief 55 — Adopt parity-checked prune mutation selection
@@ -71,12 +112,6 @@ design-fit:
 6. Document the parity and re-parity triggers in `tools/desk/cmd/muhar/README.md`. The selected lane is not adopted, so route the consumers to match: the manifest is `fixed-here` for Task 3's empty `select.always` only, and desk-tools/26 is `out-of-scope`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-cover.XXXXXX") && go test ./cmd/muhar -run '^TestCoverSelector' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestCoverSelectorEndToEnd ' "$L"` | exit 0; named PASS and mutated files are instrumented on the host | check:ci +mutation |
-| 2 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-select.XXXXXX") && go test ./cmd/muhar -run '^TestSelect' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestSelectCarriesSkip ' "$L" && grep -F -- '--- PASS: TestSelectSubsetRedOnPristine ' "$L"` | exit 0; skip preservation and pristine-set refusal both pass | check:ci +mutation |
-| 3 | `cd tools/desk && N=$(jq '.mutations \| length' cmd/deskwt/prune-mutations.json) && test "$N" -gt 0 && D=$(mktemp -d "${TMPDIR:-/tmp}/dt55.XXXXXX") && go run ./cmd/muhar -j 2 -spec cmd/deskwt/prune-mutations.json > "$D/classic.out" && go run ./cmd/muhar -j 2 -select -spec cmd/deskwt/prune-mutations.json > "$D/selected.out" && grep '^  [A-Z]' "$D/classic.out" \| sed -E 's/  \([^)]*\)$//' > "$D/classic.verdicts" && grep '^  [A-Z]' "$D/selected.out" \| sed -E 's/  \([^)]*\)$//' > "$D/selected.verdicts" && diff -u "$D/classic.verdicts" "$D/selected.verdicts" && grep -F "Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate." "$D/classic.out" && grep -F "Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate." "$D/selected.out"` | exit 0; byte-identical per-mutant verdict sequences (Result and mutation name, timeout and error suffixes stripped before the diff) and exact totals in both lanes | check +mutation +flow +dereference |
-| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && git merge-base --is-ancestor "$DELIVERY_HEAD" HEAD && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/55 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 1 unchecked' "$o"` | exit 0; no consumer is still routed to this brief; the manifest's empty `select` block is in the delivery diff and corroborates, and the desk-tools/26 exclusion is the one UNCHECKED entry, weighed by the reviewer | check +flow +dereference |
 
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->
@@ -86,10 +121,6 @@ Verifier: claude-opus-5-5, tier strong, non-implementer. Subject: merged main ba
 
 Container witness (rows 1 and 2, class check:ci, closed admission bracket, in verify-runner v1.0.96 sha256:5cc2c4576396 as its native linux/arm64 variant; module cache from a fresh empty directory, mounted read-only; home, git common dir and receipt mounted read-only; --network none, --read-only, --tmpfs /tmp:exec, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, GOCACHE=/tmp/gocache; bracket-digest verdict=match, span-lines=tree-digest:1,container-image:1,attestation:1; 04:01:16Z to 04:02:56Z; bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-cover.XXXXXX") && go test ./cmd/muhar -run '^TestCoverSelector' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestCoverSelectorEndToEnd ' "$L"` | pass exit=0 sandbox=container-netns | sha256:40e5f2277017 | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-select.XXXXXX") && go test ./cmd/muhar -run '^TestSelect' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestSelectCarriesSkip ' "$L" && grep -F -- '--- PASS: TestSelectSubsetRedOnPristine ' "$L"` | pass exit=0 sandbox=container-netns | sha256:73f704817ef5 | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:c4af407f64b019285925d878eea0dfb0329b7f7483932b0bdcd5fc5d0b69ac2a
 Container-Image: sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -98,10 +129,6 @@ Admission-Bracket: run=feb47d12da21437e4e2f1c995880e8702d4443f33db9316bf2399c278
 
 Host witness (rows 3 and 4, statusgen verifyrun --rows 3,4 --dry-run --timeout 180m, 04:03:16Z to 05:21:54Z; row 3 is the two full mutation sweeps and row 4 reads git history, so both ran on the host; DELIVERY_HEAD=baea45615d12e589746ca286ee9538ef880f5c1f and DELIVERY_BASE=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff; bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `cd tools/desk && D=$(mktemp -d "${TMPDIR:-/tmp}/dt55.XXXXXX") && go run ./cmd/muhar -j 2 -spec cmd/deskwt/prune-mutations.json > "$D/classic.out" && go run ./cmd/muhar -j 2 -select -spec cmd/deskwt/prune-mutations.json > "$D/selected.out" && grep '^  [A-Z]' "$D/classic.out" \| sed -E 's/  \([^)]*\)$//' > "$D/classic.verdicts" && grep '^  [A-Z]' "$D/selected.out" \| sed -E 's/  \([^)]*\)$//' > "$D/selected.verdicts" && diff -u "$D/classic.verdicts" "$D/selected.verdicts" && grep -F 'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$D/classic.out" && grep -F 'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$D/selected.out"` | pass exit=0 | sha256:2ae903f511fe | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/55 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 1 unchecked' "$o"` | pass exit=0 | sha256:904b2bd0b2fb | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7967 run=feb47d12da21437e4e2f1c995880e8702d4443f33db9316bf2399c27869fe5d6 source=baea45615d12e589746ca286ee9538ef880f5c1f brief=docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md model=claude-opus-5-5 tier=strong
 
 Per-row accounting (observations only; the witness tables above are the execution record):
@@ -129,20 +156,12 @@ Risk-bearing values. Frontmatter risk is all no, including irreversible. Enumera
 
 Container witness (rows 1 and 2, class check:ci, closed admission bracket, in verify-runner v1.0.104 sha256:41fdda8a038c as its native linux/arm64 variant; module cache from a fresh empty directory, mounted read-only; home and receipt mounted read-only; --network none, --read-only, --tmpfs /tmp:exec, --user 501:20, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, GOCACHE=/tmp/gocache; bracket-digest verdict=match, span-lines=tree-digest:1,container-image:1,attestation:1; 14:16:11Z to 14:18:37Z; bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-cover.XXXXXX") && go test ./cmd/muhar -run '^TestCoverSelector' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestCoverSelectorEndToEnd ' "$L"` | pass exit=0 sandbox=container-netns | sha256:0ebe5e7608de | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-select.XXXXXX") && go test ./cmd/muhar -run '^TestSelect' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestSelectCarriesSkip ' "$L" && grep -F -- '--- PASS: TestSelectSubsetRedOnPristine ' "$L"` | pass exit=0 sandbox=container-netns | sha256:b4895c2d5a8c | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:6c13ff9305e71ba7254990655c0099bff219c1e97dd3e2da68a7942b0ebb09b4
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
 Verification-Attestation: medici-finance/assay#9143 run=08c0c1045ae78a59a9918588b3774ad4c50107adff8dce7f22de93056c6dc9e3 source=796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307 brief=docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=08c0c1045ae78a59a9918588b3774ad4c50107adff8dce7f22de93056c6dc9e3 source=796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307 tree=sha256:6c13ff9305e71ba7254990655c0099bff219c1e97dd3e2da68a7942b0ebb09b4 witness=sha256:612790929eda524d2bc5279ac8682b2e1b74c0930a53f42b499b56261eb811b8 opened=2026-12-18T14:16:11Z closed=2026-12-18T14:18:37Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `cd tools/desk && D=$(mktemp -d "${TMPDIR:-/tmp}/dt55.XXXXXX") && go run ./cmd/muhar -j 2 -spec cmd/deskwt/prune-mutations.json > "$D/classic.out" && go run ./cmd/muhar -j 2 -select -spec cmd/deskwt/prune-mutations.json > "$D/selected.out" && grep '^  [A-Z]' "$D/classic.out" \| sed -E 's/  \([^)]*\)$//' > "$D/classic.verdicts" && grep '^  [A-Z]' "$D/selected.out" \| sed -E 's/  \([^)]*\)$//' > "$D/selected.verdicts" && diff -u "$D/classic.verdicts" "$D/selected.verdicts" && grep -F 'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$D/classic.out" && grep -F 'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$D/selected.out"` | fail exit=1 | sha256:a8fc249c4b24 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && git merge-base --is-ancestor "$DELIVERY_HEAD" HEAD && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/55 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 1 unchecked' "$o"` | pass exit=0 | sha256:904b2bd0b2fb | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#9143 run=08c0c1045ae78a59a9918588b3774ad4c50107adff8dce7f22de93056c6dc9e3 source=796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307 brief=docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md model=claude-opus-5-5 tier=strong
 
 Host witness above (rows 3 and 4, statusgen verifyrun --rows 3,4 --timeout 180m, 14:19:16Z to 16:44:35Z; row 3 is the two full mutation sweeps and row 4 reads git history, so both ran on the host; DELIVERY_HEAD=0ed3429957c4bcdeaedf02f8d546cbb65f9e64e6, the PR #7860 merge, and DELIVERY_BASE=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff, its first parent; bytes as emitted). Verifier: claude-opus-5-5, tier strong, non-implementer. Admitted by deskdispatch --check-verifier (rc 0, tool v1.0.104, darwin-arm64) before any row and again after the container Evidence insert; the bracket open and close ran the same check.

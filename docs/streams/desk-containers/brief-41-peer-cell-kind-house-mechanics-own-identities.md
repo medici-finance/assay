@@ -54,6 +54,244 @@ consumers:
   - "tools/desk/cmd/writeguard/: follow-up desk-containers/41 (the marker check and its deny on refusal)"
   - "tools/cellctl/testdata/cellctl-shell-oracle.sh: follow-up desk-containers/41 (kind list and load_cell case)"
   - "docs/cellctl.md: follow-up desk-containers/41 (kind table row, scaffold, check rows, kind change)"
+files:
+    - tools/desk/cmd/cellctl/cell.go
+    - tools/desk/cmd/cellctl/new.go
+    - tools/desk/cmd/cellctl/check.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/shims.go
+    - tools/desk/cmd/cellctl/codex_environment.go
+    - tools/desk/cmd/cellctl/homeresolve.go
+    - tools/desk/cmd/cellctl/env.go
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/set.go
+    - tools/desk/cmd/cellctl/up.go
+    - tools/desk/cmd/cellctl/up_converge.go
+    - tools/desk/cmd/cellctl/down_settle.go
+    - tools/desk/cmd/cellctl/cadence.go
+    - tools/desk/cmd/cellctl/status.go
+    - tools/desk/cmd/cellctl/sessionroots.go
+    - tools/desk/cmd/cellctl/reset.go
+    - tools/desk/cmd/cellctl/reconcile.go
+    - tools/desk/cmd/cellctl/comms.go
+    - tools/desk/cmd/cellctl/comms_init.go
+    - tools/desk/cmd/cellctl/cursor.go
+    - tools/desk/cmd/cellctl/rolesecret.go
+    - tools/desk/cmd/cellctl/policy_enforce.go
+    - tools/desk/cmd/cellctl/helper_custody.go
+    - tools/desk/cmd/cellctl/deskd.go
+    - tools/desk/cmd/writeguard/main.go
+    - tools/desk/cmd/writeguard/cellidentity_test.go
+    - tools/desk/internal/deskkit/cellctlshim.go
+    - tools/desk/internal/deskkit/confighome.go
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - tools/desk/internal/deskkit/cellidentity.go
+    - tools/desk/internal/deskkit/cellidentity_test.go
+    - tools/desk/cmd/cellctl/ownidentity_test.go
+    - tools/desk/cmd/cellctl/ownidentity_flow_test.go
+    - tools/cellctl/testdata/cellctl-shell-oracle.sh
+    - tools/desk/cmd/cellctl/help/concepts.txt
+    - docs/cellctl.md
+    - changelog/cellctl-peer-kind.md
+checks:
+  - id: "1"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityScaffold$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestOwnIdentityScaffold '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityScaffold \('}
+    text: Named PASS (planned). `new --kind peer` writes `CELL_KIND=peer`, `CELL_ROOTS`, five roles and `DESKD=0`. The config home, gh config and `.gitconfig` are real files or directories with the stated modes, none of them a link and none `os.SameFile` with the operator fixture's. The roster lists only the roots' repos, and an existing target directory is refused.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: `new --kind peer` writes the stated keys, roots, five roles and `DESKD=0`; config home, gh config and `.gitconfig` are real files or folders with the stated modes, none a link and none the operator''s; the roster lists only the repositories of the roots; an existing target folder is refused.'
+  - id: "2"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityCheckRows$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityCheckRows[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityCheckRows \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/complete_fixture_passes_every_row \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/config_home_linked_to_the_operator''s \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/operator_config_home_is_an_alias_of_the_cell''s \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/key_link_escaping_the_cell \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/key_at_0644 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/missing_roster\.env \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/missing_apps\.env \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/gh_config_linked_to_the_operator''s \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/\.gitconfig_is_a_link \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/\.gitconfig_sets_a_helper \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/CELLCTL_DESKWT=0 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityCheckRows/composed_window_identity_and_git_injection \('}
+    text: 'Named PASS (planned). Each case MISSes with its own row: the config home linked to the operator''s; a real config home that is a bind-style alias (`os.SameFile`) of the operator''s; a key link escaping the cell directory; a key at 0644; a missing `roster.env` or `apps.env`; a gh config linked to the operator''s; a `.gitconfig` that is a link, or that sets a non-empty credential helper; a composed window whose effective git config (`git config --list --show-origin`, outside any repository) names a file outside the cell, given a launching shell that exports `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` setting a helper (the row reads the effective config, not only the file); a composed window holding `REVIEWER_APP_ID`, `WORKER_PEM`, `GH_TOKEN` or a foreign `ASSAY_CONFIG_HOME` (the row text names the variable and never its value); `CELLCTL_DESKWT=0`. A complete fixture passes every row.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: each case misses with its own row; the composed window reads the effective git config, given a launching shell that injects a helper, and is refused while it holds an App ID, a key path, GH_TOKEN or a foreign config home, with the variable named and its value not.'
+  - id: "3"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityWindowEnvironment$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityWindowEnvironment[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityWindowEnvironment \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityWindowEnvironment/claude_arm \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityWindowEnvironment/codex_arm \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityWindowEnvironment/peer_shim_never_reads_the_operator_gh_login \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityWindowEnvironment/house_window_unchanged \('}
+    text: 'Named PASS (planned). For both the claude and codex arms, a launching shell that exports every identity name from Task 3 yields a window with none of them. In that window, `ASSAY_CONFIG_HOME`, `GH_CONFIG_DIR` and `ASSAY_CELL_IDENTITY_HOME` name the cell''s paths, `CELLCTL_GH_AMBIENT` is unset, the generated shim does not read the operator''s gh login, and the harness keep-list variables survive. The keep-list is exactly `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_AUTH_TOKEN`; the test fails if any entry begins `GH_`, `GITHUB_` or `GITLAB_`, or ends in `_APP`, `_APP_ID`, `_PEM` or `_INSTALL_ID`. Every git, ssh and netrc name from Task 4''s strip list, exported in the launching shell, is absent or carries the cell''s value: `GIT_CONFIG_GLOBAL` is `home/.gitconfig`, `GIT_CONFIG_NOSYSTEM` is `1`, `NETRC` is `/dev/null`, `GIT_SSH_COMMAND` is the pinned command, the cell''s `git` wrapper is first on `PATH`, and `XDG_CONFIG_HOME` is not set by the composition. A house cell''s window is unchanged byte for byte.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: no exported identity name of Task 3 reaches either window; the three config paths name the cell; `CELLCTL_GH_AMBIENT` is unset; the keep-list is exactly the two named variables and refuses the listed name forms; every git, ssh and netrc name of Task 4 is absent or has the value of the cell; the `git` wrapper of the cell is first on PATH.'
+  - id: "4"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./internal/deskkit/ -run ''^TestCellIdentityHomeFailsClosed$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestCellIdentityHomeFailsClosed[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCellIdentityHomeFailsClosed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/marker_unset:_resolution_is_identical_to_today \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/marker_set,_matching_paths_resolve_to_the_cell \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/marker_that_is_a_link_to_the_cell''s_config_home_passes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/refuses:_the_operator''s_HOME \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/refuses:_a_foreign_ASSAY_CONFIG_HOME \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/refuses:_a_config_home_linked_to_a_path_other_than_the_marker''s \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/refuses:_a_marker_linked_to_the_operator''s_config_home \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellIdentityHomeFailsClosed/refuses:_a_marker_linked_outside_the_cell_directory \('}
+    text: 'Named PASS (planned). With the marker set: the operator''s `HOME` refuses (`exit 5`, text begins `refused: cell identity home`) before any file is read; a foreign `ASSAY_CONFIG_HOME` refuses; a config home linked to a path other than the marker''s refuses; matching paths resolve. A marker whose value is itself a link to the cell''s config home passes, and a marker that links to the operator''s config home, or to any path outside the cell directory, refuses even when `$HOME/.config/assay` resolves to the same place. The function returns an error and never exits. With the marker unset, resolution is identical to today. Every exported roster, `apps.env`, key and token-cache resolver is covered by a case.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the refusal comes before any file is read, with exit 5 and the stated text; the function returns an error and never exits; every exported roster, `apps.env`, key and token-cache resolver has a case.'
+  - id: "5"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityHouseParity$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestOwnIdentityHouseParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityHouseParity \('}
+    text: Named PASS (planned). For each mechanics site from Task 1 (`up` opens all roles, `cadence`, `status`, `down`, `reset`, `reconcile`, `desk` leases, per-session verify roots), a peer cell takes the house branch, and each custody site takes its own branch. The dry-run line prints `kind=peer` and `identity=cell`.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: for each mechanics site of Task 1 a peer cell takes the house branch, and each custody site takes its own; the dry-run line prints `kind=peer` and `identity=cell`.'
+  - id: "6"
+    class: host
+    tags: [flow]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityResolvesToCellApp$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityResolvesToCellApp[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityResolvesToCellApp \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityResolvesToCellApp/a_mint_in_the_window_runs_as_the_cell \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityResolvesToCellApp/the_same_mint_outside_the_window_runs_as_the_operator \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityResolvesToCellApp/restore_returns_custody_to_the_operator \('}
+    text: Named PASS (planned). Restated as an in-process test by the ruling at `medici-finance/assay#5877 (issuecomment-7398408679)`; no test-only seam is added to `deskkit.GitHubAPIBase`. A peer cell is scaffolded beside a fixture operator whose config home differs from the cell's. `enterDeskCustody` is entered, and a fake role-token minter records the `HOME`, `ASSAY_CONFIG_HOME` and identity marker each mint ran under, as row 14 does. A mint made in the window ran under the cell's own custody, never the operator's. The same mint outside the window ran under the operator's custody, so the fixture can tell the two apart, and after the restore a mint runs under the operator's custody again.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the fake minter records the HOME, config home and identity marker of each mint, on a peer cell beside an operator fixture with another config home; `deskkit.GitHubAPIBase` gets no test-only seam, which the reviewer reads in the diff.'
+  - id: "7"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestShellOracleParity$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestShellOracleParity[ /]'' "$o" && grep -n -F ''KIND_VALUES="k8s house container scrubbed peer"'' tools/cellctl/testdata/cellctl-shell-oracle.sh)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestShellOracleParity \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestShellOracleParity/matrix \('}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:.*KIND_VALUES="k8s house container scrubbed peer"'}
+    text: Named PASS, and the oracle line exists (both after this change). The oracle and the binary agree on `--kind peer` loading and on `set --kind peer` with and without `CELL_ROOTS`.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the oracle and the binary agree on loading `--kind peer`, and on `set --kind peer` with and without `CELL_ROOTS`; the case `matrix` holds these cells.'
+  - id: "8"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityKindChange$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityKindChange[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityKindChange \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityKindChange/from_k8s_with_passing_custody \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityKindChange/from_scrubbed_with_passing_custody \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityKindChange/from_k8s_as_its_scaffold_leaves_it \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityKindChange/from_house \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityKindChange/from_peer_to_house \('}
+    text: Named PASS (planned). The change from k8s and from scrubbed succeeds when the cell passes every custody row. A k8s cell as the k8s scaffold leaves it, with a `.gitconfig` link to the operator fixture's and a `<role>-app.pem` link into the operator fixture's config home, refuses `set --kind peer`; the refusal names both rows and nothing is written. The change from house, and from peer back to house, is refused with no write and no backup.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the refusal of the k8s cell names both rows; every refused change writes nothing and leaves no backup.'
+  - id: "9"
+    class: host
+    env: tree
+    run: grep -nH -F 'CELL_KIND=peer' docs/cellctl.md && grep -nH -F 'ASSAY_CELL_IDENTITY_HOME' docs/cellctl.md && grep -nH -E 'CELL_KIND=.*scrubbed.*peer' tools/desk/cmd/cellctl/help/concepts.txt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^docs/cellctl\.md:[0-9]+:.*CELL_KIND=peer'}
+      - {kind: stdout, op: regex, value: '(?m)^docs/cellctl\.md:[0-9]+:.*ASSAY_CELL_IDENTITY_HOME'}
+      - {kind: stdout, op: regex, value: '(?m)^tools/desk/cmd/cellctl/help/concepts\.txt:[0-9]+:.*CELL_KIND=.*scrubbed.*peer'}
+    text: 'Each grep matches: the kind''s documentation, the marker''s documentation, and the help text''s kind line naming both `scrubbed` and `peer`. None matches on base, where that help line reads `k8s`, `house` and `container` only.'
+  - id: "10"
+    class: host
+    tags: [flow]
+    env: tree
+    run: '{ command -v ssh && command -v ssh-add; } > /dev/null || { echo "could-not-check: no ssh or ssh-add on this machine"; exit 3; }; (o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityRawGitNoOperatorCredential$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityRawGitNoOperatorCredential[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityRawGitNoOperatorCredential \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityRawGitNoOperatorCredential/credential_fill \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityRawGitNoOperatorCredential/effective_config \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityRawGitNoOperatorCredential/ssh_agent_and_identity \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityRawGitNoOperatorCredential/netrc \('}
+      - {kind: exit, op: unknown, value: "3"}
+    text: 'Named PASS (planned). The launching shell holds a fixture operator `HOME` whose `.gitconfig` and `XDG_CONFIG_HOME/git/config` name a fixture credential helper (a script that prints a password and leaves a marker file when run), a fixture `.netrc` with a login and password for the test server''s host, a `GIT_CONFIG_COUNT` injection of the same helper, `GIT_CONFIG_SYSTEM` naming a system-level fixture with the same helper, and `SSH_AUTH_SOCK` naming a fixture agent socket. In the composed peer window, run from a directory outside any repository: `git credential fill` for an https host returns no password and the helper''s marker file is never created; the same holds with `GIT_CONFIG_SYSTEM` re-added after composition, which proves `GIT_CONFIG_NOSYSTEM=1` covers the system file; `git config --list --show-origin` names only the cell''s `.gitconfig`; `ssh-add -l` exits 2 (no agent); and `ssh -G example.invalid` under the window''s `GIT_SSH_COMMAND` prints `identityagent none` and no identity file other than `/dev/null`. For netrc, which `git credential fill` never reads: the window''s `PATH` git runs `git ls-remote` against an `httptest` server that answers 401 with a Basic challenge and records every request, and no recorded request carries an `Authorization` header. A control run of the same fetch under the operator fixture''s `HOME` with no composition must send that header, so the assertion is shown able to fail.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: `git credential fill` returns no password and the marker file of the helper is never made, also with `GIT_CONFIG_SYSTEM` added again; the config list names only the file of the cell; `ssh-add -l` exits 2 and `ssh -G` prints no agent and no identity file; no recorded request carries an Authorization header; the control run under the operator''s HOME does send it.'
+  - id: "11"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/writeguard/ -run ''^TestWriteguardFailsClosedOnCellIdentityRefusal$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal/allow:_a_passing_peer_cell_under_the_operator''s_HOME \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal/deny:_marker_linked_outside_the_cell,_activation_passes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal/deny:_marker_linked_outside_the_cell,_activation_fails \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal/deny:_ASSAY_CONFIG_HOME_not_the_marker,_activation_passes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal/deny:_ASSAY_CONFIG_HOME_not_the_marker,_activation_fails \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal/marker_unset:_decisions_are_today''s \('}
+    text: 'Named PASS (planned). Every case asserts the exit code and the output together. Allow: a passing peer cell (marker, `ASSAY_CONFIG_HOME` and the cell''s config home agree) under the operator fixture''s `HOME`; an ordinary write inside the role worktree exits exactly 0 with no deny envelope, and the callout is read from the cell''s roster, not the operator fixture''s. Deny: with the check failing (marker linked outside the cell, or `ASSAY_CONFIG_HOME` not equal to it), the same write exits exactly 0 and prints a JSON deny whose reason begins `refused: cell identity home`. The deny case also runs with the activation check made to fail. A deny printed on `exit 6`, an `exit 6` with no envelope, any other non-zero exit, and exit 0 with no decision each fail the row. With the marker unset, decisions are identical to today.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: every case asserts the exit code together with the output: exactly 0 with no deny envelope, or exactly 0 with a JSON deny whose reason begins `refused: cell identity home`; the callout is read from the roster of the cell; a deny printed on exit 6, an exit 6 without envelope, any other exit and exit 0 without a decision each fail.'
+  - id: "12"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityUpRefusesBrokenCustody$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityUpRefusesBrokenCustody[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityUpRefusesBrokenCustody \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityUpRefusesBrokenCustody/role_key_linked_into_the_operator_config_home \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityUpRefusesBrokenCustody/\.gitconfig_linked_to_the_operator''s \('}
+    text: Named PASS (planned). A scaffolded peer cell that passes `check` is then given a planted link (a role key linked into the operator fixture's config home, then separately a `.gitconfig` linked to the operator fixture's). For each, `cellctl up` and `cellctl desk` refuse before any window opens, name the failing custody row, and launch nothing (no `[dry-run]` or `[launch]` line is printed). Restoring the real file lets both start.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: for each planted link, `cellctl up` and `cellctl desk` refuse before any window opens, name the custody row and print no `[dry-run]` or `[launch]` line; with the real file back, both start.'
+  - id: "13"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityModelPolicyHook$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityModelPolicyHook[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityModelPolicyHook \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityModelPolicyHook/peer/own_config_home \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityModelPolicyHook/peer/another_cell''s_config_home \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityModelPolicyHook/peer/a_marker_linking_outside_its_cell \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityModelPolicyHook/house \('}
+    text: 'Named PASS (planned). A peer cell with a model policy runs the hook as the launch installs it (the `policyHookCommand` line through `bash -c`) under the operator fixture''s `HOME`. An in-policy `PreModelSwitch` event exits 0 when the marker names the cell''s config home. The same event exits exactly 2, with stderr beginning `model-policy: refused: cell identity home`, when the marker names another cell''s config home or links outside the cell. A house cell''s hook decisions are unchanged.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the hook runs as the launch installs it, through `bash -c`, under the operator fixture''s HOME; the event inside the policy exits 0; a refusal exits exactly 2 and its stderr begins `model-policy: refused: cell identity home`.'
+  - id: "14"
+    class: host
+    tags: [flow]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOwnIdentityDeskdCustody$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestOwnIdentityDeskdCustody[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnIdentityDeskdCustody \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityDeskdCustody/passing_peer_cell_mints_as_the_cell \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityDeskdCustody/config_home_linked_into_the_operator''s_refuses_and_restores \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOwnIdentityDeskdCustody/house_custody_unchanged \('}
+    text: 'Named PASS (planned). For a peer cell, `enterDeskCustody` sets `ASSAY_CELL_IDENTITY_HOME` to the cell''s config home with `HOME` and `ASSAY_CONFIG_HOME`, and runs the check before it returns. With the cell''s config home replaced by a link into the operator fixture''s config home, `cellctl deskd` (`CELL_ATTENDED=1`, a fixture `bin/deskd`) refuses before `deskdMintGitHub` reads anything: the `httptest` forge receives no request, the fixture deskd never runs, and the process environment is restored. A passing peer cell mints as the cell''s App. A house cell''s custody is unchanged.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: `enterDeskCustody` sets the marker with HOME and the config home and checks before it returns; on the broken cell the forge gets no request, the fixture deskd never runs and the environment is restored.'
 ---
 
 # Brief 41 — A peer cell kind: house mechanics under the cell's own identities
@@ -435,22 +673,6 @@ must fail on the implementation's base: rows 1 to 6, 8 and 10 to 14 name tests t
 adds, row 7 also greps an oracle line this change adds, and row 9 greps documentation and a
 help line this change adds.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityScaffold$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityScaffold ' "$o")` | Named PASS (planned). `new --kind peer` writes `CELL_KIND=peer`, `CELL_ROOTS`, five roles and `DESKD=0`. The config home, gh config and `.gitconfig` are real files or directories with the stated modes, none of them a link and none `os.SameFile` with the operator fixture's. The roster lists only the roots' repos, and an existing target directory is refused. |
-| 2 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityCheckRows$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityCheckRows ' "$o")` | Named PASS (planned). Each case MISSes with its own row: the config home linked to the operator's; a real config home that is a bind-style alias (`os.SameFile`) of the operator's; a key link escaping the cell directory; a key at 0644; a missing `roster.env` or `apps.env`; a gh config linked to the operator's; a `.gitconfig` that is a link, or that sets a non-empty credential helper; a composed window whose effective git config (`git config --list --show-origin`, outside any repository) names a file outside the cell, given a launching shell that exports `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` setting a helper (the row reads the effective config, not only the file); a composed window holding `REVIEWER_APP_ID`, `WORKER_PEM`, `GH_TOKEN` or a foreign `ASSAY_CONFIG_HOME` (the row text names the variable and never its value); `CELLCTL_DESKWT=0`. A complete fixture passes every row. |
-| 3 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityWindowEnvironment$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityWindowEnvironment ' "$o")` | Named PASS (planned). For both the claude and codex arms, a launching shell that exports every identity name from Task 3 yields a window with none of them. In that window, `ASSAY_CONFIG_HOME`, `GH_CONFIG_DIR` and `ASSAY_CELL_IDENTITY_HOME` name the cell's paths, `CELLCTL_GH_AMBIENT` is unset, the generated shim does not read the operator's gh login, and the harness keep-list variables survive. The keep-list is exactly `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_AUTH_TOKEN`; the test fails if any entry begins `GH_`, `GITHUB_` or `GITLAB_`, or ends in `_APP`, `_APP_ID`, `_PEM` or `_INSTALL_ID`. Every git, ssh and netrc name from Task 4's strip list, exported in the launching shell, is absent or carries the cell's value: `GIT_CONFIG_GLOBAL` is `home/.gitconfig`, `GIT_CONFIG_NOSYSTEM` is `1`, `NETRC` is `/dev/null`, `GIT_SSH_COMMAND` is the pinned command, the cell's `git` wrapper is first on `PATH`, and `XDG_CONFIG_HOME` is not set by the composition. A house cell's window is unchanged byte for byte. |
-| 4 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./internal/deskkit/ -run '^TestCellIdentityHomeFailsClosed$' > "$o" 2>&1 && grep -F -- '--- PASS: TestCellIdentityHomeFailsClosed ' "$o")` | Named PASS (planned). With the marker set: the operator's `HOME` refuses (`exit 5`, text begins `refused: cell identity home`) before any file is read; a foreign `ASSAY_CONFIG_HOME` refuses; a config home linked to a path other than the marker's refuses; matching paths resolve. A marker whose value is itself a link to the cell's config home passes, and a marker that links to the operator's config home, or to any path outside the cell directory, refuses even when `$HOME/.config/assay` resolves to the same place. The function returns an error and never exits. With the marker unset, resolution is identical to today. Every exported roster, `apps.env`, key and token-cache resolver is covered by a case. |
-| 5 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityHouseParity$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityHouseParity ' "$o")` | Named PASS (planned). For each mechanics site from Task 1 (`up` opens all roles, `cadence`, `status`, `down`, `reset`, `reconcile`, `desk` leases, per-session verify roots), a peer cell takes the house branch, and each custody site takes its own branch. The dry-run line prints `kind=peer` and `identity=cell`. |
-| 6 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityResolvesToCellApp$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityResolvesToCellApp ' "$o")` | Named PASS (planned). Restated as an in-process test by the ruling at `medici-finance/assay#5877 (issuecomment-7398408679)`; no test-only seam is added to `deskkit.GitHubAPIBase`. A peer cell is scaffolded beside a fixture operator whose config home differs from the cell's. `enterDeskCustody` is entered, and a fake role-token minter records the `HOME`, `ASSAY_CONFIG_HOME` and identity marker each mint ran under, as row 14 does. A mint made in the window ran under the cell's own custody, never the operator's. The same mint outside the window ran under the operator's custody, so the fixture can tell the two apart, and after the restore a mint runs under the operator's custody again. |
-| 7 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestShellOracleParity$' > "$o" 2>&1 && grep -F -- '--- PASS: TestShellOracleParity ' "$o" && grep -n -F 'KIND_VALUES="k8s house container scrubbed peer"' tools/cellctl/testdata/cellctl-shell-oracle.sh)` | Named PASS, and the oracle line exists (both after this change). The oracle and the binary agree on `--kind peer` loading and on `set --kind peer` with and without `CELL_ROOTS`. |
-| 8 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityKindChange$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityKindChange ' "$o")` | Named PASS (planned). The change from k8s and from scrubbed succeeds when the cell passes every custody row. A k8s cell as the k8s scaffold leaves it, with a `.gitconfig` link to the operator fixture's and a `<role>-app.pem` link into the operator fixture's config home, refuses `set --kind peer`; the refusal names both rows and nothing is written. The change from house, and from peer back to house, is refused with no write and no backup. |
-| 9 | check | tree | `grep -n -F 'CELL_KIND=peer' docs/cellctl.md && grep -n -F 'ASSAY_CELL_IDENTITY_HOME' docs/cellctl.md && grep -n -E 'CELL_KIND=.*scrubbed.*peer' tools/desk/cmd/cellctl/help/concepts.txt` | Each grep matches: the kind's documentation, the marker's documentation, and the help text's kind line naming both `scrubbed` and `peer`. None matches on base, where that help line reads `k8s`, `house` and `container` only. |
-| 10 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityRawGitNoOperatorCredential$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityRawGitNoOperatorCredential ' "$o")` | Named PASS (planned). The launching shell holds a fixture operator `HOME` whose `.gitconfig` and `XDG_CONFIG_HOME/git/config` name a fixture credential helper (a script that prints a password and leaves a marker file when run), a fixture `.netrc` with a login and password for the test server's host, a `GIT_CONFIG_COUNT` injection of the same helper, `GIT_CONFIG_SYSTEM` naming a system-level fixture with the same helper, and `SSH_AUTH_SOCK` naming a fixture agent socket. In the composed peer window, run from a directory outside any repository: `git credential fill` for an https host returns no password and the helper's marker file is never created; the same holds with `GIT_CONFIG_SYSTEM` re-added after composition, which proves `GIT_CONFIG_NOSYSTEM=1` covers the system file; `git config --list --show-origin` names only the cell's `.gitconfig`; `ssh-add -l` exits 2 (no agent); and `ssh -G example.invalid` under the window's `GIT_SSH_COMMAND` prints `identityagent none` and no identity file other than `/dev/null`. For netrc, which `git credential fill` never reads: the window's `PATH` git runs `git ls-remote` against an `httptest` server that answers 401 with a Basic challenge and records every request, and no recorded request carries an `Authorization` header. A control run of the same fetch under the operator fixture's `HOME` with no composition must send that header, so the assertion is shown able to fail. |
-| 11 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/writeguard/ -run '^TestWriteguardFailsClosedOnCellIdentityRefusal$' > "$o" 2>&1 && grep -F -- '--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal ' "$o")` | Named PASS (planned). Every case asserts the exit code and the output together. Allow: a passing peer cell (marker, `ASSAY_CONFIG_HOME` and the cell's config home agree) under the operator fixture's `HOME`; an ordinary write inside the role worktree exits exactly 0 with no deny envelope, and the callout is read from the cell's roster, not the operator fixture's. Deny: with the check failing (marker linked outside the cell, or `ASSAY_CONFIG_HOME` not equal to it), the same write exits exactly 0 and prints a JSON deny whose reason begins `refused: cell identity home`. The deny case also runs with the activation check made to fail. A deny printed on `exit 6`, an `exit 6` with no envelope, any other non-zero exit, and exit 0 with no decision each fail the row. With the marker unset, decisions are identical to today. |
-| 12 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityUpRefusesBrokenCustody$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityUpRefusesBrokenCustody ' "$o")` | Named PASS (planned). A scaffolded peer cell that passes `check` is then given a planted link (a role key linked into the operator fixture's config home, then separately a `.gitconfig` linked to the operator fixture's). For each, `cellctl up` and `cellctl desk` refuse before any window opens, name the failing custody row, and launch nothing (no `[dry-run]` or `[launch]` line is printed). Restoring the real file lets both start. |
-| 13 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityModelPolicyHook$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityModelPolicyHook ' "$o")` | Named PASS (planned). A peer cell with a model policy runs the hook as the launch installs it (the `policyHookCommand` line through `bash -c`) under the operator fixture's `HOME`. An in-policy `PreModelSwitch` event exits 0 when the marker names the cell's config home. The same event exits exactly 2, with stderr beginning `model-policy: refused: cell identity home`, when the marker names another cell's config home or links outside the cell. A house cell's hook decisions are unchanged. |
-| 14 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityDeskdCustody$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityDeskdCustody ' "$o")` | Named PASS (planned). For a peer cell, `enterDeskCustody` sets `ASSAY_CELL_IDENTITY_HOME` to the cell's config home with `HOME` and `ASSAY_CONFIG_HOME`, and runs the check before it returns. With the cell's config home replaced by a link into the operator fixture's config home, `cellctl deskd` (`CELL_ATTENDED=1`, a fixture `bin/deskd`) refuses before `deskdMintGitHub` reads anything: the `httptest` forge receives no request, the fixture deskd never runs, and the process environment is restored. A passing peer cell mints as the cell's App. A house cell's custody is unchanged. |
 
 ## Pre-mortem
 
@@ -490,22 +712,6 @@ help line this change adds.
 
 ## Evidence
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityScaffold$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityScaffold ' "$o")` | pass exit=0 sandbox=container-netns | sha256:d75e266e41a7 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 2 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityCheckRows$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityCheckRows ' "$o")` | pass exit=0 sandbox=container-netns | sha256:7eb2005098c6 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityWindowEnvironment$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityWindowEnvironment ' "$o")` | pass exit=0 sandbox=container-netns | sha256:86cf4ad08f24 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 4 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./internal/deskkit/ -run '^TestCellIdentityHomeFailsClosed$' > "$o" 2>&1 && grep -F -- '--- PASS: TestCellIdentityHomeFailsClosed ' "$o")` | fail exit=0 sandbox=container-netns | sha256:4b4487fe7c46 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 5 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityHouseParity$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityHouseParity ' "$o")` | pass exit=0 sandbox=container-netns | sha256:10574080c542 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityResolvesToCellApp$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityResolvesToCellApp ' "$o")` | pass exit=0 sandbox=container-netns | sha256:887529551de4 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 7 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestShellOracleParity$' > "$o" 2>&1 && grep -F -- '--- PASS: TestShellOracleParity ' "$o" && grep -n -F 'KIND_VALUES="k8s house container scrubbed peer"' tools/cellctl/testdata/cellctl-shell-oracle.sh)` | pass exit=0 sandbox=container-netns | sha256:512e93524dfa | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 8 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityKindChange$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityKindChange ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e39ce8039b6f | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 9 | `grep -n -F 'CELL_KIND=peer' docs/cellctl.md && grep -n -F 'ASSAY_CELL_IDENTITY_HOME' docs/cellctl.md && grep -n -E 'CELL_KIND=.*scrubbed.*peer' tools/desk/cmd/cellctl/help/concepts.txt` | pass exit=0 sandbox=container-netns | sha256:69291ad780a1 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 10 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityRawGitNoOperatorCredential$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityRawGitNoOperatorCredential ' "$o")` | pass exit=0 sandbox=container-netns | sha256:9d311c3f0049 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 11 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/writeguard/ -run '^TestWriteguardFailsClosedOnCellIdentityRefusal$' > "$o" 2>&1 && grep -F -- '--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal ' "$o")` | fail exit=0 sandbox=container-netns | sha256:e80d8aa476f6 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 12 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityUpRefusesBrokenCustody$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityUpRefusesBrokenCustody ' "$o")` | pass exit=0 sandbox=container-netns | sha256:96fc8b203b02 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 13 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityModelPolicyHook$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityModelPolicyHook ' "$o")` | pass exit=0 sandbox=container-netns | sha256:3e7bf49dfb4e | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
-| 14 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOwnIdentityDeskdCustody$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOwnIdentityDeskdCustody ' "$o")` | pass exit=0 sandbox=container-netns | sha256:bb19a08351c3 | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=e01f4b0d2209 red rc=1 · head=4cb868b12420 · delivering=6297f4e66eaa |
 Tree-Digest: sha256:bf8895b2f3ff282dc39bb2e63efc87d7607205f9231aee5934a3fe91a5944e61
 Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -525,11 +731,6 @@ The witness block above is the closed container-netns admission bracket with the
 
 The supplemental observations below get no acceptance credit and discharge no Verify row. They are the same 14 named tests run in the same container image, network off, after attempt 1 closed, with output kept so that each subtest and any SKIP line could be read.
 
-| Probe | Command | Observed | Date | Runner |
-|-------|---------|----------|------|--------|
-| S4 (row 4 test, verbose) | go -C tools/desk test -count=1 -v ./internal/deskkit/ -run '^TestCellIdentityHomeFailsClosed$' | exit 0. "--- PASS: TestCellIdentityHomeFailsClosed" with 10 subtests passing, including "refuses: the operator's HOME", "refuses: a foreign ASSAY_CONFIG_HOME", "refuses: a marker linked to the operator's config home", "refuses: a marker linked outside the cell directory" and "marker unset: resolution is identical to today". No SKIP line | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (on-behalf-of human:ian) |
-| S11 (row 11 test, verbose) | go -C tools/desk test -count=1 -v ./cmd/writeguard/ -run '^TestWriteguardFailsClosedOnCellIdentityRefusal$' | exit 0. "--- PASS: TestWriteguardFailsClosedOnCellIdentityRefusal" with 8 subtests passing: one allow case, six deny cases (marker linked outside the cell, ASSAY_CONFIG_HOME not the marker, and ASSAY_CONFIG_HOME unset, each with the activation check passing and failing), and "marker unset: decisions are today's". No SKIP line | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (on-behalf-of human:ian) |
-| S-all (all 14 tests, verbose) | each row's go test command without the grep, plus the row 7 and row 9 greps | 93 "--- PASS" lines in total, no "--- SKIP" or "--- FAIL" line, and every package line "ok". The row 9 greps matched docs/cellctl.md and the concepts help line "CELL_KIND=k8s\|house\|container\|scrubbed\|peer". The row 7 grep matched the oracle's KIND_VALUES line | 2026-12-04 | assay-verifier-app[bot] @ 4cb868b12420 (on-behalf-of human:ian) |
 
 **Risk-bearing values.** The brief's risk metadata has `sensitive-data: yes`, and it is not irreversible. Enumeration covered the non-test files of the delivery diff e01f4b0d2209..6297f4e66eaa that hold the custody rule: tools/desk/cmd/cellctl/peer.go, tools/desk/internal/deskkit/cellidentity.go, tools/desk/cmd/writeguard/cellidentity.go and the peer branch of tools/desk/cmd/cellctl/policy_enforce.go.
 

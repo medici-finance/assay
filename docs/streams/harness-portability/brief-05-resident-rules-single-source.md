@@ -26,6 +26,72 @@ exec-tier-why: >-
   still passes; byte-equality discipline and the fixture design need care.
 version: 1
 id: 9d723eff-d406-457a-9846-994c0d606902
+files:
+    - plugins/assay/resident-rules.md
+    - plugins/assay/codex/AGENTS-assay.md
+    - plugins/assay/hooks/inject-resident-rules.sh
+    - go.work
+    - plugins/assay/SOURCES.yaml
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp05r1.out 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: (cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: committed artifacts match the source
+  - id: 2a
+    class: host
+    run: printf '\nDRIFT-PROBE\n' >> plugins/assay/codex/AGENTS-assay.md && (cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) > /tmp/hp05r2a.out 2>&1; echo $?; git checkout -- plugins/assay/codex/AGENTS-assay.md
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    waits: 'The condition was misread at the conversion and is put right in the next pull request: the printed exit code has to be compared, not the exit code of the last command.'
+    text: |-
+      **Mutation — the check can fail**:
+      non-zero, output names `AGENTS-assay.md`; after the checkout, row 2 passes again — the red was the plant
+  - id: "3"
+    class: host
+    run: bash plugins/assay/hooks/inject-resident-rules.sh | jq -er '.systemMessage' > /tmp/hp05r3.out; echo $?; grep -c '^[0-9]\+\.' /tmp/hp05r3.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Hook contract intact:
+      rule count `10` — valid JSON systemMessage carrying all ten numbered rules
+  - id: 3a
+    class: host
+    run: bash plugins/assay/hooks/inject-resident-rules.sh | jq -er '.hookSpecificOutput.additionalContext' > /tmp/hp05r3.out || exit 3; for n in 1 2 3 4 5 6 7 8 9 10; do line="$(awk "/^## R$n /{f=1;next} /^## R/{f=0} f" plugins/assay/resident-rules.md 2>/dev/null | head -1)"; if [ -z "$line" ]; then echo "MISSING R$n (source line empty/unreadable)"; elif ! grep -qF "$line" /tmp/hp05r3.out; then echo "MISSING R$n"; fi; done > /tmp/hp05r3a.out; test ! -s /tmp/hp05r3a.out; echo $?
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "0"}
+    text: |-
+      Payload equals source:
+      `0` — each source rule's first line appears in the emitted payload. **Guarded against a vacuous pass**: an unguarded `grep -qF "$(awk ...)"` silently exits `0` when the source is missing or unparseable — `awk`'s fatal error goes to stderr, the `$(...)` substitution captures an empty string, and `grep -qF ""` trivially matches every line, so all ten MISSING checks are skipped and the row reports a false pass. Reproduced pre-implementation: with the source absent, the unguarded form exits `0`; this guarded form correctly reports all ten `MISSING ... (source line empty/unreadable)` and exits `1` (control: append `R99` probe to the loop → MISSING prints)
+  - id: "4"
+    class: host
+    run: test -f plugins/assay/codex/AGENTS-assay.md && grep -c '^## ' plugins/assay/codex/AGENTS-assay.md
+    expect:
+      - {kind: stdout, op: contains, value: '>= 1'}
+    text: |-
+      Fragment framing:
+      and file exists — the fragment is section-framed for AGENTS.md composition (exact heading shape per 01's row; update Expect with the ruling if 03 moves the path, in the same commit)
+  - id: "5"
+    class: host
+    run: grep -rlE 'harnessgen' .github/workflows > /tmp/hp05r5.out; test -s /tmp/hp05r5.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'CI wiring:'
+  - id: "6"
+    class: host
+    run: bash plugins/assay/hooks/inject-resident-rules.sh | jq -e 'keys == ["systemMessage"]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Neighbour row** —
+      the hook's JSON contract (exactly one key) is unchanged; the SessionStart consumer sees the same shape it always did
 ---
 
 # Brief 05 — Resident rules: single source, generated delivery
@@ -85,16 +151,6 @@ facts:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... > /tmp/hp05r1.out 2>&1; echo $?` | `0` |
-| 2 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | `0` — committed artifacts match the source |
-| 2a | **Mutation — the check can fail**: `printf '\nDRIFT-PROBE\n' >> plugins/assay/codex/AGENTS-assay.md && (cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) > /tmp/hp05r2a.out 2>&1; echo $?; git checkout -- plugins/assay/codex/AGENTS-assay.md` | non-zero, output names `AGENTS-assay.md`; after the checkout, row 2 passes again — the red was the plant |
-| 3 | Hook contract intact: `bash plugins/assay/hooks/inject-resident-rules.sh \| jq -er '.systemMessage' > /tmp/hp05r3.out; echo $?; grep -c '^[0-9]\+\.' /tmp/hp05r3.out` | exit `0`; rule count `10` — valid JSON systemMessage carrying all ten numbered rules |
-| 3a | Payload equals source: `for n in 1 2 3 4 5 6 7 8 9 10; do line="$(awk "/^## R$n /{f=1;next} /^## R/{f=0} f" plugins/assay/resident-rules.md 2>/dev/null \| head -1)"; if [ -z "$line" ]; then echo "MISSING R$n (source line empty/unreadable)"; elif ! grep -qF "$line" /tmp/hp05r3.out; then echo "MISSING R$n"; fi; done > /tmp/hp05r3a.out; test ! -s /tmp/hp05r3a.out; echo $?` | `0` — each source rule's first line appears in the emitted payload. **Guarded against a vacuous pass**: an unguarded `grep -qF "$(awk ...)"` silently exits `0` when the source is missing or unparseable — `awk`'s fatal error goes to stderr, the `$(...)` substitution captures an empty string, and `grep -qF ""` trivially matches every line, so all ten MISSING checks are skipped and the row reports a false pass. Reproduced pre-implementation: with the source absent, the unguarded form exits `0`; this guarded form correctly reports all ten `MISSING ... (source line empty/unreadable)` and exits `1` (control: append `R99` probe to the loop → MISSING prints) |
-| 4 | Fragment framing: `test -f plugins/assay/codex/AGENTS-assay.md && grep -c '^## ' plugins/assay/codex/AGENTS-assay.md` | `>= 1` and file exists — the fragment is section-framed for AGENTS.md composition (exact heading shape per 01's row; update Expect with the ruling if 03 moves the path, in the same commit) |
-| 5 | CI wiring: `grep -rlE 'harnessgen' .github/workflows > /tmp/hp05r5.out; test -s /tmp/hp05r5.out; echo $?` | `0` |
-| 6 | **Neighbour row** — `bash plugins/assay/hooks/inject-resident-rules.sh \| jq -e 'keys == ["systemMessage"]'; echo $?` | `0` — the hook's JSON contract (exactly one key) is unchanged; the SessionStart consumer sees the same shape it always did |
 
 ## Evidence
 
@@ -103,16 +159,6 @@ facts:
      Row 2a's mutation output pasted, not summarised.
      "verified" requires a non-implementer. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./...` | 0 | `ok github.com/medici-finance/assay/tools/harnessgen` — table-driven suite: modified-artifact drift names the file, a source rule change drifts BOTH artifacts, empty/unparseable/missing/nine-rule source is could-not-check, and the Claude payload is byte-identical to the pre-refactor heredoc golden | 2026-08-16 | HP/05 implementation session |
-| 2 | `go run ./tools/harnessgen resident --check` | 0 | `harnessgen resident --check: clean — committed artifacts match the source` | 2026-08-16 | HP/05 implementation session |
-| 2a | mutation: append `DRIFT-PROBE` to the Codex fragment then `resident --check`; restore | 1 | `harnessgen resident --check: DRIFT — committed artifacts differ from the source; run go run ./tools/harnessgen resident and commit:` naming `AGENTS-assay.md`; after regenerating, row 2 returns 0 | 2026-08-16 | HP/05 implementation session |
-| 3 | `bash plugins/assay/hooks/inject-resident-rules.sh \| jq -er '.systemMessage'` then `grep -c '^[0-9]\+\.'` | 0 / 10 | valid JSON systemMessage; ten numbered rules present | 2026-08-16 | HP/05 implementation session |
-| 3a | guarded per-rule presence loop (each source rule's first line appears in the emitted payload) | 0 | `/tmp/hp05r3a.out` empty — no MISSING lines | 2026-08-16 | HP/05 implementation session |
-| 4 | `test -f plugins/assay/codex/AGENTS-assay.md && grep -c '^## '` | 0 / 1 | fragment exists and is section-framed (`## Assay resident operating rules`) for AGENTS.md composition | 2026-08-16 | HP/05 implementation session |
-| 5 | `grep -rlE 'harnessgen' .github/workflows` | 0 | the tools workflow — matrix leg `test (tools/harnessgen)` plus an explicit `resident --check` step | 2026-08-16 | HP/05 implementation session |
-| 6 | `bash plugins/assay/hooks/inject-resident-rules.sh \| jq -e 'keys == ["systemMessage"]'` | 0 | `true` — the hook's JSON contract is exactly one key, unchanged | 2026-08-16 | HP/05 implementation session |
 
 Evidence rows are implementer-run (this session authored the change); `verified`
 requires a non-implementer per the stream README and this brief's gate.
@@ -121,16 +167,6 @@ requires a non-implementer per the stream README and this brief's gate.
 
 Runner ≠ implementer. Isolated worktree; all deliverables in-repo (`tools/harnessgen` + `plugins/assay/` — no dehouse applies). Every row re-executed fresh; implementer Evidence not trusted. Risk line `{regulatory: no, customer: no, irreversible: no, sensitive-data: no}`, `gate: model`.
 
-| # | Command | Exit | Observed | Date | Runner |
-|---|---------|------|----------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./...` | 0 | `ok …/tools/harnessgen 0.252s` | 2026-08-22 | opus-4.8[1m]-verifier |
-| 2 | `go run ./tools/harnessgen resident --check` | 0 | `clean — committed artifacts match the source` | 2026-08-22 | opus-4.8[1m]-verifier |
-| 2a | mutation — append `DRIFT-PROBE` to the Codex fragment, `resident --check`, restore | 1 | `DRIFT — committed artifacts differ …` naming `AGENTS-assay.md`; restored clean; row 2 re-run → 0 | 2026-08-22 | opus-4.8[1m]-verifier |
-| 3 | `inject-resident-rules.sh \| jq -er '.systemMessage'`; `grep -c '^[0-9]\+\.'` | 0 | rule count `10` | 2026-08-22 | opus-4.8[1m]-verifier |
-| 3a | guarded per-rule presence loop (R1..R10) | 0 | empty — no MISSING lines | 2026-08-22 | opus-4.8[1m]-verifier |
-| 4 | `test -f plugins/assay/codex/AGENTS-assay.md && grep -c '^## '` | 0 | `1` — heading `## Assay resident operating rules` | 2026-08-22 | opus-4.8[1m]-verifier |
-| 5 | `grep -rlE 'harnessgen' .github/workflows` | 0 | the tools workflow — matrix leg + gated `resident --check` step | 2026-08-22 | opus-4.8[1m]-verifier |
-| 6 | `inject-resident-rules.sh \| jq -e 'keys == ["systemMessage"]'` | 0 | `true` — JSON contract exactly one key | 2026-08-22 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED — the ten resident rules' delivered payload is byte-identical (sha256 chain) across the pre-refactor git heredoc, the golden fixture under the generator's testdata, the committed Claude payload text, and the source-generated output** — no rule dropped, reordered, or altered; the refactor changed delivery, not the method text. Proven by sha256 chain, not by a passing test. All other literals (rule-count bound `10`, single-key JSON contract, version string) are reversible contract/framing shapes caught by rows 3/4/6.
 
@@ -139,16 +175,6 @@ Runner ≠ implementer. Isolated worktree; all deliverables in-repo (`tools/harn
 
 Runner ≠ implementer. Own detached temp worktree off origin/main at `c67cc371f165a7b63e8b0a26d0a5afa40a95556b`. This item's own Verify table already carried a clean PASS from 2026-08-22 that was never flipped to `verified`; re-run fresh against today's merged main before landing the flip, not trusted from the month-old snapshot.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./...` | exit 0 | exit 0 — `ok github.com/medici-finance/assay/tools/harnessgen 0.444s` | 2026-09-17 | sonnet-5-verifier |
-| 2 | `go run ./tools/harnessgen resident --check` | exit 0, clean | exit 0 — "clean — committed artifacts match the source" | 2026-09-17 | sonnet-5-verifier |
-| 2a | mutation: append `DRIFT-PROBE` to the Codex fragment, re-check, restore | non-zero naming the file; clean again after | exit 1, "DRIFT — committed artifacts differ..." naming `plugins/assay/codex/AGENTS-assay.md`; restored via `git checkout --`, row 2 re-run clean | 2026-09-17 | sonnet-5-verifier |
-| 3 | `inject-resident-rules.sh \| jq -er '.systemMessage'` + rule-count grep | exit 0, `10` | exit 0, `10` | 2026-09-17 | sonnet-5-verifier |
-| 3a | guarded per-rule presence loop R1..R10 | no MISSING lines | empty — sanity-checked the guard itself by injecting a probe `R99`, which correctly printed MISSING | 2026-09-17 | sonnet-5-verifier |
-| 4 | `test -f AGENTS-assay.md && grep -c '^## '` | exit 0, `1` | exit 0, `1` | 2026-09-17 | sonnet-5-verifier |
-| 5 | `grep -rlE 'harnessgen' .github/workflows` | exit 0 | exit 0 — matches `release.yml` (see filed finding below) | 2026-09-17 | sonnet-5-verifier |
-| 6 | `inject-resident-rules.sh \| jq -e 'keys == ["systemMessage"]'` | `true` | `true` | 2026-09-17 | sonnet-5-verifier |
 
 **RISK-VALUE: DERIVED — re-confirmed today, hashes computed independently, not copied from the tool's own report.** Committed Claude payload (`plugins/assay/hooks/resident-rules.payload.txt`) = freshly-regenerated generator output = the version-resolved golden fixture (`tools/harnessgen/testdata/payload.golden.txt`), all sha256 `9cfb90e0203d8ab053aaa98b7920b1e7e70eb2a053fc45cc5ea79852029363d1`. Codex fragment committed = freshly regenerated, sha256 `159aff111cbe939a941ec0d8d1121ad395968c2fdc04eb634805665811ed6783`. No rule dropped, reordered, or altered.
 

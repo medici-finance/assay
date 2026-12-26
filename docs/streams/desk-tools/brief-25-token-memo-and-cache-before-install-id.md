@@ -66,6 +66,136 @@ consumers:
   - "A cross-process, on-disk token memo: out-of-scope (the on-disk reuse window IS `desktoken`'s existing 50-minute cache, which this brief makes reachable without a network call; a second on-disk layer in front of it would be two caches of one fact)."
 version: 1
 id: b968c3d4-cec0-4dac-8c4b-fe34f65bceac
+files:
+    - tools/desk/internal/deskkit/roletoken.go
+    - tools/desk/internal/deskkit/roletoken_memo_test.go
+    - tools/desk/cmd/desktoken/desktoken.go
+    - tools/desk/cmd/desktoken/installidcache_test.go
+    - tools/desk/cmd/desktoken/mutations.json
+    - tools/desk/internal/deskkit/mutations.json
+    - tools/desk/cmd/deskboard/tokenforks_test.go
+    - tools/desk/cmd/deskflip/tokenforks_test.go
+    - tools/desk/cmd/deskflip/exec.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the memo, the reordered mint path and the new tests compile with no call-site churn beyond the files named under `files:`
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoForksOncePerOwner$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a counting `tokenMinter` stub: 20 calls for one (role, owner) pair fork exactly ONCE and every call returns the identical token and path; the same 20 calls spread over two accounts fork exactly TWICE'
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoRemintsPastMaxAge$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'both directions: an entry stamped 44 minutes old is REUSED and forks nothing, an entry stamped 46 minutes old is discarded and forks again, and the constant is asserted to be strictly less than `desktoken`''s 50-minute reuse threshold'
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoDoesNotCacheFailures$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a stub that fails the first call and succeeds the second: the first call returns the existing typed refusal, the second FORKS AGAIN and succeeds, and the refusal text and error type are byte-identical to the pre-memo ones for all four failure shapes (minter error, empty path, unreadable file, empty token)'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoNeverCrossesIdentities$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the SPOF row and a NEGATIVE control: a stub minting a distinguishable token per (role, owner) pair is driven over two roles and two accounts in an interleaved order; every one of the four combinations receives ITS OWN token and never another''s. Mutation: keying the memo on role alone, or on owner alone, REDDENS this test'
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskboard/ -run '^TestBoardReadsForkTokenMinterOncePerOwner$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the brief''s headline claim, end to end: a board read driven over N configured repositories spanning M accounts against a recorded backend, with `deskkit.RoleTokenMints()` sampled before and after, forks the minter at most M times — asserted as a number, with N > M so the row can fail'
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlipForksTokenMinterOncePerRun$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'one flip run over a stubbed forge: `RoleTokenMints()` advances by exactly 1, proving the explicit condition lookup and the resolver''s custody lookup now share one fork; the condition''s OK line still names the token path and its refusal still names the role and the path'
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestWarmCacheMakesNoNetworkCall$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '#1036''s first Verify assertion: a fresh 0600 token cache plus a matching `.owner` sidecar, no `<PREFIX>_INSTALL_ID`, and an `httpClient` whose transport FAILS every request — the run exits 0, prints the cached token path, writes NO audit row (a reuse performs no act, and desk-tools/24 landed the suppression after this brief was authored — the property the row pins is that nothing was minted), and the transport records zero requests'
+  - id: "9"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestStaleCacheMintsExactlyOnce$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '#1036''s second Verify assertion: a token cache stamped 51 minutes old with a warm install-id cache mints exactly ONE token, records exactly ONE request path (the exchange) and ZERO installation lookups; with every cache cold the same run records exactly TWO requests, in the order installations then exchange'
+  - id: "10"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestInstallIDCacheHitAndExpiry$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an install-id cache stamped 23 hours old is used (zero installation lookups); one stamped 25 hours old is not (exactly one lookup, and the file is rewritten with a current mtime); a file whose content is not all digits is ignored rather than parsed
+  - id: "11"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestTwoAppsOnOneOwnerNeverShareACacheFile$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '#1036''s third Verify assertion: two App bindings for one role on ONE account, each minted in turn — the two cache files have different names, neither run reads the other''s file, and a candidate whose `.owner` sidecar names the OTHER App is rejected by the probe and falls through to resolution. Mutation: dropping the App-name half of the sidecar comparison REDDENS this test'
+  - id: "12"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestProbeFallsThroughOnAmbiguityAndMalformedInput$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control, four ways: two equally fresh accepted candidates, a candidate with no `.owner` sidecar, a candidate whose mode is not 0600, and an account name carrying a character outside `[A-Za-z0-9._-]`. Each falls through to authoritative resolution — one installation lookup, correct result — and the malformed-account case is asserted to have constructed NO path from the account name'
+  - id: "13"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestFreshBypassesProbeAndInstallIDCache$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with a fresh token cache, a matching sidecar AND a warm install-id cache, `--fresh` still performs exactly one installation lookup and one exchange, removes the old cache and its `.perms`, and writes a new sidecar
+  - id: "14"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desktoken/ -run '^TestExchange404OnCachedInstallIDInvalidatesIt$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a 404 from the exchange on an id taken from the install-id cache removes that cache file, refuses with a message naming the removal, and exits non-zero; the same 404 on an id from `<PREFIX>_INSTALL_ID` removes NOTHING, proving the invalidation is scoped to cached ids
+  - id: "15"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go run ./cmd/muhar -spec cmd/desktoken/mutations.json && go run ./cmd/muhar -spec internal/deskkit/mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'both specs: baseline GREEN, positive control CAUGHT, and every new mutation CAUGHT — the memo keyed on role alone, the memo''s age guard widened past `cacheMaxAge`, failures memoised, the sidecar''s App-name comparison dropped, the probe''s single-match rule relaxed to first-match, the account character-set check removed, and `--fresh` allowed to honour the probe'
+  - id: "16"
+    class: ci
+    run: cd tools/desk && go test -timeout 300s ./internal/deskkit/... ./cmd/desktoken/... ./cmd/deskflip/... ./cmd/deskboard/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every existing test of the four touched packages, unchanged; in particular `TestCacheReuseFresh`, `TestCacheExpiredMintsNew`, `TestInstallIDOverride`, `TestFreshDeletesCacheAndPermsThenMints` and the per-role key-resolution tests still pass against the reordered path
+  - id: "17"
+    class: ci
+    run: cd tools/desk && gofmt -l internal/deskkit/roletoken.go cmd/desktoken cmd/deskflip cmd/deskboard > /tmp/dt25-fmt.out; test ! -s /tmp/dt25-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "18"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "19"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && go run . --root .. --consumers --brief assay:assay:desk-tools:25; echo $?
+    expect:
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: ==, value: "0"}
+    text: '0 — the routing claims in `consumers:` are RESOLVED against this branch''s own diff, not counted: every entry marked `fixed-here` is touched by the diff and every `out-of-scope` one is not. Exit 2 is COULD-NOT-CHECK (no diff to take — a fully merged tree), which is reported AS ITSELF and never as a pass'
 ---
 
 # Brief 25 — A token memo per (role, owner), and `desktoken` reading its cache before it resolves the install id
@@ -387,27 +517,6 @@ facts — the design:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 — the memo, the reordered mint path and the new tests compile with no call-site churn beyond the files named under `files:` |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoForksOncePerOwner$' -count=1` | exit 0 — a counting `tokenMinter` stub: 20 calls for one (role, owner) pair fork exactly ONCE and every call returns the identical token and path; the same 20 calls spread over two accounts fork exactly TWICE |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoRemintsPastMaxAge$' -count=1` | exit 0 — both directions: an entry stamped 44 minutes old is REUSED and forks nothing, an entry stamped 46 minutes old is discarded and forks again, and the constant is asserted to be strictly less than `desktoken`'s 50-minute reuse threshold |
-| 4 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoDoesNotCacheFailures$' -count=1` | exit 0 — a stub that fails the first call and succeeds the second: the first call returns the existing typed refusal, the second FORKS AGAIN and succeeds, and the refusal text and error type are byte-identical to the pre-memo ones for all four failure shapes (minter error, empty path, unreadable file, empty token) |
-| 5 | check +mutation | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRoleTokenMemoNeverCrossesIdentities$' -count=1` | exit 0 — the SPOF row and a NEGATIVE control: a stub minting a distinguishable token per (role, owner) pair is driven over two roles and two accounts in an interleaved order; every one of the four combinations receives ITS OWN token and never another's. Mutation: keying the memo on role alone, or on owner alone, REDDENS this test |
-| 6 | check:ci +flow | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestBoardReadsForkTokenMinterOncePerOwner$' -count=1` | exit 0 — the brief's headline claim, end to end: a board read driven over N configured repositories spanning M accounts against a recorded backend, with `deskkit.RoleTokenMints()` sampled before and after, forks the minter at most M times — asserted as a number, with N > M so the row can fail |
-| 7 | check:ci | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlipForksTokenMinterOncePerRun$' -count=1` | exit 0 — one flip run over a stubbed forge: `RoleTokenMints()` advances by exactly 1, proving the explicit condition lookup and the resolver's custody lookup now share one fork; the condition's OK line still names the token path and its refusal still names the role and the path |
-| 8 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestWarmCacheMakesNoNetworkCall$' -count=1` | exit 0 — #1036's first Verify assertion: a fresh 0600 token cache plus a matching `.owner` sidecar, no `<PREFIX>_INSTALL_ID`, and an `httpClient` whose transport FAILS every request — the run exits 0, prints the cached token path, writes NO audit row (a reuse performs no act, and desk-tools/24 landed the suppression after this brief was authored — the property the row pins is that nothing was minted), and the transport records zero requests |
-| 9 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestStaleCacheMintsExactlyOnce$' -count=1` | exit 0 — #1036's second Verify assertion: a token cache stamped 51 minutes old with a warm install-id cache mints exactly ONE token, records exactly ONE request path (the exchange) and ZERO installation lookups; with every cache cold the same run records exactly TWO requests, in the order installations then exchange |
-| 10 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestInstallIDCacheHitAndExpiry$' -count=1` | exit 0 — an install-id cache stamped 23 hours old is used (zero installation lookups); one stamped 25 hours old is not (exactly one lookup, and the file is rewritten with a current mtime); a file whose content is not all digits is ignored rather than parsed |
-| 11 | check +mutation | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestTwoAppsOnOneOwnerNeverShareACacheFile$' -count=1` | exit 0 — #1036's third Verify assertion: two App bindings for one role on ONE account, each minted in turn — the two cache files have different names, neither run reads the other's file, and a candidate whose `.owner` sidecar names the OTHER App is rejected by the probe and falls through to resolution. Mutation: dropping the App-name half of the sidecar comparison REDDENS this test |
-| 12 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestProbeFallsThroughOnAmbiguityAndMalformedInput$' -count=1` | exit 0 — the NEGATIVE control, four ways: two equally fresh accepted candidates, a candidate with no `.owner` sidecar, a candidate whose mode is not 0600, and an account name carrying a character outside `[A-Za-z0-9._-]`. Each falls through to authoritative resolution — one installation lookup, correct result — and the malformed-account case is asserted to have constructed NO path from the account name |
-| 13 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestFreshBypassesProbeAndInstallIDCache$' -count=1` | exit 0 — with a fresh token cache, a matching sidecar AND a warm install-id cache, `--fresh` still performs exactly one installation lookup and one exchange, removes the old cache and its `.perms`, and writes a new sidecar |
-| 14 | check:ci | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestExchange404OnCachedInstallIDInvalidatesIt$' -count=1` | exit 0 — a 404 from the exchange on an id taken from the install-id cache removes that cache file, refuses with a message naming the removal, and exits non-zero; the same 404 on an id from `<PREFIX>_INSTALL_ID` removes NOTHING, proving the invalidation is scoped to cached ids |
-| 15 | check +mutation | `cd tools/desk && go run ./cmd/muhar -spec cmd/desktoken/mutations.json && go run ./cmd/muhar -spec internal/deskkit/mutations.json` | exit 0 — both specs: baseline GREEN, positive control CAUGHT, and every new mutation CAUGHT — the memo keyed on role alone, the memo's age guard widened past `cacheMaxAge`, failures memoised, the sidecar's App-name comparison dropped, the probe's single-match rule relaxed to first-match, the account character-set check removed, and `--fresh` allowed to honour the probe |
-| 16 | check:ci | `cd tools/desk && go test -timeout 300s ./internal/deskkit/... ./cmd/desktoken/... ./cmd/deskflip/... ./cmd/deskboard/... -count=1` | exit 0 — every existing test of the four touched packages, unchanged; in particular `TestCacheReuseFresh`, `TestCacheExpiredMintsNew`, `TestInstallIDOverride`, `TestFreshDeletesCacheAndPermsThenMints` and the per-role key-resolution tests still pass against the reordered path |
-| 17 | check:ci | `cd tools/desk && gofmt -l internal/deskkit/roletoken.go cmd/desktoken cmd/deskflip cmd/deskboard > /tmp/dt25-fmt.out; test ! -s /tmp/dt25-fmt.out` | exit 0 |
-| 18 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
-| 19 | check:ci +dereference | `cd statusgen && go run . --root .. --consumers --brief assay:assay:desk-tools:25; echo $?` | 0 — the routing claims in `consumers:` are RESOLVED against this branch's own diff, not counted: every entry marked `fixed-here` is touched by the diff and every `out-of-scope` one is not. Exit 2 is COULD-NOT-CHECK (no diff to take — a fully merged tree), which is reported AS ITSELF and never as a pass |
 
 Pre-mortem → detection map:
 
@@ -432,34 +541,10 @@ Pre-mortem → detection map:
 <!-- appended at implementation time: one witness row per Verify row —
      (command, exit code, output line(s), date, runner). -->
 
-| # | Exit | Key observed output |
-|---|------|---------------------|
-| — | — | not yet run — this brief is authored, not implemented |
 ### Non-implementer verifier re-run — VERIFY: PASS — sonnet-5-verifier (verify-desk dispatch), @ merged main `951ca784d100a7d201a28a34033da6709ec2ec8f`, 2026-09-18
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR opened, no push, no status flip attempted. Implementation commit `db1dbc610` (squash of PR #1055) confirmed merged.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `go build ./... && go vet ./...` | exit 0 | exit 0, silent | 2026-09-18 | sonnet-5-verifier |
-| 2 | `TestRoleTokenMemoForksOncePerOwner` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 3 | `TestRoleTokenMemoRemintsPastMaxAge` | exit 0 | PASS (44m/46m boundary) | 2026-09-18 | sonnet-5-verifier |
-| 4 | `TestRoleTokenMemoDoesNotCacheFailures` | exit 0 | PASS, 4 subtests | 2026-09-18 | sonnet-5-verifier |
-| 5 | `TestRoleTokenMemoNeverCrossesIdentities` (+mutation) | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 6 | `TestBoardReadsForkTokenMinterOncePerOwner` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 7 | `TestFlipForksTokenMinterOncePerRun` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 8 | `TestWarmCacheMakesNoNetworkCall` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 9 | `TestStaleCacheMintsExactlyOnce` | exit 0 | PASS, both subtests | 2026-09-18 | sonnet-5-verifier |
-| 10 | `TestInstallIDCacheHitAndExpiry` | exit 0 | PASS, 4 subtests | 2026-09-18 | sonnet-5-verifier |
-| 11 | `TestTwoAppsOnOneOwnerNeverShareACacheFile` (+mutation) | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 12 | `TestProbeFallsThroughOnAmbiguityAndMalformedInput` | exit 0 | PASS, 5 subtests | 2026-09-18 | sonnet-5-verifier |
-| 13 | `TestFreshBypassesProbeAndInstallIDCache` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 14 | `TestExchange404OnCachedInstallIDInvalidatesIt` | exit 0 | PASS, 2 subtests | 2026-09-18 | sonnet-5-verifier |
-| 15 | mutation harness x2 specs | exit 0, all CAUGHT | exit 0 — 32+37 caught, 0 NOT CAUGHT | 2026-09-18 | sonnet-5-verifier |
-| 16 | full suite, 4 touched packages | exit 0 | exit 0, all ok | 2026-09-18 | sonnet-5-verifier |
-| 17 | `gofmt -l` on directory glob | exit 0 | **exit 1** — lists only cmd/deskboard/classdegrade_test.go (name given plainly, not as a resolvable link), confirmed added by unrelated commit 12087009 (#1084, 2026-09-15), never touched by any brief-25 commit. Targeted re-run on the 7 brief-25-owned files: exit 0, clean. Filed medici-finance/assay#1307 | 2026-09-18 | sonnet-5-verifier |
-| 18 | `statusgen --root .. --lint` | exit 0 | exit 0 — LINT: PASS | 2026-09-18 | sonnet-5-verifier |
-| 19 | `statusgen --consumers --brief assay:assay:desk-tools:25` | exit 0 or explicit COULD-NOT-CHECK | Against merged tree (no open diff): exit 2, COULD-NOT-CHECK as the row's own Expect anticipates. Re-run per the row's own guidance against the implementing squash-commit's own diff (read-only detached checkout, restored cleanly after): exit 0 — 3 corroborated, 0 disproved, 5 unchecked (judgement-call prose) | 2026-09-18 | sonnet-5-verifier |
 
 Scope traceability: all 19 rows map 1:1 to Verify rows; no invented scope.
 

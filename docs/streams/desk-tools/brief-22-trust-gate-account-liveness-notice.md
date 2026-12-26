@@ -45,6 +45,95 @@ consumers:
   - "tools/desk/internal/deskkit/forge_gitlab.go: out-of-scope (`GetAccount` is added to `*GitHubForge` only, never to the frozen `Forge` interface both implementations must satisfy, so GitLab needs no change) — GitLab account-liveness is untracked follow-up, named as such in the README update (Task step 6)."
 version: 1
 id: fd2202a7-8490-4e94-9327-dac1ee832c39
+files:
+    - tools/desk/internal/deskkit/trustliveness.go
+    - tools/desk/internal/deskkit/trustliveness_test.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_github_getaccount_test.go
+    - tools/desk/internal/deskkit/trust.go
+    - tools/desk/cmd/deskroster/liveness.go
+    - tools/desk/cmd/deskroster/liveness_test.go
+    - tools/desk/cmd/deskroster/main.go
+    - tools/desk/README.md
+    - changelog/desk-tools-22-trust-liveness.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestCheckRosterLivenessClassifiesEveryCase$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a stub fetcher table drives Alive/Renamed/Reclaimed/Deleted/Unpinned/CouldNotCheck, INCLUDING a mixed batch where one identity errors and the others still get their own findings
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestCheckRosterLivenessNeverReportsAliveOnIDMismatch$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: an id mismatch is never classified `LivenessAlive`. Mutation: with the `acct.ID != id.PinnedID` branch in `classifyLiveness` disabled, this test REDDENS (proving the guard is what the row exercises), and passes again once restored'
+  - id: "4"
+    class: ci
+    tags: [risk-bearing]
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestGetAccountDeletedIs404$' -count=1 && go test ./internal/deskkit/ -run '^TestGetAccountRenameKeepsIDMatchesDifferentLogin$' -count=1 && go test ./internal/deskkit/ -run '^TestGetAccountReclaimDifferentID$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the three live-wire shapes, hermetic httptest per `repovis_http_test.go`'s pattern
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestGetAccountTransportFailureIsNotDeleted$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a 500/timeout is NOT `ErrAccountNotFound`, so it is never misclassified `LivenessDeleted`
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskroster/ -run '^TestLivenessCmdUnconfiguredRosterRefuses$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an unconfigured roster exits refused, printing zero findings for a reason NAMED as "unconfigured", never the same shape as a clean, fully-configured run
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskroster/ -run '^TestLivenessCmdReportsFindingsForConfiguredIdentities$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a configured roster against a stubbed GitHub forge prints one NOTICE per non-Alive identity, none for Alive ones, exit OK
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskroster/ -run '^TestLivenessCmdNonGitHubForgeNamesTheGap$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a non-GitHub-backed repo produces the explicit "GitHub-only" line, never silence and never a refusal
+  - id: "9"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestTrustedAuthor$' -count=1 && go test ./internal/deskkit/ -run '^TestTrustedHumanAuthor$' -count=1 && go test ./internal/deskkit/ -run '^TestBlessed$' -count=1 && go test ./internal/deskkit/ -run '^TestItemTrusted$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'every existing trust.go behavior test, byte-for-byte unchanged: this brief adds a sibling surface, it does not modify one'
+  - id: "10"
+    class: ci
+    run: cd tools/desk && ( ! grep -n -e LivenessClass -e CheckRosterLiveness -e RenderLivenessNotices -e AccountFetcher internal/deskkit/trust.go )
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'no reference from `trust.go` into the new surface: the ground rule holds by absence, not by promise'
+  - id: "11"
+    class: ci
+    run: cd tools/desk && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole suite
+  - id: "12"
+    class: ci
+    run: cd tools/desk && gofmt -l internal/deskkit/trustliveness.go internal/deskkit/forge_github.go internal/deskkit/trust.go cmd/deskroster/liveness.go cmd/deskroster/main.go > /tmp/dt22-fmt.out; test ! -s /tmp/dt22-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "13"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 22 — Trust-gate account-liveness NOTICE
@@ -206,21 +295,6 @@ facts (read at `b35225c6`, 2026-09-12):
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCheckRosterLivenessClassifiesEveryCase$' -count=1` | exit 0 — a stub fetcher table drives Alive/Renamed/Reclaimed/Deleted/Unpinned/CouldNotCheck, INCLUDING a mixed batch where one identity errors and the others still get their own findings |
-| 3 | check:ci +mutation | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCheckRosterLivenessNeverReportsAliveOnIDMismatch$' -count=1` | exit 0 — the NEGATIVE control: an id mismatch is never classified `LivenessAlive`. Mutation: with the `acct.ID != id.PinnedID` branch in `classifyLiveness` disabled, this test REDDENS (proving the guard is what the row exercises), and passes again once restored |
-| 4 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGetAccountDeletedIs404$' -count=1 && go test ./internal/deskkit/ -run '^TestGetAccountRenameKeepsIDMatchesDifferentLogin$' -count=1 && go test ./internal/deskkit/ -run '^TestGetAccountReclaimDifferentID$' -count=1` | exit 0 — the three live-wire shapes, hermetic httptest per `repovis_http_test.go`'s pattern |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestGetAccountTransportFailureIsNotDeleted$' -count=1` | exit 0 — a 500/timeout is NOT `ErrAccountNotFound`, so it is never misclassified `LivenessDeleted` |
-| 6 | check:ci | `cd tools/desk && go test ./cmd/deskroster/ -run '^TestLivenessCmdUnconfiguredRosterRefuses$' -count=1` | exit 0 — an unconfigured roster exits refused, printing zero findings for a reason NAMED as "unconfigured", never the same shape as a clean, fully-configured run |
-| 7 | check:ci | `cd tools/desk && go test ./cmd/deskroster/ -run '^TestLivenessCmdReportsFindingsForConfiguredIdentities$' -count=1` | exit 0 — a configured roster against a stubbed GitHub forge prints one NOTICE per non-Alive identity, none for Alive ones, exit OK |
-| 8 | check:ci | `cd tools/desk && go test ./cmd/deskroster/ -run '^TestLivenessCmdNonGitHubForgeNamesTheGap$' -count=1` | exit 0 — a non-GitHub-backed repo produces the explicit "GitHub-only" line, never silence and never a refusal |
-| 9 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestTrustedAuthor$' -count=1 && go test ./internal/deskkit/ -run '^TestTrustedHumanAuthor$' -count=1 && go test ./internal/deskkit/ -run '^TestBlessed$' -count=1 && go test ./internal/deskkit/ -run '^TestItemTrusted$' -count=1` | exit 0 — every existing trust.go behavior test, byte-for-byte unchanged: this brief adds a sibling surface, it does not modify one |
-| 10 | check:ci | `cd tools/desk && ( ! grep -n -e LivenessClass -e CheckRosterLiveness -e RenderLivenessNotices -e AccountFetcher internal/deskkit/trust.go )` | exit 0 — no reference from `trust.go` into the new surface: the ground rule holds by absence, not by promise |
-| 11 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 — the whole suite |
-| 12 | check:ci | `cd tools/desk && gofmt -l internal/deskkit/trustliveness.go internal/deskkit/forge_github.go internal/deskkit/trust.go cmd/deskroster/liveness.go cmd/deskroster/main.go > /tmp/dt22-fmt.out; test ! -s /tmp/dt22-fmt.out` | exit 0 |
-| 13 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -244,21 +318,6 @@ Pre-mortem → detection map:
 Implementer evidence, NOT a verification: rows 1–13 run in the implementation worktree off
 `refs/remotes/origin/main` @ `468a3082`. A non-implementer re-runs them at verify time.
 
-| # | Exit | Key observed output |
-|---|------|---------------------|
-| 1 | 0 / 0 | `go build ./...` and `go vet ./...` both silent across the whole module |
-| 2 | 0 | `TestCheckRosterLivenessClassifiesEveryCase` PASS — one mixed batch drives Alive/Renamed/Reclaimed/Deleted/Unpinned/CouldNotCheck together; the transport-error identity does not suppress the other 5 findings |
-| 3 | 0 | `TestCheckRosterLivenessNeverReportsAliveOnIDMismatch` PASS — an id mismatch (pinned 42, live 99999) classifies `LivenessReclaimed`, never `LivenessAlive`. **Mutation demonstrated**: with `classifyLiveness`'s `acct.ID != id.PinnedID` branch short-circuited to `false`, the SAME test FAILs (`an id mismatch (pinned 42, live 99999) classified Alive — the negative control this test exists for`), confirmed by re-running with the mutation applied, then the file was restored byte-identical (`diff` confirmed) and the test re-passes |
-| 4 | 0 / 0 / 0 | `TestGetAccountDeletedIs404`, `TestGetAccountRenameKeepsIDMatchesDifferentLogin`, `TestGetAccountReclaimDifferentID` all PASS against the hermetic httptest server |
-| 5 | 0 | `TestGetAccountTransportFailureIsNotDeleted` PASS across 500/403/401 subtests — none classified `ErrAccountNotFound` |
-| 6 | 0 | `TestLivenessCmdUnconfiguredRosterRefuses` PASS — refusal text contains "unconfigured", zero lines to stdout |
-| 7 | 0 | `TestLivenessCmdReportsFindingsForConfiguredIdentities` PASS — stderr: `liveness: 4 identities, 2 notices`; exactly one RECLAIMED and one DELETED line, none for the two alive `ada` entries (human + bless) |
-| 8 | 0 | `TestLivenessCmdNonGitHubForgeNamesTheGap` PASS — stderr: `liveness: 0 identities checked (non-GitHub forge), 1 notice`; stdout carries the explicit "GitHub-only" line |
-| 9 | 0 / 0 / 0 / 0 | `TestTrustedAuthor`, `TestBlessed`, `TestItemTrusted` all PASS unchanged. `TestTrustedHumanAuthor` reports `[no tests to run]` — **could-not-check, not a pass**: no test of that exact name exists in this tree (verified via `grep -n 'func TestTrustedHumanAuthor' internal/deskkit/*_test.go`, zero hits; `TrustedHumanAuthor` itself is exercised incidentally inside `verifygatecard_test.go`, which also passes unchanged). This is a pre-existing gap in the brief's Verify row, not introduced by this change — flagged rather than silently rounded up to a pass |
-| 10 | 0 | absence-grep passes: `trust.go` carries zero references to `LivenessClass`/`CheckRosterLiveness`/`RenderLivenessNotices`/`AccountFetcher` |
-| 11 | not run in-agent | per worker-kit clause 12, the whole-module `go test ./...` is never run inside the agent. Bounded equivalents run instead: `go test ./internal/deskkit/... -count=1` → `ok` (33s) and `go test ./cmd/deskroster/... -count=1` → `ok` (3.2s); full-module `go build ./...` and `go vet ./...` (row 1) are clean. CI runs the full suite |
-| 12 | 0 | `gofmt -l` on the five named files: empty output |
-| 13 | 0 | `cd statusgen && go run . --root .. --lint` → `LINT: PASS`, exit 0 |
 
 ### Design deviation from the brief, recorded per worker-kit clause 7 (verify before applying)
 
@@ -292,21 +351,6 @@ untouched by this deviation.
 
 Runner ≠ implementer (implementer's own commit `7302aa59`, PR #1009). Own detached temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). Merged main `a4700d2b`. First non-implementer run of this table — no prior verifier Evidence exists.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | exit 0, both silent | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 2 | `go test ./internal/deskkit/ -run '^TestCheckRosterLivenessClassifiesEveryCase$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 3 | `go test ./internal/deskkit/ -run '^TestCheckRosterLivenessNeverReportsAliveOnIDMismatch$' -count=1` | exit 0, mutation reddens | exit 0 — PASS; independently mutated `acct.ID != id.PinnedID` to always-false — test FAILed correctly on the negative control; restored byte-identical, re-confirmed PASS | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 4 | `TestGetAccountDeletedIs404` + `TestGetAccountRenameKeepsIDMatchesDifferentLogin` + `TestGetAccountReclaimDifferentID` | exit 0 x3 | exit 0 x3, all PASS | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 5 | `TestGetAccountTransportFailureIsNotDeleted` | exit 0 | exit 0 — PASS (500/403/401 subtests) | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 6 | `TestLivenessCmdUnconfiguredRosterRefuses` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 7 | `TestLivenessCmdReportsFindingsForConfiguredIdentities` | exit 0 | exit 0 — PASS, `liveness: 4 identities, 2 notices` | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 8 | `TestLivenessCmdNonGitHubForgeNamesTheGap` | exit 0 | exit 0 — PASS, `liveness: 0 identities checked (non-GitHub forge), 1 notice` | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 9 | `TestTrustedAuthor` + `TestTrustedHumanAuthor` + `TestBlessed` + `TestItemTrusted` | exit 0 all four | Three PASS unchanged; `TestTrustedHumanAuthor` — "no tests to run", zero hits by grep — a pre-existing naming gap in the brief's own row, not introduced by this change. Recorded explicitly could-not-check for that sub-clause | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 10 | grep for LivenessClass/CheckRosterLiveness/RenderLivenessNotices/AccountFetcher in trust.go | exit 0, zero refs | exit 0 — zero references found (no wiring into the trust gate) | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 11 | `go test ./... -count=1` | exit 0 | First run FAILed in unrelated `internal/loopengine` (concurrency flake, nothing to do with this brief); isolated re-run PASS, full re-run PASS — confirmed flake not regression | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 12 | `gofmt -l` on the five named files | empty | exit 0, empty | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
-| 13 | `cd statusgen && go run . --root .. --lint` | 0 | exit 0, LINT: PASS | 2026-09-16 | verify-desk (desk-tools/22 dispatched verifier) |
 
 No invented scope. One disclosed, verified-necessary design deviation: `GetAccount` ships as a standalone `HTTPAccountFetcher.GetAccount` rather than a `*GitHubForge` method, because the latter placement would trip the pre-existing `TestForgeNoPassthrough` closed-surface invariant (confirmed: zero `GetAccount` references in `forge_github.go`; `TestForgeNoPassthrough` independently re-run, PASS).
 

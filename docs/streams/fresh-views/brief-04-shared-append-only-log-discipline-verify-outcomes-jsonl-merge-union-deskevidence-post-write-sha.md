@@ -35,6 +35,48 @@ consumers:
   - "docs/streams/verify-outcomes.jsonl: follow-up fresh-views/04 (this brief; confirm no consumer needs line ORDER or uniqueness before union-merge, spec §5 Q3 — flips to fixed-here when implemented)"
   - ".gitattributes: follow-up fresh-views/04 (this brief; adds the merge=union entry — flips to fixed-here when implemented)"
   - "tools/desk/cmd/deskevidence: follow-up fresh-views/04 (this brief; reports the forge-returned commit sha — flips to fixed-here when implemented)"
+files:
+    - .gitattributes
+    - tools/desk/cmd/deskevidence/github.go
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/cmd/deskevidence/deskevidence_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: git check-attr merge -- docs/streams/verify-outcomes.jsonl
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: 'merge: union'}
+    text: 'exit 0; output ends with `merge: union`'
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: git merge
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      In a scratch repo, branch A and branch B each append one distinct line to the jsonl; [command] B into A
+      NO conflict markers; both appended lines present in the merged file
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskevidence/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskevidence/... -run TestReportsForgeReturnedSHA -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the reported sha is the forge's returned value; a predicted!=returned case exits non-zero with a named diagnostic
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the diff-aware consumers gate corroborates every routing token against the branch diff
 ---
 
 # Brief 04 — shared append-only log discipline
@@ -62,13 +104,6 @@ facts:
 3. Tests: (a) a git-level union-merge test — two branches each append a distinct line to the jsonl, a two-parent merge produces no conflict and both lines are present; (b) deskevidence reports the forge-returned sha; (c) deskevidence exits non-zero with a clear message when the predicted and returned shas differ.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `git check-attr merge -- docs/streams/verify-outcomes.jsonl` | exit 0; output ends with `merge: union` | check:ci +dereference |
-| 2 | In a scratch repo, branch A and branch B each append one distinct line to the jsonl; `git merge` B into A | exit 0; NO conflict markers; both appended lines present in the merged file | check +flow |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/...` | exit 0 | check:ci |
-| 4 | `cd tools/desk && go test ./cmd/deskevidence/... -run TestReportsForgeReturnedSHA -v` | exit 0; the reported sha is the forge's returned value; a predicted!=returned case exits non-zero with a named diagnostic | check:ci +mutation |
-| 5 | `statusgen --consumers --root .` | exit 0 — the diff-aware consumers gate corroborates every routing token against the branch diff | check:ci +dereference |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

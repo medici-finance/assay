@@ -34,6 +34,56 @@ consumers:
   - "statusgen/: follow-up statusgen/26"
   - "perfdata/adapters/: follow-up performance-collection/02"
   - "tools/desk/internal/forgeservice/: follow-up forge-neutral/45"
+files:
+    - tools/desk/cmd/deskboard/main.go
+    - tools/desk/cmd/deskboard/sweep.go
+    - tools/desk/cmd/deskboard/readcost.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/cmd/deskdispatch/storage.go
+    - tools/desk/cmd/deskdispatch/reviewroundread.go
+    - tools/desk/cmd/deskdispatch/exec.go
+    - tools/desk/cmd/desktoken/main.go
+    - tools/desk/internal/credential/
+    - tools/desk/internal/deskkit/forgetransport.go
+    - tools/desk/internal/deskkit/runtool.go
+    - tools/desk/internal/deskkit/activation.go
+    - tools/desk/internal/deskkit/perfcoverage_test.go
+    - tools/desk/testdata/perfworkload/
+    - tools/desk/README.md
+    - changelog/desk-hotpath-measurement.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestHotpathModeAndSetupCoverage$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestHotpathModeAndSetupCoverage '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; actual compiled command cases include setup, classify root-first flags correctly and preserve every exit; planted late timer/argv substring labels fail
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCredentialAndChildCounterCoverage$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestCredentialAndChildCounterCoverage '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; fake real mint, cached hit, shared waiter, retained child and direct HTTP each have exact counts or explicit unavailable coverage; bypassed/double counters fail; planted Authorization headers, token-bearing authentication responses and secret URL values must not appear in measurement records or report output
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDeskPerformanceWorkloadFlow$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestDeskPerformanceWorkloadFlow '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; production fixture operations produce records deskperf can read; legacy/direct/concurrent controls prove request and child reductions without changing decisions, and include failed paths
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desktools-v2/62
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: actual implementation diff corroborates declared routing; out-of-scope sufficiency remains review, and no unavailable check is recorded as a pass.
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: planted late timer/argv substring labels fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 62 — Instrument desk hot paths and qualify credential and startup savings
@@ -119,12 +169,6 @@ Named tests are planned deliverables. Each command requires its exact PASS line;
 selector is failure. Negative controls must exercise the production owner with the stated
 break planted, not a duplicate checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHotpathModeAndSetupCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestHotpathModeAndSetupCoverage ' "$out")` | exit 0; named PASS; actual compiled command cases include setup, classify root-first flags correctly and preserve every exit; planted late timer/argv substring labels fail |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCredentialAndChildCounterCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCredentialAndChildCounterCoverage ' "$out")` | exit 0; named PASS; fake real mint, cached hit, shared waiter, retained child and direct HTTP each have exact counts or explicit unavailable coverage; bypassed/double counters fail; planted Authorization headers, token-bearing authentication responses and secret URL values must not appear in measurement records or report output |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskPerformanceWorkloadFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestDeskPerformanceWorkloadFlow ' "$out")` | exit 0; named PASS; production fixture operations produce records deskperf can read; legacy/direct/concurrent controls prove request and child reductions without changing decisions, and include failed paths |
-| 4 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/62` | exit 0; actual implementation diff corroborates declared routing; out-of-scope sufficiency remains review, and no unavailable check is recorded as a pass. |
 
 ## Pre-mortem and detection
 

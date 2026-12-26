@@ -47,15 +47,10 @@ func TestEnvImportRows(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, line := range strings.Split(string(data), "\n") {
-				if strings.HasPrefix(line, "| "+row.number+" |") {
-					parts := strings.Split(line, quote)
-					if len(parts) < 3 {
-						t.Fatal("row has no command")
-					}
-					command = parts[1]
-				}
-			}
+			_, check, _ := strings.Cut(string(data), "\n  - id: \""+row.number+"\"\n")
+			check, _, _ = strings.Cut(check, "\n  - id: ")
+			_, command, _ = strings.Cut(check, "\n    run: ")
+			command, _, _ = strings.Cut(command, "\n")
 		}
 		fields := strings.Fields(command)
 		if len(fields) != 7 || strings.Join(fields[:5], " ") != "GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run" {

@@ -29,6 +29,34 @@ exec-tier-why: "question (b): a sweep across every verb that can act as each of 
 domain: complicated
 version: 1
 id: 2799ba50-f6ef-4ee6-beb2-6ca378f909d3
+files:
+    - docs/streams/forge-neutral/reviewer-write-boundary.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: host
+    run: S=docs/streams/forge-neutral/reviewer-write-boundary.md && sec=$(sed -n '/^## 12\. /,/^## 13\. /p' "$S") && test -n "$sec" && L=$(cd tools/desk && grep -rln -e 'ForgeFor(' -e 'RoleTokenForRepo(' --include='*.go' cmd internal | grep -v '_test\.go$' | sort) && test -n "$L" && bad=0 && for f in $L; do n=$(printf '%s\n' "$sec" | grep -F -e "$f" | grep -c -i -e '^|' -e 'reviewer-only'); test "$n" -gt 0 || { echo "MISSING $f"; bad=1; }; done; echo "$(echo "$L" | wc -l | tr -d ' ') files checked"; test "$bad" = 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[1-9][0-9]* files checked$'}
+      - {kind: stdout, op: excludes, value: MISSING}
+    text: every file listed appears in at least one role's inventory table, or is listed as reviewer-only
+  - id: "3"
+    class: model
+    tags: [dereference]
+    target: Pick one operation per role from the tables and open its file:line
+    text: the operation, the role argument and the permission are as the table says
+  - id: "4"
+    class: host
+    run: 'grep -c -e ''^### Role: '' docs/streams/forge-neutral/reviewer-write-boundary.md'
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+    text: one table per role in scope
 ---
 
 # Brief 31 — Remaining roles' write audit
@@ -78,12 +106,6 @@ facts:
 4. Record the tables and the findings list in the spec's §12.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check | `cd tools/desk && grep -rln -e 'ForgeFor(' -e 'RoleTokenForRepo(' --include='*.go' cmd internal \| grep -v _test.go \| sort` | every file listed appears in at least one role's inventory table, or is listed as reviewer-only |
-| 3 | gate:model +dereference | Pick one operation per role from the tables and open its file:line | the operation, the role argument and the permission are as the table says |
-| 4 | check | `grep -c -e '^### Role: ' docs/streams/forge-neutral/reviewer-write-boundary.md` | `5` — one table per role in scope |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

@@ -24,6 +24,89 @@ sources:
   - "Ian's direction (2026-09-07): turn the paper's model into a stream; start with the blast-radius fix"
 version: 1
 id: d91c64e8-36e6-4c8c-a4db-0974d7d9ecba
+files:
+    - components/KEYS.md
+    - plugins/assay/hooks/component.yaml
+    - tools/desk/component.yaml
+    - statusgen/component.yaml
+    - components/streams-scaffold/component.yaml
+    - components/registers-scaffold/component.yaml
+    - components/ci-statusgen/component.yaml
+    - components/main-guard/component.yaml
+    - components/labels/component.yaml
+    - components/roster/component.yaml
+    - components/reviewer-app/component.yaml
+    - components/forge-github/component.yaml
+    - tools/desk/cmd/deskmanifest/
+    - .github/workflows/
+    - docs/streams/composability/component-model.md
+checks:
+  - id: "1"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "14"}
+    target: '`test -f components/KEYS.md && grep -c ''^| \`assay\.'' components/KEYS.md`'
+    text: count ≥ 14
+  - id: "2"
+    class: host
+    run: find . -name component.yaml -not -path './.git/*' | wc -l
+    expect:
+      - {kind: stdout, op: '>=', value: "18"}
+    text: ≥ 18 (every §2 unit)
+  - id: "3"
+    class: host
+    run: deskmanifest lint --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: checked-clean}
+    text: exit 0; last line `checked-clean`
+  - id: "4"
+    class: host
+    tags: [mutation]
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    target: 'mutation: add `- key: assay.nonexistent` to `inject.required` of one manifest; `deskmanifest lint --root .`'
+    text: names the manifest and the unresolved key; revert
+  - id: "5"
+    class: host
+    tags: [mutation]
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    target: 'mutation: make two manifests require each other''s `provides` key; `deskmanifest lint --root .`'
+    text: reports the cycle with both ids; revert
+  - id: "6"
+    class: host
+    tags: [mutation]
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    target: 'mutation: set a `range: ">=99.0.0"` on an `inject.required` whose provider is at 0.x; `deskmanifest lint --root .`'
+    text: reports provider out of range; revert
+  - id: "7"
+    class: host
+    run: deskmanifest lint --root /nonexistent
+    expect:
+      - {kind: exit, op: ==, value: "2"}
+    text: last line starts `could-not-check`
+  - id: "8"
+    class: host
+    run: grep -rn 'assay.roster.trust' --include=component.yaml . | wc -l
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1; and `grep -rn 'assay.roster.ext.' --include=component.yaml . \| wc -l` ≥ 1 (the trust/extension split is in the manifests)
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskmanifest/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "10"
+    class: host
+    run: statusgen --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      neighbour: [command] on the tree
+      (the new files and the CI edit do not disturb the board lint)
 ---
 
 # Brief 00 — Component manifests, key catalogue, and the resolve/cycle lint
@@ -84,18 +167,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `test -f components/KEYS.md && grep -c '^\| \`assay\.' components/KEYS.md` | exit 0; count ≥ 14 |
-| 2 | check | `find . -name component.yaml -not -path './.git/*' \| wc -l` | ≥ 18 (every §2 unit) |
-| 3 | check | `deskmanifest lint --root .` | exit 0; last line `checked-clean` |
-| 4 | check +mutation | mutation: add `- key: assay.nonexistent` to `inject.required` of one manifest; `deskmanifest lint --root .` | exit 1; names the manifest and the unresolved key; revert |
-| 5 | check +mutation | mutation: make two manifests require each other's `provides` key; `deskmanifest lint --root .` | exit 1; reports the cycle with both ids; revert |
-| 6 | check +mutation | mutation: set a `range: ">=99.0.0"` on an `inject.required` whose provider is at 0.x; `deskmanifest lint --root .` | exit 1; reports provider out of range; revert |
-| 7 | check | `deskmanifest lint --root /nonexistent` | exit 2; last line starts `could-not-check` |
-| 8 | check | `grep -rn 'assay.roster.trust' --include=component.yaml . \| wc -l` | ≥ 1; and `grep -rn 'assay.roster.ext.' --include=component.yaml . \| wc -l` ≥ 1 (the trust/extension split is in the manifests) |
-| 9 | check | `cd tools/desk && go test ./cmd/deskmanifest/...` | exit 0 |
-| 10 | check | neighbour: `statusgen --lint` on the tree | exit 0 (the new files and the CI edit do not disturb the board lint) |
 
 The presence rows (1, 2, 8) gate presence, not quality; whether a manifest's declarations are
 the *right* ones is the review gate's judgement.
@@ -105,18 +176,6 @@ the *right* ones is the review gate's judgement.
 Implemented on branch `feat/composability-00`. All ten Verify rows run locally (offline,
 `KUBECONFIG=/dev/null`); `deskmanifest` and `statusgen` built from the in-tree source.
 
-| # | Result |
-|---|--------|
-| 1 | PASS — `test -f components/KEYS.md` exit 0; `grep -c '^\| \`assay\.'` = 30 (≥ 14) |
-| 2 | PASS — `find . -name component.yaml -not -path './.git/*' \| wc -l` = 23 (≥ 18) |
-| 3 | PASS — `deskmanifest lint --root .` exit 0; last line `checked-clean` (23 manifests) |
-| 4 | PASS — mutation (add `- key: assay.nonexistent` to `inject.required`) → exit 1, `PROBLEM: … (assay/desk-tools): inject.required key "assay.nonexistent" has no provider (unresolved)`; reverted |
-| 5 | PASS — mutation (two manifests require each other's `provides`) → exit 1, `PROBLEM: cycle among inject.required: assay/desk-tools -> assay/forge-github -> assay/desk-tools`; reverted |
-| 6 | PASS — mutation (`range: ">=99.0.0"` on a 0.x provider) → exit 1, `PROBLEM: … inject.required key "assay.desk.verbs" needs a provider in range ">=99.0.0"; provider(s) out of range: assay/desk-tools@0.28.0`; reverted |
-| 7 | PASS — `deskmanifest lint --root /nonexistent` → exit 2, last line `could-not-check: root /nonexistent does not exist` |
-| 8 | PASS — `grep -rn 'assay.roster.trust' --include=component.yaml .` = 9 (≥ 1); `grep -rn 'assay.roster.ext.' --include=component.yaml .` = 12 (≥ 1) |
-| 9 | PASS — `cd tools/desk && go test ./cmd/deskmanifest/...` exit 0 |
-| 10 | PASS — `statusgen --root . --lint` exit 0 (`LINT: PASS`; the pre-existing NOTICEs are untouched by this change) |
 
 **Fail-first (rule 9).** The lint is the guard, and rows 4/5/6 ARE its mutation entries: each
 mutates one manifest into a state the lint must reject, and each was observed RED (exit 1,
@@ -129,18 +188,6 @@ An independent runner records a second run on merged main before `verified`.
 
 Pin: `medici-finance/assay` main `86c7d62c8081189147baf37424b602f907b139aa` (git rev-parse == gh api commits/main). Fresh clone. `gate: model`, `risk {all no}`, `irreversible: no`.
 
-| # | Result |
-|---|---|
-| 1 | PASS as literally specified (count 89, ≥14), but the row's own grep pattern is false-permissive on both BSD and GNU grep (`\|` parses as GNU alternation, so `^` alone matches every line — the row can't discriminate). Confirmed the real count of genuine `assay.`-prefixed key rows is 30 with a corrected pattern, well above the floor. Deliverable is fine; the check command isn't. Filed follow-up `#906`. |
-| 2 | PASS — `find . -name component.yaml \| wc -l` = 23 (≥18), unchanged from implementer's count |
-| 3 | PASS — `deskmanifest lint --root .` exit 0, `checked-clean` (23 manifests) |
-| 4 | PASS — mutation (unresolved required key) applied for real, confirmed exit 1 naming the manifest and key, reverted, confirmed clean via `git status`/re-lint |
-| 5 | PASS — mutation (2-node cycle) applied for real, confirmed exit 1 with both ids, reverted, confirmed clean |
-| 6 | PASS — mutation (out-of-range provider) applied for real, confirmed exit 1 naming the key and out-of-range provider, reverted, confirmed clean |
-| 7 | PASS — `deskmanifest lint --root /nonexistent` exit 2, `could-not-check: root /nonexistent does not exist` |
-| 8 | PASS — trust/ext grep counts match implementer's (9, 12) |
-| 9 | PASS — `go test ./cmd/deskmanifest/...` exit 0, 13 real tests (clean-baseline, unresolved-required, 2-node cycle, optional-never-cycles, out-of-range, namespace violation, duplicate-id, missing-key, could-not-check-missing-root, empty-tree-clean, semver edge cases, --version, unknown-command) — a genuine suite, not a stub |
-| 10 | PASS — `statusgen --root . --lint` exit 0, `LINT: PASS`, only pre-existing repo-wide NOTICEs |
 
 Full `git status --porcelain`/`git diff --stat` empty at the end — no leftover mutation state anywhere.
 

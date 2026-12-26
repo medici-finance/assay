@@ -1,3 +1,7 @@
+---
+status: approved
+---
+
 # Cell operator surface
 
 > **Proposed delta, 25 October 2026:** [desk instances and rolling replacement](30-desk-instances-and-rolling-replacement.md) amends worker/review singleton assumptions below. Historical approval and deployment claims are unchanged; the delta requires its own review.

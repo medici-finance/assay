@@ -38,6 +38,39 @@ exec-tier-why: >-
 domain: complicated
 version: 1
 id: b71f42a9-71c1-414b-a326-a9d5b2bdea8f
+files:
+    - tools/desk/cmd/deskclose/authority.go
+    - tools/desk/cmd/deskclose/authority_kind_test.go
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./cmd/deskclose/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test -timeout 5m ./cmd/deskclose/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole deskclose suite passes, so no existing authorization assertion was weakened
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskclose/ -run TestRulingCommentOnAnIssueAuthorizes -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRulingCommentOnAnIssueAuthorizes'}
+    text: 'output contains the literal line `--- PASS: TestRulingCommentOnAnIssueAuthorizes` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0). Fail-first: on the unfixed code this test is RED with could-not-check, quoted in the PR body'
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskclose/ -run TestCommentIdFromAnotherItemIsStillRefused -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCommentIdFromAnotherItemIsStillRefused'}
+    text: 'output contains the literal line `--- PASS: TestCommentIdFromAnotherItemIsStillRefused` — the negative-path row: widening the read to two kinds did not widen what authorizes'
+  - id: "5"
+    class: host
+    run: grep -nE 'fg\.ListComments\(' tools/desk/cmd/deskclose/authority.go; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and no line printed — the kind-less call is GONE from the authorization read (a call, not a word in a comment, is what is matched)
 ---
 
 # Brief 04 — deskclose reads an authorizing comment by its stated kind
@@ -92,24 +125,10 @@ facts:
 5. State in the PR body whether #1019 can close, and if not, exactly what remains.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskclose/` | exit 0 |
-| 2 | `cd tools/desk && go test -timeout 5m ./cmd/deskclose/` | exit 0; the whole deskclose suite passes, so no existing authorization assertion was weakened |
-| 3 | `cd tools/desk && go test ./cmd/deskclose/ -run TestRulingCommentOnAnIssueAuthorizes -v` | output contains the literal line `--- PASS: TestRulingCommentOnAnIssueAuthorizes` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0). Fail-first: on the unfixed code this test is RED with could-not-check, quoted in the PR body |
-| 4 | `cd tools/desk && go test ./cmd/deskclose/ -run TestCommentIdFromAnotherItemIsStillRefused -v` | output contains the literal line `--- PASS: TestCommentIdFromAnotherItemIsStillRefused` — the negative-path row: widening the read to two kinds did not widen what authorizes |
-| 5 | `grep -nE 'fg\.ListComments\(' tools/desk/cmd/deskclose/authority.go; test $? -eq 1` | exit 0 and no line printed — the kind-less call is GONE from the authorization read (a call, not a word in a comment, is what is matched) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskclose/` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 5m ./cmd/deskclose/` | pass exit=0 | sha256:4e018f0ac11d | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskclose/ -run TestRulingCommentOnAnIssueAuthorizes -v` | pass exit=0 | sha256:1877e74b790f | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskclose/ -run TestCommentIdFromAnotherItemIsStillRefused -v` | pass exit=0 | sha256:491cd69dca70 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -nE 'fg\.ListComments\(' tools/desk/cmd/deskclose/authority.go; test $? -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier notes — 2026-09-27 opus-5.5-verifier
 

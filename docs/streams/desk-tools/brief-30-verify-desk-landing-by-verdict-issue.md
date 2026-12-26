@@ -70,6 +70,188 @@ consumers:
   - "tools/desk/cmd/verifyloop/verdictrun.go: out-of-scope (wiring the signed-issue FILING into a public tool is a separate unauthored brief; this brief changes doctrine only and names the filing step as a project-bound capability)"
 version: 2
 id: 4fd2d0b1-082c-4516-a093-92e587ce2e72
+files:
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-shepherd/SKILL.md
+    - .claude/guardrails/GUARDRAILS.md
+    - tools/desk/internal/deskkit/ratelimit.go
+    - changelog/desk-tools-30.md
+holds:
+    - id: Q1
+      ask: Three CI settings decide whose verdicts are trusted. One person who may edit them can change all three; that is normally an administrator, who can bypass the main branch's protection anyway. Do you accept that?
+      why: |-
+        Accepted residual (named for the driver's decision at this brief's gate): in CI the transcriber reads its trust configuration (the
+        blessed login, the verifier role binding and the verifier public key) from the repository's
+        Actions configuration: the login and role binding through the CI branch of
+        statusgen/rosterconfig.go (:728-729), the public key from `--pubkey` or `ASSAY_VERIFIER_PUBKEY`
+        (statusgen/transcribeverdict.go `verdictResolvePubkey`, :339-358), so all three anchors are only as
+        protected as write access to that configuration, and one change there moves them together.
+        Write access to it is normally an administrator's, who can already bypass `main`'s protection,
+        so this adds no new path for that identity; pinning the anchors is a follow-up below.
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: grep -q '^## Landing' plugins/assay/skills/verify-desk/SKILL.md && ! grep -q 'SOLE main-push carve-out' plugins/assay/skills/verify-desk/SKILL.md && echo ok
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+    text: 'prints `ok`. FAILS today: the heading still reads ''SOLE main-push carve-out''.'
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: rm -f "${TMPDIR:-/tmp}/dt30-help.txt" && cd statusgen && go build -o "${TMPDIR:-/tmp}/dt30-sg" . && "${TMPDIR:-/tmp}/dt30-sg" --help > "${TMPDIR:-/tmp}/dt30-help.txt" 2>&1; grep -q -e '-transcribe-verdict' "${TMPDIR:-/tmp}/dt30-help.txt" && grep -q -e '--transcribe-verdict' ../plugins/assay/skills/verify-desk/SKILL.md && grep -q 'verdict filer' ../plugins/assay/skills/verify-desk/SKILL.md && grep -q 'verifyloop verdict' ../plugins/assay/skills/verify-desk/SKILL.md && echo ok
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+    text: 'prints `ok`: the skill names the transcriber mode AND that mode exists in the built binary''s flag set (not a dangling name), plus the filer and the signer. FAILS today: the skill names `--transcribe-verdict` 0 times.'
+  - id: "3"
+    class: host
+    run: grep -q -i 'break-glass' plugins/assay/skills/verify-desk/SKILL.md && grep -q 'deskevidence --help' plugins/assay/skills/verify-desk/SKILL.md && grep -q 'VERIFIER_MAIN_OK' plugins/assay/skills/verify-desk/SKILL.md && grep -q 'PR-required main' plugins/assay/skills/verify-desk/SKILL.md && echo ok
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+    text: 'prints `ok`: demoted, NOT deleted — the Interface, the main-push switch and the PR form survive. FAILS today: ''break-glass'' appears 0 times.'
+  - id: "4"
+    class: host
+    run: '! grep -q -i ''push race'' plugins/assay/skills/verify-desk/SKILL.md && ! grep -q ''Standing-doctrine pointer'' plugins/assay/skills/verify-desk/SKILL.md && ! grep -q ''the autonomous cutover'' plugins/assay/skills/verify-desk/SKILL.md && awk ''/^## /{f=/^## Landing/} f'' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-landing.txt" && test -s "${TMPDIR:-/tmp}/dt30-landing.txt" && ! grep -q ''docs/streams/verdict-lane/'' "${TMPDIR:-/tmp}/dt30-landing.txt" && echo ok'
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+    text: 'prints `ok`. The dangling path is checked inside §Landing only (from its heading to the next `## ` heading, subsections included), because §Cluster rows keeps its own copy of the path and no Task touches it. FAILS today: ''push race'', the pointer paragraph and ''the autonomous cutover'' are present, and §Landing carries the path at :488.'
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: test -s .claude/guardrails/GUARDRAILS.md && { rm -f "${TMPDIR:-/tmp}/dt30-lane.txt" && grep -L -F 'verdict-transcription lane' plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/verify-desk/SKILL.md .claude/guardrails/GUARDRAILS.md > "${TMPDIR:-/tmp}/dt30-lane.txt"; ! grep -r -q 'straight to .main. as the project directs' plugins/assay/skills .claude/guardrails && test -f "${TMPDIR:-/tmp}/dt30-lane.txt" && [ ! -s "${TMPDIR:-/tmp}/dt30-lane.txt" ] && grep -l 'Git push policy (ONE policy, role-keyed)' plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-pol.txt" && [ $(wc -l < "${TMPDIR:-/tmp}/dt30-pol.txt") -eq 5 ] && echo ok; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+    text: 'prints `ok`: the old sentence is gone from the guardrail source and every skill, the source and all five copies carry the new one, and all five skills still carry the policy block. FAILS today: the old sentence is in the source and all five.'
+  - id: "6"
+    class: host
+    run: grep -c -F 'The verify desk lands verdicts through the project' plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/verify-desk/SKILL.md .claude/guardrails/GUARDRAILS.md > "${TMPDIR:-/tmp}/dt30-same.txt"; ! grep -q -v ':1$' "${TMPDIR:-/tmp}/dt30-same.txt" && [ $(wc -l < "${TMPDIR:-/tmp}/dt30-same.txt") -eq 6 ] && echo ok
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+    text: 'prints `ok`: exactly one copy of the new sentence''s opening in the guardrail source and in each of the five skills. FAILS today: every count is 0.'
+  - id: "7"
+    class: host
+    run: grep -q -i 'break-glass' tools/desk/internal/deskkit/ratelimit.go && grep -q 'deskevidenceUnnumberedCap = 30' tools/desk/internal/deskkit/ratelimit.go && grep -q 'const VerdictIssueTool = "verifyloop-verdict"' tools/desk/internal/deskkit/ratelimit.go && echo ok
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+    text: 'prints `ok`: the carve-out is annotated, its value and the verdict-issue meter are unchanged. FAILS today: ''break-glass'' appears 0 times in the file.'
+    unmatched:
+      - 'That the verdict-issue meter''s value is unchanged: only its name is searched for.'
+  - id: "8"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test -count=1 ./internal/deskkit/ ./cmd/deskevidence/ ./cmd/verifyloop/ ./cmd/deskverdict/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the cap, the width arm (`TestMaxWidth_IsBoundedByTheEnforcedBudget`), the per-tool override test and the break-glass tool itself are unaffected. Passes today and must still pass.
+  - id: "9"
+    class: host
+    tags: [flow]
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 || exit 3
+      cat > "$T/row_test.go" <<'EOF'
+      package intake
+
+      import (
+      	"strings"
+      	"testing"
+
+      	"github.com/medici-finance/assay/statusgen/fact"
+      	"github.com/medici-finance/assay/statusgen/tree"
+      )
+
+      // A signed verdict for a brief that waits for a person is recorded like any other: one run, and
+      // nothing that moves the brief.
+      func TestRowVerdictForAHumanGate(t *testing.T) {
+      	key, pub := newKey(t)
+      	fs := briefs("no", "true")
+      	fs[path1] = strings.Replace(fs[path1], "\ngate: model\n", "\ngate: human\n", 1)
+      	tr := board(t, fs)
+      	b := tr.ByID["a/01"]
+      	if b == nil || b.Gate != "human" || len(b.Checks) != 2 {
+      		t.Fatalf("the fixture reads as %+v", b)
+      	}
+      	i := issue(9, verifier)
+      	i.Body = signed(t, key, "verifier", message(row(1), row(2)))
+      	again := []fact.Event{{V: 1, Kind: fact.KRun, Brief: "a/01", Commit: head, Run: &fact.Run{Checks: []fact.CheckResult{{ID: "1", Hash: b.Checks[0].Hash(), Result: fact.Pass}}}}}
+      	p, _ := Transcribe(tr, Verdicts{SignOff: &SignOff{By: boss, Body: "R-6 signed"}, Key: pub, Trees: map[string]*tree.Tree{head: tr}, Runs: again, Home: forge(i)})
+      	if p.Exit != OK || len(p.Events) != 1 || len(p.Files) != 0 {
+      		t.Fatalf("exit %d, %d events, files %v\n%q", p.Exit, len(p.Events), p.Files, p.Lines)
+      	}
+      	e := p.Events[0]
+      	st := fact.Reduce(b.Checks, p.Events)
+      	if e.Kind != fact.KRun || e.Brief != b.ID || e.By != verifier || e.Commit != head || st.Result["1"].Result != fact.Pass || st.Result["2"].Result != fact.Pass {
+      		t.Errorf("recorded %+v", e)
+      	}
+      }
+      EOF
+      printf '{"Replace":{"%s/statusgen/intake/row_test.go":"%s/row_test.go"}}' "$PWD" "$T" > "$T/overlay.json"
+      (cd tools/desk && go test -count=1 -v -run '^TestCLIRoundtrip$' ./cmd/deskverdict/) && (cd statusgen && GOWORK=off go test ./intake ./gate -count=1 -v -overlay "$T/overlay.json" -run '^(TestVerdict|TestRowVerdictForAHumanGate|TestApprovalCannotBeTyped|TestSoftwareCannotAnswerAHumanCheck|TestReconcileAndFlip)$')
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCLIRoundtrip \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestVerdict \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestApprovalCannotBeTyped \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSoftwareCannotAnswerAHumanCheck \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileAndFlip \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRowVerdictForAHumanGate \('}
+      - {kind: output, op: excludes, value: '--- FAIL'}
+    text: 'prints `ok` (each test PASSES by name, never vacuously): the path §Landing now names exists end to end in this repo — sign and verify round-trip; a signed verdict is consumed, its Evidence appended and the `gate: model` row flipped; an unarmed lane evaluates nothing; a `gate: human` brief gets Evidence and no flip (the limits Task 1 states). The negative battery is the lower-layer proof: each clause refuses its own forged input with the layers above it bypassed (forged author with a valid signature, tampered signature, and so on).'
+    unmatched:
+      - 'Inside TestVerdict, not in its output: each case with its clause.'
+      - 'A verdict no longer moves a brief itself: it writes the run, and `flip` moves the brief. TestReconcileAndFlip covers that move.'
+  - id: "10"
+    class: human
+    tags: [flow]
+    target: 'READ FROM THE FORGE, not from this tree: on a repo a verify desk serves, the lane''s enactment sign-off resolves to the blessing authority, a verdict filer is bound, and that repo''s remote `main` carries at least one commit written by the transcription workflow from a real (non-test) signed verdict issue. The human records the repo, the verdict issue and the landing commit.'
+    text: |-
+      What to look at: Pass: the human records the repo, the verdict issue and the landing commit that show an armed lane with a real signed verdict; or cites the 2026-11-24 ruling linked in the row, which lets the brief stand but does not attest that any lane is armed.
+      Attested before option 1 or 2 is implemented; without it the brief stays at `todo`. Could-not-check at authoring: no such landing was observed from this tree (facts 4 and 6). Ruled 2026-11-24 by the driver, in place of the attestation: the option-2 ruling on the decision issue suffices for this row, and the brief flips to `implemented`. The ruling does not attest that any lane is armed. Ruling: https://github.com/medici-finance/assay/pull/7546#issuecomment-7137141804
+    unmatched:
+      - The attestation itself was never made; only the ruling exists.
+  - id: "11"
+    class: host
+    run: 'o=$(mktemp) && cd statusgen && go build -o "${TMPDIR:-/tmp}/dt30-sg" . && { "${TMPDIR:-/tmp}/dt30-sg" --root .. --lint > "$o" 2>&1; c=$?; [ "$c" -ne 5 ] || exit 5; [ "$c" -eq 0 ] && grep -q ''LINT: PASS'' "$o"; } && git cat-file -e d62a986ac82702e86efd7ed30038f4b4e4f7be85:changelog/desk-tools-30.md && echo ok'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+      - {kind: exit, op: unknown, value: "5"}
+    text: 'prints `ok`: the tree lints clean and the changelog fragment exists.'
+    unmatched:
+      - The fragment is read at the delivering merge (#7546), because a release empties `changelog/`.
+  - id: "12"
+    class: host
+    run: '! grep -q -e ''[:] follow-up desk-tools/30'' docs/streams/desk-tools/brief-30-verify-desk-landing-by-verdict-issue.md && D=d62a986ac82702e86efd7ed30038f4b4e4f7be85 && B=1d5ed867e4b6256a8531e36f5c3a9ffc9ff31f15 && o=$(mktemp) && cd statusgen && go build -o "${TMPDIR:-/tmp}/dt30-sg" . && { "${TMPDIR:-/tmp}/dt30-sg" --root .. --consumers --brief desk-tools/30 --delivery "$D" --base "$B" > "$o" 2>&1; c=$?; [ "$c" -ne 2 ] || exit 2; [ "$c" -eq 0 ]; } && grep -q -F ''summary: 7 corroborated, 0 disproved, 2 unchecked'' "$o" && cd .. && git diff --quiet "$B" "$D" -- tools/desk/internal/deskkit/width.go tools/desk/cmd/verifyloop/verdictrun.go && echo ok'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'prints `ok`: no consumer entry still routes to this brief as a follow-up (Task 8; the bracket keeps the pattern from matching this row''s own text), and all seven `fixed-here` entries are corroborated by paths in the implementation diff. Run it on the implementation branch (default base `origin/main`). After merge, run it from the delivering change''s head with `--base` set to that change''s parent, as the instrument''s COULD-NOT-CHECK message says. The two `out-of-scope` entries (`width.go`, `verdictrun.go`) report UNCHECKED by design: the reviewer confirms neither file changed and both stated reasons still hold. FAILS today: seven entries still route as follow-ups.'
+    unmatched:
+      - That the stated reasons for `width.go` and `verdictrun.go` still hold (reviewer).
+  - id: "13"
+    class: host
+    run: awk '/^## /{f=/^## Cluster rows/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-cluster.txt" && awk '/^## /{f=/^## Irreversible briefs/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-irrev.txt" && awk '/^## /{f=/^## Landing/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-landing.txt" && grep -q 'residual route' "${TMPDIR:-/tmp}/dt30-cluster.txt" && grep -q 'residual route' "${TMPDIR:-/tmp}/dt30-irrev.txt" && grep -q 'not PASS' "${TMPDIR:-/tmp}/dt30-landing.txt" && ! grep -q 'Because this desk lands status straight to main' plugins/assay/skills/verify-desk/SKILL.md && echo ok
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+    text: 'prints `ok`: non-PASS Evidence has a named route. §Landing says Evidence that is not PASS stays out of the verdict (the phrase ''not PASS'' on one line), and §Irreversible briefs and §Cluster rows both send their non-lane Evidence by the residual route. FAILS today: ''residual route'' appears 0 times in the file and :644 still says the desk lands status straight to main.'
+  - id: "14"
+    class: host
+    tags: [neighbour]
+    run: 'cd tools/skillslint && go run . --root ../.. > "${TMPDIR:-/tmp}/dt30-sl.txt" 2>&1 && grep -q ''GUARDRAILS: PASS'' "${TMPDIR:-/tmp}/dt30-sl.txt" && echo ok'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ok}
+    text: 'prints `ok`: skillslint exits 0 and every shared-guardrail copy byte-matches `.claude/guardrails/GUARDRAILS.md`, so the five copies came from the edited source by `make guardrail-sync` and none was hand-edited. Passes today and must still pass; editing the copies without the source (or the source without the sync) makes it exit 1.'
 ---
 
 # Brief 30 — verify-desk lands verdicts through the verdict-transcription lane; `deskevidence` demoted to break-glass
@@ -380,29 +562,11 @@ Leave the two `out-of-scope` entries as they are.
 Rows 1-7, 12 and 13 are discriminating: each FAILS against today's tree (at 36113a1dd) and passes
 only once the Task lands. Rows 8, 9 and 14 pass today and must still pass. Run every row from the repo root.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -q '^## Landing' plugins/assay/skills/verify-desk/SKILL.md && ! grep -q 'SOLE main-push carve-out' plugins/assay/skills/verify-desk/SKILL.md && echo ok` | prints `ok`. FAILS today: the heading still reads 'SOLE main-push carve-out'. |
-| 2 | check +dereference | `rm -f "${TMPDIR:-/tmp}/dt30-help.txt" && cd statusgen && go build -o "${TMPDIR:-/tmp}/dt30-sg" . && "${TMPDIR:-/tmp}/dt30-sg" --help > "${TMPDIR:-/tmp}/dt30-help.txt" 2>&1; grep -q -e '-transcribe-verdict' "${TMPDIR:-/tmp}/dt30-help.txt" && grep -q -e '--transcribe-verdict' ../plugins/assay/skills/verify-desk/SKILL.md && grep -q 'verdict filer' ../plugins/assay/skills/verify-desk/SKILL.md && grep -q 'verifyloop verdict' ../plugins/assay/skills/verify-desk/SKILL.md && echo ok` | prints `ok`: the skill names the transcriber mode AND that mode exists in the built binary's flag set (not a dangling name), plus the filer and the signer. FAILS today: the skill names `--transcribe-verdict` 0 times. |
-| 3 | check | `grep -q -i 'break-glass' plugins/assay/skills/verify-desk/SKILL.md && grep -q 'deskevidence --help' plugins/assay/skills/verify-desk/SKILL.md && grep -q 'VERIFIER_MAIN_OK' plugins/assay/skills/verify-desk/SKILL.md && grep -q 'PR-required main' plugins/assay/skills/verify-desk/SKILL.md && echo ok` | prints `ok`: demoted, NOT deleted — the Interface, the main-push switch and the PR form survive. FAILS today: 'break-glass' appears 0 times. |
-| 4 | check | `! grep -q -i 'push race' plugins/assay/skills/verify-desk/SKILL.md && ! grep -q 'Standing-doctrine pointer' plugins/assay/skills/verify-desk/SKILL.md && ! grep -q 'the autonomous cutover' plugins/assay/skills/verify-desk/SKILL.md && awk '/^## /{f=/^## Landing/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-landing.txt" && test -s "${TMPDIR:-/tmp}/dt30-landing.txt" && ! grep -q 'docs/streams/verdict-lane/' "${TMPDIR:-/tmp}/dt30-landing.txt" && echo ok` | prints `ok`. The dangling path is checked inside §Landing only (from its heading to the next `## ` heading, subsections included), because §Cluster rows keeps its own copy of the path and no Task touches it. FAILS today: 'push race', the pointer paragraph and 'the autonomous cutover' are present, and §Landing carries the path at :488. |
-| 5 | check +neighbour | `rm -f "${TMPDIR:-/tmp}/dt30-lane.txt" && grep -L -F 'verdict-transcription lane' plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/verify-desk/SKILL.md .claude/guardrails/GUARDRAILS.md > "${TMPDIR:-/tmp}/dt30-lane.txt"; ! grep -r -q 'straight to .main. as the project directs' plugins/assay/skills .claude/guardrails && test -f "${TMPDIR:-/tmp}/dt30-lane.txt" && [ ! -s "${TMPDIR:-/tmp}/dt30-lane.txt" ] && grep -l 'Git push policy (ONE policy, role-keyed)' plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-pol.txt" && [ $(wc -l < "${TMPDIR:-/tmp}/dt30-pol.txt") -eq 5 ] && echo ok` | prints `ok`: the old sentence is gone from the guardrail source and every skill, the source and all five copies carry the new one, and all five skills still carry the policy block. FAILS today: the old sentence is in the source and all five. |
-| 6 | check | `grep -c -F 'The verify desk lands verdicts through the project' plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/verify-desk/SKILL.md .claude/guardrails/GUARDRAILS.md > "${TMPDIR:-/tmp}/dt30-same.txt"; ! grep -q -v ':1$' "${TMPDIR:-/tmp}/dt30-same.txt" && echo ok` | prints `ok`: exactly one copy of the new sentence's opening in the guardrail source and in each of the five skills. FAILS today: every count is 0. |
-| 7 | check | `grep -q -i 'break-glass' tools/desk/internal/deskkit/ratelimit.go && grep -q 'deskevidenceUnnumberedCap = 30' tools/desk/internal/deskkit/ratelimit.go && grep -q 'const VerdictIssueTool = "verifyloop-verdict"' tools/desk/internal/deskkit/ratelimit.go && echo ok` | prints `ok`: the carve-out is annotated, its value and the verdict-issue meter are unchanged. FAILS today: 'break-glass' appears 0 times in the file. |
-| 8 | check +neighbour | `cd tools/desk && go test -count=1 ./internal/deskkit/ ./cmd/deskevidence/ ./cmd/verifyloop/ ./cmd/deskverdict/` | exit 0: the cap, the width arm (`TestMaxWidth_IsBoundedByTheEnforcedBudget`), the per-tool override test and the break-glass tool itself are unaffected. Passes today and must still pass. |
-| 9 | check +flow | `cd tools/desk && go test -count=1 -v -run '^TestCLIRoundtrip$' ./cmd/deskverdict/ > "${TMPDIR:-/tmp}/dt30-flow.txt" 2>&1 && cd ../../statusgen && go test -count=1 -v -run '^TestTranscribeVerdictValidSignatureConsumed$' . >> "${TMPDIR:-/tmp}/dt30-flow.txt" 2>&1 && go test -count=1 -v -run '^TestTranscribeVerdictInertEvaluatesNoClause$' . >> "${TMPDIR:-/tmp}/dt30-flow.txt" 2>&1 && go test -count=1 -v -run '^TestTranscribeVerdictHumanGateEvidenceOnlyNoFlip$' . >> "${TMPDIR:-/tmp}/dt30-flow.txt" 2>&1 && go test -count=1 -v -run '^TestTranscribeVerdictNegativeBattery$' . >> "${TMPDIR:-/tmp}/dt30-flow.txt" 2>&1 && grep -q -F -e '--- PASS: TestCLIRoundtrip' "${TMPDIR:-/tmp}/dt30-flow.txt" && grep -q -F -e '--- PASS: TestTranscribeVerdictValidSignatureConsumed' "${TMPDIR:-/tmp}/dt30-flow.txt" && grep -q -F -e '--- PASS: TestTranscribeVerdictInertEvaluatesNoClause' "${TMPDIR:-/tmp}/dt30-flow.txt" && grep -q -F -e '--- PASS: TestTranscribeVerdictHumanGateEvidenceOnlyNoFlip' "${TMPDIR:-/tmp}/dt30-flow.txt" && grep -q -F -e '--- PASS: TestTranscribeVerdictNegativeBattery' "${TMPDIR:-/tmp}/dt30-flow.txt" && echo ok` | prints `ok` (each test PASSES by name, never vacuously): the path §Landing now names exists end to end in this repo — sign and verify round-trip; a signed verdict is consumed, its Evidence appended and the `gate: model` row flipped; an unarmed lane evaluates nothing; a `gate: human` brief gets Evidence and no flip (the limits Task 1 states). The negative battery is the lower-layer proof: each clause refuses its own forged input with the layers above it bypassed (forged author with a valid signature, tampered signature, and so on). |
-| 10 | gate:human +flow | READ FROM THE FORGE, not from this tree: on a repo a verify desk serves, the lane's enactment sign-off resolves to the blessing authority, a verdict filer is bound, and that repo's remote `main` carries at least one commit written by the transcription workflow from a real (non-test) signed verdict issue. The human records the repo, the verdict issue and the landing commit. | Attested before option 1 or 2 is implemented; without it the brief stays at `todo`. Could-not-check at authoring: no such landing was observed from this tree (facts 4 and 6). Ruled 2026-11-24 by the driver, in place of the attestation: the option-2 ruling on the decision issue suffices for this row, and the brief flips to `implemented`. The ruling does not attest that any lane is armed. Ruling: https://github.com/medici-finance/assay/pull/7546#issuecomment-7137141804 |
-| 11 | check | `rm -f "${TMPDIR:-/tmp}/dt30-lint.txt" && cd statusgen && go build -o "${TMPDIR:-/tmp}/dt30-sg" . && "${TMPDIR:-/tmp}/dt30-sg" --root .. --lint > "${TMPDIR:-/tmp}/dt30-lint.txt" 2>&1; grep -q 'LINT: PASS' "${TMPDIR:-/tmp}/dt30-lint.txt" && test -f ../changelog/desk-tools-30.md && echo ok` | prints `ok`: the tree lints clean and the changelog fragment exists. |
-| 12 | check | `! grep -q -e '[:] follow-up desk-tools/30' docs/streams/desk-tools/brief-30-verify-desk-landing-by-verdict-issue.md && cd statusgen && go build -o "${TMPDIR:-/tmp}/dt30-sg" . && "${TMPDIR:-/tmp}/dt30-sg" --root .. --consumers --brief desk-tools/30 > "${TMPDIR:-/tmp}/dt30-cons.txt" 2>&1 && grep -q -F 'summary: 7 corroborated, 0 disproved, 2 unchecked' "${TMPDIR:-/tmp}/dt30-cons.txt" && echo ok` | prints `ok`: no consumer entry still routes to this brief as a follow-up (Task 8; the bracket keeps the pattern from matching this row's own text), and all seven `fixed-here` entries are corroborated by paths in the implementation diff. Run it on the implementation branch (default base `origin/main`). After merge, run it from the delivering change's head with `--base` set to that change's parent, as the instrument's COULD-NOT-CHECK message says. The two `out-of-scope` entries (`width.go`, `verdictrun.go`) report UNCHECKED by design: the reviewer confirms neither file changed and both stated reasons still hold. FAILS today: seven entries still route as follow-ups. |
-| 13 | check | `awk '/^## /{f=/^## Cluster rows/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-cluster.txt" && awk '/^## /{f=/^## Irreversible briefs/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-irrev.txt" && awk '/^## /{f=/^## Landing/} f' plugins/assay/skills/verify-desk/SKILL.md > "${TMPDIR:-/tmp}/dt30-landing.txt" && grep -q 'residual route' "${TMPDIR:-/tmp}/dt30-cluster.txt" && grep -q 'residual route' "${TMPDIR:-/tmp}/dt30-irrev.txt" && grep -q 'not PASS' "${TMPDIR:-/tmp}/dt30-landing.txt" && ! grep -q 'Because this desk lands status straight to main' plugins/assay/skills/verify-desk/SKILL.md && echo ok` | prints `ok`: non-PASS Evidence has a named route. §Landing says Evidence that is not PASS stays out of the verdict (the phrase 'not PASS' on one line), and §Irreversible briefs and §Cluster rows both send their non-lane Evidence by the residual route. FAILS today: 'residual route' appears 0 times in the file and :644 still says the desk lands status straight to main. |
-| 14 | check +neighbour | `cd tools/skillslint && go run . --root ../.. > "${TMPDIR:-/tmp}/dt30-sl.txt" 2>&1 && grep -q 'GUARDRAILS: PASS' "${TMPDIR:-/tmp}/dt30-sl.txt" && echo ok` | prints `ok`: skillslint exits 0 and every shared-guardrail copy byte-matches `.claude/guardrails/GUARDRAILS.md`, so the five copies came from the edited source by `make guardrail-sync` and none was hand-edited. Passes today and must still pass; editing the copies without the source (or the source without the sync) makes it exit 1. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
 
 ## Review
 Gate: human (from frontmatter). The reviewer answers, in the verdict: (1) does the rewritten

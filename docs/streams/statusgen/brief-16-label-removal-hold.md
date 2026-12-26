@@ -64,6 +64,163 @@ consumers:
   - "statusgen/main.go: fixed-here (wires the default checker into both entry points)"
   - "plugins/assay/skills/intake-desk/SKILL.md: fixed-here (one sentence where the skill describes a scanner reactivate)"
   - "plugins/assay/skills/worker-desk/SKILL.md: fixed-here (one sentence where the skill describes the un-briefed sweep)"
+files:
+    - tools/desk/internal/deskkit/modelstamp.go
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - docs/streams/forge-gitlab/inventory.md
+    - tools/desk/cmd/deskread/main.go
+    - tools/desk/cmd/issueboard/board.go
+    - statusgen/forgeread.go
+    - statusgen/labelremovalhold.go
+    - statusgen/scanissues.go
+    - statusgen/transcribescan.go
+    - statusgen/main.go
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - docs/streams/statusgen/brief-16-label-removal-hold.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./... && cd ../tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: in both modules, so the added `LabelEvent` field and the added forge method broke none of their current readers or implementers
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldDecision$'' -v . > "${TMPDIR:-/tmp}/sg16-r2.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldDecision'' "${TMPDIR:-/tmp}/sg16-r2.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'every case of Task 8 holds. Mutations, each of which must turn this row red: the declared-human check replaced by "login does not end in `[bot]`" (red on the trusted-desk-identity case, whose login is rendered `app/<slug>`, and on the id-0 case); the after-application comparison dropped (red on the re-application case); "strictly after" relaxed to "at or after" (red on the same-time cases); an incomplete history treated as an empty one (red on the incomplete case); unnamed events skipped (red on the unnamed cases); only labels with a removal iterated (red on the last-event-application case); "any ratifying comment" accepted when no application is recorded (red on the comment-before-removal case)'
+  - id: "3"
+    class: ci
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldBotRenderings$'' -v . > "${TMPDIR:-/tmp}/sg16-r3.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldBotRenderings'' "${TMPDIR:-/tmp}/sg16-r3.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the same App rendered as the bare slug, with the `[bot]` suffix and with the `app/` prefix is held in all three forms, and each hold message carries the login as rendered. With the actor classified by login shape, at least one of the three is admitted and the row exits 1
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanLabelHold$'' -v . > "${TMPDIR:-/tmp}/sg16-r4.out" 2>&1 && grep -F -e ''--- PASS: TestScanLabelHold'' "${TMPDIR:-/tmp}/sg16-r4.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'through `planScan`, a held issue gets no create plan on the create path and no `reactivate` close-out on the root and archive paths, with one NOTICE each; a clear issue gets the plan it gets today. Mutation: with the checker call removed from any one of the three paths the row exits 1 on that path'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanLabelHoldFailsClosed$'' -v . > "${TMPDIR:-/tmp}/sg16-r5.out" 2>&1 && grep -F -e ''--- PASS: TestScanLabelHoldFailsClosed'' "${TMPDIR:-/tmp}/sg16-r5.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'when the checker errors, and when it is nil, no path produces a plan and each reports could-not-check. This is the negative path: the lower layer refuses with nothing above it deciding. Mutation: a nil or erroring checker treated as clear turns the row red'
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanLabelHoldKeepsDone$'' -v . > "${TMPDIR:-/tmp}/sg16-r6.out" 2>&1 && grep -F -e ''--- PASS: TestScanLabelHoldKeepsDone'' "${TMPDIR:-/tmp}/sg16-r6.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'plan, apply and re-parse: the held issue''s placeholder still reads `done` and is not dispatchable, and once the check clears the same sequence leaves it `todo`'
+  - id: "7"
+    class: ci
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestTranscribeLabelHold$'' -v . > "${TMPDIR:-/tmp}/sg16-r7.out" 2>&1 && grep -F -e ''--- PASS: TestTranscribeLabelHold'' "${TMPDIR:-/tmp}/sg16-r7.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the second scanner holds, admits and fails closed (error and nil) on the same three paths, and records a `clauseSkip` with the `label-removal-hold` clause for each hold
+  - id: "8"
+    class: ci
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHistoryUnreadShapes$'' -v . > "${TMPDIR:-/tmp}/sg16-r8.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHistoryUnreadShapes'' "${TMPDIR:-/tmp}/sg16-r8.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a good envelope decodes with login, id and the completeness flag; a partial envelope, an empty one, one with no completeness field, a failed run and a `deskread` that rejects the kind are each an error, never an empty event list
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldDefaultChecker$'' -v . > "${TMPDIR:-/tmp}/sg16-r9.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldDefaultChecker'' "${TMPDIR:-/tmp}/sg16-r9.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the default checker holds as could-not-check on an erroring, a partial, an incomplete and a rejected label-history read and on an unreadable comment read, and reads no comment for an issue with no excluded-label event. Mutations, each red: the default checker returns clear on a read error; it treats an error as an empty history; it reads comments before the history'
+  - id: "10"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanIssuesLabelHoldE2E$'' -v . > "${TMPDIR:-/tmp}/sg16-r10.out" 2>&1 && grep -F -e ''--- PASS: TestScanIssuesLabelHoldE2E'' "${TMPDIR:-/tmp}/sg16-r10.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'through the real entry point on the default wiring: a non-human removal with no ratifying comment writes no placeholder and prints the hold NOTICE; a rostered-human removal writes it; a `deskread` that rejects the kind writes none and prints could-not-check. Mutation: with the default checker''s body replaced by "clear", the first and third cases write a placeholder and the row exits 1'
+  - id: "11"
+    class: ci
+    tags: [flow]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestTranscribeLabelHoldE2E$'' -v . > "${TMPDIR:-/tmp}/sg16-r11.out" 2>&1 && grep -F -e ''--- PASS: TestTranscribeLabelHoldE2E'' "${TMPDIR:-/tmp}/sg16-r11.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'through `runTranscribeScan`, armed, with the default checker: a bot-removed label holds and a human-removed one creates; with no `deskread` on PATH nothing is created or reactivated and every skip is the could-not-check clause. A default checker that falls back to "clear" when `deskread` is absent turns the row red'
+  - id: "12"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldMainWiring$'' -v . > "${TMPDIR:-/tmp}/sg16-r12a.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldMainWiring'' "${TMPDIR:-/tmp}/sg16-r12a.out" && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanIssuesMainWiresNativeReads$'' -v . > "${TMPDIR:-/tmp}/sg16-r12b.out" 2>&1 && grep -F -e ''--- PASS: TestScanIssuesMainWiresNativeReads'' "${TMPDIR:-/tmp}/sg16-r12b.out" && grep -l -r -e ''func labelHoldClearAll'' --include=''*_test.go'' . && test -z "$(grep -l -r -e ''func labelHoldClearAll'' --include=''*.go'' --exclude=''*_test.go'' .)"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'both entry-point calls in `statusgen/main.go` pass `defaultScanLabelHoldChecker`, and the clear-everything checker (`labelHoldClearAll`, planned) is defined in a test file and in no non-test file, so a rename or a move into production code fails the row. Mutation: with either call''s checker argument replaced by an inline always-clear function, the matching pin exits 1'
+  - id: "13"
+    class: ci
+    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestCloseOutReactivateAfterLabelRemoved$'' -v . > "${TMPDIR:-/tmp}/sg16-r13a.out" 2>&1 && grep -F -e ''--- PASS: TestCloseOutReactivateAfterLabelRemoved'' "${TMPDIR:-/tmp}/sg16-r13a.out" && GOWORK=off go test -count=1 -timeout 300s -run ''^TestCloseOutReactivateFromArchive$'' -v . > "${TMPDIR:-/tmp}/sg16-r13b.out" 2>&1 && grep -F -e ''--- PASS: TestCloseOutReactivateFromArchive'' "${TMPDIR:-/tmp}/sg16-r13b.out" && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanTrustGateUnverifiableFailsClosed$'' -v . > "${TMPDIR:-/tmp}/sg16-r13c.out" 2>&1 && grep -F -e ''--- PASS: TestScanTrustGateUnverifiableFailsClosed'' "${TMPDIR:-/tmp}/sg16-r13c.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'three tests that exist today still pass: with the check clear, a removed label still reactivates from the root and from the archive, and the trust gate still fails closed on its own. The row cannot see whether their assertions were edited; that is the reviewer''s read of the diff of those three functions, which should show the added argument and nothing else'
+  - id: "14"
+    class: ci
+    run: cd statusgen && GOWORK=off go test -count=1 -timeout 600s .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole package passes
+  - id: "15"
+    class: ci
+    run: 'cd tools/desk && go test -count=1 -timeout 300s -run ''^TestLabelEventsCarryActorID$'' -v ./internal/deskkit/ > "${TMPDIR:-/tmp}/sg16-r15.out" 2>&1 && grep -F -e ''--- PASS: TestLabelEventsCarryActorID'' "${TMPDIR:-/tmp}/sg16-r15.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on both forges a labelled and an unlabelled event carry the actor's login and numeric id, and an event with no actor carries id 0
+  - id: "16"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test -count=1 -timeout 300s -run ''^TestIssueLabelHistory$'' -v ./internal/deskkit/ > "${TMPDIR:-/tmp}/sg16-r16.out" 2>&1 && grep -F -e ''--- PASS: TestIssueLabelHistory'' "${TMPDIR:-/tmp}/sg16-r16.out" && grep -n -F -e ''IssueLabelHistory'' ../../docs/streams/forge-gitlab/inventory.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the new op returns named events with login and id, returns a deleted-label event with an empty name where the existing read drops it, reports a history past the page bound as incomplete, and errors on a failed request; the op register names the op. Mutations, each red: unnamed events dropped as the existing reads do; the page bound returned as a complete list'
+  - id: "17"
+    class: ci
+    run: 'cd tools/desk && go test -count=1 -timeout 300s -run ''^TestDeskreadLabelEvents$'' -v ./cmd/deskread/ > "${TMPDIR:-/tmp}/sg16-r17a.out" 2>&1 && grep -F -e ''--- PASS: TestDeskreadLabelEvents'' "${TMPDIR:-/tmp}/sg16-r17a.out" && go test -count=1 -timeout 300s -run ''^TestDeskreadLabelEventsPartial$'' -v ./cmd/deskread/ > "${TMPDIR:-/tmp}/sg16-r17b.out" 2>&1 && grep -F -e ''--- PASS: TestDeskreadLabelEventsPartial'' "${TMPDIR:-/tmp}/sg16-r17b.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new kind returns each event's label, removal flag, time, actor login and actor id and the item's completeness flag, and an issue whose history cannot be read is reported in `partial`, not as an empty list
+  - id: "18"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd tools/desk && go test -count=1 -timeout 300s -run ''^TestClassifyLabelHistoryHold$'' -v ./cmd/issueboard/ > "${TMPDIR:-/tmp}/sg16-r18a.out" 2>&1 && grep -F -e ''--- PASS: TestClassifyLabelHistoryHold'' "${TMPDIR:-/tmp}/sg16-r18a.out" && go test -count=1 -timeout 300s -run ''^TestBoardLabelHistoryHold$'' -v ./cmd/issueboard/ > "${TMPDIR:-/tmp}/sg16-r18b.out" 2>&1 && grep -F -e ''--- PASS: TestBoardLabelHistoryHold'' "${TMPDIR:-/tmp}/sg16-r18b.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'on the board an un-briefed issue with a removed excluded label is `AWAIT` with its reason and not `CREATE-PLACEHOLDER`; one with no label history is still `CREATE-PLACEHOLDER`; an incomplete history degrades that one row; a failed read exits 6; an issue with a placeholder costs no history read. Mutation: with the new input ignored by the classifier, or never set by the board, the row exits 1. This is the second route, tested with the scanner absent'
+  - id: "19"
+    class: ci
+    run: cd tools/desk && go test -count=1 -timeout 900s ./cmd/deskread/ ./cmd/issueboard/ ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all three packages pass, so the existing kinds, the existing board rows, the existing label-event readers, the forge surface list, the outbound class map and both golden corpora agree with the change
+  - id: "20"
+    class: ci
+    tags: [dereference]
+    run: grep -n -F -e 'ratifying identity' plugins/assay/skills/intake-desk/SKILL.md && grep -n -F -e 'label history' plugins/assay/skills/worker-desk/SKILL.md && cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg16-skl" . && "${TMPDIR:-/tmp}/sg16-skl" --root ../..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the lines printed are the reactivate sentence stating the hold and the un-briefed sentence stating that an `AWAIT` row for label history is not un-briefed work, and both skills still pass every skill check. The greps match under any of the three Human decision options: that the reactivate sentence states the release of the option the human chose is the reviewer''s read of the line printed'
+  - id: "21"
+    class: host
+    run: 'o=$(mktemp) && statusgen --root . --consumers --brief statusgen/16 --delivery 5e8a1707355905a52e7cb7a98986955bb6dd92e1 --base e3710c261a56ed65cdd25af9e7846d1eb8707e58 > "$o" 2>&1; s=$?; tail -n 8 "$o"; test $s -eq 0 && test "$(grep -c -E -e ''CORROBORATED +[^ ]+: fixed-here'' "$o")" -eq 13 && grep -F -e '', 0 disproved,'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'run on the implementing branch before merge, after Task 14: thirteen entries are reported corroborated as `fixed-here` by the branch''s diff and none is disproved. A branch that leaves the routings as `follow-up` fails on the count (they are corroborated, but not as `fixed-here`); a branch that flips one without touching its path is disproved, which fails both the checker''s exit code and the summary line. On merged main the merge-base is the head, the diff holds no brief file, the checker prints that there is nothing to corroborate and the count is 0, so the row fails there: its Evidence is the run at the implementing branch''s head before the merge'
+  - id: F2
+    class: model
+    target: 'Do checks 2, 4, 5, 9, 10, 12, 16 and 18 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: the declared-human check replaced by "login does not end in `[bot]`" (red on the trusted-desk-identity case, whose login is rendered `app/<slug>`, and on the id-0 case); the after-application comparison dropped (red on the re-application case); "strictly after" relaxed to "at or after" (red on the same-time cases); an incomplete history treated as an empty one (red on the incomplete case); unnamed events skipped (red on the unnamed cases); only labels with a removal iterated (red on the last-event-application case); "any ratifying comment" accepted when no application is recorded (red on the comment-before-removal case). Check 4: Mutation: with the checker call removed from any one of the three paths the row exits 1 on that path. Check 5: Mutation: a nil or erroring checker treated as clear turns the row red. Check 9: Mutations, each red: the default checker returns clear on a read error; it treats an error as an empty history; it reads comments before the history. Check 10: Mutation: with the default checker''s body replaced by "clear", the first and third cases write a placeholder and the row exits 1. Check 12: Mutation: with either call''s checker argument replaced by an inline always-clear function, the matching pin exits 1. Check 16: Mutations, each red: unnamed events dropped as the existing reads do; the page bound returned as a complete list. Check 18: Mutation: with the new input ignored by the classifier, or never set by the board, the row exits 1. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 16 — hold an issue out of dispatch when a non-human removed its excluded label
@@ -582,29 +739,6 @@ Default if no answer: none — blocks until answered (this decides when a human 
 Every row that runs a named test anchors its selector, writes the output to a file and asserts
 that test's `--- PASS:` line, so a missing or renamed test fails the row.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./... && cd ../tools/desk && go build ./... && go vet ./...` | exit 0 in both modules, so the added `LabelEvent` field and the added forge method broke none of their current readers or implementers | check:ci |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldDecision$' -v . > "${TMPDIR:-/tmp}/sg16-r2.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldDecision' "${TMPDIR:-/tmp}/sg16-r2.out"` | exit 0; every case of Task 8 holds. Mutations, each of which must turn this row red: the declared-human check replaced by "login does not end in `[bot]`" (red on the trusted-desk-identity case, whose login is rendered `app/<slug>`, and on the id-0 case); the after-application comparison dropped (red on the re-application case); "strictly after" relaxed to "at or after" (red on the same-time cases); an incomplete history treated as an empty one (red on the incomplete case); unnamed events skipped (red on the unnamed cases); only labels with a removal iterated (red on the last-event-application case); "any ratifying comment" accepted when no application is recorded (red on the comment-before-removal case) | check:ci +mutation |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldBotRenderings$' -v . > "${TMPDIR:-/tmp}/sg16-r3.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldBotRenderings' "${TMPDIR:-/tmp}/sg16-r3.out"` | exit 0; the same App rendered as the bare slug, with the `[bot]` suffix and with the `app/` prefix is held in all three forms, and each hold message carries the login as rendered. With the actor classified by login shape, at least one of the three is admitted and the row exits 1 | check:ci |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanLabelHold$' -v . > "${TMPDIR:-/tmp}/sg16-r4.out" 2>&1 && grep -F -e '--- PASS: TestScanLabelHold' "${TMPDIR:-/tmp}/sg16-r4.out"` | exit 0; through `planScan`, a held issue gets no create plan on the create path and no `reactivate` close-out on the root and archive paths, with one NOTICE each; a clear issue gets the plan it gets today. Mutation: with the checker call removed from any one of the three paths the row exits 1 on that path | check:ci +mutation |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanLabelHoldFailsClosed$' -v . > "${TMPDIR:-/tmp}/sg16-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanLabelHoldFailsClosed' "${TMPDIR:-/tmp}/sg16-r5.out"` | exit 0; when the checker errors, and when it is nil, no path produces a plan and each reports could-not-check. This is the negative path: the lower layer refuses with nothing above it deciding. Mutation: a nil or erroring checker treated as clear turns the row red | check:ci +mutation |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanLabelHoldKeepsDone$' -v . > "${TMPDIR:-/tmp}/sg16-r6.out" 2>&1 && grep -F -e '--- PASS: TestScanLabelHoldKeepsDone' "${TMPDIR:-/tmp}/sg16-r6.out"` | exit 0; plan, apply and re-parse: the held issue's placeholder still reads `done` and is not dispatchable, and once the check clears the same sequence leaves it `todo` | check:ci +flow |
-| 7 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestTranscribeLabelHold$' -v . > "${TMPDIR:-/tmp}/sg16-r7.out" 2>&1 && grep -F -e '--- PASS: TestTranscribeLabelHold' "${TMPDIR:-/tmp}/sg16-r7.out"` | exit 0; the second scanner holds, admits and fails closed (error and nil) on the same three paths, and records a `clauseSkip` with the `label-removal-hold` clause for each hold | check:ci |
-| 8 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHistoryUnreadShapes$' -v . > "${TMPDIR:-/tmp}/sg16-r8.out" 2>&1 && grep -F -e '--- PASS: TestLabelHistoryUnreadShapes' "${TMPDIR:-/tmp}/sg16-r8.out"` | exit 0; a good envelope decodes with login, id and the completeness flag; a partial envelope, an empty one, one with no completeness field, a failed run and a `deskread` that rejects the kind are each an error, never an empty event list | check:ci |
-| 9 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldDefaultChecker$' -v . > "${TMPDIR:-/tmp}/sg16-r9.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldDefaultChecker' "${TMPDIR:-/tmp}/sg16-r9.out"` | exit 0; the default checker holds as could-not-check on an erroring, a partial, an incomplete and a rejected label-history read and on an unreadable comment read, and reads no comment for an issue with no excluded-label event. Mutations, each red: the default checker returns clear on a read error; it treats an error as an empty history; it reads comments before the history | check:ci +mutation |
-| 10 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanIssuesLabelHoldE2E$' -v . > "${TMPDIR:-/tmp}/sg16-r10.out" 2>&1 && grep -F -e '--- PASS: TestScanIssuesLabelHoldE2E' "${TMPDIR:-/tmp}/sg16-r10.out"` | exit 0; through the real entry point on the default wiring: a non-human removal with no ratifying comment writes no placeholder and prints the hold NOTICE; a rostered-human removal writes it; a `deskread` that rejects the kind writes none and prints could-not-check. Mutation: with the default checker's body replaced by "clear", the first and third cases write a placeholder and the row exits 1 | check:ci +flow +mutation |
-| 11 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestTranscribeLabelHoldE2E$' -v . > "${TMPDIR:-/tmp}/sg16-r11.out" 2>&1 && grep -F -e '--- PASS: TestTranscribeLabelHoldE2E' "${TMPDIR:-/tmp}/sg16-r11.out"` | exit 0; through `runTranscribeScan`, armed, with the default checker: a bot-removed label holds and a human-removed one creates; with no `deskread` on PATH nothing is created or reactivated and every skip is the could-not-check clause. A default checker that falls back to "clear" when `deskread` is absent turns the row red | check:ci +flow |
-| 12 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldMainWiring$' -v . > "${TMPDIR:-/tmp}/sg16-r12a.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldMainWiring' "${TMPDIR:-/tmp}/sg16-r12a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanIssuesMainWiresNativeReads$' -v . > "${TMPDIR:-/tmp}/sg16-r12b.out" 2>&1 && grep -F -e '--- PASS: TestScanIssuesMainWiresNativeReads' "${TMPDIR:-/tmp}/sg16-r12b.out" && grep -l -r -e 'func labelHoldClearAll' --include='*_test.go' . && test -z "$(grep -l -r -e 'func labelHoldClearAll' --include='*.go' --exclude='*_test.go' .)"` | exit 0; both entry-point calls in `statusgen/main.go` pass `defaultScanLabelHoldChecker`, and the clear-everything checker (`labelHoldClearAll`, planned) is defined in a test file and in no non-test file, so a rename or a move into production code fails the row. Mutation: with either call's checker argument replaced by an inline always-clear function, the matching pin exits 1 | check:ci +mutation |
-| 13 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestCloseOutReactivateAfterLabelRemoved$' -v . > "${TMPDIR:-/tmp}/sg16-r13a.out" 2>&1 && grep -F -e '--- PASS: TestCloseOutReactivateAfterLabelRemoved' "${TMPDIR:-/tmp}/sg16-r13a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestCloseOutReactivateFromArchive$' -v . > "${TMPDIR:-/tmp}/sg16-r13b.out" 2>&1 && grep -F -e '--- PASS: TestCloseOutReactivateFromArchive' "${TMPDIR:-/tmp}/sg16-r13b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanTrustGateUnverifiableFailsClosed$' -v . > "${TMPDIR:-/tmp}/sg16-r13c.out" 2>&1 && grep -F -e '--- PASS: TestScanTrustGateUnverifiableFailsClosed' "${TMPDIR:-/tmp}/sg16-r13c.out"` | exit 0; three tests that exist today still pass: with the check clear, a removed label still reactivates from the root and from the archive, and the trust gate still fails closed on its own. The row cannot see whether their assertions were edited; that is the reviewer's read of the diff of those three functions, which should show the added argument and nothing else | check:ci |
-| 14 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | exit 0; the whole package passes | check:ci |
-| 15 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestLabelEventsCarryActorID$' -v ./internal/deskkit/ > "${TMPDIR:-/tmp}/sg16-r15.out" 2>&1 && grep -F -e '--- PASS: TestLabelEventsCarryActorID' "${TMPDIR:-/tmp}/sg16-r15.out"` | exit 0; on both forges a labelled and an unlabelled event carry the actor's login and numeric id, and an event with no actor carries id 0 | check:ci |
-| 16 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestIssueLabelHistory$' -v ./internal/deskkit/ > "${TMPDIR:-/tmp}/sg16-r16.out" 2>&1 && grep -F -e '--- PASS: TestIssueLabelHistory' "${TMPDIR:-/tmp}/sg16-r16.out" && grep -n -F -e 'IssueLabelHistory' ../../docs/streams/forge-gitlab/inventory.md` | exit 0; the new op returns named events with login and id, returns a deleted-label event with an empty name where the existing read drops it, reports a history past the page bound as incomplete, and errors on a failed request; the op register names the op. Mutations, each red: unnamed events dropped as the existing reads do; the page bound returned as a complete list | check:ci +mutation |
-| 17 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestDeskreadLabelEvents$' -v ./cmd/deskread/ > "${TMPDIR:-/tmp}/sg16-r17a.out" 2>&1 && grep -F -e '--- PASS: TestDeskreadLabelEvents' "${TMPDIR:-/tmp}/sg16-r17a.out" && go test -count=1 -timeout 300s -run '^TestDeskreadLabelEventsPartial$' -v ./cmd/deskread/ > "${TMPDIR:-/tmp}/sg16-r17b.out" 2>&1 && grep -F -e '--- PASS: TestDeskreadLabelEventsPartial' "${TMPDIR:-/tmp}/sg16-r17b.out"` | exit 0; the new kind returns each event's label, removal flag, time, actor login and actor id and the item's completeness flag, and an issue whose history cannot be read is reported in `partial`, not as an empty list | check:ci |
-| 18 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestClassifyLabelHistoryHold$' -v ./cmd/issueboard/ > "${TMPDIR:-/tmp}/sg16-r18a.out" 2>&1 && grep -F -e '--- PASS: TestClassifyLabelHistoryHold' "${TMPDIR:-/tmp}/sg16-r18a.out" && go test -count=1 -timeout 300s -run '^TestBoardLabelHistoryHold$' -v ./cmd/issueboard/ > "${TMPDIR:-/tmp}/sg16-r18b.out" 2>&1 && grep -F -e '--- PASS: TestBoardLabelHistoryHold' "${TMPDIR:-/tmp}/sg16-r18b.out"` | exit 0; on the board an un-briefed issue with a removed excluded label is `AWAIT` with its reason and not `CREATE-PLACEHOLDER`; one with no label history is still `CREATE-PLACEHOLDER`; an incomplete history degrades that one row; a failed read exits 6; an issue with a placeholder costs no history read. Mutation: with the new input ignored by the classifier, or never set by the board, the row exits 1. This is the second route, tested with the scanner absent | check:ci +flow +mutation |
-| 19 | `cd tools/desk && go test -count=1 -timeout 900s ./cmd/deskread/ ./cmd/issueboard/ ./internal/deskkit/` | exit 0; all three packages pass, so the existing kinds, the existing board rows, the existing label-event readers, the forge surface list, the outbound class map and both golden corpora agree with the change | check:ci |
-| 20 | `grep -n -F -e 'ratifying identity' plugins/assay/skills/intake-desk/SKILL.md && grep -n -F -e 'label history' plugins/assay/skills/worker-desk/SKILL.md && cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg16-skl" . && "${TMPDIR:-/tmp}/sg16-skl" --root ../..` | exit 0; the lines printed are the reactivate sentence stating the hold and the un-briefed sentence stating that an `AWAIT` row for label history is not un-briefed work, and both skills still pass every skill check. The greps match under any of the three Human decision options: that the reactivate sentence states the release of the option the human chose is the reviewer's read of the line printed | check:ci +dereference |
-| 21 | `cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg16c" . && cd .. && "${TMPDIR:-/tmp}/sg16c" --root . --consumers --base "$(git merge-base refs/remotes/origin/main HEAD)" > "${TMPDIR:-/tmp}/sg16-r21.out" && test "$(grep -c -E -e 'CORROBORATED +[^ ]+: fixed-here' "${TMPDIR:-/tmp}/sg16-r21.out")" -eq 13 && grep -F -e ', 0 disproved,' "${TMPDIR:-/tmp}/sg16-r21.out"` | exit 0; run on the implementing branch before merge, after Task 14: thirteen entries are reported corroborated as `fixed-here` by the branch's diff and none is disproved. A branch that leaves the routings as `follow-up` fails on the count (they are corroborated, but not as `fixed-here`); a branch that flips one without touching its path is disproved, which fails both the checker's exit code and the summary line. On merged main the merge-base is the head, the diff holds no brief file, the checker prints that there is nothing to corroborate and the count is 0, so the row fails there: its Evidence is the run at the implementing branch's head before the merge | check |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -612,29 +746,6 @@ that test's `--- PASS:` line, so a missing or renamed test fails the row.
 
 Independent verification at merged main 6dfb616ef5463fa886e89ab7b07803d30006c58a (dispatched verifier, model claude-opus-5-5, tier strong; not the implementer). Every row was run by this verifier from the brief's Verify table, with TMPDIR outside the admitted worktree. Recorded ruling: option 1 of medici-finance/assay#2414 (https://github.com/medici-finance/assay/issues/2414#issuecomment-6079818525), confirmed in the comment the frontmatter ruling line cites; the release reference in the decision function is the latest application, which is option 1.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---------|----------|----------|---------------|
-| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./... && cd ../tools/desk && go build ./... && go vet ./...` | exit 0 in both modules | exit 0; build and vet printed nothing in statusgen or tools/desk | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldDecision$' -v . > "${TMPDIR:-/tmp}/sg16-r2.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldDecision' "${TMPDIR:-/tmp}/sg16-r2.out"` | exit 0; every Task 8 case holds | exit 0; --- PASS: TestLabelHoldDecision (0.01s), 31 subtests PASS, 0 FAIL | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldBotRenderings$' -v . > "${TMPDIR:-/tmp}/sg16-r3.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldBotRenderings' "${TMPDIR:-/tmp}/sg16-r3.out"` | exit 0; all three renderings held, login as rendered | exit 0; --- PASS: TestLabelHoldBotRenderings (0.00s), 6 subtests PASS (slug, slug[bot], app/slug, each with the App id and a rostered-human id) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 4 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanLabelHold$' -v . > "${TMPDIR:-/tmp}/sg16-r4.out" 2>&1 && grep -F -e '--- PASS: TestScanLabelHold' "${TMPDIR:-/tmp}/sg16-r4.out"` | exit 0; held gets no create or reactivate plan on any path, clear gets today's plan | exit 0; --- PASS: TestScanLabelHold (0.09s), 6 subtests PASS (create, root_reactivate, archive_reactivate x held, clear) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 5 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanLabelHoldFailsClosed$' -v . > "${TMPDIR:-/tmp}/sg16-r5.out" 2>&1 && grep -F -e '--- PASS: TestScanLabelHoldFailsClosed' "${TMPDIR:-/tmp}/sg16-r5.out"` | exit 0; error and nil checker produce no plan and report could-not-check | exit 0; --- PASS: TestScanLabelHoldFailsClosed (0.09s), 6 subtests PASS (3 paths x error, nil) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 6 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanLabelHoldKeepsDone$' -v . > "${TMPDIR:-/tmp}/sg16-r6.out" 2>&1 && grep -F -e '--- PASS: TestScanLabelHoldKeepsDone' "${TMPDIR:-/tmp}/sg16-r6.out"` | exit 0; held placeholder stays done, cleared one goes todo | exit 0; --- PASS: TestScanLabelHoldKeepsDone (0.03s) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 7 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestTranscribeLabelHold$' -v . > "${TMPDIR:-/tmp}/sg16-r7.out" 2>&1 && grep -F -e '--- PASS: TestTranscribeLabelHold' "${TMPDIR:-/tmp}/sg16-r7.out"` | exit 0; transcribe scan holds, admits, fails closed with the label-removal-hold clauseSkip | exit 0; --- PASS: TestTranscribeLabelHold (0.06s), 12 subtests PASS (3 paths x held, clear, error, nil) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 8 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHistoryUnreadShapes$' -v . > "${TMPDIR:-/tmp}/sg16-r8.out" 2>&1 && grep -F -e '--- PASS: TestLabelHistoryUnreadShapes' "${TMPDIR:-/tmp}/sg16-r8.out"` | exit 0; each unread shape is an error | exit 0; --- PASS: TestLabelHistoryUnreadShapes (0.65s), 6 subtests PASS incl. empty, nocomplete, error, rejected, malformed | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 9 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldDefaultChecker$' -v . > "${TMPDIR:-/tmp}/sg16-r9.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldDefaultChecker' "${TMPDIR:-/tmp}/sg16-r9.out"` | exit 0; default checker holds could-not-check on every read failure, no comment read without an excluded event | exit 0; --- PASS: TestLabelHoldDefaultChecker (0.68s), 9 subtests PASS incl. history is read before comments | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 10 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanIssuesLabelHoldE2E$' -v . > "${TMPDIR:-/tmp}/sg16-r10.out" 2>&1 && grep -F -e '--- PASS: TestScanIssuesLabelHoldE2E' "${TMPDIR:-/tmp}/sg16-r10.out"` | exit 0; real entry point holds, writes for a human removal, could-not-check for a rejecting deskread | exit 0; --- PASS: TestScanIssuesLabelHoldE2E (0.33s) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 11 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestTranscribeLabelHoldE2E$' -v . > "${TMPDIR:-/tmp}/sg16-r11.out" 2>&1 && grep -F -e '--- PASS: TestTranscribeLabelHoldE2E' "${TMPDIR:-/tmp}/sg16-r11.out"` | exit 0; armed transcribe scan holds bot removal, creates for human, could-not-check with no deskread | exit 0; --- PASS: TestTranscribeLabelHoldE2E (0.12s) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 12 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestLabelHoldMainWiring$' -v . > "${TMPDIR:-/tmp}/sg16-r12a.out" 2>&1 && grep -F -e '--- PASS: TestLabelHoldMainWiring' "${TMPDIR:-/tmp}/sg16-r12a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanIssuesMainWiresNativeReads$' -v . > "${TMPDIR:-/tmp}/sg16-r12b.out" 2>&1 && grep -F -e '--- PASS: TestScanIssuesMainWiresNativeReads' "${TMPDIR:-/tmp}/sg16-r12b.out" && grep -l -r -e 'func labelHoldClearAll' --include='*_test.go' . && test -z "$(grep -l -r -e 'func labelHoldClearAll' --include='*.go' --exclude='*_test.go' .)"` | exit 0; both entry points wired, labelHoldClearAll only in a test file | exit 0; --- PASS: TestLabelHoldMainWiring (0.00s); --- PASS: TestScanIssuesMainWiresNativeReads (0.00s); the clear-all definition is found only in the hold's own test file and the non-test grep is empty | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 13 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestCloseOutReactivateAfterLabelRemoved$' -v . > "${TMPDIR:-/tmp}/sg16-r13a.out" 2>&1 && grep -F -e '--- PASS: TestCloseOutReactivateAfterLabelRemoved' "${TMPDIR:-/tmp}/sg16-r13a.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestCloseOutReactivateFromArchive$' -v . > "${TMPDIR:-/tmp}/sg16-r13b.out" 2>&1 && grep -F -e '--- PASS: TestCloseOutReactivateFromArchive' "${TMPDIR:-/tmp}/sg16-r13b.out" && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanTrustGateUnverifiableFailsClosed$' -v . > "${TMPDIR:-/tmp}/sg16-r13c.out" 2>&1 && grep -F -e '--- PASS: TestScanTrustGateUnverifiableFailsClosed' "${TMPDIR:-/tmp}/sg16-r13c.out"` | exit 0; three existing tests still pass | exit 0; --- PASS: TestCloseOutReactivateAfterLabelRemoved (0.00s); --- PASS: TestCloseOutReactivateFromArchive (0.13s); --- PASS: TestScanTrustGateUnverifiableFailsClosed (0.02s) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 14 | `cd statusgen && GOWORK=off go test -count=1 -timeout 600s .` | exit 0; whole package passes | exit 0; ok github.com/medici-finance/assay/statusgen 360.626s | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 15 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestLabelEventsCarryActorID$' -v ./internal/deskkit/ > "${TMPDIR:-/tmp}/sg16-r15.out" 2>&1 && grep -F -e '--- PASS: TestLabelEventsCarryActorID' "${TMPDIR:-/tmp}/sg16-r15.out"` | exit 0; both forges carry login and id, no actor gives id 0 | exit 0; --- PASS: TestLabelEventsCarryActorID (0.00s), subtests github and gitlab PASS | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 16 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestIssueLabelHistory$' -v ./internal/deskkit/ > "${TMPDIR:-/tmp}/sg16-r16.out" 2>&1 && grep -F -e '--- PASS: TestIssueLabelHistory' "${TMPDIR:-/tmp}/sg16-r16.out" && grep -n -F -e 'IssueLabelHistory' ../../docs/streams/forge-gitlab/inventory.md` | exit 0; new op behaviour and op register entry | exit 0; --- PASS: TestIssueLabelHistory (0.03s), 5 subtests PASS; register grep hit line 440, op 64 IssueLabelHistory | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 17 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestDeskreadLabelEvents$' -v ./cmd/deskread/ > "${TMPDIR:-/tmp}/sg16-r17a.out" 2>&1 && grep -F -e '--- PASS: TestDeskreadLabelEvents' "${TMPDIR:-/tmp}/sg16-r17a.out" && go test -count=1 -timeout 300s -run '^TestDeskreadLabelEventsPartial$' -v ./cmd/deskread/ > "${TMPDIR:-/tmp}/sg16-r17b.out" 2>&1 && grep -F -e '--- PASS: TestDeskreadLabelEventsPartial' "${TMPDIR:-/tmp}/sg16-r17b.out"` | exit 0; label-events kind and its partial reporting | exit 0; --- PASS: TestDeskreadLabelEvents (0.00s); --- PASS: TestDeskreadLabelEventsPartial (0.00s) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 18 | `cd tools/desk && go test -count=1 -timeout 300s -run '^TestClassifyLabelHistoryHold$' -v ./cmd/issueboard/ > "${TMPDIR:-/tmp}/sg16-r18a.out" 2>&1 && grep -F -e '--- PASS: TestClassifyLabelHistoryHold' "${TMPDIR:-/tmp}/sg16-r18a.out" && go test -count=1 -timeout 300s -run '^TestBoardLabelHistoryHold$' -v ./cmd/issueboard/ > "${TMPDIR:-/tmp}/sg16-r18b.out" 2>&1 && grep -F -e '--- PASS: TestBoardLabelHistoryHold' "${TMPDIR:-/tmp}/sg16-r18b.out"` | exit 0; board AWAIT for removed excluded label, CREATE-PLACEHOLDER otherwise | exit 0; --- PASS: TestClassifyLabelHistoryHold (0.00s), 12 subtests PASS; --- PASS: TestBoardLabelHistoryHold (0.00s) | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 19 | `cd tools/desk && go test -count=1 -timeout 900s ./cmd/deskread/ ./cmd/issueboard/ ./internal/deskkit/` | exit 0; three packages pass | exit 0; ok .../cmd/deskread 5.612s; ok .../cmd/issueboard 2.846s; ok .../internal/deskkit 219.895s | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 20 | `grep -n -F -e 'ratifying identity' plugins/assay/skills/intake-desk/SKILL.md && grep -n -F -e 'label history' plugins/assay/skills/worker-desk/SKILL.md && cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg16-skl" . && "${TMPDIR:-/tmp}/sg16-skl" --root ../..` | exit 0; the two skill sentences print and skillslint passes | exit 0; intake-desk line 331 states the hold released when the ratifying identity has commented since the label was applied (option 1 wording); worker-desk line 315 states an AWAIT row for label history is not un-briefed work; skillslint 8 checks PASS, soft-budget NOTICEs only | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
-| 21 | `cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg16c" . && cd .. && "${TMPDIR:-/tmp}/sg16c" --root . --consumers --base "$(git merge-base refs/remotes/origin/main HEAD)" > "${TMPDIR:-/tmp}/sg16-r21.out" && test "$(grep -c -E -e 'CORROBORATED +[^ ]+: fixed-here' "${TMPDIR:-/tmp}/sg16-r21.out")" -eq 13 && grep -F -e ', 0 disproved,' "${TMPDIR:-/tmp}/sg16-r21.out"` | exit 0 on the implementing branch; on merged main the brief predicts count 0 and a failing row | exit 1 at merged main 6dfb616ef546, as the row's Expect predicts: consumers reports no brief files in the diff against the head, nothing to corroborate, count 0. Supplementary run of the same built checker, scoped to this brief with the base set to the delivering commit's first parent (e3710c261a56) so the diff is the delivering commit's own: exit 0, summary 13 corroborated, 0 disproved, 0 unchecked, 13 lines match CORROBORATED fixed-here | 2026-10-18 assay-verifier-app[bot] @ 6dfb616ef546 (on-behalf-of human:ian) |
 
 Verification-Attestation: medici-finance/assay#3399 run=e7cc566712d9e82e084c0a27107f4b8f30e6bbadbff063e7eb5569c4dfd9ff74 source=6dfb616ef5463fa886e89ab7b07803d30006c58a brief=docs/streams/statusgen/brief-16-label-removal-hold.md model=claude-opus-5-5 tier=strong
 

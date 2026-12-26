@@ -37,6 +37,58 @@ consumers:
   - "docs/contracts.md: fixed-here"
   - "docs/streams/milestone-support/brief-05-build-the-combined-milestone-and-brief-dependency-graph.md: follow-up milestone-support/05 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-08-normalize-pr-trailers-and-claims-through-the-shared-resolver.md: follow-up milestone-support/08 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - statusgen/briefv2.go
+    - statusgen/brieffile.go
+    - statusgen/briefschemaversions.go
+    - statusgen/newbrief.go
+    - statusgen/newbrief_test.go
+    - statusgen/conform_test.go
+    - statusgen/testdata/milestone-support/04/
+    - schemas/brief-v4.json
+    - spec/brief-v1.md
+    - docs/contracts.md
+    - changelog/milestone-support-04.md
+    - statusgen/testdata/milestone-support/04-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./rules ./tree ./board -run '^(TestPlantedDefects|TestPublishedSchemas|TestPublishedPatterns|TestParseRef|TestMilestonesNeedTheNewestSchema|TestWhatElseHoldsABrief|TestMilestoneStates)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlantedDefects \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPublishedSchemas \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPublishedPatterns \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestParseRef \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMilestonesNeedTheNewestSchema \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWhatElseHoldsABrief \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMilestoneStates \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/ref-resolves/dependency_on_an_earlier_version \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/ref-resolves/dependency_on_a_later_version \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/ref-resolves/one_dependency_in_two_spellings \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/ref-resolves/dependency_on_a_milestone \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/milestone-resolves/one_milestone_in_two_versions \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/milestone-resolves/milestone_nobody_declared \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/milestone-resolves/milestone_of_a_repository_nobody_knows \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/unique-id/id_minted_twice \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/brief-identity/number_of_v4_in_an_older_brief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/brief-identity/number_of_old_in_a_v4_brief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/brief-schema/v4_without_its_id \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/brief-schema/v4_that_an_old_reader_takes_for_its_own \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPlantedDefects/brief-schema/readers_nobody_can_read \('}
+    text: The named tests run and pass. Numbers and references are read in the new and the old form; the same brief named in both forms, an id used twice, a version that the brief doesn't have and a milestone nobody declared are each reported. A brief that doesn't fit its schema must be refused.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./cli -run '^(TestNewbriefAsksEveryReader)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNewbriefAsksEveryReader \('}
+    text: exit 0 and named PASS; the real `newbrief` writes a valid number and format, and both ends of each edge; a required reader that is too old, unreadable or absent, also beside a good one, a milestone or dependency in a form or repository nobody knows, and a format that nobody chose each cause zero writes; asked for by name, the old format is still written, without what only the new one has, and the lint passes; a plain YAML decoder sees in the file what a reader needs
+  - id: Q1
+    class: model
+    target: Is the rule for brief numbers written in the spec and the same for every reader? The code takes 2 to 4 digits and an optional letter, spec/brief-v1.md:26 says two digits, and other readers accept other lengths. A good answer shows the rule at that place and one shared pattern. Every id in use fits.
 ---
 
 # Brief 04 — Add negotiated brief schema and prefixed authoring
@@ -96,10 +148,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedBriefSchema$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedBriefSchema ' "$milestone_verify_out")` | exit 0 and named PASS; actual parser validates new IDs/requirements, legacy forms still read once, duplicate UUID aliases and unavailable versions refuse/are unknown; a parser accepting a mismatched schema fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewbriefCaps$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestNewbriefCaps ' "$milestone_verify_out")` | exit 0 and named PASS; actual generator writes a valid ID/schema pair and inverses; unsupported required consumers cause zero writes, even with a tolerant YAML decoder. |
 
 ## Notes
 
@@ -122,9 +170,6 @@ Rows 1-2 (check:ci) ran in one closed container bracket. Image: verify-runner v1
 
 Row S1 is supplemental and carries no acceptance credit. It ran the brief's declared mutation manifest in the same image with --network none against a tracked-file snapshot of this source outside the home.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | python3 statusgen/testdata/milestone-support/04-mutate.py, against a snapshot of cd08e97833cb | every manifest plant turns its named test red | exit 0; 10 of 10 manifest cases printed CAUGHT (6 against TestPrefixedBriefSchema, 4 against TestNewbriefCaps); both named baselines passed first; no case missed; the snapshot was clean afterwards | 2026-11-02 | assay-verifier-app[bot] @ cd08e97833cb (on-behalf-of human:ian) (forge-identity) |
 
 Risk-bearing values. The brief carries risk metadata, all no, and is not irreversible. Enumerated over every non-test Go file in the diff of fbd80a540b3b..0dbff54ce38e (statusgen/briefv4.go, statusgen/newbriefv4.go, statusgen/brieffile.go, statusgen/newbrief.go, statusgen/briefschemaversions.go, statusgen/versiongate.go, statusgen/conform.go, statusgen/withdrawn.go, statusgen/briefinfo.go), plus the schema statusgen/schemas/brief-v4.json (byte-identical to schemas/brief-v4.json) and the spec. Literals found: the schema id "brief-v4", its first-release "" entry, the brief-id and milestone-reference patterns, the unversioned sentinels Revision == 0 and Version == 0 (statusgen/briefv4.go:253 and :256), the edge types "behavioural-gate" (:279) and "build-dep" (:296), the required operation "syntax" (statusgen/newbriefv4.go:57) and the selector words "" and "legacy" (statusgen/newbriefv4.go:28-29). No value is irreversible; each is undone by an edit and a release. A wrong one mis-reads or mis-writes a brief record. The sentinels, edge-type names and selector words are internal spellings ranked last. Ranked top entries:
 
@@ -135,10 +180,6 @@ Risk-bearing values. The brief carries risk metadata, all no, and is not irrever
 
 This brief is gate: model with every risk answer no; on this PASS, the same branch flips the stream index row 04 from implemented to verified (the verifier makes that flip; CI owns verified to done).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedBriefSchema$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedBriefSchema ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cd08e97833cb (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewbriefCaps$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestNewbriefCaps ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cd08e97833cb (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:646b4e70934f4e4fd4018087336bea3f81a6aff3dec573f40fd5bf07adc7887e
 Container-Image: sha256:c556f436ff2789b07b2097d50a9d7b5f1266b09f3c40f51b4f02e52bbac7f217
 Verification-Attestation: medici-finance/assay#5345 run=af2b324996608071a47e15dcebf6d3834646fea725818bd099cfa870c5ab8f61 source=cd08e97833cbf31395e302adf8922fe6b0bde137 brief=docs/streams/milestone-support/brief-04-add-negotiated-brief-schema-and-prefixed-authoring.md model=claude-opus-5-5 tier=strong
@@ -153,10 +194,6 @@ Pre-work admission: deskdispatch --check-verifier exited 0 for this home and bri
 
 Rows 1 and 2 (check:ci) ran in one closed container bracket. The image was verify-runner v1.0.81, pinned by the digest in that release's verify-runner-image.txt (its checksum matches checksums.txt). The container ran with --network none, --read-only, all capabilities dropped, no-new-privileges, the host uid, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, KUBECONFIG=/dev/null, a tmpfs TMPDIR and a fresh module cache that the open step provisioned. The home, its git dir, the receipt and the module cache were mounted read-only. No forge credential entered the container. Each row prints the empty-output digest because the command writes its test output to a temporary file and checks it with grep -q, so exit 0 is the named-PASS result. The bracket opened at 11:09:54Z and closed at 11:11:53Z. --bracket-digest reports verdict=match. Before landing, --bracket-digest --credit prints credit=could-not-check because the witness file is not in a git work tree, so that check runs again on the landed commit.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedBriefSchema$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedBriefSchema ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewbriefCaps$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestNewbriefCaps ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -165,10 +202,6 @@ Admission-Bracket: run=916e2dae255be0c353f0d9117114c7d1e0d64b7ecbdaf4976e78aa070
 
 Supplemental probes. These carry no acceptance credit. They ran in the same image with --network none, against a tracked-file snapshot of 612750a12406 held outside the home, and the snapshot was clean after each probe.
 
-| Probe | Command | Expected | Observed | Date | Runner |
-|-------|---------|----------|----------|------|--------|
-| S1 | the brief's declared mutation manifest runner (statusgen testdata milestone-support 04-mutate.py), whole run, then one --name run per remaining case | every manifest plant turns its named test red | exit 1 on the whole run: 3 cases CAUGHT, then the runner stopped at case v4-milestone-gate-held with "expected exactly one anchor" (0 anchors in the parser at this source). Run one case at a time, the 11 remaining cases were all CAUGHT (7 against TestPrefixedBriefSchema, 4 against TestNewbriefCaps), with named baselines passing first. Total 14 of 15 caught, 1 stale anchor | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (on-behalf-of human:ian) |
-| S2 | the stale case's plant re-pointed at its new site in the milestone graph adapter, using the same runner: drop the appended behavioural-gate edge on (a) the held could-not-check path and (b) the resolved-gate path | TestPrefixedBriefSchema turns red | (b) CAUGHT by TestPrefixedBriefSchema. (a) survives TestPrefixedBriefSchema, because this brief's fixture takes the resolved path. The same (a) plant is CAUGHT by milestone-support/05's TestMilestoneGraphUnknowns and survives its TestMilestoneMixedGraph | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (on-behalf-of human:ian) |
 
 Finding (no acceptance effect): the mutation manifest that this brief declares carries a stale case. Case v4-milestone-gate-held still anchors on the parser line that #5379 moved into the milestone graph adapter, so the runner stops there and reports no kill. The behaviour it guards is still covered, as S2 shows. The manifest needs that case re-anchored, and its whole-run exit is not a usable mutation result until it is.
 
@@ -214,10 +247,6 @@ This run re-verifies the brief at merged main 84af92982ad6ec1bbbd39473440bc7eba9
 
 Rows 1 and 2 (check:ci) ran in one closed container bracket. The image was verify-runner v1.0.88, pinned by the digest in that release's verify-runner-image.txt (its checksum matches checksums.txt). The container ran with --network none, --read-only, all capabilities dropped, no-new-privileges, the host uid, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, KUBECONFIG=/dev/null, a tmpfs TMPDIR and a fresh module cache that the open step provisioned. The home, its git dir, the receipt and the module cache were mounted read-only. No forge credential entered the container. Each row prints the empty-output digest because the command writes its test output to a temporary file and checks it with grep -q, so exit 0 is the named-PASS result. Neither row carries a risk-bearing tag and every risk answer is no, so no fail-first base run applies. --bracket-digest reports verdict=match. Before landing, --bracket-digest --credit prints credit=could-not-check because the witness file is not in a git work tree.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedBriefSchema$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedBriefSchema ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNewbriefCaps$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestNewbriefCaps ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:24b94a4a0dff0ac6b174eb23bd134bd5627c8ae804bef00f1771919f3ff6dd8e
 Container-Image: sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -226,10 +255,6 @@ Admission-Bracket: run=7283d9fdd481bbe719cce28910f6cbf1b38456a2fe50713e34ec525d3
 
 Supplemental probes. These carry no acceptance credit. They ran in the same image with --network none, against a tracked-file snapshot of 84af92982ad6 held outside the home, and the snapshot was clean after each probe.
 
-| Probe | Command | Expected | Observed | Date | Runner |
-|-------|---------|----------|----------|------|--------|
-| S1 | the brief's declared mutation manifest runner (statusgen testdata milestone-support 04-mutate.py), whole run, then one --name run per remaining case | every manifest plant turns its named test red | exit 1 on the whole run: 3 cases CAUGHT, then the runner stopped at case v4-milestone-gate-resolved with "expected exactly one anchor". One case at a time, the other 12 were all CAUGHT (7 by TestPrefixedBriefSchema, 1 by TestMilestoneGraphUnknowns, 4 by TestNewbriefCaps), with named baselines passing first. Total 15 of 16 caught, 1 stale anchor | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (on-behalf-of human:ian) |
-| S2 | the stale case's plant re-pointed at the resolved-gate append in statusgen/milestonegraph.go (the line that now copies gate.Ref and gate.Type), then go test -run '^TestPrefixedBriefSchema$' in statusgen | TestPrefixedBriefSchema turns red | exit 1: FAIL TestPrefixedBriefSchema at prefixedbrief_test.go:110, brief 02 not held could-not-check on its milestone requirement. CAUGHT | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (on-behalf-of human:ian) |
 
 Finding (no acceptance effect): the manifest case v4-milestone-gate-resolved still anchors on the old spelling of the resolved-gate append, which now reads its Ref and Type from the evaluated start gate. The runner stops there, so the whole-run exit is still not a usable mutation result. S2 shows the behaviour is still covered.
 

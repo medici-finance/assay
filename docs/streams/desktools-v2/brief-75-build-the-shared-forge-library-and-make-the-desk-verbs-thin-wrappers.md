@@ -37,6 +37,100 @@ consumers:
   - "tools/desk/go.mod, forgeread/: follow-up desktools-v2/75 (forgeread's root package stays dependency-free; its adapters are composed, not moved)"
   - "statusgen/: follow-up desktools-v2/77 (this brief adds no statusgen call; /77 swaps the reader)"
   - "docs/library-first.md, docs/contracts.md, tools/desk/README.md: follow-up desktools-v2/75"
+files:
+    - forgeclient/
+    - tools/desk/internal/credential/
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forgeresolve.go
+    - tools/desk/internal/deskkit/roletoken.go
+    - tools/desk/internal/deskkit/ambienttoken_guard_test.go
+    - tools/desk/cmd/deskread/
+    - tools/desk/cmd/
+    - tools/desk/scripts/forge-ban.sh
+    - tools/desk/internal/forgeban/allowlist.go
+    - tools/desk/go.mod
+    - forgeread/go.mod
+    - .github/workflows/forge-surface-control.yml
+    - docs/library-first.md
+    - docs/contracts.md
+    - tools/desk/README.md
+    - changelog/shared-forge-library.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeclient && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestClientVerbParity$'' ./... > "$out" && grep -F -- ''--- PASS: TestClientVerbParity '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; for each migrated verb operation, the library result over a fake provider equals the pre-change verb output fixture for both forges; one planted mapping change fails
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeclient && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestClientNoAmbientToken$'' ./... > "$out" && grep -F -- ''--- PASS: TestClientNoAmbientToken '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; with sentinel values in every forge-token variable and `gh` on `PATH` returning a sentinel, a client with no minted token refuses and no sentinel reaches the fake provider; planting an environment fallback in the constructor fails the test
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeclient && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestClientRepoScopeLowerBoundary$'' ./... > "$out" && grep -F -- ''--- PASS: TestClientRepoScopeLowerBoundary '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; with no verb involved, a client built for repository A refuses reads and writes on B before any request reaches the fake provider, while A succeeds; removing the scope comparison fails the test
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeclient && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestClientCredentialUnreadable$'' ./... > "$out" && grep -F -- ''--- PASS: TestClientCredentialUnreadable '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; the client's formatted, JSON and error forms never contain the token, and the package exports no accessor; adding an exported getter or a `%v`-visible field fails the test
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCarriedCustodyRecords$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestCarriedCustodyRecords '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; one subtest per carried record (DR-desktools-v2-03, DR-forge-neutral-34, -14, -17, DR-forge-gitlab-11) runs its existing refusal against the library directly and through the verb
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: sh tools/desk/scripts/forge-ban.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the clean tree, and the output names the combined gh/glab launch count with statusgen included. A planted `exec.Command("gh", …)` in a new statusgen or library file makes the script exit non-zero
+  - id: "7"
+    class: ci
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeSurfaceUnchangedByDeskread$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestForgeSurfaceUnchangedByDeskread '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; the frozen `Forge` operation set gains no method
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: (cd forgeread && GOWORK=off go list -deps . | { grep -x -e net/http -e os/exec || [ $? -eq 1 ]; } | wc -l)
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: output is `0`; the forgeread root package still links no transport or process launch after the library composes its adapters
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desktools-v2/75 --base "$(git merge-base refs/remotes/origin/main HEAD)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope|follow-up desktools-v2/77)\b[^\n]*\n)*\z'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'pre-merge, on the implementation branch: exit 0; the declared routing corroborates the actual diff; out-of-scope judgments remain UNCHECKED and reviewer-owned; a could-not-check is never recorded as a pass'
+    unmatched:
+      - Whether each out-of-scope reason holds, and whether the consumer list is complete (reviewer).
+      - Run on the implementation branch before the merge; on merged main it can only answer could not check (exit 2).
+      - The entries route to this brief itself; the tool leaves them UNCHECKED until the change rewords them, for example to `fixed-here`.
+      - The follow-up to desktools-v2/77 stays UNCHECKED.
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4 and 6 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: one planted mapping change fails. Check 2: planting an environment fallback in the constructor fails the test. Check 3: removing the scope comparison fails the test. Check 4: adding an exported getter or a `%v`-visible field fails the test. Check 6: A planted `exec.Command("gh", …)` in a new statusgen or library file makes the script exit non-zero. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 75 — Build the shared forge library and make the desk verbs thin wrappers
@@ -149,17 +243,6 @@ explicit, read-only constructor. Verb CLIs keep their flags, outputs and exit cl
 Named tests are planned deliverables. Each command needs its exact PASS line; a missing
 selector is failure. Mutations are planted in the production owner, never a copy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd forgeclient && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestClientVerbParity$' ./... > "$out" && grep -F -- '--- PASS: TestClientVerbParity ' "$out")` | exit 0; named PASS; for each migrated verb operation, the library result over a fake provider equals the pre-change verb output fixture for both forges; one planted mapping change fails |
-| 2 | check:ci +flow +mutation | `(cd forgeclient && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestClientNoAmbientToken$' ./... > "$out" && grep -F -- '--- PASS: TestClientNoAmbientToken ' "$out")` | exit 0; named PASS; with sentinel values in every forge-token variable and `gh` on `PATH` returning a sentinel, a client with no minted token refuses and no sentinel reaches the fake provider; planting an environment fallback in the constructor fails the test |
-| 3 | check:ci +flow +mutation | `(cd forgeclient && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestClientRepoScopeLowerBoundary$' ./... > "$out" && grep -F -- '--- PASS: TestClientRepoScopeLowerBoundary ' "$out")` | exit 0; named PASS; with no verb involved, a client built for repository A refuses reads and writes on B before any request reaches the fake provider, while A succeeds; removing the scope comparison fails the test |
-| 4 | check:ci +mutation | `(cd forgeclient && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestClientCredentialUnreadable$' ./... > "$out" && grep -F -- '--- PASS: TestClientCredentialUnreadable ' "$out")` | exit 0; named PASS; the client's formatted, JSON and error forms never contain the token, and the package exports no accessor; adding an exported getter or a `%v`-visible field fails the test |
-| 5 | check:ci +flow | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCarriedCustodyRecords$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCarriedCustodyRecords ' "$out")` | exit 0; named PASS; one subtest per carried record (DR-desktools-v2-03, DR-forge-neutral-34, -14, -17, DR-forge-gitlab-11) runs its existing refusal against the library directly and through the verb |
-| 6 | check +mutation | `sh tools/desk/scripts/forge-ban.sh` | exit 0 on the clean tree, and the output names the combined gh/glab launch count with statusgen included. A planted `exec.Command("gh", …)` in a new statusgen or library file makes the script exit non-zero |
-| 7 | check:ci | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeSurfaceUnchangedByDeskread$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestForgeSurfaceUnchangedByDeskread ' "$out")` | exit 0; named PASS; the frozen `Forge` operation set gains no method |
-| 8 | check +dereference | `(cd forgeread && GOWORK=off go list -deps . \| { grep -x -e net/http -e os/exec \|\| [ $? -eq 1 ]; } \| wc -l)` | output is `0`; the forgeread root package still links no transport or process launch after the library composes its adapters |
-| 9 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/75 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pre-merge, on the implementation branch: exit 0; the declared routing corroborates the actual diff; out-of-scope judgments remain UNCHECKED and reviewer-owned; a could-not-check is never recorded as a pass |
 
 ## Pre-mortem and detection
 

@@ -15,6 +15,7 @@ accepted:
   - "Credentials reach the container ONLY as an `--env-file <path>` passthrough (the operator role env-file, per `containers/secrets.md`). The launcher forwards the PATH and never reads, logs, or bakes its contents; no credential appears on the argv. On a POSIX host `--user <uid>:<gid>` maps container writes to the invoking user so the Evidence the container appends lands host-owned; on Windows there is no POSIX uid and `--user` is omitted (Docker Desktop maps ownership to the host user)."
   - "This runner is the DEFAULT for ordinary offline Verify rows on Windows. A row whose subject genuinely IS native-Windows shell behaviour uses the per-row `Shell` marker (#1427) as a narrow exception — never as the default path."
   - "Cost accepted: the CI proof of the witness LANDING is apply-gated — it needs a Docker + Linux-container runner and the harvested registry digest — and the native-Windows-host proof (Docker Desktop on Windows with a Linux-container backend) is BLOCKED for want of such a runner on GitHub-hosted `windows-latest`. Both are recorded as held/apply-gated rather than faked, consistent with the stream's `blocked is a state` contract."
+status: draft
 ---
 
 **Status:** draft

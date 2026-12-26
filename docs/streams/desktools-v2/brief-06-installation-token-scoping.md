@@ -41,6 +41,76 @@ consumers:
   - "earlier repaired shim and dispatch regressions: follow-up desktools-v2/14 (regression floor; closed reports are not this brief's premise)"
 version: 5
 id: 2808921b-f587-499f-abe8-e87b63dddea6
+files:
+    - tools/desk/internal/deskkit/
+    - tools/desk/cmd/cellctl/shims.go
+    - tools/desk/cmd/deskdispatch/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test -timeout 60s ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: scoping and negative paths pass
+  - id: "3"
+    class: host
+    run: 'd=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./internal/deskkit/ -run ''^TestRepoTokenScope$'' -v > "$d/out" 2>&1 && grep -E ''^--- PASS: TestRepoTokenScope \('' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and anchored PASS — inherited GH_TOKEN cannot choose installation; planned until accepted
+  - id: "4"
+    class: host
+    run: 'd=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/cellctl/ -run ''^TestShimTokenScope$'' -v > "$d/out" 2>&1 && grep -E ''^--- PASS: TestShimTokenScope \('' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and anchored PASS — current Go wrapper generator hands explicit scoped custody across HOME swap; planned until accepted
+  - id: "5"
+    class: host
+    run: 'd=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/deskdispatch/ -run ''^TestScriptTokenScope$'' -v > "$d/out" 2>&1 && grep -E ''^--- PASS: TestScriptTokenScope \('' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and anchored PASS — script child receives explicit custody irrespective of executable name; planned until accepted
+  - id: "6"
+    class: host
+    run: 'test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n ''s/.*reach-around sites: \([0-9][0-9]*\).*/\1/p'' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -lt "$n0" ]; then echo "LOWER $n0 -> $n1"; else echo "NOT-LOWER $n0 -> $n1"; exit 1; fi; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^\S+\^1 reach-around sites: [0-9]+$'}
+      - {kind: stdout, op: regex, value: '(?m)^LOWER [0-9]+ -> [0-9]+$'}
+    text: |-
+      `test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -lt "$n0" ]; then echo "LOWER $n0 -> $n1"; else echo "NOT-LOWER $n0 -> $n1"; exit 1; fi; }` — run from a main checkout with `D` set to this brief's delivering commit on main
+      prints three lines, `<D>^1 reach-around sites: N0`, `<D> reach-around sites: N1`, then `LOWER N0 -> N1`, with N1 STRICTLY LOWER than N0 (the ambient-credential reach-arounds are gone — the removal check). The command decides the verdict itself: it exits 1 on `NOT-LOWER`, on a tree that prints no count, and on a `D` that is unset or does not resolve to a commit with a parent. Both trees are measured with the SAME current script, and the reference is the count at the delivering commit's own merge parent, not the frozen `desktools-v2/02` line in `docs/streams/desktools-v2/forge-ban-baseline.txt`, so sites other PRs add or remove before or after cannot move the verdict (#1529). Evidence cites `D`, the parent sha, N0 and N1
+    unmatched:
+      - '`D` is written into the command when the brief is delivered.'
+      - Evidence cites `D`, the parent sha, N0 and N1.
+  - id: "7"
+    class: host
+    run: 'd=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/deskdispatch/ -run ''^TestGitLabRepoCustody$'' -v > "$d/out" 2>&1 && grep -E ''^--- PASS: TestGitLabRepoCustody \('' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and anchored PASS — explicit GitLab role PAT is selected per target, absent/wrong-role custody refuses; planned until accepted (desktools-v2/13 GitLab row)
+  - id: "8"
+    class: host
+    run: 'd=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/cellctl/ -run ''^TestShimWindowsScope$'' -v > "$d/out" 2>&1 && grep -E ''^--- PASS: TestShimWindowsScope \('' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and anchored PASS — Go selection seam covers HOME/USERPROFILE and refuses ambient identity; no Windows runtime claim, planned until accepted (OS: Windows) (desktools-v2/13 Windows row)'
+  - id: "9"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestScopedProviderWarmCacheIsolation$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestScopedProviderWarmCacheIsolation '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; two repository grants under the same role/account remain distinct through Go and child handoff; a role/owner-only key is a failing control
+  - id: F2
+    class: model
+    target: 'Does check 9 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 9: a key made of role and owner only is a failing control: with it the two repository grants are no longer distinct. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 06 — installation-token scoping
@@ -115,20 +185,7 @@ requires ambient fallback or weakens refuse-if-unminted, STOP and file needs-dec
 Keep repo/role and credential-source selection in deskkit and the explicit shim/dispatch custody paths. CLI migration is owned by the concrete children authored by desktools-v2/15 and by desktools-v2/16 for cellctl. Record these consumers in cli-migration.json when /15 lands. Viper may resolve permitted inputs but must never let ambient environment/config override a file-only roster decision or revive the fallback this brief removes. Carry the existing GitHub/GitLab negative custody cases through the new command adapter; do not create a parallel parser to deliver this brief.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/deskkit/` | exit 0 |
-| 2 | `cd tools/desk && go test -timeout 60s ./internal/deskkit/` | exit 0; scoping and negative paths pass |
-| 3 | `d=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./internal/deskkit/ -run '^TestRepoTokenScope$' -v > "$d/out" 2>&1 && grep -E '^--- PASS: TestRepoTokenScope \(' "$d/out"` | exit 0 and anchored PASS — inherited GH_TOKEN cannot choose installation; planned until accepted |
-| 4 | `d=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/cellctl/ -run '^TestShimTokenScope$' -v > "$d/out" 2>&1 && grep -E '^--- PASS: TestShimTokenScope \(' "$d/out"` | exit 0 and anchored PASS — current Go wrapper generator hands explicit scoped custody across HOME swap; planned until accepted |
-| 5 | `d=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/deskdispatch/ -run '^TestScriptTokenScope$' -v > "$d/out" 2>&1 && grep -E '^--- PASS: TestScriptTokenScope \(' "$d/out"` | exit 0 and anchored PASS — script child receives explicit custody irrespective of executable name; planned until accepted |
-| 6 | `test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -lt "$n0" ]; then echo "LOWER $n0 -> $n1"; else echo "NOT-LOWER $n0 -> $n1"; exit 1; fi; }` — run from a main checkout with `D` set to this brief's delivering commit on main | exit 0; prints three lines, `<D>^1 reach-around sites: N0`, `<D> reach-around sites: N1`, then `LOWER N0 -> N1`, with N1 STRICTLY LOWER than N0 (the ambient-credential reach-arounds are gone — the removal check). The command decides the verdict itself: it exits 1 on `NOT-LOWER`, on a tree that prints no count, and on a `D` that is unset or does not resolve to a commit with a parent. Both trees are measured with the SAME current script, and the reference is the count at the delivering commit's own merge parent, not the frozen `desktools-v2/02` line in `docs/streams/desktools-v2/forge-ban-baseline.txt`, so sites other PRs add or remove before or after cannot move the verdict (#1529). Evidence cites `D`, the parent sha, N0 and N1 |
-| 7 | `d=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/deskdispatch/ -run '^TestGitLabRepoCustody$' -v > "$d/out" 2>&1 && grep -E '^--- PASS: TestGitLabRepoCustody \(' "$d/out"` | exit 0 and anchored PASS — explicit GitLab role PAT is selected per target, absent/wrong-role custody refuses; planned until accepted (desktools-v2/13 GitLab row) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && go test -timeout 45s ./cmd/cellctl/ -run '^TestShimWindowsScope$' -v > "$d/out" 2>&1 && grep -E '^--- PASS: TestShimWindowsScope \(' "$d/out"` | exit 0 and anchored PASS — Go selection seam covers HOME/USERPROFILE and refuses ambient identity; no Windows runtime claim, planned until accepted (OS: Windows) (desktools-v2/13 Windows row) |
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 9 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestScopedProviderWarmCacheIsolation$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestScopedProviderWarmCacheIsolation ' "$out")` | exit 0; named PASS; two repository grants under the same role/account remain distinct through Go and child handoff; a role/owner-only key is a failing control |
 
 ## Performance reuse amendment — 2026-10-16
 

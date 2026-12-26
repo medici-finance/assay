@@ -36,6 +36,44 @@ consumers:
   - "tools/desk/cmd/deskboard/: fixed-here (shared classification facts; observation collection follows in desk-tools/40)"
   - "tools/desk/cmd/reviewloop/: fixed-here (shared plan assembly; observation CLI handoff follows in desk-tools/40)"
   - "tools/desk/cmd/deskdispatch/: follow-up desk-tools/41 (consume the qualified observation during candidate admission)"
+files:
+    - tools/desk/internal/reviewflow/
+    - tools/desk/internal/reviewtest/
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/cmd/reviewloop/plan.go
+    - spec/review-observation-v1.md
+    - schemas/review-observation-v1.json
+    - docs/contracts.md
+    - changelog/desk-tools-39.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewContractFlow$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestReviewContractFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Existing and extracted production classifiers/planners match independent oracle across heads/body/reviews/checks/lanes/order/holds/uncapped depths. Mutation of one applicability or idle input fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewBoundary$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestReviewBoundary '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Root contract/planner runs with provider effects and credentials forbidden; schema rejects wrong versions, missing scope and incomplete-as-empty. Cross-module import probe cannot consume desk internal packages.
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: git grep -qF PlanCandidates HEAD -- spec/review-observation-v1.md && routes=$(statusgen --root . --consumers --brief desk-tools/39 --delivery 790003516c1fb4ea99d0a6d5eb6e67e9123b3c2a --base 4b7f4847f7f3531185fdfb23fbf978ae9551a242) && h=$(mktemp) && trap 'rm -f "$h"' 0 && git cat-file blob c488296801fcdc542108c955d92e85e63d16067a > "$h" && sh "$h" "$routes"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewPriorityJoin$'' ./... > "$o" && grep -F -- ''--- PASS: TestReviewPriorityJoin '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. the extracted pure contract matches an independent oracle for identical observation/policy/time/capacity, selected head/lane/order and held/unknown sets. Actual driver integration is accepted downstream in /43 and graph-execution/27; it is not a prerequisite here. Permute identity keys against rank, include unmapped and capped candidates, change policy only and deny provider/process/file reads; a second sorter or any provider call fails.
 ---
 
 # Brief 39 — Extract shared review observation and pure planning contracts
@@ -121,12 +159,6 @@ Run from the public repository root; each named test is a planned deliverable an
 line is mandatory (zero selected tests is a failure). No authoring-time execution Evidence
 is asserted. Each test covers production flow plus the stated wrong-but-plausible mutation.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewContractFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewContractFlow ' "$o")` | exit 0; named PASS. Existing and extracted production classifiers/planners match independent oracle across heads/body/reviews/checks/lanes/order/holds/uncapped depths. Mutation of one applicability or idle input fails. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewBoundary$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewBoundary ' "$o")` | exit 0; named PASS. Root contract/planner runs with provider effects and credentials forbidden; schema rejects wrong versions, missing scope and incomplete-as-empty. Cross-module import probe cannot consume desk internal packages. |
-| 3 | check:ci +dereference | `git grep -qF PlanCandidates HEAD -- spec/review-observation-v1.md && routes=$(statusgen --root . --consumers --brief desk-tools/39 --delivery 790003516c1fb4ea99d0a6d5eb6e67e9123b3c2a --base 4b7f4847f7f3531185fdfb23fbf978ae9551a242) && h=$(mktemp) && trap 'rm -f "$h"' 0 && git cat-file blob c488296801fcdc542108c955d92e85e63d16067a > "$h" && sh "$h" "$routes"` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPriorityJoin$' ./... > "$o" && grep -F -- '--- PASS: TestReviewPriorityJoin ' "$o")` | exit 0; named PASS. the extracted pure contract matches an independent oracle for identical observation/policy/time/capacity, selected head/lane/order and held/unknown sets. Actual driver integration is accepted downstream in /43 and graph-execution/27; it is not a prerequisite here. Permute identity keys against rank, include unmapped and capped candidates, change policy only and deny provider/process/file reads; a second sorter or any provider call fails. |
 
 ## Pre-mortem and detection
 
@@ -146,11 +178,6 @@ Verifier: non-implementer, model claude-opus-5-5, tier strong. Host statusgen v1
 
 All four rows are check:ci. On this darwin host they ran through the container-netns admission bracket: host `--open-bracket` with `--history-out`, then a `--network none` container on the linux/arm64 manifest of the pinned verify-runner v1.0.75 image (the Container-Image line below) with `--rows 1,2,3 --fail-first --base 85fcd48feaf0 --history-pack`, then host `--close-bracket`. `--bracket-digest` reports `verdict=match`. The table and lines below are verifyrun's witness file, copied byte for byte.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewContractFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewContractFlow ' "$o")` | could-not-run exit=1 sandbox=container-netns — image module cache predates go.sum (github.com/mattn/go-isatty v0.0.24 vs v0.0.20): the row stopped on module resolution before its check ran. Re-run in the verify-runner image of a release whose tools/desk go.mod and go.sum match the verified tree, normally the first release that contains the verified commit | sha256:00be333dd478 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=85fcd48feaf0 unproven · head=2e1ddcbd72c2 |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewBoundary$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewBoundary ' "$o")` | could-not-run exit=1 sandbox=container-netns — image module cache predates go.sum (github.com/mattn/go-isatty v0.0.24 vs v0.0.20): the row stopped on module resolution before its check ran. Re-run in the verify-runner image of a release whose tools/desk go.mod and go.sum match the verified tree, normally the first release that contains the verified commit | sha256:00be333dd478 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=85fcd48feaf0 unproven · head=2e1ddcbd72c2 |
-| 3 | `statusgen --root . --consumers --brief desk-tools/39` | fail exit=2 sandbox=container-netns | sha256:527dc85a5636 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=85fcd48feaf0 red rc=2 · head=2e1ddcbd72c2 |
 Tree-Digest: sha256:1d843a770e690a7bd01d131ad76d41f0ed001b69b9bdc86fdb9bd443b1d0db82
 Container-Image: sha256:576cb2e49407447769b79a32af370a23e1c108d62842b8f1772a809d1d3b7617
 Verification-Attestation: medici-finance/assay#5777 run=ce0944129e050dfaa7c4f27a71922fa2952cc7b729e2b0bfaf5d280e1e8b71f6 source=2e1ddcbd72c2dbe2674821bd7eac6c16c6189e0f brief=docs/streams/desk-tools/brief-39-extract-shared-review-observation-and-pure-planning-contracts.md model=claude-opus-5-5 tier=strong
@@ -181,12 +208,6 @@ Acceptance-Changes: 3=Command
 Verification-Table: delivery=f9cba0a88d39085831c86717aab04736c562a774 base=d41670bde8b11276639b860b7ea775f6cda8970b original=d41670bde8b11276639b860b7ea775f6cda8970b
 Acceptance-Transition: amendment=65c2f44b31a2d5526652a116fe9afb8831c69c59 approval=https://github.com/medici-finance/assay/issues/6856#issuecomment-6989040118
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewContractFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewContractFlow ' "$o")` | pass exit=0 sandbox=unshare | sha256:bdb10a8662d4 | 2026-11-19 | assay-verifier-app[bot] @ 5649360b6fa405a9239de442136db48e21bc1eee (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) | base=85fcd48feaf0 red rc=1 · head=5649360b6fa405a9239de442136db48e21bc1eee · delivering=8c2f9706c9d5 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewBoundary$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewBoundary ' "$o")` | pass exit=0 sandbox=unshare | sha256:ff5abec2956d | 2026-11-19 | assay-verifier-app[bot] @ 5649360b6fa405a9239de442136db48e21bc1eee (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) | base=85fcd48feaf0 red rc=1 · head=5649360b6fa405a9239de442136db48e21bc1eee · delivering=8c2f9706c9d5 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
-| 3 | `git grep -qF PlanCandidates HEAD -- spec/review-observation-v1.md && routes=$(statusgen --root . --consumers --brief desk-tools/39 --delivery 790003516c1fb4ea99d0a6d5eb6e67e9123b3c2a --base 4b7f4847f7f3531185fdfb23fbf978ae9551a242) && h=$(mktemp) && trap 'rm -f "$h"' 0 && git cat-file blob c488296801fcdc542108c955d92e85e63d16067a > "$h" && sh "$h" "$routes"` | pass exit=0 sandbox=unshare | sha256:d7526b183d3a | 2026-11-19 | assay-verifier-app[bot] @ 5649360b6fa405a9239de442136db48e21bc1eee (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) | base=85fcd48feaf0 red rc=1 · head=5649360b6fa405a9239de442136db48e21bc1eee · delivering=8c2f9706c9d5 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000003.log |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPriorityJoin$' ./... > "$o" && grep -F -- '--- PASS: TestReviewPriorityJoin ' "$o")` | pass exit=0 sandbox=unshare | sha256:326ddc22e707 | 2026-11-19 | assay-verifier-app[bot] @ 5649360b6fa405a9239de442136db48e21bc1eee (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) | base=85fcd48feaf0 red rc=1 · head=5649360b6fa405a9239de442136db48e21bc1eee · delivering=8c2f9706c9d5 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000004.log |
 Verification-Attestation: medici-finance/assay#7245 run=c4e8d126bbf0268397a492ffa0ac3b08766fe623677fe392bcff7716548f19c2 source=5649360b6fa405a9239de442136db48e21bc1eee brief=docs/streams/desk-tools/brief-39-extract-shared-review-observation-and-pure-planning-contracts.md model=claude-opus-5-5 tier=strong
 
 Independent re-verification — 2026-11-19, desk tools v1.0.89, Linux host lane

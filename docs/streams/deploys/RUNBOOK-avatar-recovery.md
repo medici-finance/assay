@@ -5,6 +5,19 @@ date: "2026-09-18"
 title: "Recover the avatar-generation pipeline after a bad deploy"
 trigger: "the deskavatar generator produces illegible or wrong avatars in prod after a deploy"
 cadence: "quarterly"
+drills:
+    - '#': "1"
+      action: Re-point the prod pin to the prior tag
+      evidence: ""
+      expect: pin file records the prior tag
+    - '#': "2"
+      action: Regenerate one avatar for a known adopter slug
+      evidence: ""
+      expect: avatar renders legibly at 20px
+    - '#': "3"
+      action: Confirm the pin file no longer names the bad tag
+      evidence: ""
+      expect: grep for the bad tag in the pin file returns 0 matches
 ---
 
 Worked example for [`../../deploy-model.md`](../../deploy-model.md) § "Runbooks" — a real

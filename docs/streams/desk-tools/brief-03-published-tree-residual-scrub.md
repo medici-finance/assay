@@ -38,6 +38,149 @@ gate-why: >-
   and is not restated on a public surface.
 version: 2
 id: 81a0f56b-2959-4b38-8c31-13e58b440b28
+files:
+    - tools/desk/
+holds:
+    - id: Q2
+      ask: May the leak scan miss a listed name inside a joined word, such as fooName? The brief asks that such leftovers be caught.
+      why: 'Task 3 requires case-folding "so a camel-cased survivor of a rename is still caught", but word matching does not fire on camel-case compounds. Measured with probes: `<token>Repo` and `foo<Token>()` produce no hit, while the bare, all-caps and dotted forms do. The private record names such a compound as a residue shape. The entry''s own stated reason ("word-matched so it cannot bleed into a larger token") conflicts with Task 3, and choosing between them is an owner call that this verifier cannot derive.'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: test -f tools/desk/go.mod && o=$(gofmt -l tools/desk) && test -z "$o"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no unformatted file. `TestGofmtClean` in `tools/desk` holds the same line in CI
+  - id: "3"
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_RESIDUE_KIT
+    run: 'k="${ASSAY_TEST_RESIDUE_KIT:?folder with the withheld pattern files of this brief, one pattern per line: r3-sub.txt, r3-word.txt, r4.txt, r4a.txt, r5.txt, r5-re.txt; base.txt, the baseline revision before the scrub; probe.txt, one line with a residue token}" && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && test -n "$(git ls-files -- tools/desk)" && for f in r3-sub.txt r3-word.txt; do test -s "$k/$f" || { echo "could-not-check: the kit has no $f"; exit 3; }; done && { git grep -nIiF -f "$k/r3-sub.txt" -- tools/desk > "$t/hits"; test $? -eq 1; } && echo "r3-sub.txt: no hit in the tree" && { git grep -nIiwF -f "$k/r3-word.txt" -- tools/desk > "$t/hits"; test $? -eq 1; } && echo "r3-word.txt: no hit in the tree"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'r3-sub.txt: no hit in the tree'}
+      - {kind: lines, op: contains, value: 'r3-word.txt: no hit in the tree'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: 'both greps find nothing (git grep exits 1 on no match, so an error exit is red): no origin-product residue anywhere in `tools/desk`'
+  - id: 3a
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_RESIDUE_KIT,ASSAY_TEST_ORIGIN_CHECKOUT
+    run: 'k="${ASSAY_TEST_RESIDUE_KIT:?folder with the withheld pattern files of this brief, one pattern per line: r3-sub.txt, r3-word.txt, r4.txt, r4a.txt, r5.txt, r5-re.txt; base.txt, the baseline revision before the scrub; probe.txt, one line with a residue token}" && o="${ASSAY_TEST_ORIGIN_CHECKOUT:?folder of a checkout of the private origin that holds the revision written in base.txt}" && for f in r3-sub.txt r3-word.txt base.txt; do test -s "$k/$f" || { echo "could-not-check: the kit has no $f"; exit 3; }; done && r=$(cat "$k/base.txt") && { git -C "$o" cat-file -e "$r^{commit}" 2>/dev/null || { echo "could-not-check: that checkout does not hold the baseline revision"; exit 3; }; } && git -C "$o" grep -qIiF -f "$k/r3-sub.txt" "$r" -- tools/desk && echo "r3-sub.txt: hits at the baseline" && git -C "$o" grep -qIiwF -f "$k/r3-word.txt" "$r" -- tools/desk && echo "r3-word.txt: hits at the baseline"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'r3-sub.txt: hits at the baseline'}
+      - {kind: lines, op: contains, value: 'r3-word.txt: hits at the baseline'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: the same grep shapes hit at the pre-scrub baseline, so row 3's empty means absent, not broken
+  - id: "4"
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_RESIDUE_KIT,ASSAY_TEST_ORIGIN_CHECKOUT
+    run: 'k="${ASSAY_TEST_RESIDUE_KIT:?folder with the withheld pattern files of this brief, one pattern per line: r3-sub.txt, r3-word.txt, r4.txt, r4a.txt, r5.txt, r5-re.txt; base.txt, the baseline revision before the scrub; probe.txt, one line with a residue token}" && o="${ASSAY_TEST_ORIGIN_CHECKOUT:?folder of a checkout of the private origin that holds the revision written in base.txt}" && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && test -n "$(git ls-files -- tools/desk)" && for f in r4.txt r4a.txt base.txt; do test -s "$k/$f" || { echo "could-not-check: the kit has no $f"; exit 3; }; done && r=$(cat "$k/base.txt") && { git -C "$o" cat-file -e "$r^{commit}" 2>/dev/null || { echo "could-not-check: that checkout does not hold the baseline revision"; exit 3; }; } && { git grep -nIF -f "$k/r4.txt" -- tools/desk > "$t/hits"; test $? -eq 1; } && echo "r4.txt: no hit in the tree" && { git grep -nIF -f "$k/r4a.txt" -- tools/desk '':!tools/desk/internal/deskkit/riskpath*.go'' > "$t/hits"; test $? -eq 1; } && echo "r4a.txt: no hit in the tree" && git grep -qF -e medici-finance/assay -- tools/desk/go.mod && echo "go.mod: names the public module" && git -C "$o" grep -qIF -f "$k/r4.txt" "$r" -- tools/desk && echo "r4.txt: hits at the baseline" && git -C "$o" grep -qIF -f "$k/r4a.txt" "$r" -- tools/desk && echo "r4a.txt: hits at the baseline"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'r4.txt: no hit in the tree'}
+      - {kind: lines, op: contains, value: 'r4a.txt: no hit in the tree'}
+      - {kind: lines, op: contains, value: 'go.mod: names the public module'}
+      - {kind: lines, op: contains, value: 'r4.txt: hits at the baseline'}
+      - {kind: lines, op: contains, value: 'r4a.txt: hits at the baseline'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: both greps empty (case-sensitive fixed strings; the risk-path base and its ratified tests are excluded, being another brief's surface), the public module self-reference is still in `go.mod`, and both pattern sets hit at the baseline
+  - id: "5"
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_RESIDUE_KIT,ASSAY_TEST_ORIGIN_CHECKOUT
+    run: 'k="${ASSAY_TEST_RESIDUE_KIT:?folder with the withheld pattern files of this brief, one pattern per line: r3-sub.txt, r3-word.txt, r4.txt, r4a.txt, r5.txt, r5-re.txt; base.txt, the baseline revision before the scrub; probe.txt, one line with a residue token}" && o="${ASSAY_TEST_ORIGIN_CHECKOUT:?folder of a checkout of the private origin that holds the revision written in base.txt}" && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && test -n "$(git ls-files -- tools/desk)" && for f in r5.txt r5-re.txt base.txt; do test -s "$k/$f" || { echo "could-not-check: the kit has no $f"; exit 3; }; done && r=$(cat "$k/base.txt") && { git -C "$o" cat-file -e "$r^{commit}" 2>/dev/null || { echo "could-not-check: that checkout does not hold the baseline revision"; exit 3; }; } && { git grep -nIF -f "$k/r5.txt" -- tools/desk > "$t/hits"; test $? -eq 1; } && echo "r5.txt: no hit in the tree" && { git grep -nIE -f "$k/r5-re.txt" -- tools/desk > "$t/hits"; test $? -eq 1; } && echo "r5-re.txt: no hit in the tree" && git -C "$o" grep -qIF -f "$k/r5.txt" "$r" -- tools/desk && echo "r5.txt: hits at the baseline" && git -C "$o" grep -qIE -f "$k/r5-re.txt" "$r" -- tools/desk && echo "r5-re.txt: hits at the baseline"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'r5.txt: no hit in the tree'}
+      - {kind: lines, op: contains, value: 'r5-re.txt: no hit in the tree'}
+      - {kind: lines, op: contains, value: 'r5.txt: hits at the baseline'}
+      - {kind: lines, op: contains, value: 'r5-re.txt: hits at the baseline'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: the operating record is gone (no real origin commit id, provenance id, dated ref or private-tracker alias), and both pattern sets, the fixed strings and the extended regular expressions, hit at the baseline, so neither empty grep passes on a pattern that cannot match
+  - id: "6"
+    class: host
+    run: |-
+      names() { (cd "$1/tools/desk" && go test ./internal/deskkit/ -v -count=1 -timeout 1800s) > "$2.log" 2>&1; if ! awk '/^(ok|FAIL)[[:space:]]+github\.com\// { whole = (last ~ /(PASS|FAIL)$/) } { last = $0 } END { exit !whole }' "$2.log"; then echo "the tests in $1 did not run to the end"; tail -n 5 "$2.log"; return 1; fi; sed -n 's/^=== RUN *//p' "$2.log" | sort -u > "$2"; }
+      d=$(mktemp -d) && git worktree add -q --detach "$d/base" 61eb62a4a61b && names "$d/base" "$d/names-base.txt" && names . "$d/names-head.txt" && test -s "$d"/names-base.txt && sed -e 's@/example-org/example-c[a-z]*$@/example-org/unlisted-repo@' -e 's@(old_[a-z]*#16_fixture)$@(old_instance-shape_fixture)@' -e 's@/release:_remove_reports_it_existed,_then_is_an_idempotent_no-op$@/release:_remove_only_the_exact_observed_revision@' "$d"/names-base.txt | sort -u > "$d"/names-want.txt && comm -23 "$d"/names-want.txt "$d"/names-head.txt > "$d"/lost.txt && cat "$d"/lost.txt && test ! -s "$d"/lost.txt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    timeout: 45m
+    text: no deskkit test or subtest that ran at the pre-rework commit `61eb62a4a61b` is missing today, apart from the two renames and the one replacement written in the command; the base list is non-empty, so an empty difference is not two failed builds
+  - id: "7"
+    class: host
+    run: git cat-file -e HEAD:tools/desk/README.md && git cat-file -e HEAD:tools/desk/go.mod && test -s tools/desk/README.md && grep -x 'module github.com/medici-finance/assay/tools/desk' tools/desk/go.mod
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the published tree is present in this repository. This repository has no staging step: the tree is published here as its end state, so the committed tree IS the swept surface for rows 8 and 9, exported fresh by each'
+  - id: "8"
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_SWEEP_TOOL,ASSAY_TEST_SWEEP_TOKENS,ASSAY_TEST_SWEEP_SHAPE_ALLOW
+    run: 'w="${ASSAY_TEST_SWEEP_TOOL:?path of the built leaksweep program}" && m="${ASSAY_TEST_SWEEP_TOKENS:?path of the private token map that leaksweep reads}" && a="${ASSAY_TEST_SWEEP_SHAPE_ALLOW:?path of the reviewed shape-allow file of the sweep owner}" && { test -x "$w" && test -s "$m" && test -r "$a" || { echo "could-not-check: no leaksweep program, token map or shape-allow file at the given path"; exit 3; }; } && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && mkdir "$t/tree" && git archive HEAD tools/desk | tar -x -C "$t/tree" && { echo "shape-allow sha256=$(sha256sum < "$a" | cut -d " " -f 1)"; "$w" run --tree "$t/tree" --tokens "$m" --shape-allow "$a" --engines legacy > "$t/out" 2>&1; echo "sweep-exit=$?"; echo "could-not-check=$(grep -cF could-not-check "$t/out")"; echo "checked-clean=$(grep -cF checked-clean "$t/out")"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: sweep-exit=0}
+      - {kind: lines, op: contains, value: could-not-check=0}
+      - {kind: stdout, op: regex, value: '(?m)^checked-clean=[1-9][0-9]*$'}
+      - {kind: stdout, op: regex, value: '(?m)^shape-allow sha256=[0-9a-f]{64}$'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: the sweep runs with `--engines legacy`, the merge gate's pinned engine set (driver ruling; the stock-detector engines are advisory for this row), exits 0 with zero `could-not-check` and a positive `checked-clean` count. It reads the sweep owner's reviewed shape-allow file, so clean means clean apart from the exact values that file permits; the Evidence names the file's SHA-256. NECESSARY, NOT SUFFICIENT; row 11 is the gate
+    unmatched:
+      - 'That the shape-allow file is the one the sweep owner reviewed, taken from the trusted revision: whoever sets the path answers for it.'
+  - id: "9"
+    class: host
+    tags: [mutation]
+    env: service:leak-sweep-kit:ASSAY_TEST_RESIDUE_KIT,ASSAY_TEST_SWEEP_TOOL,ASSAY_TEST_SWEEP_TOKENS,ASSAY_TEST_SWEEP_SHAPE_ALLOW
+    run: 'k="${ASSAY_TEST_RESIDUE_KIT:?folder with the withheld pattern files of this brief, one pattern per line: r3-sub.txt, r3-word.txt, r4.txt, r4a.txt, r5.txt, r5-re.txt; base.txt, the baseline revision before the scrub; probe.txt, one line with a residue token}" && w="${ASSAY_TEST_SWEEP_TOOL:?path of the built leaksweep program}" && m="${ASSAY_TEST_SWEEP_TOKENS:?path of the private token map that leaksweep reads}" && a="${ASSAY_TEST_SWEEP_SHAPE_ALLOW:?path of the reviewed shape-allow file of the sweep owner}" && { test -x "$w" && test -s "$m" && test -r "$a" || { echo "could-not-check: no leaksweep program, token map or shape-allow file at the given path"; exit 3; }; } && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && for f in probe.txt; do test -s "$k/$f" || { echo "could-not-check: the kit has no $f"; exit 3; }; done && mkdir "$t/tree" && git archive HEAD tools/desk | tar -x -C "$t/tree" && cp "$k/probe.txt" "$t/tree/tools/desk/PROBE.md" && { "$w" run --tree "$t/tree" --tokens "$m" --shape-allow "$a" --engines legacy > "$t/red" 2>&1; echo "with-probe-exit=$?"; echo "checked-failed=$(grep -cF checked-failed "$t/red")"; echo "names-probe=$(grep -cF PROBE.md "$t/red")"; rm "$t/tree/tools/desk/PROBE.md"; "$w" run --tree "$t/tree" --tokens "$m" --shape-allow "$a" --engines legacy > "$t/green" 2>&1; echo "without-probe-exit=$?"; echo "checked-clean=$(grep -cF checked-clean "$t/green")"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^with-probe-exit=[1-9][0-9]*$'}
+      - {kind: stdout, op: regex, value: '(?m)^checked-failed=[1-9][0-9]*$'}
+      - {kind: stdout, op: regex, value: '(?m)^names-probe=[1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: without-probe-exit=0}
+      - {kind: stdout, op: regex, value: '(?m)^checked-clean=[1-9][0-9]*$'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: on the same engine set and shape-allow file as row 8 (`--engines legacy`), with the probe in an export (never a real checkout) the sweep exits non-zero and reports `checked-failed` naming the probe file; with the probe removed the same export sweeps clean again
+    unmatched:
+      - 'That the shape-allow file is the one the sweep owner reviewed, taken from the trusted revision: whoever sets the path answers for it.'
+  - id: "10"
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_SWEEP_TOKENS,ASSAY_TEST_SWEEP_TOKENS_BEFORE
+    run: 'm="${ASSAY_TEST_SWEEP_TOKENS:?path of the private token map that leaksweep reads}" && b="${ASSAY_TEST_SWEEP_TOKENS_BEFORE:?path of the same token map as it was before the change of this brief}" && { test -s "$m" && test -s "$b" || { echo "could-not-check: no token map at a given path"; exit 3; }; } && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && yq eval ''.tokens[].allow[]?.path'' "$m" > "$t/allow" && yq eval ''.tokens[].token'' "$b" | sort > "$t/tok0" && yq eval ''.tokens[].token'' "$m" | sort > "$t/tok1" && yq eval ''.tokens[] | .token + "::" + .match + "::" + .control'' "$b" | sort > "$t/tup0" && yq eval ''.tokens[] | .token + "::" + .match + "::" + .control'' "$m" | sort > "$t/tup1" && { echo "tokens-before=$(grep -c . "$t/tok0")"; echo "prefix-allows=$(grep -c -e "/$" "$t/allow")"; echo "tokens-gone=$(comm -23 "$t/tok0" "$t/tok1" | wc -l | tr -d " ")"; echo "tuples-gone=$(comm -23 "$t/tup0" "$t/tup1" | wc -l | tr -d " ")"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^tokens-before=[1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: prefix-allows=0}
+      - {kind: lines, op: contains, value: tokens-gone=0}
+      - {kind: lines, op: contains, value: tuples-gone=0}
+      - {kind: exit, op: unknown, value: "3"}
+    text: 'the token-file floors hold: no `allow:` path ends in a slash (no directory-prefix allow), every base token is still present, and every base (token, match, control) tuple is still present (ADD-only)'
+  - id: "11"
+    class: host
+    tags: [risk-bearing]
+    run: 'grep -nE ''^- Cold-read verdict: CLEAN; runner: .+; tree: [0-9a-f]{12,40}$'' docs/streams/desk-tools/brief-03-published-tree-residual-scrub.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the Evidence section carries the FRESH INDEPENDENT COLD-READ verdict line: an independent session (NOT the implementer, NOT this brief''s author) cold-read the committed `tools/desk` end-to-end for origin/product identity and its verbatim verdict, runner identity and the tree''s commit are recorded. PRESENCE gate only; its quality and independence are the human review gate''s item. HAS-BLOCKERS re-opens the residue set, and the sweep''s green (row 8) does not overrule it'
+  - id: "12"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: Q1
+    class: model
+    target: Was the reading behind check 11 independent and complete, and are the four findings of the reading of 15 December gone? Check 11 only proves that a line with CLEAN stands in the brief. A good answer names who read, shows that this session neither wrote the brief nor did the work, that it covered the whole of tools/desk at a commit after the repairs, and what became of each of the four findings, by its number only and without the withheld words. A finding that is still in the tree is a fail, unless a comment by a person that is linked here accepts it.
+  - id: "13"
+    class: ci
+    run: 'grep -E ''^- Cold-read verdict: '' docs/streams/desk-tools/brief-03-published-tree-residual-scrub.md | tail -n 1 | grep -E ''^- Cold-read verdict: CLEAN; runner: .+; tree: [0-9a-f]{12,40}$'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the last recorded cold-read verdict is CLEAN; a HAS-BLOCKERS verdict recorded after a CLEAN one turns this check red
 ---
 
 # Brief 03 — Published-tree residual-identity scrub — drive the cold-read to an independent CLEAN
@@ -146,21 +289,6 @@ control at the pre-scrub baseline, so a row cannot pass on a broken grep. In row
 controls run in the same command as the checks they guard. Row 3's controls are row 3a, a
 separate row that must also pass: row 3 is green only together with row 3a.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | check | `gofmt -l tools/desk > /tmp/dt03fmt.txt && test ! -s /tmp/dt03fmt.txt` | exit 0 — no unformatted file. `TestGofmtClean` in `tools/desk` holds the same line in CI |
-| 3 | check | `cmd: test -r "$DT03_KIT/r3-sub.txt" && test -r "$DT03_KIT/r3-word.txt" && { git grep -nIiF -f "$DT03_KIT/r3-sub.txt" -- tools/desk > /tmp/dt03r3.txt; test $? -eq 1; } && { git grep -nIiwF -f "$DT03_KIT/r3-word.txt" -- tools/desk > /tmp/dt03r3b.txt; test $? -eq 1; }` | exit 0 — both greps find nothing (git grep exits 1 on no match, so an error exit is red): no origin-product residue anywhere in `tools/desk` |
-| 3a | check | `cmd: test -r "$DT03_KIT/base.txt" && git -C "$DT03_ORIGIN" grep -qIiF -f "$DT03_KIT/r3-sub.txt" "$(cat "$DT03_KIT/base.txt")" -- tools/desk && git -C "$DT03_ORIGIN" grep -qIiwF -f "$DT03_KIT/r3-word.txt" "$(cat "$DT03_KIT/base.txt")" -- tools/desk` | exit 0 — the same grep shapes hit at the pre-scrub baseline, so row 3's empty means absent, not broken |
-| 4 | check | `cmd: test -r "$DT03_KIT/r4.txt" && test -r "$DT03_KIT/r4a.txt" && { git grep -nIF -f "$DT03_KIT/r4.txt" -- tools/desk > /tmp/dt03r4.txt; test $? -eq 1; } && { git grep -nIF -f "$DT03_KIT/r4a.txt" -- tools/desk ':!tools/desk/internal/deskkit/riskpath*.go' > /tmp/dt03r4a.txt; test $? -eq 1; } && git grep -qF -e medici-finance/assay -- tools/desk/go.mod && git -C "$DT03_ORIGIN" grep -qIF -f "$DT03_KIT/r4.txt" "$(cat "$DT03_KIT/base.txt")" -- tools/desk && git -C "$DT03_ORIGIN" grep -qIF -f "$DT03_KIT/r4a.txt" "$(cat "$DT03_KIT/base.txt")" -- tools/desk` | exit 0 — both greps empty (case-sensitive fixed strings; the risk-path base and its ratified tests are excluded, being another brief's surface), the public module self-reference is still in `go.mod`, and both pattern sets hit at the baseline |
-| 5 | check | `cmd: test -r "$DT03_KIT/r5.txt" && test -r "$DT03_KIT/r5-re.txt" && { git grep -nIF -f "$DT03_KIT/r5.txt" -- tools/desk > /tmp/dt03r5.txt; test $? -eq 1; } && { git grep -nIE -f "$DT03_KIT/r5-re.txt" -- tools/desk > /tmp/dt03r5b.txt; test $? -eq 1; } && git -C "$DT03_ORIGIN" grep -qIF -f "$DT03_KIT/r5.txt" "$(cat "$DT03_KIT/base.txt")" -- tools/desk && git -C "$DT03_ORIGIN" grep -qIE -f "$DT03_KIT/r5-re.txt" "$(cat "$DT03_KIT/base.txt")" -- tools/desk` | exit 0 — the operating record is gone (no real origin commit id, provenance id, dated ref or private-tracker alias), and both pattern sets, the fixed strings and the extended regular expressions, hit at the baseline, so neither empty grep passes on a pattern that cannot match |
-| 6 | check | `cmd: rm -rf /tmp/dt03base && git worktree prune && git worktree add --detach /tmp/dt03base 61eb62a4a61b && (cd /tmp/dt03base/tools/desk && go test ./internal/deskkit/ -v -count=1 -timeout 900s 2>&1) \| sed -n 's/^=== RUN *//p' \| sort -u > /tmp/dt03names-base.txt && (cd tools/desk && go test ./internal/deskkit/ -v -count=1 -timeout 900s 2>&1) \| sed -n 's/^=== RUN *//p' \| sort -u > /tmp/dt03names-head.txt && test -s /tmp/dt03names-base.txt && comm -23 /tmp/dt03names-base.txt /tmp/dt03names-head.txt > /tmp/dt03lost.txt && test ! -s /tmp/dt03lost.txt` | exit 0 — no deskkit test or subtest that ran at the pre-rework commit `61eb62a4a61b` is missing at HEAD (a rename must be justified 1:1 in the PR body); the base list is non-empty, so an empty diff is not two failed builds |
-| 7 | check | `cmd: git cat-file -e HEAD:tools/desk/go.mod && git cat-file -e HEAD:tools/desk/README.md` | exit 0 — the published tree is present in this repository. This repository has no staging step: the tree is published here as its end state, so the committed tree IS the swept surface for rows 8 and 9, exported fresh by each |
-| 8 | check | `cmd: test -x "$DT03_SWEEP" && test -r "$DT03_SHAPE_ALLOW" && test -r "$DT03_TOKENS" && rm -rf /tmp/dt03tree && mkdir /tmp/dt03tree && git archive HEAD tools/desk \| tar -x -C /tmp/dt03tree && "$DT03_SWEEP" run --tree /tmp/dt03tree --tokens "$DT03_TOKENS" --shape-allow "$DT03_SHAPE_ALLOW" --engines legacy > /tmp/dt03r8.out 2>&1 && test "$(grep -cF could-not-check /tmp/dt03r8.out)" -eq 0 && grep -qF checked-clean /tmp/dt03r8.out` | exit 0 — the sweep runs with `--engines legacy`, the merge gate's pinned engine set (driver ruling; the stock-detector engines are advisory for this row), exits 0 with zero `could-not-check` and a positive `checked-clean` count. It reads the sweep owner's reviewed shape-allow file, so clean means clean apart from the exact values that file permits; the Evidence names the file's SHA-256. NECESSARY, NOT SUFFICIENT; row 11 is the gate |
-| 9 | check +mutation | `cmd: test -x "$DT03_SWEEP" && test -r "$DT03_SHAPE_ALLOW" && test -r "$DT03_KIT/probe.txt" && rm -rf /tmp/dt03probe && mkdir /tmp/dt03probe && git archive HEAD tools/desk \| tar -x -C /tmp/dt03probe && cp "$DT03_KIT/probe.txt" /tmp/dt03probe/tools/desk/PROBE.md && { "$DT03_SWEEP" run --tree /tmp/dt03probe --tokens "$DT03_TOKENS" --shape-allow "$DT03_SHAPE_ALLOW" --engines legacy > /tmp/dt03r9.out 2>&1; test $? -ne 0; } && grep -qF checked-failed /tmp/dt03r9.out && grep -qF PROBE.md /tmp/dt03r9.out && rm /tmp/dt03probe/tools/desk/PROBE.md && "$DT03_SWEEP" run --tree /tmp/dt03probe --tokens "$DT03_TOKENS" --shape-allow "$DT03_SHAPE_ALLOW" --engines legacy > /tmp/dt03r9b.out 2>&1` | exit 0 — on the same engine set and shape-allow file as row 8 (`--engines legacy`), with the probe in an export (never a real checkout) the sweep exits non-zero and reports `checked-failed` naming the probe file; with the probe removed the same export sweeps clean again |
-| 10 | check | `cmd: test -r "$DT03_TOKENS" && test -r "$DT03_TOKENS_BASE" && yq eval '.tokens[].allow[]?.path' "$DT03_TOKENS" > /tmp/dt03allow.txt && { grep -e '/$' /tmp/dt03allow.txt > /tmp/dt03prefix.txt; test $? -eq 1; } && yq eval '.tokens[].token' "$DT03_TOKENS_BASE" \| sort > /tmp/dt03tokbase.txt && yq eval '.tokens[].token' "$DT03_TOKENS" \| sort > /tmp/dt03tokhead.txt && test -s /tmp/dt03tokbase.txt && comm -23 /tmp/dt03tokbase.txt /tmp/dt03tokhead.txt > /tmp/dt03tokgone.txt && test ! -s /tmp/dt03tokgone.txt && yq eval '.tokens[] \| .token + "::" + .match + "::" + .control' "$DT03_TOKENS_BASE" \| sort > /tmp/dt03tupbase.txt && yq eval '.tokens[] \| .token + "::" + .match + "::" + .control' "$DT03_TOKENS" \| sort > /tmp/dt03tuphead.txt && comm -23 /tmp/dt03tupbase.txt /tmp/dt03tuphead.txt > /tmp/dt03tupgone.txt && test ! -s /tmp/dt03tupgone.txt` | exit 0 — the token-file floors hold: no `allow:` path ends in a slash (no directory-prefix allow), every base token is still present, and every base (token, match, control) tuple is still present (ADD-only) |
-| 11 | check | `cmd: grep -nE '^- Cold-read verdict: CLEAN; runner: .+; tree: [0-9a-f]{12,40}$' docs/streams/desk-tools/brief-03-published-tree-residual-scrub.md` | exit 0 — the Evidence section carries the FRESH INDEPENDENT COLD-READ verdict line: an independent session (NOT the implementer, NOT this brief's author) cold-read the committed `tools/desk` end-to-end for origin/product identity and its verbatim verdict, runner identity and the tree's commit are recorded. PRESENCE gate only; its quality and independence are the human review gate's item. HAS-BLOCKERS re-opens the residue set, and the sweep's green (row 8) does not overrule it |
-| 12 | check | `cd statusgen && go run . --root .. --lint; echo $?` | `0` |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -174,39 +302,9 @@ separate row that must also pass: row 3 is green only together with row 3a.
 
 Execution witness (`statusgen verifyrun --brief`, statusgen built from this tree, verbatim):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — timed out after 10m0s — no verdict was produced | sha256:42dd641b0cfd | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `gofmt -l tools/desk > /tmp/dt03fmt.txt; test ! -s /tmp/dt03fmt.txt; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `test ! -s` | fail exit=1 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 3a | `test -s` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `-e` | fail exit=1 | sha256:fa916b3e66f6 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `test ! -s` | fail exit=1 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `test ! -s /tmp/dt03lost.txt; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `could-not-check` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:273baddc86ad | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `ratchet mutation: drop a probe file carrying a residue token into the staged tree, re-sweep` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:2da8cf147470 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `token-file floors: run the token-file floor checks verbatim against this branch` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:051f6881cdbe | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `tools/desk` | could-not-run exit=126 — the shell could not execute the command (exit 126) | sha256:c6ef28401ddf | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 | sha256:9b9e71858974 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
 
 Hand-written rows for the same pass. The witness table above is the verbatim output of `statusgen verifyrun` built from this tree. For rows 3 to 11 the Verify table's Command cell is prose rather than a runnable command. The witness therefore ran whatever backticked fragment it found in each cell (`test ! -s`, `-e`, `echo $?`, `tools/desk`, and so on), and those witness verdicts measure the fragment, not the check. The witness passes for rows 3a, 6 and 7 are vacuous for that reason. The witness pass for row 2 is the exit status of the trailing `echo $?`, and the value that command printed was `1`. The rows below record what was actually measured. The row 3 to 5 grep patterns live in the private cold-read record and are not restated here, per this brief's withheld-value rule. Merged main is 893cd6114b0382a1f71e6ef763c6601a5e19d270, run on darwin/arm64 with go1.26.5, offline.
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | tools/desk go build and go test, run directly with no per-row wall clock (the witness hit its 10m default) | exit 0 | exit 1 on the full run: go build ./... clean, 83 packages ok, 2 FAIL (cmd/commsloop, 1 test; internal/loopengine, 7 tests), every failure a 5s-deadline timing assertion (5.00-5.01s) while the host ran ~50 concurrent test binaries from other sessions. Isolated re-run of just those two packages (go test -count=1): exit 0, both ok (8.3s, 12.2s). Load-sensitive timing tests, outside this scrub's surface (loopengine is the repo's known load flake, #612); recorded as observed, not as a pass of the row as written | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | gofmt -l over tools/desk, then test ! -s on the capture, then echo $? | prints 0 | FAIL as written: printed 1, and 7 files were flagged. All 7 were last touched by other briefs between 2026-09-06 and 2026-09-23, so none is on this scrub's surface. The one diff inspected is comment-alignment whitespace; the module declares go 1.25.0 and the local toolchain is go1.26.5, so gofmt version skew is possible and was not ruled out | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | the private record's origin-product residue greps (a case-insensitive substring grep plus a word grep), run against origin/main -- tools/desk, then test ! -s | 0 | 0 and 0: both captures empty | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3a | positive control: the same row 3 grep at the pre-scrub baseline of the private origin, then test -s | 0 | 0: 203 hits at the baseline, so the empty row 3 result means the residue is absent and the grep still works | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | the private record's origin names/paths greps (separate -e patterns) plus its infra-layout grep (risk-path files excluded), against origin/main -- tools/desk | 0 | 0 and 0: both empty. Positive controls at the baseline were non-empty for both grep sets | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | the private record's operating-record grep (real SHA, provenance ids, dated ref) against origin/main -- tools/desk | 0, with the baseline control non-empty | 0: empty. The baseline control was non-empty | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | NEIGHBOUR row: diff of the deskkit top-level Test function name set, pre-scrub baseline vs origin/main. This is a static name diff, because the row's branch merge-base does not exist here: the implementation landed in the private origin and the home-handoff, not as a public branch | no base name missing at HEAD | could-not-check as written: no merge-base exists. The static diff gives 208 base names and 1076 at HEAD, with 7 base names missing. 1 is the scrub's own 1:1 rename to TestTrustGoldenRoster. 5 were removed by desk-tools/18 (#812, the per-item approval gate retirement). 1 is a risk-path test that is absent from the public tree since its first commit and belongs to the risk-path briefs. None of the 7 is a coverage loss from this scrub | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | staging step | STAGED, exit 0 | could-not-check: this repo has no staging step; the public tree is the end state. A git archive export of origin/main tools/desk (1688 files) stood in as the swept surface for rows 8 and 9 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | leaksweep certificate over the tools/desk export, gitleaks and trufflehog both present, private token set (80 entries) | exit 0, zero could-not-check, checked-clean over 0 | FAIL, NOT CERTIFIED: exit 2, entries=80 clean=78 failed=2 unchecked=0 files-swept=1688. (a) One identity-token entry fired on one test file. Every case-insensitive occurrence of its token in that file is the sanctioned public org self-reference, and the hit does not reproduce when the identical bytes are swept at another path, so this is likely a sweep-side false positive for the sweep owner to confirm. (b) trufflehog's own GitLab/URI detectors fired on 18 files of forge-client code and test fixtures; that is not this brief's residue class, and the files were not triaged one by one in this pass | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | ratchet mutation: a probe file carrying a residue-class token placed in the export, then a re-sweep, then the probe removed and the sweep re-run | non-zero, checked-failed naming the token and the probe file, then back to the row 8 baseline | PASS: exit 2, and the residue entry reports checked-failed naming PROBE.md. After removal the re-sweep is back to the row 8 baseline (failed=2, the same two entries), which is not a clean certificate because row 8 is red | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 | token-file floors (no directory-prefix allow, token set ADD-only, (token, match, control) tuple set ADD-only) on the private token set at its main | 0, 0, 0 | 0, 0, 0 against the base of the last residue-class ratchet (77 tokens to 79, 19 allow paths, none ending in /). Against the pre-scrub baseline F6/F7 print 1: one token left the set. That removal is a separate, recorded human public-ruling de-registration, not this brief's ratchet | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 11 | FRESH INDEPENDENT COLD-READ verdict, present with its runner | verdict CLEAN | could-not-check: this brief's Evidence carries no independent CLEAN verdict, so the presence gate is unmet. The latest independent cold-read in the private record (2026-09-20, a non-implementer verifier) returned HAS-BLOCKERS with two findings. At 893cd6114b03, one of the two is no longer present in tools/desk and is now covered by an ADD-only ratchet; the other is still present and waits on the human security call. This pass ran targeted probes only, not an end-to-end read, so it issues no verdict | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 12 | cd statusgen, go run . --root .. --lint | 0 | PASS: 0, matching the witness row | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 RISK-VALUE (kit §4). No public diff exists for this brief, because the implementation landed in the private origin and the public home-handoff. The enumeration covers this brief's Deliverables: the fixture replacements in tools/desk, and the residue-class ratchet block (6 entries) in the private token set. Tokens are withheld; only fields and line numbers are cited.
 - RISK-VALUE: DERIVED — goodCommit = "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00" @ tools/desk/cmd/desksourceguard/verify_test.go:169 — this is the top rank, because publishing a real internal SHA to public history cannot be undone. The classifier it feeds is fullSHA = ^[0-9a-f]{40}$ @ tools/desk/cmd/desksourceguard/verify.go:64. The synthetic value is 40 lowercase hex characters, which is exactly that shape class, so the test still exercises the full-SHA branch. The row 5 grep confirms the real value is gone.
@@ -220,21 +318,6 @@ VERIFY: FAIL. Row 1's full-suite run is red on two load-sensitive timing package
 
 Fresh full pass of the Verify table on merged main 052dd0ac2efc61cc94e2dcfc20d4ef7997e55417, run by a non-implementer verifier on darwin/arm64 with go1.27.4, offline, in the declared verifier Git environment (global and system Git config pinned off). Every row is class `check`, so every row is a host hand row and no container bracket applies. Nothing below is carried over from the 2026-09-25 pass. Withheld values (kit patterns, token strings, sweep reports) stayed on the verifying machine; the private sweep inputs are the private sweep owner's revision, recorded privately (its leaksweep source, built locally, and its token set of 99 entries). Labelled supplementals earn no credit; they only attribute a red.
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` (GOFLAGS -count=1, -timeout 1500s) | exit 0 | checked-failed: exit 1 (06:06:51Z to 06:20:41Z). go build clean; 131 packages ok, 11 without tests, 2 FAIL. cmd/cellctl: TestOracleShellcheckClean, where the host shellcheck 0.12.0 flags two SC2337 warnings in the cellctl shell oracle testdata (CI does not install shellcheck, so CI skips this test; outside this scrub's surface). cmd/deskwt: 7 tests, every one failing where the test writes global Git config, which the declared verifier Git environment pins to an unwritable file. Supplemental, no credit: the whole cmd/deskwt package with a private empty HOME and no global-config pin, exit 0, ok. So the deskwt red comes from the verifier environment; the cellctl red is a real finding on a host with shellcheck | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `gofmt -l tools/desk > /tmp/dt03fmt.txt && test ! -s /tmp/dt03fmt.txt` | exit 0 | checked-clean: exit 0, 0 files listed (gofmt from go1.27.4) | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | row 3 as written (residue substring and word greps from the private kit) | exit 0 | could-not-check: exit 1 at the row's first input test. The private witness kit (DT03_KIT) was not supplied to this run and no copy exists on the verifying host, so the row fails closed as designed. No residue verdict is drawn from it | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3a | row 3a as written (baseline positive controls) | exit 0 | could-not-check: exit 1, same cause (DT03_KIT and DT03_ORIGIN not supplied) | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | row 4 as written (origin names, paths and infrastructure layout, with controls) | exit 0 | could-not-check: exit 1, kit not supplied. The one kit-free clause, the go.mod public module self-reference, holds on its own (exit 0) | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | row 5 as written (operating-record fixed strings and regular expressions, with controls) | exit 0 | could-not-check: exit 1, kit not supplied. Row 11's read found operating-record residue of this class anyway (finding 4 below), so this row would be red if run | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | row 6 as written (deskkit test-name neighbour diff against 61eb62a4a61b) | exit 0 | checked-failed: exit 1 (06:24:25Z to 06:37:05Z). The base list is not empty: 5717 test and subtest names at the base, 7630 at HEAD. Exactly one base name is missing at HEAD, a claim-store conformance subtest about release semantics. A later claim-store change (2026-11-21, after the base commit) renamed it to a stricter exact-revision release case, and the parent test and its other subtests still run. That change is outside this scrub's surface and is not a fixture replacement by this brief, so no coverage was thinned by this scrub; the rename did drop the subtest's absent-claim assertion, recorded in medici-finance/assay#9022. Recorded as observed, because the row as written is red | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | `git cat-file -e HEAD:tools/desk/go.mod && git cat-file -e HEAD:tools/desk/README.md` | exit 0 | checked-clean: exit 0, both present | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 8 | row 8 as written, `--engines legacy`, private sweep and token set from the private sweep owner's revision, recorded privately | exit 0, zero unchecked, a checked-clean count | checked-failed, NOT CERTIFIED: exit 2 (06:07:10Z to 06:07:46Z). Token stage: entries=99 clean=99 failed=0 unchecked=0, files-swept=4318. Shape stage: classes=4 clean=0 failed=4 (home-path 62 hits, noreply-id-email 35, ssh-host-alias 124, tilde-root 6; 227 in all). The sweep reports that no shape-allow file was read: the row runs from this repository's root, where the sweep's default allow-file location does not exist, and the row passes no allow file, so every shape hit fails. Unchecked count in the output is 0. Supplemental, no credit: the same export with the sweep owner's own trusted shape-allow file passed explicitly gives exit 0 and a certificate, shape classes 4/4 clean with all 227 hits allowed, entries 99/99 clean. The same export at a second path without the allow file gives the identical red and the identical content hash, so the result does not depend on the export path. Owner: no token entry failed, so nothing here is this brief's residue; the red is the row's check definition together with the sweep owner's allow-file placement | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 9 | row 9 as written (ratchet mutation with the kit probe) | exit 0 | could-not-check: exit 1, the kit's probe file was not supplied. Supplemental, no credit: a synthetic probe line carrying one residue-class ratchet entry's value, placed in a fresh export and swept with `--engines legacy` and the owner's shape-allow file, gives exit 2, one checked-failed entry naming PROBE.md (entries 98/99 clean); with the probe removed the same export gives exit 0 and a certificate. As written, the row's final clean re-sweep would also go red for the row 8 shape reason | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 10 | row 10 as written (token-file floors) | exit 0 | could-not-check: the pre-ratchet base set (DT03_TOKENS_BASE) is a kit input and was not supplied. Supplemental, no credit, with the base derived from the sweep owner's history. Against the parent of the last residue-class ratchet commit: exit 0, base 77 entries, head 99, none removed, no (entry, match, control) tuple removed, 19 allow paths with none ending in `/`. Against the parent of the first ratchet commit (pre-scrub): exit 1, base 60, head 99, one entry gone. That entry was retired by a separate recorded human public-ruling de-registration, not by this brief's ratchet | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 11 | `grep -nE '^- Cold-read verdict: CLEAN; runner: .+; tree: [0-9a-f]{12,40}$'` on this brief | exit 0 | checked-failed: exit 1 before this block was written, and exit 1 after it. This pass's independent cold-read (below) returned HAS-BLOCKERS, so no CLEAN line exists | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
-| 12 | `cd statusgen && go run . --root .. --lint; echo $?` | `0` | could-not-check: printed 1. LINT FAIL with 6 problems, each the same kind: an acceptance transition on another stream's protected table (none of them desk-tools/03) whose human authority needs forge corroboration (`--acceptance-forge`), which an offline run cannot give. No problem is about this brief. The lint ran from an unstamped local build, and the tool notes that a stale local build can red a board the pinned binary passes | 2026-12-15 | assay-verifier-app[bot] @ 052dd0ac2efc (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Independent cold-read for row 11. The runner is a session that neither implemented nor authored this brief; it read the committed `tools/desk` at the source commit for origin and product identity.
 

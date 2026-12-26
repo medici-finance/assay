@@ -50,6 +50,107 @@ consumers:
   - "the future approval design (operator key, registry, enrollment, signed payload) and its five gating properties: out-of-scope (owned by R7/R3; recorded in docs/proposals/non-ci-architecture/21-cell-operator-surface.md §Approvals: deferred)"
   - "the R7 Cell API (serves the same result and plan documents; read/plan-only, no apply): out-of-scope (stream `cell-api`, active for implementation; requirements in docs/proposals/non-ci-architecture/21-cell-operator-surface.md)"
   - "the console cockpit (renders results and plans; does not apply): out-of-scope (the console cockpit lives in a separate repository; follow-up PR there)"
+files:
+    - spec/cell-op-v1.md
+    - schemas/cell-op-v1.json
+    - tools/desk/internal/cellop/
+    - tools/desk/cmd/cellctl/cellop_fixture.go
+    - tools/desk/cmd/cellctl/consent_flag_test.go
+    - docs/cellctl-machine-seam.md
+    - changelog/desk-containers-15-cell-op-contract.md
+    - tools/desk/cmd/cellctl/plan_roundtrip_test.go
+checks:
+  - id: "1"
+    class: host
+    run: 'o=$(mktemp) && (cd tools/desk && go test ./internal/cellop/ -count=1 -v) > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -c -E -e ''^--- PASS: (TestContractExamplesValidate|TestConcurrentApplyRunsOnce|TestApplyReverifies|TestPlanExpiryAndForeignCell|TestMarkerResetBound|TestBatchConsumedFirstAndStops) '' "$o")" -eq 6'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `--- PASS` for every named test below
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: every JSON example in `spec/cell-op-v1.md` (planned) and `docs/cellctl-machine-seam.md` (planned) validates against `schemas/cell-op-v1.json` (planned), and each example plan's `digest` recomputes from its JCS form
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '16 concurrent applies of one plan: exactly one runs its actions and the rest are refused `already-consumed`; a mutant that consumes after the effect fails'
+  - id: "4"
+    class: host
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a plan whose precondition changed is refused `plan-stale` and is not consumed
+  - id: "5"
+    class: host
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestPlanExpiryAndForeignCell' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: apply after 10 minutes, and apply of another cell's plan, are refused
+  - id: "6"
+    class: host
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestMarkerResetBound' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: after the consumed marker is deleted, a second interactive apply of the same plan within expiry runs only if every precondition still matches (the stated bound); after expiry it is refused
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestBatchConsumedFirstAndStops' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: 'two concurrent applies of one batch plan: exactly one proceeds, because the batch is consumed before its first child; a run that finds a child already consumed stops the sequence; a mutant that skips consumed children fails'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: 'walks EVERY command and flag annotated `cellop:state-changing` (not only the enumerated list), and, as arm (b), checks every registered flag by behaviour rather than by name: the fixture harness instruments the plan-apply path, invokes each flag on a pseudo-terminal against stubs, and any flag whose path reaches an apply must carry the `cellop:state-changing` annotation on the flag itself (an unannotated one fails, whatever it is called). Every registered flag named `--apply`, `--run`, `--now` or `--foreign` must carry it too, whether or not it reached an apply in the run (the union of the behavioural and the four-name checks); each flag is driven with a valid fixture plan id. In addition, for each invocation in the enumerated list (`up --apply` (reconcile); `drain`, `pause`, `resume` and `restart` in every form except `--plan`; `doctor --apply`; `gc --run` / `gc --apply`; `upgrade --apply`), the test FAILS if it is not registered and annotated `cellop:state-changing`. The fixture build registers a stand-in for each one whose verb brief has not landed, and the real verb replaces it, so a renamed or dropped flag cannot pass silently. Each is run with stdin or stdout not a TTY and must be refused `not-interactive`, while each verb''s `--plan` form must still succeed off a TTY. A mutant that exempts any one invocation fails. Each verb brief 17–24 re-runs this row once its verb exists'
+  - id: 8b
+    class: host
+    run: go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestApplyRefusesDeskSession' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: with any of `ASSAY_CELL`, `DESK_LOOP` or `DESK_SESSION` set, every state-changing invocation on a pseudo-terminal is refused `desk-session` (a mistake guard, stated as such)
+  - id: "9"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: no registered cellctl command defines `approve`, `--approval`, `yes`, `y`, `assume-yes` or `skip-verify`
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestPlanApplyRoundTrip' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: 'through the binary built with the fixture verb, on a pseudo-terminal: `--plan --json`, then `--apply` typing the confirm code, then a second apply refused `already-consumed`'
+  - id: "11"
+    class: host
+    run: d=$(mktemp -d) && (cd tools/desk && go build -o "$d/a" ./cmd/cellctl && go build -tags cellopfixture -o "$d/b" ./cmd/cellctl) && { "$d/a" cellop-fixture > "$d/1" 2>&1; test $? -eq 3; } && grep -F 'unknown command "cellop-fixture"' "$d/1" && { "$d/b" cellop-fixture > "$d/2" 2>&1; test -s "$d/2"; } && ! grep -q 'unknown command' "$d/2"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a default build compiles and reports the fixture verb as unknown (a compile failure prints no such line and fails this row)
+  - id: "12"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 12a
+    class: host
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief desk-containers/15 --delivery 6cb553e1a1778c9de1ca22370388fd3a05112718 --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 > "$o" && cat "$o" && grep -Fxq ''summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: F2
+    class: model
+    target: 'Do checks 3, 7 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: a mutant that consumes after the effect fails. Check 7: a mutant that skips consumed children fails. Check 8: A mutant that exempts any one invocation fails. Each verb brief 17–24 re-runs this row once its verb exists. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 15 — The cell-operation contract
@@ -118,22 +219,6 @@ Recorded outcome for #2985: option 1 — defer approvals, with the existing term
 4. Docs and changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./internal/cellop/ -count=1 -v` | exit 0; output contains `--- PASS` for every named test below |
-| 2 | check +dereference | `go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v` | `--- PASS` — every JSON example in `spec/cell-op-v1.md` (planned) and `docs/cellctl-machine-seam.md` (planned) validates against `schemas/cell-op-v1.json` (planned), and each example plan's `digest` recomputes from its JCS form |
-| 3 | check +mutation | `go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v` | `--- PASS` — 16 concurrent applies of one plan: exactly one runs its actions and the rest are refused `already-consumed`; a mutant that consumes after the effect fails |
-| 4 | check | `go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v` | `--- PASS` — a plan whose precondition changed is refused `plan-stale` and is not consumed |
-| 5 | check | `go -C tools/desk test ./internal/cellop/ -run 'TestPlanExpiryAndForeignCell' -count=1 -v` | `--- PASS` — apply after 10 minutes, and apply of another cell's plan, are refused |
-| 6 | check | `go -C tools/desk test ./internal/cellop/ -run 'TestMarkerResetBound' -count=1 -v` | `--- PASS` — after the consumed marker is deleted, a second interactive apply of the same plan within expiry runs only if every precondition still matches (the stated bound); after expiry it is refused |
-| 7 | check +mutation | `go -C tools/desk test ./internal/cellop/ -run 'TestBatchConsumedFirstAndStops' -count=1 -v` | `--- PASS` — two concurrent applies of one batch plan: exactly one proceeds, because the batch is consumed before its first child; a run that finds a child already consumed stops the sequence; a mutant that skips consumed children fails |
-| 8 | check +mutation | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY' -count=1 -v` | `--- PASS` — walks EVERY command and flag annotated `cellop:state-changing` (not only the enumerated list), and, as arm (b), checks every registered flag by behaviour rather than by name: the fixture harness instruments the plan-apply path, invokes each flag on a pseudo-terminal against stubs, and any flag whose path reaches an apply must carry the `cellop:state-changing` annotation on the flag itself (an unannotated one fails, whatever it is called). Every registered flag named `--apply`, `--run`, `--now` or `--foreign` must carry it too, whether or not it reached an apply in the run (the union of the behavioural and the four-name checks); each flag is driven with a valid fixture plan id. In addition, for each invocation in the enumerated list (`up --apply` (reconcile); `drain`, `pause`, `resume` and `restart` in every form except `--plan`; `doctor --apply`; `gc --run` / `gc --apply`; `upgrade --apply`), the test FAILS if it is not registered and annotated `cellop:state-changing`. The fixture build registers a stand-in for each one whose verb brief has not landed, and the real verb replaces it, so a renamed or dropped flag cannot pass silently. Each is run with stdin or stdout not a TTY and must be refused `not-interactive`, while each verb's `--plan` form must still succeed off a TTY. A mutant that exempts any one invocation fails. Each verb brief 17–24 re-runs this row once its verb exists |
-| 8b | check | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestApplyRefusesDeskSession' -count=1 -v` | `--- PASS` — with any of `ASSAY_CELL`, `DESK_LOOP` or `DESK_SESSION` set, every state-changing invocation on a pseudo-terminal is refused `desk-session` (a mistake guard, stated as such) |
-| 9 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v` | `--- PASS` — no registered cellctl command defines `approve`, `--approval`, `yes`, `y`, `assume-yes` or `skip-verify` |
-| 10 | check +flow | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestPlanApplyRoundTrip' -count=1 -v` | `--- PASS` — through the binary built with the fixture verb, on a pseudo-terminal: `--plan --json`, then `--apply` typing the confirm code, then a second apply refused `already-consumed` |
-| 11 | check | `{ go -C tools/desk run ./cmd/cellctl/ cellop-fixture 2>&1; test $? -eq 1; } \| grep -c 'unknown command "cellop-fixture"'` | 1 — a default build compiles and reports the fixture verb as unknown (a compile failure prints no such line and fails this row) |
-| 12 | check | `statusgen --root . --lint` | exit 0 |
-| 12a | check | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-containers/15 --delivery 6cb553e1a1778c9de1ca22370388fd3a05112718 --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | exit 0 — the `consumers:` routing holds against the branch diff |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -149,22 +234,6 @@ Editorial repair only: separate Date and Runner and transcribe the original prin
 
 The worker applies this one-item editorial exception under the [explicit human permission for this PR](https://github.com/medici-finance/assay/pull/4790#issuecomment-6482184018).
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | go -C tools/desk test ./internal/cellop/ -count=1 -v | exit 0; --- PASS for every named test | exit 0; 13 top-level --- PASS, 0 FAIL, including TestContractExamplesValidate, TestConcurrentApplyRunsOnce, TestApplyReverifies, TestPlanExpiryAndForeignCell, TestMarkerResetBound, TestBatchConsumedFirstAndStops; ok github.com/medici-finance/assay/tools/desk/internal/cellop 0.218s | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v | --- PASS; every JSON example validates and each example plan digest recomputes from JCS | exit 0; --- PASS: TestContractExamplesValidate. Independent recompute (sha256 of sorted-key compact JSON minus digest and confirm_code, equal to JCS for these number-free ASCII documents): all 5 example plans (4 in spec/cell-op-v1.md, 1 in docs/cellctl-machine-seam.md) digest-match and confirm_code equals the first 8 hex of the digest; each expires exactly 10 minutes after created | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v | --- PASS; a consume-after-effect mutant fails | exit 0; --- PASS: TestConcurrentApplyRunsOnce. Mutation half, in a scratch clone at the same head: the mutations.json "consume after the effect" mutant applied, the same test exits 1 with --- FAIL: TestConcurrentApplyRunsOnce | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v | --- PASS; changed precondition refused plan-stale, not consumed | exit 0; --- PASS: TestApplyReverifies | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | go -C tools/desk test ./internal/cellop/ -run 'TestPlanExpiryAndForeignCell' -count=1 -v | --- PASS; expired and foreign-cell applies refused | exit 0; --- PASS: TestPlanExpiryAndForeignCell | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | go -C tools/desk test ./internal/cellop/ -run 'TestMarkerResetBound' -count=1 -v | --- PASS; deleted marker allows re-apply within expiry only if preconditions match; refused after expiry | exit 0; --- PASS: TestMarkerResetBound | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | go -C tools/desk test ./internal/cellop/ -run 'TestBatchConsumedFirstAndStops' -count=1 -v | --- PASS; batch consumed before first child; consumed child stops the sequence; skip mutant fails | exit 0; --- PASS: TestBatchConsumedFirstAndStops with 5 subtests PASS (concurrent applies: exactly one proceeds; a consumed child stops the sequence; a stale child stops the sequence; batch expiry bounds each step; a mismatched child is refused before anything). Mutation half, scratch clone: "batch not consumed before its first child" and "skip a consumed child and continue" mutants each make this test exit 1 (--- FAIL) | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY' -count=1 -v | --- PASS; every annotated invocation refused not-interactive off a TTY, --plan works off a TTY, exempting any one fails | exit 0; --- PASS: TestEveryStateChangingInvocationRequiresTTY (3.62s) with 7 subtests PASS: enumerated list registered and annotated; apply, run, now and foreign annotated; refused off a terminal; --plan works off a terminal; bare read-only forms stay read-only off a terminal; every arrival at apply is annotated; exempting any one invocation fails | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8b | go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestApplyRefusesDeskSession' -count=1 -v | --- PASS; desk-session refusal on a pseudo-terminal | exit 0; --- PASS: TestApplyRefusesDeskSession (1.39s) | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 9 | go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v | --- PASS; no approve / --approval / yes / y / assume-yes / skip-verify | exit 0; --- PASS: TestNoApprovalSurface | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 10 | go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestPlanApplyRoundTrip' -count=1 -v | --- PASS; --plan --json, typed-code apply, second apply refused already-consumed | exit 0; --- PASS: TestPlanApplyRoundTrip (1.08s) | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 11 | go -C tools/desk run ./cmd/cellctl/ cellop-fixture 2>&1 \| grep -c 'unknown command "cellop-fixture"' | 1 | pipeline exit 0; printed 1. Default build compiled and printed cellctl: unknown command "cellop-fixture" for "cellctl" (go run exit 1); same count 1 with /usr/bin/grep | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 12 | statusgen --root . --lint | exit 0 | exit 0; LINT: PASS (NOTICE lines only, none for desk-containers/15) | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 12a | statusgen --root . --consumers --brief desk-containers/15 | exit 0; consumers routing holds against the branch diff | Literal command on the merged head: exit 2, the tool reports the brief is not in the diff against 00d2bb7f (the merged tree has no branch diff) and corroborates or disproves nothing, then names the re-run against the delivering change's own diff. That re-run, in a scratch clone at the squash commit 6cb553e1 with --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 (its parent): exit 0; summary: 3 corroborated, 0 disproved, 3 unchecked — the three fixed-here entries CORROBORATED, the three out-of-scope entries unchanged since the merge-base | 2026-10-16 | assay-verifier-app[bot] (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Supporting (maps to the +mutation class of rows 3, 7 and 8): go -C tools/desk run ./cmd/muhar -spec internal/cellop/mutations.json, in a scratch clone at 00d2bb7f — exit 0; Harness healthy: baseline GREEN, positive control CAUGHT; Totals: 13 caught, 0 NOT CAUGHT, 0 could-not-mutate (includes "no pre-run terminal gate", "exempt the variant flags of non-command verbs", "apply off a terminal", "an approval flag"). Observation: internal/cellop/mutations.json is absent from the truth-suite workflow's mutation matrix, so no CI job executes this sweep.
 
@@ -180,22 +249,6 @@ Risk-bearing values (frontmatter risk: all no, irreversible: no; enumerated over
 
 Ran the whole Verify table through the installed statusgen v1.0.67 `verifyrun --brief` on merged main ab6803d9f65c63121d2272bc140d306220d7ccba, darwin/arm64, go1.27.2, offline. The desk-session markers stayed set in the row environment. The table below is the tool's output, unaltered: 12 pass, 2 fail.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `go -C tools/desk test ./internal/cellop/ -count=1 -v` | pass exit=0 | sha256:450272ef898e | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 2 | `go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v` | pass exit=0 | sha256:6f6a77862146 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 3 | `go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v` | pass exit=0 | sha256:8408af54bd56 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 4 | `go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v` | pass exit=0 | sha256:acaea49c47c4 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 5 | `go -C tools/desk test ./internal/cellop/ -run 'TestPlanExpiryAndForeignCell' -count=1 -v` | pass exit=0 | sha256:8810239fa34b | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 6 | `go -C tools/desk test ./internal/cellop/ -run 'TestMarkerResetBound' -count=1 -v` | pass exit=0 | sha256:72d91eceed17 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 7 | `go -C tools/desk test ./internal/cellop/ -run 'TestBatchConsumedFirstAndStops' -count=1 -v` | pass exit=0 | sha256:a55dea2cb116 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 8 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY' -count=1 -v` | pass exit=0 | sha256:4eea0a2e440d | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 8b | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestApplyRefusesDeskSession' -count=1 -v` | pass exit=0 | sha256:4d1f2176ae03 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 9 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v` | pass exit=0 | sha256:497f3ec6ee33 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 10 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestPlanApplyRoundTrip' -count=1 -v` | pass exit=0 | sha256:3d07dc38b39d | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 11 | `go -C tools/desk run ./cmd/cellctl/ cellop-fixture 2>&1 \| grep -c 'unknown command "cellop-fixture"'` | fail exit=1 | sha256:4355a46b19d3 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --lint` | fail exit=1 | sha256:3eb7c5a646c0 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 12a | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-containers/15 --delivery 6cb553e1a1778c9de1ca22370388fd3a05112718 --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:e684a18755ff | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5163 run=0df0c541b531dda904cba89445431c07d750af6354bee6c270d5fee8016abc86 source=ab6803d9f65c63121d2272bc140d306220d7ccba brief=docs/streams/desk-containers/brief-15-cell-op-machine-seam.md model=claude-opus-5-5 tier=strong
 
 Row 11, primary output: the pipeline printed `1` (the witness hash sha256:4355a46b19d3 is the hash of that one line). `go run` printed `cellctl: unknown command "cellop-fixture" for "cellctl"` and exited 1, and verifyrun runs rows under `bash -o pipefail`, so the pipeline's status is 1 where the harness expects 0. The behaviour the Expect names was observed; the row as written cannot pass this runner.
@@ -225,22 +278,6 @@ Acceptance-Transition: link=1 amendment=3b87b83e5b4a0a4819ce0f8ca3ea9035a1f7b56f
 Acceptance-Transition: link=2 amendment=33b0f545ab3ab7d9a7ccd9a771ddfda7ffcfd7a2 approval=https://github.com/medici-finance/assay/issues/7257#issuecomment-7048859362
 Evidence-Repair: commit=941e3096c939c15c03092e3752154164795eb13d approval=https://github.com/medici-finance/assay/pull/4790#issuecomment-6482184018
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `go -C tools/desk test ./internal/cellop/ -count=1 -v` | pass exit=0 | sha256:7b4822cd76b4 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v` | pass exit=0 | sha256:6ef01e0adb70 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v` | pass exit=0 | sha256:318244a7da41 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v` | pass exit=0 | sha256:3aabaf2750d8 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `go -C tools/desk test ./internal/cellop/ -run 'TestPlanExpiryAndForeignCell' -count=1 -v` | pass exit=0 | sha256:36ea52486700 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `go -C tools/desk test ./internal/cellop/ -run 'TestMarkerResetBound' -count=1 -v` | pass exit=0 | sha256:b6f0b068c304 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `go -C tools/desk test ./internal/cellop/ -run 'TestBatchConsumedFirstAndStops' -count=1 -v` | pass exit=0 | sha256:99e892d988a2 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY' -count=1 -v` | pass exit=0 | sha256:53f079aef634 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8b | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestApplyRefusesDeskSession' -count=1 -v` | pass exit=0 | sha256:c75fb03d114d | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v` | pass exit=0 | sha256:b0522078ee87 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestPlanApplyRoundTrip' -count=1 -v` | pass exit=0 | sha256:666f616e791f | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `{ go -C tools/desk run ./cmd/cellctl/ cellop-fixture 2>&1; test $? -eq 1; } \| grep -c 'unknown command "cellop-fixture"'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --lint` | fail exit=5 rule51=fail forge-rc=5 forge-out=sha256:3151053843c9 pin=v1.0.90 cred=verifier-run-read cred-digest=sha256:25ea86d21ed3 stamp=sha256:51069b0e1904455e48199d5f286c2700d34bd94a29695ba755323de63e212116 | sha256:684885b16029 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12a | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-containers/15 --delivery 6cb553e1a1778c9de1ca22370388fd3a05112718 --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:69aff81c47a4 | 2026-11-20 | assay-verifier-app[bot] @ ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7302 run=7bd5d9ad62d8bcc1bb2fd292683056ef4e48351df4f1aff32f5fecfdc4174c29 source=ca3f1662db1dcd0ba0ee0c2176be9c9897295d73 brief=docs/streams/desk-containers/brief-15-cell-op-machine-seam.md model=gpt-6.1-sol tier=strong
 
 
@@ -287,22 +324,6 @@ Acceptance-Transition: link=1 amendment=3b87b83e5b4a0a4819ce0f8ca3ea9035a1f7b56f
 Acceptance-Transition: link=2 amendment=33b0f545ab3ab7d9a7ccd9a771ddfda7ffcfd7a2 approval=https://github.com/medici-finance/assay/issues/7257#issuecomment-7048859362
 Evidence-Repair: commit=941e3096c939c15c03092e3752154164795eb13d approval=https://github.com/medici-finance/assay/pull/4790#issuecomment-6482184018
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `go -C tools/desk test ./internal/cellop/ -count=1 -v` | pass exit=0 | sha256:36aaebe122f1 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v` | pass exit=0 | sha256:47e410ca9a56 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v` | pass exit=0 | sha256:dbbbf94ce77e | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v` | pass exit=0 | sha256:6c6251edea4a | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `go -C tools/desk test ./internal/cellop/ -run 'TestPlanExpiryAndForeignCell' -count=1 -v` | pass exit=0 | sha256:098b58d6b0e1 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `go -C tools/desk test ./internal/cellop/ -run 'TestMarkerResetBound' -count=1 -v` | pass exit=0 | sha256:54772f3b87d1 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `go -C tools/desk test ./internal/cellop/ -run 'TestBatchConsumedFirstAndStops' -count=1 -v` | pass exit=0 | sha256:de54a5c84039 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY' -count=1 -v` | pass exit=0 | sha256:800cf69e39dc | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8b | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestApplyRefusesDeskSession' -count=1 -v` | pass exit=0 | sha256:74fb511e11fa | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v` | pass exit=0 | sha256:4d5b68704375 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestPlanApplyRoundTrip' -count=1 -v` | pass exit=0 | sha256:d8713bfa3fd3 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `{ go -C tools/desk run ./cmd/cellctl/ cellop-fixture 2>&1; test $? -eq 1; } \| grep -c 'unknown command "cellop-fixture"'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:639e4e41ee31 pin=v1.0.91 cred=verifier-run-read cred-digest=sha256:13821e4fdfc8 stamp=sha256:cb1fe2804e6da7f7fb4f8a4be549d71e9bc0613c28028c54aa839ea353537ca7 | sha256:4bc6d2396683 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12a | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-containers/15 --delivery 6cb553e1a1778c9de1ca22370388fd3a05112718 --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:c35ca9945fe5 | 2026-11-22 | assay-verifier-app[bot] @ ec489e62431cf9625138e38539d24b8abe2633e1 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7427 run=f2d888e7e3850b27a5aaa02b0a6678acc98aa541e67a5621f8ad1907bc6f1e18 source=ec489e62431cf9625138e38539d24b8abe2633e1 brief=docs/streams/desk-containers/brief-15-cell-op-machine-seam.md model=claude-opus-5-5 tier=strong
 
 Earlier tries under this attestation earn no credit and are superseded by this run. Attempt 1 (2026-11-22T15:30:19Z to 15:33:17Z) ran all 14 rows with statusgen verifyrun --rule51 but without the protected record, so it carried no Verification-Table marker and verifyrun --check refused it; it was discarded from the home and does not land. Attempt 2 (2026-11-22T15:38:14Z to 15:39:15Z) refused before any row ran, exit 2, with `transition execution requires a clean immutable source`, because the home still carried attempt 1's uncommitted edit.
@@ -342,22 +363,6 @@ Acceptance-Transition: link=1 amendment=3b87b83e5b4a0a4819ce0f8ca3ea9035a1f7b56f
 Acceptance-Transition: link=2 amendment=33b0f545ab3ab7d9a7ccd9a771ddfda7ffcfd7a2 approval=https://github.com/medici-finance/assay/issues/7257#issuecomment-7048859362
 Evidence-Repair: commit=941e3096c939c15c03092e3752154164795eb13d approval=https://github.com/medici-finance/assay/pull/4790#issuecomment-6482184018
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `go -C tools/desk test ./internal/cellop/ -count=1 -v` | pass exit=0 | sha256:1ff38b3e88fd | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `go -C tools/desk test ./internal/cellop/ -run 'TestContractExamplesValidate' -count=1 -v` | pass exit=0 | sha256:71dfd9b1fa4c | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `go -C tools/desk test ./internal/cellop/ -run 'TestConcurrentApplyRunsOnce' -count=1 -v` | pass exit=0 | sha256:3e2cda1dfbe8 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `go -C tools/desk test ./internal/cellop/ -run 'TestApplyReverifies' -count=1 -v` | pass exit=0 | sha256:c2d407e40a9e | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `go -C tools/desk test ./internal/cellop/ -run 'TestPlanExpiryAndForeignCell' -count=1 -v` | pass exit=0 | sha256:1eb298b59218 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `go -C tools/desk test ./internal/cellop/ -run 'TestMarkerResetBound' -count=1 -v` | pass exit=0 | sha256:20f2d5a17c56 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `go -C tools/desk test ./internal/cellop/ -run 'TestBatchConsumedFirstAndStops' -count=1 -v` | pass exit=0 | sha256:ac006b8ae770 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY' -count=1 -v` | pass exit=0 | sha256:32c780f9bbc4 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8b | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestApplyRefusesDeskSession' -count=1 -v` | pass exit=0 | sha256:b6706775936a | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v` | pass exit=0 | sha256:32c3b0d7e96c | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestPlanApplyRoundTrip' -count=1 -v` | pass exit=0 | sha256:babe982e0416 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `{ go -C tools/desk run ./cmd/cellctl/ cellop-fixture 2>&1; test $? -eq 1; } \| grep -c 'unknown command "cellop-fixture"'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:694a24a4d2bd pin=v1.0.92 cred=verifier-run-read cred-digest=sha256:03a3fc1f4573 stamp=sha256:4ff546f5215fe40e21c7d2b6d5f4ec6ef4200776baae325720c9a30e805f7fd5 | sha256:749ab3cd1627 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12a | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-containers/15 --delivery 6cb553e1a1778c9de1ca22370388fd3a05112718 --base 92d3d10f1f3a614755f7acdbc42db05cf79728f9 > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:c35ca9945fe5 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc25f7cdc915377f3e9ce6728df746 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7506 run=c942c7274c81856e3fd2dce31a4e86ad4c4d3ce745dcb52099b0c8708c3aef85 source=52f341a6e0dc25f7cdc915377f3e9ce6728df746 brief=docs/streams/desk-containers/brief-15-cell-op-machine-seam.md model=claude-opus-5-5 tier=strong
 
 Fail-first: the brief-wide risk block is all no, and no Verify row at this source or at the original revision 92d3d10f1f3a carries a risk-bearing, live, mutating or end-to-end tag (statusgen failFirstRiskyIDs, unrun.go riskBearingRowRe), so the fail-first selection is empty. No fail-first witness is owed and none was run.
@@ -366,12 +371,6 @@ Row 12: the offline bare lint exited 1 and the witness records it as fail. A sep
 
 Supplemental observations (no acceptance credit; separate inspection runs on the same source and home, 2026-11-23T23:32:47Z to 23:39:47Z):
 
-| # | Command | Expected | Observed | Observed on | Observed by |
-|---|---------|----------|----------|------|--------|
-| S1 | go -C tools/desk test ./internal/cellop/ -count=1 -v | named tests of rows 2-7 run and PASS | exit 0; 23 top-level tests PASS, 0 SKIP, including TestContractExamplesValidate, TestConcurrentApplyRunsOnce, TestApplyReverifies, TestPlanExpiryAndForeignCell, TestMarkerResetBound, TestBatchConsumedFirstAndStops; log sha256:b5c6d7c4616b | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S2 | go -C tools/desk test -tags cellopfixture ./cmd/cellctl/ -run 'TestEveryStateChangingInvocationRequiresTTY\|TestApplyRefusesDeskSession\|TestPlanApplyRoundTrip' -count=1 -v | rows 8, 8b, 10 named tests exist and PASS | exit 0; all three PASS, 0 SKIP; row 8's seven subtests PASS, including exempting_any_one_invocation_fails and every_arrival_at_apply_is_annotated; log sha256:b9f86ddd5110 | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S3 | go -C tools/desk test ./cmd/cellctl/ -run 'TestNoApprovalSurface' -count=1 -v | named test runs | exit 0; TestNoApprovalSurface PASS, 0 SKIP; log sha256:b9fe43717cc7 | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| S4 | go -C tools/desk run ./cmd/muhar -spec internal/cellop/mutations.json -j 1 (in a git archive snapshot of 52f341a6e0dc outside the home) | mutants of rows 3, 7, 8 caught | exit 0; Harness healthy: baseline GREEN, positive control CAUGHT; Totals: 18 caught, 1 NOT CAUGHT, 0 could-not-mutate; consume after the effect, batch not consumed before its first child, skip a consumed child and continue, apply off a terminal: CAUGHT; log sha256:b564940b71dc | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Row 11's witness hash sha256:4355a46b19d3 is the same hash earlier runs recorded for the single output line 1. Row 12a's command greps for the exact summary line itself, so its exit 0 is the assertion; its hash sha256:c35ca9945fe5 equals the 2026-11-22 run's.
 

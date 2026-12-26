@@ -41,6 +41,38 @@ consumers:
   - "spec/verification-domain-v1.md: fixed-here (Records and identity subject check and future-owner obligation)"
   - "docs/streams/milestone-support/brief-10-enforce-milestone-capabilities-at-dispatch-and-pickup.md: follow-up milestone-support/10 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-12-preserve-milestone-scope-and-identity-in-history-and-exports.md: follow-up milestone-support/12 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - statusgen/contexthandoff/
+    - statusgen/domain/
+    - statusgen/decisionruling.go
+    - statusgen/decisiongatehold.go
+    - tools/desk/internal/deskkit/rulinggate.go
+    - tools/desk/internal/deskkit/briefschemagate.go
+    - tools/desk/cmd/deskevidence/
+    - spec/context-handoff-v1.md
+    - spec/verification-domain-v1.md
+    - statusgen/workref/subject.go
+    - statusgen/rulingsubject.go
+    - tools/desk/internal/deskkit/rulingsubjectgate.go
+    - changelog/milestone-support-09.md
+    - statusgen/testdata/milestone-support/09-mutations.json
+checks:
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRulingAliasAuthority$'' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestRulingAliasAuthority '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; real ruling gate accepts only the same human/issue/work subject across aliases; copied ruling, wrong revision/root and bot actor fail.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./domain -run '^(TestAWrittenRevisionIsTheOneAskedFor|TestCheckSubject)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAWrittenRevisionIsTheOneAskedFor \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestCheckSubject \('}
+    text: 'exit 0 and named PASS; normalized legacy identity alone cannot erase the requested revision: without one it is could-not-check, with another one or for another brief it fails; stale or substituted candidate evidence fails, also beside a matching subject; a milestone is not read as a brief'
 ---
 
 # Brief 09 — Preserve workflow subjects and human rulings across aliases
@@ -105,11 +137,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The named tests and the executable mutation map are delivered by the implementation of DR-milestone-support-09; this text records no result. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedHandoffSubject$' ./contexthandoff/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedHandoffSubject ' "$milestone_verify_out")` | exit 0 and named PASS; old records retain their digests/meaning, new adapter binds exact revision and wrong-subject inputs fail even with upper checks bypassed. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRulingAliasAuthority$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestRulingAliasAuthority ' "$milestone_verify_out")` | exit 0 and named PASS; real ruling gate accepts only the same human/issue/work subject across aliases; copied ruling, wrong revision/root and bot actor fail. |
-| 3 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedVerifySubject$' ./domain/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedVerifySubject ' "$milestone_verify_out")` | exit 0 and named PASS; normalized legacy identity alone cannot erase the requested revision; stale or substituted candidate evidence fails. |
 
 ## Pre-mortem and dispatch check
 
@@ -136,11 +163,6 @@ The supplemental mutation run below shows the tests also discriminate on behavio
 An earlier bracket on the same tree and run (opened 2026-11-25T01:45:43Z, closed 01:46:35Z) passed all
 three rows but did not run fail-first. It is superseded by the bracket below and earns no credit.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedHandoffSubject$' ./contexthandoff/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedHandoffSubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=b03d8dace34d · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 2 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRulingAliasAuthority$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestRulingAliasAuthority ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=b03d8dace34d · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
-| 3 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedVerifySubject$' ./domain/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedVerifySubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=b03d8dace34d · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000003.log |
 Tree-Digest: sha256:007edb0104afa72e62bfc880083c700fecec91a78f95c845b3652ce5953c6cae
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -435,3 +457,9 @@ that decision-v1 record, with alternatives, consequences and a ruling link that 
 corroborated. The brief then cites the record through its `design:` field before
 governed implementation starts. Nothing in this proposal creates an approved DR, fills
 `decided-by`, records Evidence or advances the lifecycle status.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The context hand-over was dropped. The check asked that its records also find a brief whose name has a prefix. The driver decided on 26 December 2026 that the pass counts as proof of the delivery.

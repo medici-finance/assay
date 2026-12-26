@@ -36,6 +36,70 @@ consumers:
   - "docs/protected-paths.md (the transition section, the v2 payload's column tokens): fixed-here"
   - "plugins/assay/skills/verify-desk/SKILL.md (the transition paragraph), plus the generated Cursor mirror: fixed-here"
   - "the transitions themselves: follow-up verifyrun-services/05"
+files:
+    - statusgen/acceptancetransition.go
+    - docs/protected-paths.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - statusgen/
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestEnvOnlyTransition$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestEnvOnlyTransition '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. With a fake forge, a v2 approval naming `rows=1:Env` on a delivered brief whose amendment changes only row 1''s Env cell (and bumps `version:` once) yields an effective table with row 1''s new Env and every other cell unchanged; the run executes every original row; mutation: rewrite the Env cell of an unnamed row too, and the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestEnvTransitionRefusals$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestEnvTransitionRefusals '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. Each refuses: an Env change not named in `rows=`; `:Env` in a v1 approval; an Env change together with a Command or Expect change on the same row in one link; an Env amendment that also edits class, shell or obligations; a header change other than the recommended Env-column addition; mutation: accept an unnamed Env change, and the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestEnvColumnAdded$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestEnvColumnAdded '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. A `| # | Class | Command | Expect |` table gains an Env column in an approved Env transition; named rows take the new value, unnamed rows an empty cell; a non-empty Env on an unnamed row refuses; mutation: allow a non-empty Env on an unnamed row, and the named test must fail'
+  - id: "4"
+    class: ci
+    run: '(cd statusgen && grep -q ''^func TestEnvOnlyTransition('' envtransition_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && for t in TestAcceptanceTransition TestTransitionExecution TestTransitionCISkip TestTransitionRootPaths TestSnapshotApprovalContext TestTransitionRelativeBrief; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each existing transition test is run alone and prints its own named PASS; Command, Expect, Command+Expect and PlainCommand transitions are unchanged
+  - id: "5"
+    class: host
+    run: git merge-base --is-ancestor e7a80bf61bff20d655b99902293ff85128076466 HEAD && git diff --exit-code 679fd8db469442dcf4b515015e35214b41caaae5 e7a80bf61bff20d655b99902293ff85128076466 -- statusgen/acceptancetransition_test.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the delivery did not edit the existing transition tests, so row 4's tests held the rules already in force then; later edits on main are outside this row
+  - id: "6"
+    class: ci
+    tags: [dereference]
+    run: (for f in docs/protected-paths.md plugins/assay/skills/verify-desk/SKILL.md; do if ! grep -q -- ':Env' "$f"; then exit 1; fi; done)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fail-first: neither file names the `:Env` token at the base. Both document the Env column token'
+  - id: "7"
+    class: ci
+    run: grep -q -- ':Env' .cursor/skills/verify-desk/SKILL.md && cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no Cursor-mirror drift
+  - id: "8"
+    class: ci
+    run: '(grep -q ''^func TestEnvOnlyTransition('' statusgen/envtransition_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && statusgen --root . --consumers --brief verifyrun-services/04 --delivery e7a80bf61bff20d655b99902293ff85128076466 --base 679fd8db469442dcf4b515015e35214b41caaae5 > "$out" && grep -F ''summary: 4 corroborated, 0 disproved, 0 unchecked,'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the printed summary `4 corroborated, 0 disproved, 0 unchecked`; every declared site or follow-up reference corroborates; completeness is not proved
+  - id: "9"
+    class: host
+    run: '(grep -Fx ''ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427432669"'' docs/streams/verifyrun-services/brief-04-admit-an-env-only-acceptance-transition.md && m=e7a80bf61bff20d655b99902293ff85128076466 && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E ''^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$'' "$d/log" && grep -F ''diff-lint: notice-ratchet: 0 new actionable notice(s)'' "$d/log")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed
 ---
 
 # Brief 04 — Admit an Env-only acceptance transition for delivered briefs
@@ -107,17 +171,6 @@ accept at review, and it is recorded here so it is not taken silently:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestEnvOnlyTransition$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestEnvOnlyTransition ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With a fake forge, a v2 approval naming `rows=1:Env` on a delivered brief whose amendment changes only row 1's Env cell (and bumps `version:` once) yields an effective table with row 1's new Env and every other cell unchanged; the run executes every original row; mutation: rewrite the Env cell of an unnamed row too, and the named test must fail |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestEnvTransitionRefusals$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestEnvTransitionRefusals ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. Each refuses: an Env change not named in `rows=`; `:Env` in a v1 approval; an Env change together with a Command or Expect change on the same row in one link; an Env amendment that also edits class, shell or obligations; a header change other than the recommended Env-column addition; mutation: accept an unnamed Env change, and the named test must fail |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestEnvColumnAdded$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestEnvColumnAdded ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A `| # | Class | Command | Expect |` table gains an Env column in an approved Env transition; named rows take the new value, unnamed rows an empty cell; a non-empty Env on an unnamed row refuses; mutation: allow a non-empty Env on an unnamed row, and the named test must fail |
-| 4 | check:ci | `(cd statusgen && grep -q '^func TestEnvOnlyTransition(' envtransition_test.go && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestAcceptanceTransition TestTransitionExecution TestTransitionCISkip TestTransitionRootPaths TestSnapshotApprovalContext TestTransitionRelativeBrief; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each existing transition test is run alone and prints its own named PASS; Command, Expect, Command+Expect and PlainCommand transitions are unchanged |
-| 5 | check | `git merge-base --is-ancestor e7a80bf61bff20d655b99902293ff85128076466 HEAD && git diff --exit-code 679fd8db469442dcf4b515015e35214b41caaae5 e7a80bf61bff20d655b99902293ff85128076466 -- statusgen/acceptancetransition_test.go` | exit 0; the delivery did not edit the existing transition tests, so row 4's tests held the rules already in force then; later edits on main are outside this row |
-| 6 | check:ci +dereference | `(for f in docs/protected-paths.md plugins/assay/skills/verify-desk/SKILL.md; do if ! grep -q -- ':Env' "$f"; then exit 1; fi; done)` | exit 0; fail-first: neither file names the `:Env` token at the base. Both document the Env column token |
-| 7 | check:ci | `grep -q -- ':Env' .cursor/skills/verify-desk/SKILL.md && cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | exit 0; no Cursor-mirror drift |
-| 8 | check:ci | `(grep -q '^func TestEnvOnlyTransition(' statusgen/envtransition_test.go && out=$(mktemp) && trap 'rm -f "$out"' 0 && statusgen --root . --consumers --brief verifyrun-services/04 --delivery e7a80bf61bff20d655b99902293ff85128076466 --base 679fd8db469442dcf4b515015e35214b41caaae5 > "$out" && grep -F 'summary: 4 corroborated, 0 disproved, 0 unchecked,' "$out")` | exit 0 and the printed summary `4 corroborated, 0 disproved, 0 unchecked`; every declared site or follow-up reference corroborates; completeness is not proved |
-| 9 | check | `(grep -Fx 'ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427432669"' docs/streams/verifyrun-services/brief-04-admit-an-env-only-acceptance-transition.md && m=e7a80bf61bff20d655b99902293ff85128076466 && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap 'rm -rf "$d"' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E '^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$' "$d/log" && grep -F 'diff-lint: notice-ratchet: 0 new actionable notice(s)' "$d/log")` | exit 0 and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed |
 
 Pre-mortem (threat model):
 - A transition quietly gives a row a service tag the human did not approve. Rows 1 and 2
