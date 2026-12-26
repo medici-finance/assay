@@ -265,12 +265,19 @@ func (c *Call) output(dir, name, verb string, program func(context.Context) *exe
 	}
 	cmd.Dir = dir
 	cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
-	kill := procgroup.Own(cmd) // git leaves the transport to a program of its own
-	cmd.Cancel = func() error { kill(); return nil }
+	// Git leaves the transport to a program of its own, which has to end with it. Where a person can be
+	// asked, for a passphrase for one, they stay in this group: a Ctrl-C reaches them all there, but a
+	// transport that never answers may outlive the time limit.
+	if in, ok := c.In.(*os.File); !ok || !procgroup.AtTerminal(in) {
+		kill := procgroup.Own(cmd)
+		cmd.Cancel = func() error { kill(); return nil }
+	}
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		err = fmt.Errorf("%s %s: this program was told to end", name, verb)
 	case ctx.Err() != nil:
 		err = fmt.Errorf("%s %s: no answer in %s", name, verb, readTimeout)
 	case errors.As(err, &exit):

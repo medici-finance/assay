@@ -14,7 +14,10 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/internal/procgroup"
 )
 
 // Exit codes. A caller that sees Unchecked must not read it as either answer.
@@ -55,12 +58,19 @@ type Call struct {
 	told map[string]bool // problems of other briefs that were shown
 }
 
-// Main runs the process's own command line.
+// Main runs the process's own command line. After a Ctrl-C it ends by that signal, so that no caller
+// takes what it said for an answer.
 func Main(version string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	c := &Call{Version: version, Ctx: ctx, In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Env: os.Environ()}
-	return c.Do(os.Args[1:])
+	code := c.Do(os.Args[1:])
+	if ctx.Err() == nil {
+		return code
+	}
+	stop()
+	procgroup.End(syscall.SIGINT)
+	return Unchecked
 }
 
 // Do runs one command line.
