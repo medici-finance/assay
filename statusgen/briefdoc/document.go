@@ -174,6 +174,14 @@ func newLineReader(key, gap string) lineReader {
 	return lineReader{key, regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `:` + gap + `(.*)$`), false}
 }
 
+// find is where the first match and its value are. Few keys are in a block, and a look for the key is quicker.
+func (r lineReader) find(block string) []int {
+	if !strings.Contains(block, r.key+":") {
+		return nil
+	}
+	return r.re.FindStringSubmatchIndex(block)
+}
+
 // newCommentLineReader is a reader that kept the inline comment.
 func newCommentLineReader(key, gap string) lineReader {
 	r := newLineReader(key, gap)
@@ -244,7 +252,7 @@ func keepReaderValues(block string, values map[string]string) {
 		if !r.keepsComment {
 			continue
 		}
-		loc := r.re.FindStringSubmatchIndex(block)
+		loc := r.find(block)
 		if loc == nil {
 			continue
 		}
@@ -270,8 +278,8 @@ func keepReaderValues(block string, values map[string]string) {
 func lineBackstop(block string, values map[string]string) error {
 	for _, r := range lineReaders {
 		got := ""
-		if m := r.re.FindStringSubmatch(block); m != nil {
-			got = lineValue(r, m[1])
+		if m := r.find(block); m != nil {
+			got = lineValue(r, block[m[2]:m[3]])
 		}
 		if got != values[r.key] {
 			return fmt.Errorf("frontmatter line reads %s differently from the parsed mapping", r.key)
@@ -291,8 +299,8 @@ func LineFields(block string) map[string]string {
 		if _, seen := out[r.key]; seen {
 			continue
 		}
-		if m := r.re.FindStringSubmatch(block); m != nil {
-			out[r.key] = lineValue(r, m[1])
+		if m := r.find(block); m != nil {
+			out[r.key] = lineValue(r, block[m[2]:m[3]])
 		}
 	}
 	return out
