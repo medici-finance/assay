@@ -10,8 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 )
+
+func TestMain(m *testing.M) {
+	cachequiet.Isolate()
+	os.Exit(gitquiet.Run(m))
+}
 
 // The hooks come from the test's own folder, and from nowhere once it is empty.
 func TestHooksComeFromTheOwnFolder(t *testing.T) {
