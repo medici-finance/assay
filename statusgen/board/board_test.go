@@ -588,6 +588,23 @@ func TestLandedWorkNobodyRecordedIsNotOffered(t *testing.T) {
 	}
 }
 
+func TestNobodyOwesWhatTheNextRunDoes(t *testing.T) {
+	delivered := func(id fact.ID) fact.Event {
+		return fact.Event{Kind: fact.KDelivery, Brief: id, Delivery: &fact.Delivery{Repo: "o/here", PR: 5}}
+	}
+	moves := fact.Event{Kind: fact.KState, Brief: "a/01", State: &fact.StateChange{From: fact.Todo, To: fact.Implemented}}
+	b := Build(world(stream("a", "P1", brief("a/01", fact.Todo, 1), brief("a/02", fact.Todo, 1))), Options{
+		Landed: []fact.Event{delivered("a/01"), moves, delivered("a/02")}})
+	for _, d := range b.Decisions {
+		if d.Offered || codes(d) != "delivered-not-recorded:fail" {
+			t.Errorf("%s is handed out again: %s", d.ID, codes(d))
+		}
+	}
+	if len(b.Owed) != 1 || b.Owed[0].ID != "a/02" {
+		t.Errorf("%+v", b.Owed)
+	}
+}
+
 func TestADeliveryOfAnyBasisHoldsAnOpenBrief(t *testing.T) {
 	for _, basis := range []fact.Basis{fact.Recorded, fact.Imported, fact.Inferred, ""} {
 		for _, status := range []fact.Status{fact.Todo, fact.InProgress} {

@@ -122,6 +122,7 @@ type Options struct {
 	Limits
 	// Landed are deliveries that history or the forge proves and nobody has recorded yet. The
 	// gate package decides what counts as one; the board only keeps such briefs out of the queue.
+	// A state among them is one that the next run gives.
 	Landed []fact.Event
 	// Unproven are the briefs the gate would not move, each with why. One with no proven delivery
 	// at all may still have landed, so it is not handed out again.
@@ -241,7 +242,7 @@ func Build(t *tree.Tree, o Options) *Board {
 	b.decide(landed(t, o.Landed), unproven(o.Unproven))
 	b.queue()
 	b.Drives.Status = driveStatus(b)
-	b.Owed = owed(b)
+	b.Owed = owed(b, o.Landed)
 	b.OnlyYou = asksOf(b, g)
 	b.Reruns = reruns(b)
 	b.Unlanded = cmp.Or(unread(t, "prs"), unread(t, tree.OlderPRs))

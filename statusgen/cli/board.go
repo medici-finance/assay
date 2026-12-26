@@ -20,7 +20,6 @@ import (
 // board keeps work out of the queue that landed and that no record mentions yet.
 func (c *Call) board(t *tree.Tree, problems ...tree.Finding) *board.Board {
 	landed, unproven := gate.Reconcile(t, fact.Actor{})
-	landed = slices.DeleteFunc(landed, func(e fact.Event) bool { return e.Delivery == nil })
 	return board.Build(t, board.Options{Limits: board.Limits{Span: c.Span}, Landed: landed, Unproven: unproven, Problems: problems})
 }
 

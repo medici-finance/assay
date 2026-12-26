@@ -77,8 +77,15 @@ func unproven(skips []gate.Skip) map[fact.ID]string {
 
 func short(sha string) string { return sha[:min(len(sha), 9)] }
 
-func owed(b *Board) []Owed {
+// owed leaves out a brief that the next run moves on: nobody has to do anything for it.
+func owed(b *Board, found []fact.Event) []Owed {
 	var out []Owed
+	moves := map[fact.ID]bool{}
+	for i := range found {
+		if found[i].Kind == fact.KState {
+			moves[found[i].Brief] = true
+		}
+	}
 	g := gate.New(b.t)
 	wanted := map[string]bool{}
 	for _, d := range b.Decisions {
@@ -90,7 +97,7 @@ func owed(b *Board) []Owed {
 	}
 	for _, d := range b.Decisions {
 		r := d.has(Delivered)
-		if r == nil {
+		if r == nil || moves[d.ID] {
 			continue
 		}
 		br := d.brief
