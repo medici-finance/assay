@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // checker accumulates `cellctl check`'s rows and its exit code. Three row kinds, and the
@@ -313,7 +315,7 @@ func cmdCheck(cell, cfgArg string) {
 				continue
 			}
 			if st.Behind != "0" {
-				k.warn("root %s: %s is %s commit(s) BEHIND %s — the desks read this tree (fix: git -C %s merge --ff-only %s, or CELL_FF_ROOTS=1 in cell.env)", name, st.Branch, st.Behind, st.Upstream, p, st.Upstream)
+				k.warn("root %s: %s is %s commit(s) BEHIND %s — the desks read this tree (fix: git -C %s merge --ff-only %s, or CELL_FF_ROOTS=1 in cell.env)", name, st.Branch, st.Behind, st.Upstream, deskkit.ShellQuote(p), deskkit.ShellQuote(st.Upstream))
 			} else {
 				k.chk(true, "root %s current with %s (branch %s)", name, st.Upstream, st.Branch)
 			}

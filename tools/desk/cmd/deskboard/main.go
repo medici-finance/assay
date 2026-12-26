@@ -817,7 +817,7 @@ func driftDetail(d driftSides) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "installed desk-tools %s %s; this worktree's %s pin %s (%s); origin/main's %s pin ",
 		d.kind, d.installed, d.artifact, d.worktree, d.pinFile, d.artifact)
-	merge := "git -C " + d.top + " merge refs/remotes/origin/main"
+	merge := "git -C " + deskkit.ShellQuote(d.top) + " merge refs/remotes/origin/main"
 	if d.top == "" {
 		merge = "git merge refs/remotes/origin/main"
 	}

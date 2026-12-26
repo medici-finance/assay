@@ -61,5 +61,5 @@ func writeVerifyParentLine(b *strings.Builder, home string, siblings []string) {
 	// per-run cache is named only for a run that inherited no module cache at all.
 	fmt.Fprintf(b, "- **Module cache:** `%s` — this run's own, empty at start, removed with your home. "+
 		"Keep passing the inherited `GOCACHE` and `GOMODCACHE` on every Go command (common clause C7); "+
-		"only when this run inherited no `GOMODCACHE` at all, use `GOMODCACHE=%s` with `GOPROXY=off`.\n", cache, cache)
+		"only when this run inherited no `GOMODCACHE` at all, use `GOMODCACHE=%s` with `GOPROXY=off`.\n", cache, deskkit.ShellQuote(cache))
 }

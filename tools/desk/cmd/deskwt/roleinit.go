@@ -762,7 +762,7 @@ func recoverOwnStaleRegistration(guard *pathGuard, dir, rt string, p roleInitPar
 		}
 		return "", deskkit.Refused("refused: " + p.target + " is a registered worktree whose directory is missing, and it is " +
 			state + " — role-init clears only its own stale registration (lock reason \"" + own +
-			"\"); inspect it and clear it with `deskwt remove " + p.target + "`, then re-run role-init")
+			"\"); inspect it and clear it with `deskwt remove " + deskkit.ShellQuote(p.target) + "`, then re-run role-init")
 	}
 	admin, aerr := guard.adminDirFor(rt)
 	if aerr != nil {
