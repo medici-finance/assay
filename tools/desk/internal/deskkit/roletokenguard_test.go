@@ -487,7 +487,9 @@ func scanDesktokenProgramRefs(root string) ([]desktokenProgramRef, error) {
 				if decl.Recv != nil && len(decl.Recv.List) > 0 {
 					fn = recvTypeName(decl.Recv.List[0].Type) + "." + fn
 				}
-				visit(fn, decl.Body)
+				if decl.Body != nil {
+					visit(fn, decl.Body)
+				}
 			case *ast.GenDecl:
 				visit("", decl)
 			}
