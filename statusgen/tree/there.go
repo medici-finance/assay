@@ -36,10 +36,8 @@ func (l *Landing) Name() string {
 	return l.Repo + "@" + l.Hash[:min(len(l.Hash), 9)]
 }
 
-// landedThere looks up the pull requests of other repositories that unfinished briefs and the change under
-// judgement name. One that is not found stays absent, and a rule that needs it cannot check.
-func (l *loader) landedThere(ctx context.Context) {
-	t := l.t
+// elsewhere are the pull requests of other repositories that unfinished work here speaks of.
+func (t *Tree) elsewhere() map[string][]int {
 	want := slices.Clone(t.Cites)
 	for _, side := range []*Tree{t, t.Base} {
 		if side == nil {
@@ -65,6 +63,14 @@ func (l *loader) landedThere(ctx context.Context) {
 			byRepo[c.Repo] = append(byRepo[c.Repo], c.PR)
 		}
 	}
+	return byRepo
+}
+
+// landedThere looks up the pull requests of other repositories that unfinished briefs and the change under
+// judgement name. One that is not found stays absent, and a rule that needs it cannot check.
+func (l *loader) landedThere(ctx context.Context) {
+	t := l.t
+	byRepo := t.elsewhere()
 	for repo, prs := range byRepo {
 		n := t.nearby(repo)
 		if n.main == "" {

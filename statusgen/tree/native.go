@@ -140,7 +140,9 @@ func (l *loader) nativeFacts(s *Stream) {
 	}
 	for id, es := range events {
 		if slices.ContainsFunc(l.shelf, func(b *Brief) bool { return b.ID == id && b.Stream == s && b.Placeholder }) {
+			l.mu.Lock()
 			l.shelved[id] = es
+			l.mu.Unlock()
 			continue
 		}
 		l.gap(path.Join(s.Path, "records", id.Num()), errors.New("records for a brief that has no file"), true)

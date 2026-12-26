@@ -135,6 +135,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 		t.Now = time.Now().UTC()
 	}
 	t.Rev, t.Repo, t.Forge = o.Rev, o.Repo, o.Forge
+	t.listed = t.commits(context.WithoutCancel(ctx))
 	if t.Forge == nil && o.Claims != nil {
 		const why = "only branch names were read"
 		t.Forge = &Forge{Branches: Read(o.Claims...), At: t.Now, Missing: map[string]string{"prs": why, "issues": why}}
@@ -197,6 +198,11 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	t.Config.names(t.Git.Commits)
 	t.Git.name(t.Local)
 	t.Git.deliver()
+	if first := t.Git.first; first != nil && !t.Git.Shallow { // while the rest goes on
+		go func() { _, _ = t.listed(first.Hash) }()
+	}
+	t.nearby = t.neighbours(context.WithoutCancel(ctx))
+	theirs := t.elsewhere()
 	t.touch()
 	l.asAsked(ctx, root)
 	l.fullIDs()
@@ -206,7 +212,12 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	})
 	t.around, t.logged = t.checksAround(ctx), l.outcome
 	t.erased = t.erasedFrom(ctx)
-	side.Go(t.siblings)
+	side.Go(func() {
+		t.siblings()
+		for repo := range theirs { // which clone is whose depends on them
+			go t.nearby(repo)
+		}
+	})
 	if o.Docs {
 		l.readDocs()
 	}
@@ -217,10 +228,9 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 			l.gap("", fmt.Errorf("merge base with %s: %w", o.Base, err), true)
 		}
 	}
-	l.asConverted(ctx, t.Landed())
+	l.asConverted(t.Landed())
 	l.held()
 	l.delivered(ctx)
-	t.nearby = t.neighbours(context.WithoutCancel(ctx))
 	l.landedThere(ctx)
 	t.nextDoor = sync.OnceValues(func() (map[fact.ID][]Landing, []string) { return t.readNextDoor(context.WithoutCancel(ctx)) })
 	if t.Base != nil {
@@ -596,13 +606,15 @@ func (l *loader) facts() {
 			all = append(all, b)
 		}
 	}
+	var native []*Stream
 	for _, s := range slices.Concat(l.t.Streams, l.t.Archived) {
 		if s.Native {
-			l.nativeFacts(s)
+			native = append(native, s)
 		} else {
 			all = append(all, s.Briefs...)
 		}
 	}
+	each(len(native), func(i int) { l.nativeFacts(native[i]) })
 	unread := make([][]string, len(all))
 	l.inputs = map[*Brief]legacy.Input{}
 	var mu sync.Mutex

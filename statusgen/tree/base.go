@@ -97,7 +97,7 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	slices.Sort(t.Changed)
 
 	b := newTree(t.Root, t.Now)
-	b.objects, b.touching = t.objects, t.touching
+	b.objects, b.listed, b.touching = t.objects, t.listed, t.touching
 	b.Rev, b.Repo, b.Config, b.Paths = mb.Hash, t.Repo, t.Config, old.kinds
 	bl := newLoader(&overlay{commit: old, head: l.src, changed: changed}, b)
 	bl.prev = l
@@ -114,7 +114,7 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	b.touch()
 	bl.asAsked(ctx, t.Root)
 	bl.fullIDs()
-	bl.asConverted(ctx, b.Git)
+	bl.asConverted(b.Git)
 	bl.scripts()
 	b.expect, b.around, b.names, b.pageAt, b.wasHere, b.earlier, b.since, b.fieldsAt = t.expect, t.around, t.names, t.pageAt, t.wasHere, t.earlier, t.since, t.fieldsAt
 	b.owners = sync.OnceValues(func() (*lineHistory, error) {

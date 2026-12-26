@@ -1,7 +1,6 @@
 package tree
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -25,15 +24,11 @@ func importOf(p string) fact.ID {
 // Whatever a later change did to such a file counts for nothing and is reported. A brief may have got
 // another number since, and then it keeps the past of its old one. Before the conversion has landed,
 // and in a history that was cut off, there is nothing to hold it against.
-func (l *loader) asConverted(ctx context.Context, g *Git) {
+func (l *loader) asConverted(g *Git) {
 	if g == nil || g.first == nil || g.Shallow {
 		return
 	}
-	cat, err := l.t.cat()
-	var old *commit
-	if err == nil {
-		old, err = openCommit(ctx, l.t.Root, g.first.Hash, cat)
-	}
+	old, err := l.t.listed(g.first.Hash)
 	if err != nil {
 		l.gap(streamsDir, fmt.Errorf("the conversion of the board in %s: %w", g.first.Hash[:9], err), true)
 		return

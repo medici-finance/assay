@@ -52,6 +52,7 @@ type Tree struct {
 	touching *memo[*Commit, touching] // by the newest one
 	expect   func(*Brief, []string)
 	objects  func() (*catFile, error)
+	listed   func(hash string) (*commit, error) // an older commit, read once
 	earlier  Earlier
 	erased   func(*Brief) ([]Erased, error)
 	names    func(*Brief) []string // where its page has been

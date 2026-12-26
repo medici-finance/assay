@@ -135,7 +135,9 @@ func openCommit(ctx context.Context, root, rev string, cat *catFile) (*commit, e
 	if err != nil {
 		return nil, err
 	}
-	c := &commit{rev: rev, cat: cat, blobs: map[string]string{}, kinds: map[string]PathKind{".": Dir}, dirs: map[string][]entry{}, have: map[string][]byte{}}
+	n := bytes.Count(out, []byte{0})
+	c := &commit{rev: rev, cat: cat, blobs: make(map[string]string, n), kinds: make(map[string]PathKind, n+n/4), dirs: map[string][]entry{}, have: map[string][]byte{}}
+	c.kinds["."] = Dir
 	for _, l := range bytes.Split(out, []byte{0}) {
 		meta, p, ok := strings.Cut(string(l), "\t")
 		if f := strings.Fields(meta); ok && len(f) == 3 {
@@ -193,14 +195,17 @@ func (c *commit) read(p string) ([]byte, error) {
 
 func (c *commit) fetch(paths []string) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	var want, hash []string
 	for _, p := range paths {
 		if h, ok := c.blobs[p]; ok && c.have[p] == nil {
 			want, hash = append(want, p), append(hash, h)
 		}
 	}
-	if got, err := c.cat.get(hash); err == nil { // on error the read that follows reports it
+	c.mu.Unlock()
+	got, err := c.cat.get(hash)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil { // else the read that follows reports it
 		for i, p := range want {
 			c.have[p] = got[i].data
 		}
@@ -233,6 +238,26 @@ func (t *Tree) cat() (*catFile, error) {
 
 func objectsOf(root string) func() (*catFile, error) {
 	return sync.OnceValues(func() (*catFile, error) { return openCat(context.Background(), root) })
+}
+
+// commits reads each commit once, with the gits of the tree.
+func (t *Tree) commits(ctx context.Context) func(hash string) (*commit, error) {
+	type opened struct {
+		at  *commit
+		err error
+	}
+	var known memo[string, opened]
+	return func(hash string) (*commit, error) {
+		got := known.get(hash, func() opened {
+			cat, err := t.cat()
+			if err != nil {
+				return opened{nil, err}
+			}
+			at, err := openCommit(ctx, t.Root, hash, cat)
+			return opened{at, err}
+		})
+		return got.at, got.err
+	}
 }
 
 func openCat(ctx context.Context, root string) (*catFile, error) {
