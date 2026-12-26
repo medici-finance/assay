@@ -170,6 +170,8 @@ type subject struct {
 	mergesRead bool
 	all        []merge
 	workRead   bool
+	landedAll  []merge
+	landedRead bool
 	unlisted   []Reason        // why there may be more merges than deliveries gives
 	vouches    map[string]bool // merges that a person named as this brief's; nil = not looked
 	asksDesign *designAsk

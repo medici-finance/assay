@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"cmp"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -77,18 +79,130 @@ func (s *subject) arrived() bool {
 // finishes: the merge holds work, the brief never called it a part, and nobody took the brief out
 // of implemented after it. Whatever ties a merge to a brief says only where to look.
 func (s *subject) finishes(m merge) fact.Result {
-	if fits, whole := s.fits(m); !fits {
-		return found(false, whole)
+	whole := s.whole(m)
+	if whole == fact.Fail {
+		return whole
 	}
-	return s.whole(m)
+	if got, _, _ := s.together(m); got != fact.Pass {
+		return got
+	}
+	return whole
+}
+
+// together: the files of the merge can be the work that the brief asks for, or it is the last part of
+// that work, whose earlier parts hold the rest. why says what is missing; away: one of those parts
+// landed in another repository, where nobody looked whether it is still there.
+func (s *subject) together(m merge) (got fact.Result, why string, away bool) {
+	files, read := s.changes(m)
+	if s.b.Finishable(files) {
+		return fact.Pass, "", false
+	} else if !read {
+		return fact.Unknown, "not every file that it changes was read", false
+	}
+	repo, now := s.t.Repo, false
+	if m.there != nil {
+		repo = m.there.Repo
+	} else if here := s.thisChange(); here != nil {
+		now = here.commit == m.commit
+	}
+	open, unread := s.partials(s.b)
+	if unread != nil {
+		return fact.Unknown, unread[0].Detail, false
+	}
+	parts, unseen := false, ""
+	if got = fact.Fail; !s.b.Declares(repo, files) {
+		return got, "it changes only pages, and none that the brief names under files", false
+	}
+	for _, p := range s.landed() {
+		at := s.citeOf("", p.number)
+		if p.there != nil {
+			at = s.citeOf(p.there.Repo, p.number)
+		}
+		if p.commit != nil && p.commit == m.commit || !open[at] && !saysPart(p) {
+			continue
+		}
+		delete(open, at)
+		parts = true
+		if back := s.afterBack(p); back == fact.Fail {
+			continue
+		} else if back == fact.Unknown {
+			return back, "whether " + s.nameOf(p) + " landed after the brief was taken back is not known", false
+		}
+		before := found(p.at.Before(m.at), true)
+		if now {
+			before = fact.Pass
+		} else if p.commit != nil && m.commit != nil {
+			before = s.contains(m.commit.Hash, p.commit.Hash)
+		}
+		if before != fact.Pass {
+			return before, s.nameOf(p) + " is a part of the work, and it did not land before this", false
+		}
+		if away = away || p.commit == nil; p.commit != nil {
+			since, err := s.t.SinceLanding(s.b, p.commit)
+			if err != nil {
+				return fact.Unknown, "whether " + s.nameOf(p) + " still stands is not known: " + err.Error(), false
+			} else if since.Undone != "" {
+				return fact.Fail, s.nameOf(p) + ", a part of the work, was taken back", false
+			}
+		}
+		if brought, read := s.changes(p); len(brought) == 0 || !read {
+			unseen = s.nameOf(p)
+		} else if s.b.Finishable(brought) {
+			got = fact.Pass
+		}
+	}
+	switch {
+	case len(open) > 0:
+		at := slices.SortedFunc(maps.Keys(open), func(a, b tree.Cite) int { return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.PR, b.PR)) })[0]
+		return fact.Fail, "the brief calls " + at.Repo + "#" + strconv.Itoa(at.PR) + " a part of the work, and no landed change of that number names the brief", false
+	case !parts:
+		return got, "nothing calls an earlier change a part of the work", false
+	case got == fact.Fail && unseen != "":
+		return fact.Unknown, "what " + unseen + ", a part of the work, changes was not read", false
+	case got == fact.Fail:
+		return got, "no part of the work changes anything else", false
+	}
+	return got, "", away
+}
+
+// landed are the merges tied to the brief, and those on record for it, the parts of the work among them.
+func (s *subject) landed() []merge {
+	if s.landedRead {
+		return s.landedAll
+	}
+	out, _, _ := s.namedBy(true, func(merge) bool { return false })
+	for i := range s.b.Events {
+		e := &s.b.Events[i]
+		if e.Kind != fact.KDelivery || e.Delivery == nil || e.Basis == fact.Inferred {
+			continue
+		}
+		m, _ := s.delivery(e)
+		if m != nil && (m.commit != nil || m.there != nil) && !slices.ContainsFunc(out, func(p merge) bool {
+			return p.commit != nil && p.commit == m.commit || p.there != nil && m.there != nil && p.there.Hash == m.there.Hash
+		}) {
+			out = append(out, *m)
+		}
+	}
+	s.landedRead, s.landedAll = true, out
+	return out
+}
+
+// saysPart: its own title calls the merge a part of the work.
+func saysPart(m merge) bool {
+	subject := ""
+	if m.there != nil {
+		subject = m.there.Subject
+	} else if m.commit != nil {
+		subject = m.commit.Subject
+	}
+	return strings.Contains(subject, "(partial)") || m.pr != nil && strings.Contains(m.pr.Title, "(partial)")
 }
 
 func (s *subject) whole(m merge) fact.Result {
-	var subject string
 	repo, work, whole := "", true, true
 	switch here := s.thisChange(); {
 	case m.there != nil:
-		repo, subject, work = m.there.Repo, m.there.Subject, m.there.Work
+		repo, work = m.there.Repo, m.there.Work
 	case m.commit == nil:
 		return fact.Unknown
 	case here != nil && here.commit == m.commit:
@@ -99,12 +213,12 @@ func (s *subject) whole(m merge) fact.Result {
 	default:
 		var commits []*tree.Commit
 		commits, whole = s.introduced(m.commit)
-		subject, work = m.commit.Subject, slices.ContainsFunc(commits, isWork)
+		work = slices.ContainsFunc(commits, isWork)
 	}
 	if !work {
 		return found(false, whole)
 	}
-	if strings.Contains(subject, "(partial)") || m.pr != nil && strings.Contains(m.pr.Title, "(partial)") {
+	if saysPart(m) {
 		return fact.Fail
 	}
 	said := []*tree.Brief{s.b}
@@ -118,6 +232,11 @@ func (s *subject) whole(m merge) fact.Result {
 			return fact.Fail
 		}
 	}
+	return s.afterBack(m)
+}
+
+// afterBack: the merge landed after the brief was last taken back, if it ever was.
+func (s *subject) afterBack(m merge) fact.Result {
 	e := s.setBack()
 	if e == nil {
 		return fact.Pass
@@ -218,9 +337,12 @@ func (s *subject) undelivered(parts bool) ([]merge, []Reason) {
 		}
 	}
 	out, unsure, _ := s.tied(parts, func(m merge) bool {
-		if fits, _ := s.fits(m); !parts && !fits {
-			return true
-		} else if m.there != nil {
+		if !parts {
+			if got, _, _ := s.together(m); got != fact.Pass {
+				return true
+			}
+		}
+		if m.there != nil {
 			return known[m.there.Hash] || s.counted(m)
 		}
 		return !parts && s.onlyTitled(m) || known[m.commit.Hash] || known["#"+strconv.Itoa(m.number)] || s.counted(m)
@@ -231,6 +353,18 @@ func (s *subject) undelivered(parts bool) ([]merge, []Reason) {
 // tied is the landed merges with work that name the brief, but for those to be passed over. unlisted
 // says that the forge may know of more, which matters to who asks for everyone that wrote the work.
 func (s *subject) tied(parts bool, over func(merge) bool) (out []merge, unsure, unlisted []Reason) {
+	out, unsure, why := s.namedBy(parts, over)
+	if why != "" && s.t.Forge.Asked("prs") {
+		unlisted = unknown("delivery-unknown", "operator", "the merged pull requests were not read, and one may name this brief: "+why)
+		if !slices.ContainsFunc(out, func(m merge) bool { return s.finishes(m) == fact.Pass }) { // else the history has answered
+			return out, unlisted, unlisted
+		}
+	}
+	return out, unsure, unlisted
+}
+
+// namedBy is tied without that. unread: why the merged pull requests were not all read.
+func (s *subject) namedBy(parts bool, over func(merge) bool) (out []merge, unsure []Reason, unread string) {
 	known := map[string]bool{}
 	partial, unsure := s.partials(s.b)
 	partialsUnread := unsure != nil
@@ -262,14 +396,14 @@ func (s *subject) tied(parts bool, over func(merge) bool) (out []merge, unsure, 
 		out = append(out, m)
 	}
 	if s.t.Git == nil {
-		return nil, nil, nil
+		return nil, nil, ""
 	}
 	for _, id := range s.ids {
 		for _, c := range s.t.Git.Delivered[id] {
 			try(c)
 		}
 	}
-	prs, why := s.t.Forge.ListPRs("prs")
+	prs, unread := s.t.Forge.ListPRs("prs")
 	for _, pr := range prs {
 		if pr.Merge != "" && s.named(pr.Briefs) {
 			try(s.commit(pr.Merge))
@@ -286,16 +420,10 @@ func (s *subject) tied(parts bool, over func(merge) bool) (out []merge, unsure, 
 		}
 	}
 	slices.SortFunc(out, func(a, b merge) int { return a.at.Compare(b.at) })
-	if why != "" && s.t.Forge.Asked("prs") {
-		unlisted = unknown("delivery-unknown", "operator", "the merged pull requests were not read, and one may name this brief: "+why)
-		if !slices.ContainsFunc(out, func(m merge) bool { return s.finishes(m) == fact.Pass }) { // else the history has answered
-			return out, unlisted, unlisted
-		}
-	}
 	if len(out) == 0 && partialsUnread {
 		unsure = nil // nothing landed, so an unreadable partial claim changes nothing
 	}
-	return out, unsure, unlisted
+	return out, unsure, unread
 }
 
 // bringsWork: a merge that only touches the record is a verifier's, not a delivery.

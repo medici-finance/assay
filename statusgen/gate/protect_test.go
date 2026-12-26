@@ -544,7 +544,7 @@ func TestPassIsBoundToCheckAndCode(t *testing.T) {
 			w.pass(b)
 			w.add(b, w.result(b, fact.Held, w.Git.Head), verifier)
 		}},
-		"a failure, then the author's own pass": {"check-fail", func(w *world, b *tree.Brief) {
+		"a failure, then the author's own pass": {"own-work", func(w *world, b *tree.Brief) {
 			w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier)
 			e := w.result(b, fact.Pass, w.Git.Head)
 			e.By = builder
@@ -1675,12 +1675,12 @@ func TestABlockerStandsUntilTheCheckPasses(t *testing.T) {
 		"no later run":                 {[]step{blocked}, "blocked", fact.Held},
 		"a pass after it":              {[]step{blocked, run(fact.Pass, verifier, false)}, "", fact.Pass},
 		"a pass before it":             {[]step{run(fact.Pass, verifier, false), blocked}, "blocked", fact.Held},
-		"the author's own pass":        {[]step{blocked, run(fact.Pass, builder, false)}, "blocked", fact.Held},
+		"the author's own pass":        {[]step{blocked, run(fact.Pass, builder, false)}, "own-work", fact.Fail},
 		"a pass that names a blocker":  {[]step{run(fact.Pass, verifier, true)}, "blocked", fact.Unknown},
 		"a later failure":              {[]step{blocked, run(fact.Fail, verifier, false)}, "blocked", fact.Fail},
 		"a failure after it was ended": {[]step{blocked, run(fact.Pass, verifier, false), run(fact.Fail, verifier, false)}, "check-fail", fact.Fail},
 		"a pass, and no forge":         {[]step{blocked, run(fact.Pass, verifier, false), offline}, "forge-unread", fact.Unknown},
-		"the author's, and no forge":   {[]step{blocked, run(fact.Pass, builder, false), offline}, "blocked", fact.Held},
+		"the author's, and no forge":   {[]step{blocked, run(fact.Pass, builder, false), offline}, "own-work", fact.Fail},
 		"no pass, and no forge":        {[]step{blocked, offline}, "blocked", fact.Held},
 		"the check changed after it":   {[]step{blocked, func(_ *world, b *tree.Brief) { b.Checks[0].Run = "false" }}, "blocked", fact.Unknown},
 	} {

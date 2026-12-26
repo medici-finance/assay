@@ -14,18 +14,14 @@ func (g *Gate) Handed(b *tree.Brief) (got fact.Result, owner, detail string) {
 	ms, _ := s.deliveries()
 	got = fact.Fail
 	for _, m := range slices.Backward(ms) {
-		whole := s.finishes(m)
-		if whole == fact.Fail && s.lastPart(m) {
-			whole = s.whole(m)
-		}
-		switch whole {
+		switch s.finishes(m) {
 		case fact.Unknown:
 			got = fact.Unknown
 			continue
 		case fact.Fail:
 			continue
 		}
-		if m.commit == nil {
+		if _, _, away := s.together(m); away || m.commit == nil {
 			return fact.Unknown, "operator", "it was delivered in another repository, and what became of it there was not read"
 		}
 		since, err := g.t.SinceLanding(b, m.commit)
@@ -45,29 +41,4 @@ func (g *Gate) Handed(b *tree.Brief) (got fact.Result, owner, detail string) {
 		return got, "producer's author", "whether a delivery holds the whole work is not known"
 	}
 	return got, "producer's worker", "awaiting-delivery"
-}
-
-// lastPart: the pages of a brief about code finish it when it names them, and every merge that it calls a
-// part landed before them and still stands, with code in at least one.
-func (s *subject) lastPart(m merge) bool {
-	files, read := s.changes(m)
-	parts, _ := s.partials(s.b)
-	if !read || m.commit == nil || !s.b.Declares(s.t.Repo, files) {
-		return false
-	}
-	code := false
-	for _, p := range s.work() {
-		at := s.citeOf("", p.number)
-		if p.commit == nil || !parts[at] {
-			continue
-		}
-		since, err := s.t.SinceLanding(s.b, p.commit)
-		if !p.at.Before(m.at) || err != nil || since.Undone != "" {
-			return false
-		}
-		fits, _ := s.fits(p)
-		code = code || fits
-		delete(parts, at)
-	}
-	return code && len(parts) == 0
 }

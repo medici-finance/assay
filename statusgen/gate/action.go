@@ -17,7 +17,7 @@ func (g *Gate) OpenActions(b *tree.Brief) (out []tree.OpenAction) {
 		return nil
 	}
 	for _, c := range s.b.Checks {
-		_, e := s.found(c)
+		e := s.restsOn(c)
 		if e == nil || e.Run.Blocker == nil || e.Run.Blocker.Kind != "human-action" || s.actedOn(e) {
 			continue
 		}
@@ -32,6 +32,19 @@ func (g *Gate) OpenActions(b *tree.Brief) (out []tree.OpenAction) {
 		out[i].Checks = append(out[i].Checks, c.ID)
 	}
 	return out
+}
+
+// restsOn is the run that answers the check. A pass that is known not to count leaves the answer before it.
+func (s *subject) restsOn(c fact.Check) (last *fact.Event) {
+	for runs := s.runs(); ; {
+		why, e := s.latest(c, runs)
+		if e == nil {
+			return last
+		} else if last = e; len(why) == 0 || why[0].Result == fact.Unknown || !passes(e, c) {
+			return e
+		}
+		runs = runs[slices.Index(runs, e)+1:]
+	}
 }
 
 // actedOn: the run stopped checks for it, and each has passed since in a run that counts; or the card asks
