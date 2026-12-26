@@ -6,13 +6,15 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -27,13 +29,122 @@ const logFormat = "--format=%x01%H%x00%P%x00%ct%x00%ae%x00%an%x00%s%x00%(trailer
 // historyRoots are the only directories whose per-commit file lists are kept.
 var historyRoots = []string{"docs/", "changelog/"}
 
-// readHistory is the one pass over the log.
+// rawFiles make git say which files a commit changed.
+var rawFiles = []string{"--no-renames", "--relative", "--raw", "--no-abbrev"}
+
+// diffBatch is how many commits one git compares with their parents. Neighbours have most of their
+// files in common, and git unpacks those once.
+const diffBatch = 1024
+
+// readHistory is the one pass over the log. Git compares commits with their parents on one core, so
+// the log is read without that, and other gits do it at the same time, each for a part.
 func readHistory(ctx context.Context, root, rev string) *Git {
-	return scanLog(root, GitCmd(ctx, root, "log", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat, rev, "--"))
+	var parts sync.WaitGroup
+	var failed atomic.Pointer[error]
+	core := make(chan bool, max(1, runtime.GOMAXPROCS(0)-1)) // the log has the other one
+	var part []*Commit
+	compare := func() {
+		if of := part; len(of) > 0 {
+			part = nil
+			parts.Go(func() {
+				core <- true
+				defer func() { <-core }()
+				if err := readFiles(ctx, root, of); err != nil {
+					failed.Store(&err)
+				}
+			})
+		}
+	}
+	g := scanLog(ctx, root, func(c *Commit) {
+		if len(c.Parents) > 1 { // the log leaves out what a merge changed
+			return
+		}
+		if part = append(part, c); len(part) == diffBatch {
+			compare()
+		}
+	}, rev)
+	compare()
+	parts.Wait()
+	if err := failed.Load(); err != nil && g.Err == nil {
+		g.Err = *err
+	}
+	g.touched()
+	return g
 }
 
-func scanLog(root string, cmd *exec.Cmd) *Git {
+// touched finds the newest commit of each path.
+func (g *Git) touched() {
+	names := map[string]string{} // one copy of each path, however many commits touch it
+	for _, c := range g.Commits {
+		for i, f := range c.Files {
+			if one, ok := names[f]; ok {
+				c.Files[i] = one
+			} else {
+				names[f], g.Touched[f] = f, c
+			}
+		}
+	}
+}
+
+// readFiles adds to each of these commits, which have one parent or none, the files it changed.
+func readFiles(ctx context.Context, root string, of []*Commit) error {
+	byHash := map[string]*Commit{}
+	var ask strings.Builder
+	for _, c := range of {
+		byHash[c.Hash] = c
+		ask.WriteString(c.Hash + "\n")
+	}
+	cmd := GitCmd(ctx, root, append([]string{"diff-tree", "--stdin", "--always", "-r", "--root"}, rawFiles...)...)
+	cmd.Stdin = strings.NewReader(ask.String())
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("git diff-tree: %w", err)
+	}
+	var c *Commit
+	told, names := 0, map[string]string{}
+	for l := range bytes.Lines(out) {
+		if l = bytes.TrimSuffix(l, []byte{'\n'}); len(l) > 0 && l[0] != ':' {
+			if c = byHash[string(l)]; c == nil {
+				return fmt.Errorf("git diff-tree: %.60q is none of the commits asked for", l)
+			}
+			told++
+		} else if c != nil {
+			c.changed(l, names)
+		}
+	}
+	if told != len(of) { // git passes over a commit that it does not have
+		return fmt.Errorf("git diff-tree: it told of %d commits and was asked for %d", told, len(of))
+	}
+	return nil
+}
+
+// changed takes one line of rawFiles.
+func (c *Commit) changed(line []byte, names map[string]string) {
+	change, b, ok := bytes.Cut(line, []byte{'\t'}) // :<mode> <mode> <blob> <blob> <letter>
+	if !ok {
+		return
+	}
+	f, ok := names[string(b)]
+	if !ok {
+		f = string(b)
+		names[f] = f
+	}
+	c.Files = append(c.Files, f)
+	if x := strings.Fields(string(change)); isRecord(f) && len(x) == 5 {
+		if x[4] == "D" {
+			c.Gone = append(c.Gone, Written{f, x[2]})
+		} else {
+			c.Wrote = append(c.Wrote, Written{f, x[3]})
+		}
+	}
+	c.Code = c.Code || !kept(b) && f != "STATUS.md"
+}
+
+// scanLog reads what git log says with these arguments. With each, which it calls for every commit
+// once its message is read, the files come from there.
+func scanLog(ctx context.Context, root string, each func(*Commit), args ...string) *Git {
 	g := &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}
+	cmd := GitCmd(ctx, root, slices.Concat([]string{"log", logFormat}, args, []string{"--"})...)
 	p, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()
@@ -67,6 +178,9 @@ func scanLog(root string, cmd *exec.Cmd) *Git {
 			if !inBody && legacy.JobSubject(c.Subject) {
 				c.body = string(body)
 			}
+			if !inBody && each != nil {
+				each(c)
+			}
 			continue
 		}
 		if len(b) > 0 && b[0] == 1 {
@@ -79,24 +193,7 @@ func scanLog(root string, cmd *exec.Cmd) *Git {
 		if c == nil || len(b) == 0 {
 			continue
 		}
-		change, b, ok := bytes.Cut(b, []byte{'\t'}) // :<mode> <mode> <blob> <blob> <letter>
-		if !ok {
-			continue
-		}
-		f, ok := names[string(b)]
-		if !ok {
-			f = string(b)
-			names[f], g.Touched[f] = f, c
-		}
-		c.Files = append(c.Files, f)
-		if x := strings.Fields(string(change)); isRecord(f) && len(x) == 5 {
-			if x[4] == "D" {
-				c.Gone = append(c.Gone, Written{f, x[2]})
-			} else {
-				c.Wrote = append(c.Wrote, Written{f, x[3]})
-			}
-		}
-		c.Code = c.Code || !kept(b) && f != "STATUS.md"
+		c.changed(b, names)
 	}
 	g.Err = sc.Err()
 	if err := cmd.Wait(); g.Err == nil {
@@ -105,7 +202,9 @@ func scanLog(root string, cmd *exec.Cmd) *Git {
 	if len(g.Commits) > 0 {
 		g.Head = g.Commits[0].Hash
 	}
-	g.Shallow = isShallow(root)
+	if g.Shallow = isShallow(root); each == nil {
+		g.touched()
+	}
 	return g
 }
 

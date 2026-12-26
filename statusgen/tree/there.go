@@ -112,7 +112,7 @@ func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
 		read, _ := known.LoadOrStore(strings.ToLower(repo), sync.OnceValue(func() *neighbour {
 			n := &neighbour{dir: t.Clone(ctx, repo)}
 			if n.main = mainOf(ctx, n.dir); n.main != "" {
-				n.log = scanLog(n.dir, GitCmd(ctx, n.dir, "log", "--first-parent", logFormat, n.main, "--"))
+				n.log = scanLog(ctx, n.dir, nil, "--first-parent", n.main)
 			}
 			return n
 		}))
@@ -123,14 +123,14 @@ func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
 // changes tells what each of these commits brought to main, with the files. Of those with one parent
 // that is the commit itself, and git reads them all in one go.
 func (n *neighbour) changes(ctx context.Context, of []*Commit) func(*Commit) *Git {
-	args := []string{"log", "--no-walk=unsorted", "--no-renames", "--relative", "--raw", "--no-abbrev", logFormat}
+	args := append([]string{"--no-walk=unsorted"}, rawFiles...)
 	single := slices.DeleteFunc(slices.Clone(of), func(c *Commit) bool { return len(c.Parents) != 1 })
 	for _, c := range single {
 		args = append(args, c.Hash)
 	}
 	read := &Git{}
 	if len(single) > 0 {
-		read = scanLog(n.dir, GitCmd(ctx, n.dir, append(args, "--")...))
+		read = scanLog(ctx, n.dir, nil, args...)
 	}
 	return func(c *Commit) *Git {
 		if got := read.ByHash[c.Hash]; got != nil && read.Err == nil {
@@ -140,7 +140,7 @@ func (n *neighbour) changes(ctx context.Context, of []*Commit) func(*Commit) *Gi
 		if len(c.Parents) > 0 {
 			rev = c.Parents[0] + ".." + rev
 		}
-		return readHistory(ctx, n.dir, rev)
+		return scanLog(ctx, n.dir, nil, append(slices.Clone(rawFiles), rev)...)
 	}
 }
 
