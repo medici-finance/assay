@@ -370,7 +370,7 @@ func isSettling(e *fact.Event) bool {
 // ask now was approved after it. A run from before the conversion counts as older than all that the
 // conversion approves. Whether the run stopped for want of just that is for the next run to show.
 func (g *Gate) ApprovedSince(b *tree.Brief, run *fact.Event) bool {
-	s := g.subject(b)
+	s, ran := g.subject(b), lastMoment(run)
 	all, why := s.Unsettled(b)
 	if len(why) > 0 {
 		all = append(all, Unsettled{}) // nobody can tell which
@@ -385,14 +385,14 @@ func (g *Gate) ApprovedSince(b *tree.Brief, run *fact.Event) bool {
 	}
 	bears := func(id string) bool { return len(left) == 0 || left[id] || fact.CheckOf(b.Checks, id) == nil }
 	for _, u := range all {
-		if bears(u.Check) && (s.seconded.After(run.At) || run.Basis != fact.Recorded && (s.comparedByConversion(u) || s.settledByConversion())) {
+		if bears(u.Check) && (s.seconded.After(ran) || run.Basis != fact.Recorded && (s.comparedByConversion(u) || s.settledByConversion())) {
 			return true
 		}
 	}
 	return slices.ContainsFunc(b.Events, func(ch fact.Event) bool { // each in the form of before the conversion
 		return ch.Kind == fact.KCheckChange && ch.Change != nil && ch.Basis != fact.Recorded && ch.Commit != "" && bears(ch.Change.Check) &&
 			slices.ContainsFunc(b.Events, func(e fact.Event) bool {
-				return e.Kind == fact.KApproval && e.Commit == ch.Commit && e.At.After(run.At)
+				return e.Kind == fact.KApproval && e.Commit == ch.Commit && e.At.After(ran)
 			}) && s.amended(&ch) == nil
 	})
 }

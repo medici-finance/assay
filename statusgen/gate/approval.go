@@ -202,14 +202,17 @@ func (g *Gate) approval(line string) (out []decision) {
 	return out
 }
 
-// conditional: the reason that a yes gives has a word in it that refuses, or one that may be a condition,
-// so nobody can be sure that it is a yes.
+// conditional: the reason that a yes gives has a word in it that refuses, or one that may be a condition or
+// a request, so nobody can be sure that it is a yes. No list knows them all.
 func conditional(reason string) bool {
 	_, no := refusal("because "+reason, true, true, nil)
-	return no || strings.Contains(reason, "?") || slices.ContainsFunc(namesIn(reason), func(w string) bool { return slices.Contains(conditions, strings.ToLower(w)) })
+	words := " " + strings.Join(strings.FieldsFunc(strings.ToLower(reason), func(r rune) bool { return r < 'a' || r > 'z' }), " ") + " " // of "if/when" each
+	return no || strings.Contains(reason, "?") || slices.ContainsFunc(conditions, func(c string) bool { return strings.Contains(words, " "+c+" ") })
 }
 
-var conditions = []string{"if", "unless", "until", "once", "provided", "providing", "assuming", "except", "but", "when"}
+var conditions = []string{"if", "unless", "until", "till", "once", "provided", "providing", "assuming", "except", "but", "when", "whenever", "while", "after", "before",
+	"pending", "condition", "conditions", "conditional", "conditionally", "contingent", "though", "although", "however", "should", "must", "please",
+	"as long", "so long", "as soon", "subject to", "in case", "only then", "given that"}
 
 // noTo reads the words of a no. One that names nothing it could be told by, and no other brief, is
 // about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief.

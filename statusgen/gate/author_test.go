@@ -1,8 +1,10 @@
 package gate
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -174,6 +176,89 @@ func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 	w.Forge = nil
 	if v := Decide(w.Tree, b.ID, fact.Verified); has(v.Reasons, "own-brief") || !has(v.Reasons, "forge-unread") {
 		t.Errorf("without the forge nobody knows whether a person accepted it: %v", v.Reasons)
+	}
+}
+
+// Nothing but this rule asks who made a run that another one replaced, so it has to be known here.
+func TestAnEarlierRunByNobodyKnowsWhom(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(w *world, commit string)
+		code string
+	}{
+		"read":                    {func(*world, string) {}, ""},
+		"by the author, in truth": {func(w *world, h string) { w.Forge.Commits[h] = signedBy(ada); w.Forge.Commits[h].SHA = h }, "own-brief"},
+		"not read":                {func(w *world, h string) { delete(w.Forge.Commits, h) }, "own-brief"},
+	} {
+		w, b := writtenBy(ada)
+		w.ran(b, verifier, "1", "2")
+		c.do(w, w.Git.Head)
+		w.ran(b, ada, "1", "2")
+		if v := Decide(w.Tree, b.ID, fact.Verified); (v.Result == fact.Pass) != (c.code == "") || c.code != "" && !has(v.Reasons, c.code) {
+			t.Errorf("%s: %s %v", name, v.Result, v.Reasons)
+		} else if said := strings.Contains(fmt.Sprint(v.Reasons), "does not count because the forge did not say it: "); said != (name == "not read") {
+			t.Errorf("%s: what the forge did not say: %v", name, v.Reasons)
+		}
+	}
+	w, b := writtenBy(ada)
+	e := w.result(b, fact.Pass, w.Git.Head)
+	e.By = fact.Actor{Login: "somebody"}
+	w.add(b, e, adasAddress)
+	w.ran(b, ada, "1", "2")
+	if v := Decide(w.Tree, b.ID, fact.Verified); !has(v.Reasons, "own-brief") {
+		t.Errorf("a run that does not count, by no account: %s %v", v.Result, v.Reasons)
+	}
+}
+
+// Somebody else's pass ends with the next run that fails or is held on its check, whoever made that.
+func TestAnEarlierRunEndsWithTheNextStop(t *testing.T) {
+	stop := func(by fact.Actor, res fact.Result, do func(*fact.Event)) func(*world, *tree.Brief) {
+		return func(w *world, b *tree.Brief) {
+			e := w.result(b, res, w.Git.Head)
+			e.By = by
+			if do != nil {
+				do(&e)
+			}
+			w.add(b, e, by)
+		}
+	}
+	for name, c := range map[string]struct {
+		do   func(*world, *tree.Brief)
+		code string
+	}{
+		"nothing between":          {func(*world, *tree.Brief) {}, ""},
+		"it failed for the author": {stop(ada, fact.Fail, nil), "own-brief"},
+		"it failed for the other":  {stop(verifier, fact.Fail, nil), "own-brief"},
+		"it failed on that day":    {stop(ada, fact.Fail, func(e *fact.Event) { e.At, e.DateOnly = t0.Truncate(24*time.Hour), true }), "own-brief"},
+		"it was held":              {stop(verifier, fact.Held, nil), "own-brief"},
+		"held, and not said where": {stop(ada, fact.Held, func(e *fact.Event) { e.Run.Checks = nil }), "own-brief"},
+		"one of the two":           {stop(ada, fact.Held, func(e *fact.Event) { e.Run.Checks = e.Run.Checks[:1] }), ""},
+		"it failed in other words": {stop(ada, fact.Fail, func(e *fact.Event) { e.Run.Checks[0].Hash, e.Run.Checks[1].Hash = weak.Hash(), weak.Hash() }), "own-brief"},
+	} {
+		w, b := writtenBy(ada)
+		w.ran(b, verifier, "1", "2")
+		c.do(w, b)
+		w.ran(b, ada, "1", "2")
+		if v := Decide(w.Tree, b.ID, fact.Verified); (v.Result == fact.Pass) != (c.code == "") || c.code != "" && !has(v.Reasons, c.code) {
+			t.Errorf("%s: %s %v", name, v.Result, v.Reasons)
+		}
+	}
+	day := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	if got := lastMoment(&fact.Event{At: day, DateOnly: true}); !got.After(day.Add(23*time.Hour)) || !got.Before(day.Add(24*time.Hour)) || lastMoment(&fact.Event{At: day}) != day {
+		t.Errorf("a day ends at %s", got)
+	}
+}
+
+func TestAConditionIsNoReason(t *testing.T) {
+	for _, why := range []string{"it is fine if/when the build is green", "it is fine as long as the build is green", "it is fine, pending a second look", "it is fine subject to a rerun",
+		"it is fine, on condition that eve looks", "it is fine in case eve agrees", "it is fine only-if green", "it is fine after a rerun", "it is fine, please run check 2 again", "I looked, however check 2 is odd", "it is fine and should be run again"} {
+		if !conditional(why) {
+			t.Errorf("taken for a reason: %s", why)
+		}
+	}
+	for _, why := range []string{"no other verifier has the device", "nobody else was awake, and I watched it", "only ada can reach the lab"} {
+		if conditional(why) {
+			t.Errorf("not taken for a reason: %s", why)
+		}
 	}
 }
 

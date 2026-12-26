@@ -248,6 +248,7 @@ const (
 	actFix           = "fix"
 	actHuman         = "human-action"
 	actAfter         = "run-after-act"
+	actApproved      = "run-after-approval"
 	actMark          = "do-or-ask"
 	actReadAct       = "read-human-action"
 	actFlip          = "auto-flip"
@@ -289,6 +290,7 @@ var bucketRows = []bucketRow{
 		Rework, "worker", actFix, (*waiting).ref},
 	{func(w *waiting) bool { return w.task == taskOpen }, OnlyYou, "driver", actHuman, (*waiting).ref},
 	{func(w *waiting) bool { return w.task == taskDone }, Desk, "verify-desk", actAfter, (*waiting).ref},
+	{func(w *waiting) bool { return w.task == taskApproved }, Desk, "verify-desk", actApproved, (*waiting).ref},
 	{func(w *waiting) bool { return w.task == taskUnmarked }, Desk, "verify-desk", actMark, (*waiting).ref},
 	{func(w *waiting) bool { return w.task == taskUnread }, EnvBlocked, "operator", actReadAct, (*waiting).ref},
 	{func(w *waiting) bool {
@@ -432,7 +434,7 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 		if r.ref != nil {
 			act.Ref = strings.TrimSpace(r.ref(w))
 		}
-		if w.blocker != nil && slices.Contains([]string{actFix, actFile, actHuman, actAfter, actMark, actReadAct, actEnvironment}, r.act) {
+		if w.blocker != nil && slices.Contains([]string{actFix, actFile, actHuman, actAfter, actApproved, actMark, actReadAct, actEnvironment}, r.act) {
 			act.Then = w.again()
 		}
 		return r.bucket, r.owner, act

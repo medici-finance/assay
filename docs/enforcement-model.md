@@ -224,11 +224,14 @@ check of class `ci`. It names no model, so it cannot verify a brief that has a r
 **Whoever wrote a brief does not verify it alone.** They chose its checks too, so before a brief is
 `verified` somebody else has to have run at least one check that counts. The author is the account of the
 commit that brought the page in. A run by somebody else goes on counting when the author runs the checks
-again after it. A mapped person who did not write the brief can accept the runs as they are, and says why:
+again after it, on three conditions: the check still reads the same and the run counts in full, the forge
+said who made its record, and since then no run by anybody ended that check in anything but a pass. A mapped
+person who did not write the brief can accept the runs as they are, and says why:
 `approve <brief> own-brief <digest> because <reason>`, on one line, in the places where a yes to a run
 counts. The refusal prints the line without the reason; another run or another revision needs a new one. A
-line without a reason accepts nothing. Nor does one whose reason may be a condition or a no, so it holds no
-question and no word such as `if`, `unless`, `until`, `but`, `not` or `wait`. The change to `verified` keeps
+line without a reason accepts nothing. Nor does one whose reason holds a question mark or a word from a fixed list of
+conditions, requests and refusals, such as `if`, `after`, `pending`, `as long as`, `but`, `not` or `wait`. The reason
+stands on the board, for everybody to see. The change to `verified` keeps
 who accepted it and why, and the board, the lint and `statusgen verifyclosure` show it. Where the history
 names no account for the page, only an address, or the finished briefs know only one account, nobody can be
 told apart, and the lint says so in a notice.

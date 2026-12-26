@@ -29,7 +29,8 @@ const (
 	noTask       task = iota
 	taskOpen          // the issue is open and marked as a person's
 	taskUnmarked      // open, but nobody says that it needs a person
-	taskDone          // closed or merged, or approved on record
+	taskDone          // closed or merged
+	taskApproved      // the changed checks were approved since, and the issue is not known to be closed
 	taskUnread
 )
 
@@ -37,16 +38,21 @@ func taskOf(g judge, t *tree.Tree, b *tree.Brief, w *waiting) task {
 	if !w.blockedBy("human-action") || !issueRef(w.ref()) {
 		return noTask
 	}
+	is := taskAt(t, w.ref())
 	// One issue may ask for approvals of many briefs, and stays open until the last of them is there.
-	if g.ApprovedSince(b, w.runs[len(w.runs)-1]) {
-		return taskDone
+	if is != taskDone && g.ApprovedSince(b, w.runs[len(w.runs)-1]) {
+		return taskApproved
 	}
-	f, n := t.Where(w.ref())
+	return is
+}
+
+func taskAt(t *tree.Tree, ref string) task {
+	f, n := t.Where(ref)
 	if f == nil {
 		return taskUnread
 	}
-	if p := pull(t, w.ref()); p != nil { // what it asks for is its merge
-		switch state, _ := issueState(t, w.ref()); {
+	if p := pull(t, ref); p != nil { // what it asks for is its merge
+		switch state, _ := issueState(t, ref); {
 		case state == fact.Unknown:
 			return taskUnread
 		case strings.EqualFold(p.State, "open"):

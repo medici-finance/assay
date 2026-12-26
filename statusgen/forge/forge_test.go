@@ -397,7 +397,7 @@ func TestIssuesElsewhere(t *testing.T) {
 	a := map[string]string{
 		"issue": `{"schema":1,"items":[{"repo":"acme/sib","number":3,"issue":{"state":"closed","title":"Secret","body":"words","labels":["bug"],"author":{"login":"ada","id":1}}},
 			{"repo":"acme/sib","number":4,"issue":{"state":"open"}}],"partial":[{"repo":"acme/sib","number":5,"reason":"gone"}]}`,
-		"issue-states": `{"schema":1,"items":[{"repo":"acme/sib","number":3,"issueStates":{"complete":true,"events":[{"kind":"closed","createdAt":"2026-11-02T00:00:00Z","reason":"completed"}]}}]}`,
+		"issue-states": `{"schema":1,"items":[{"repo":"acme/sib","number":3,"issueStates":{"complete":true,"events":[{"kind":"closed","createdAt":"2026-11-02T00:00:00Z","reason":"completed","actor":{"login":"ada","id":1}}]}}]}`,
 	}
 	n := Need{Repo: "acme/app", Others: map[string][]int{"acme/sib": {3, 4, 5}, "acme/off": {1}}, Run: fake(&asked, a)}
 	f := Load(context.Background(), n)
@@ -405,7 +405,7 @@ func TestIssuesElsewhere(t *testing.T) {
 		t.Errorf("here %v, down %q, elsewhere %+v", f.Issues, f.Down, f.Elsewhere)
 	}
 	i := f.Elsewhere["acme/sib"].Issues[3]
-	if st, read := i.States.All(); !read || len(st) != 1 || i.State != "closed" || !slices.Equal(i.Labels, []string{"bug"}) || i.Title+i.Body+i.Author.Login != "" {
+	if st, read := i.States.All(); !read || len(st) != 1 || st[0].By != (fact.Actor{}) || i.State != "closed" || !slices.Equal(i.Labels, []string{"bug"}) || i.Title+i.Body+i.Author.Login != "" {
 		t.Errorf("got %+v", i)
 	}
 	if want := "deskread issue-states --issue acme/sib#3"; !slices.Contains(asked, want) {

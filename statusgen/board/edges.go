@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -124,12 +125,16 @@ func issueState(t *tree.Tree, ref string) (fact.Result, string) {
 	return fact.Pass, ""
 }
 
-// pull is the pull request that ref names, or nil for an issue and for what was not read.
+// pull is the pull request that ref names, or nil for an issue and for what was not read. One number can
+// mean one of each, so an issue whose read failed for another reason is no pull request.
 func pull(t *tree.Tree, ref string) *tree.PR {
-	if f, n := t.Where(ref); f != nil && f.Issues[n] == nil {
-		return f.PRs[n]
+	f, n := t.Where(ref)
+	if f == nil || f.Issues[n] != nil {
+		return nil
+	} else if why := f.Missing["issue issue "+strconv.Itoa(n)]; why != "" && !strings.Contains(why, tree.IsAChange) {
+		return nil
 	}
-	return nil
+	return f.PRs[n]
 }
 
 func handoffTo(p gate.Counted, consumer fact.ID) *fact.Handoff {

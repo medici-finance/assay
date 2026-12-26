@@ -375,6 +375,9 @@ type StateEvent struct {
 	Reason, Via string // why and through what it was closed, in the forge's words; "" = not said
 }
 
+// IsAChange is in Missing for an issue read whose number is a pull request's, in the words of the read verb.
+const IsAChange = "is a change, not an issue"
+
 // AsksAPerson is the label of an issue that only a person can settle.
 const AsksAPerson = "needs-decision"
 

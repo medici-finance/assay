@@ -23,6 +23,8 @@ var known = map[string]string{
 	"PR.Labels":     "part of the answer that gives the title",
 	"PR.Briefs":     "read from the body; BodyRead says whether its edits are known",
 	"Issue.Labels":  "part of the answer that gives the title",
+
+	"Forge.Elsewhere": "no entry is a repository that was not read, and each entry has Lists",
 }
 
 // Every list the forge gives must be able to say that nobody read it.

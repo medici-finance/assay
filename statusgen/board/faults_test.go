@@ -211,7 +211,7 @@ func TestBucketRows(t *testing.T) {
 		if got := fmt.Sprintf("%s|%s|%s|%s", k, owner, act.Kind, act.Ref); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
-		if again := act.Kind == actFile || act.Kind == actHuman || act.Kind == actMark || act.Kind == actAfter; act.Then != "" != again {
+		if again := act.Kind == actFile || act.Kind == actHuman || act.Kind == actMark || act.Kind == actAfter || act.Kind == actApproved; act.Then != "" != again {
 			t.Errorf("%s: then %q", name, act.Then)
 		}
 	}

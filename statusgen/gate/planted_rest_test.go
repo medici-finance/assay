@@ -451,6 +451,9 @@ func TestAnOldApprovalSettlesItsCheck(t *testing.T) {
 		if g := New(w.Tree); g.ApprovedSince(b, &early) != (want == 0) || g.ApprovedSince(b, &late) {
 			t.Errorf("rows %q: whether a run stopped before the approval is told wrongly", rows)
 		}
+		if early.At, early.DateOnly = early.At.Truncate(24*time.Hour), true; New(w.Tree).ApprovedSince(b, &early) {
+			t.Errorf("rows %q: the run may be from after the approval, on the same day", rows)
+		}
 		if got, why := New(w.Tree).Unsettled(b); len(got) != want || len(why) != 0 {
 			t.Errorf("rows %q: %+v %v", rows, got, why)
 		}

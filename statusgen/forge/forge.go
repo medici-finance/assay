@@ -372,11 +372,8 @@ func (r *reader) pulls(ctx context.Context, nums []int) {
 
 // isPull: the read of issues said that this number is a pull request.
 func (r *reader) isPull(n int) bool {
-	return strings.Contains(r.f.Missing["issue issue "+strconv.Itoa(n)], aChange)
+	return strings.Contains(r.f.Missing["issue issue "+strconv.Itoa(n)], tree.IsAChange)
 }
-
-// aChange is in the read verb's answer to an issue read whose number is a pull request's.
-const aChange = "is a change, not an issue"
 
 // elsewhere reads the state and the labels, and keeps no text: the board that shows them may be public
 // where the other repository is not. What fails there says nothing about the reads of this repository.
@@ -392,6 +389,13 @@ func (r *reader) elsewhere(ctx context.Context) {
 		o.items(ctx, "issue-states", "--issue", closed, o.states)
 		for _, i := range o.f.Issues {
 			i.Title, i.Body, i.Author = "", "", fact.Actor{}
+			states, read := i.States.All()
+			for k := range states {
+				states[k].By = fact.Actor{}
+			}
+			if read {
+				i.States = tree.Read(states...)
+			}
 		}
 		for n, p := range o.f.PRs {
 			o.f.PRs[n] = &tree.PR{Number: n, State: p.State, MergedAt: p.MergedAt}
@@ -774,7 +778,7 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 		delete(left, it.Number)
 	}
 	// Of a number asked for as both, the answer to one of the two is always no; all sees whether both are.
-	sure := slices.DeleteFunc(slices.Clone(nums), func(n int) bool { return r.either(n) || strings.Contains(left[n], aChange) })
+	sure := slices.DeleteFunc(slices.Clone(nums), func(n int) bool { return r.either(n) || strings.Contains(left[n], tree.IsAChange) })
 	if len(left) == len(nums) && (err != nil || len(sure) > 1) {
 		r.lost(kind, "", left[nums[0]])
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
@@ -81,27 +82,52 @@ func (s *subject) madeBy(e *fact.Event) (who []fact.Actor) {
 	return who
 }
 
-// stillCount are the runs whose pass of the check counts, or waits for the forge, with no other answer
-// after them. A new run by somebody takes nothing away from those before it.
-func (s *subject) stillCount(c fact.Check) (out []*fact.Event) {
+// anotherRan: a run by another has a pass of the check as it reads now, which counts, and no run by
+// anybody ended the check in anything but a pass since. A new pass takes nothing away from those before it.
+// is is Fail then, Unknown where such a run may be the author's, and Pass where there is none. unread is
+// what the forge did not say of a run that may be another's. It does not count, and nothing else asks
+// that of a run that does not answer the check now.
+func (s *subject) anotherRan(c fact.Check, byAuthor func(*fact.Event) fact.Result) (is fact.Result, unread []Reason) {
+	is = fact.Pass
 	if c.Class == "human" || c.Waits != "" {
-		return nil
+		return is, nil
 	}
-	for _, e := range s.runs() {
-		if unexplained(e.Run) {
-			return out
+	runs := s.runs()
+	var stopped time.Time
+	for _, e := range runs {
+		stops := unexplained(e.Run) || slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.ID == c.ID && r.Result != fact.Pass })
+		if at := lastMoment(e); stops && at.After(stopped) {
+			stopped = at
 		}
+	}
+	for _, e := range runs {
 		for _, r := range e.Run.Checks {
-			if r.ID != c.ID || r.Hash != c.Hash() {
+			if r.ID != c.ID || r.Hash != c.Hash() || !e.At.After(stopped) {
 				continue
-			} else if r.Result != fact.Pass {
-				return out
-			} else if !slices.ContainsFunc(s.credit(e, c, r), func(w Reason) bool { return !NeedsForge(w.Code) }) {
-				out = append(out, e)
+			}
+			by := byAuthor(e)
+			if by == fact.Pass {
+				continue
+			}
+			why := s.credit(e, c, r)
+			if len(why) == 0 && by == fact.Fail {
+				return by, nil
+			} else if len(why) == 0 {
+				is = by
+			} else if !slices.ContainsFunc(why, func(w Reason) bool { return !NeedsForge(w.Code) }) {
+				unread = append(unread, why...)
 			}
 		}
 	}
-	return out
+	return is, unread
+}
+
+// lastMoment is the latest time that the event may be from: some have only a day.
+func lastMoment(e *fact.Event) time.Time {
+	if e.DateOnly {
+		return e.At.Add(24*time.Hour - 1)
+	}
+	return e.At
 }
 
 // same tells whether two accounts are one person's. An address of any name proves no difference: whoever
@@ -116,41 +142,58 @@ func same(a, b fact.Actor) fact.Result {
 
 // ownPage tells whether whoever wrote the brief is the only one who verified it. Unknown is where the
 // history cannot say it: it does not show who wrote the brief, or in all the finished briefs it shows
-// one account alone. runs are those that answer the checks now.
-func (s *subject) ownPage() (is fact.Result, author fact.Actor, runs []*fact.Event) {
+// one account alone. runs are those that answer the checks now. unread is why an older run that may
+// be somebody else's does not count.
+func (s *subject) ownPage() (is fact.Result, author fact.Actor, runs []*fact.Event, unread []Reason) {
 	if runs = s.proofs(); len(runs) == 0 {
-		return fact.Fail, author, nil
+		return fact.Fail, author, nil, nil
 	}
 	p := s.readPages()
 	c := p.origin(s.b.Path)
 	if c == nil {
-		return fact.Unknown, author, runs
+		return fact.Unknown, author, runs, nil
 	}
 	author, is = c.Author, fact.Pass
-	another := func(e *fact.Event) bool {
+	byAuthor := func(e *fact.Event) fact.Result {
+		by := fact.Pass
 		for _, a := range s.madeBy(e) {
 			switch same(a, author) {
 			case fact.Fail:
-				return true
+				return fact.Fail
 			case fact.Unknown:
-				is = fact.Unknown
+				by = fact.Unknown
 			}
 		}
-		return false
+		return by
 	}
-	if slices.ContainsFunc(runs, another) || slices.ContainsFunc(s.b.Checks, func(c fact.Check) bool { return slices.ContainsFunc(s.stillCount(c), another) }) {
-		return fact.Fail, author, runs
+	for _, e := range runs {
+		switch byAuthor(e) {
+		case fact.Fail:
+			return fact.Fail, author, runs, nil
+		case fact.Unknown:
+			is = fact.Unknown
+		}
+	}
+	for _, c := range s.b.Checks {
+		by, why := s.anotherRan(c, byAuthor)
+		switch by {
+		case fact.Fail:
+			return by, author, runs, nil
+		case fact.Unknown:
+			is = by
+		}
+		unread = append(unread, why...)
 	}
 	if is == fact.Pass && !slices.ContainsFunc(p.known, func(a fact.Actor) bool { return same(a, author) == fact.Fail }) {
 		is = fact.Unknown
 	}
-	return is, author, runs
+	return is, author, runs, unread
 }
 
 // anotherVerifier: who wrote a brief chose its checks too, so somebody else has to have run one of them.
 // A person who did not write it can accept these runs of this revision, and says why.
 func (s *subject) anotherVerifier(fact.Status) []Reason {
-	is, author, runs := s.ownPage()
+	is, author, runs, unread := s.ownPage()
 	if is != fact.Pass {
 		return nil // who cannot be told apart is no proof of anything; see Unplaced
 	}
@@ -160,8 +203,12 @@ func (s *subject) anotherVerifier(fact.Status) []Reason {
 	} else if s.t.Forge == nil {
 		return unknown("forge-unread", "operator", "the forge was not read, so whether a person accepted that only the author of the brief verified it is not known")
 	}
-	return append(fail("own-brief", "verifier", author.Login+" wrote this brief, and nobody else ran a check of it that counts; let another verifier run them, or let another mapped person comment \""+
-		line+" because <why>\", with the reason in place of <why>, on the pull request that delivered the work, or on "+s.theIssue()), why...)
+	nobody := author.Login + " wrote this brief, and nobody else ran a check of it that counts"
+	if len(unread) > 0 {
+		nobody += " (an earlier run may be somebody else's, and does not count because the forge did not say it: " + unread[0].Detail + ")"
+	}
+	return append(fail("own-brief", "verifier", nobody+"; let another verifier run them, or let another mapped person comment \""+
+		line+" because <why>\", with the reason in place of <why> and no condition, question or no in it, on the pull request that delivered the work, or on "+s.theIssue()), why...)
 }
 
 // acceptedOwn is the comment of a person who accepts that nobody but the author made these runs. line is
@@ -204,7 +251,7 @@ func (g *Gate) Alone(b *tree.Brief) *Alone {
 		return nil
 	}
 	s := g.subject(b)
-	is, author, runs := s.ownPage()
+	is, author, runs, unread := s.ownPage()
 	if is != fact.Pass {
 		return nil
 	}
@@ -212,16 +259,20 @@ func (g *Gate) Alone(b *tree.Brief) *Alone {
 	if p != nil {
 		return &Alone{author.Login, p.accepted()}
 	}
-	if s.t.Forge != nil && verdict(why).Result != fact.Unknown {
-		return &Alone{author.Login, "no comment of a person accepts the runs as they are now"}
-	}
+	known := s.t.Forge != nil && verdict(why).Result != fact.Unknown
 	for _, e := range slices.Backward(b.Events) {
-		if e.Kind == fact.KState && e.State != nil && e.State.To == fact.Verified && e.Basis == fact.Recorded {
+		if !known && e.Kind == fact.KState && e.State != nil && e.State.To == fact.Verified && e.Basis == fact.Recorded {
 			if _, word, kept := strings.Cut(e.State.Why, byTheRecord); kept {
 				return &Alone{author.Login, word + " (as recorded then; the comment was not read now)"}
 			}
 			break
 		}
+	}
+	switch {
+	case len(unread) > 0:
+		return nil // an earlier run by somebody else may count once the forge says who made its record
+	case known:
+		return &Alone{author.Login, "no comment of a person accepts the runs as they are now"}
 	}
 	return &Alone{author.Login, "whether a person accepted that was not read"}
 }
@@ -254,7 +305,7 @@ func Unplaced(t *tree.Tree) []tree.Finding {
 	for _, b := range g.head.all {
 		if !provenHere(b) {
 			continue
-		} else if is, _, _ := g.subject(b).ownPage(); is == fact.Unknown {
+		} else if is, _, _, _ := g.subject(b).ownPage(); is == fact.Unknown {
 			ids = append(ids, string(b.ID))
 		}
 	}

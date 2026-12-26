@@ -29,16 +29,18 @@ func TestApprovedSinceTheRun(t *testing.T) {
 		was           []fact.Check // at the delivery
 		left          []string
 		before, after func(*world, *tree.Brief)
+		day           bool // the run has no time
 		want          bool
 	}{
-		"nobody has approved it":           {was: is(weak, two), left: []string{"1"}},
-		"a person has, after the run":      {was: is(weak, two), left: []string{"1"}, after: approve, want: true},
-		"and the run answered all":         {was: is(weak, two), after: approve, want: true},
-		"a person had, before the run":     {was: is(weak, two), left: []string{"1"}, before: approve},
-		"a stranger has":                   {was: is(weak, two), left: []string{"1"}, after: func(w *world, b *tree.Brief) { w.say(b, mallory, checksRead(b)) }},
-		"a person has, for something else": {was: is(weak, two), left: []string{"1"}, after: func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1 design") }},
-		"another check was left":           {was: is(weak, two), left: []string{"2"}, after: approve},
-		"no check was changed":             {was: is(one, two), left: []string{"1"}, after: approve},
+		"nobody has approved it":                {was: is(weak, two), left: []string{"1"}},
+		"a person has, after the run":           {was: is(weak, two), left: []string{"1"}, after: approve, want: true},
+		"and the run answered all":              {was: is(weak, two), after: approve, want: true},
+		"a person had, before the run":          {was: is(weak, two), left: []string{"1"}, before: approve},
+		"a stranger has":                        {was: is(weak, two), left: []string{"1"}, after: func(w *world, b *tree.Brief) { w.say(b, mallory, checksRead(b)) }},
+		"a person has, for something else":      {was: is(weak, two), left: []string{"1"}, after: func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1 design") }},
+		"another check was left":                {was: is(weak, two), left: []string{"2"}, after: approve},
+		"no check was changed":                  {was: is(one, two), left: []string{"1"}, after: approve},
+		"approved, maybe before that day's run": {was: is(weak, two), left: []string{"1"}, day: true, after: approve},
 	} {
 		w, b, _ := told(builder, c.was, c.was, is(one, two), nil)
 		b.Events = b.Events[:len(b.Events)-1] // the pass
@@ -47,6 +49,9 @@ func TestApprovedSinceTheRun(t *testing.T) {
 			c.before(w, b)
 		}
 		run := w.stop(b, fact.Recorded, c.left...)
+		if c.day {
+			run.At, run.DateOnly = w.at(w.n), true
+		}
 		if c.after != nil {
 			c.after(w, b)
 		}

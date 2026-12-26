@@ -957,12 +957,13 @@ func TestAnActAskedForInAnotherRepository(t *testing.T) {
 		want     string
 		edge     fact.Result
 	}{
-		"open, and approved on record":     {&tree.Issue{State: "open", Labels: person}, true, "desk-actionable verify-desk run-after-act", fact.Fail},
+		"open, and approved on record":     {&tree.Issue{State: "open", Labels: person}, true, "desk-actionable verify-desk run-after-approval", fact.Fail},
 		"open, and nothing on record":      {&tree.Issue{State: "open", Labels: person}, false, "only a person driver human-action", fact.Fail},
 		"open, and nobody asks a person":   {&tree.Issue{State: "open"}, false, "desk-actionable verify-desk do-or-ask", fact.Fail},
 		"closed":                           {&tree.Issue{State: "closed", States: closed}, false, "desk-actionable verify-desk run-after-act", fact.Pass},
+		"closed, and approved on record":   {&tree.Issue{State: "closed", States: closed}, true, "desk-actionable verify-desk run-after-act", fact.Pass},
 		"not read":                         {nil, false, "environment-blocked operator read-human-action", fact.Unknown},
-		"not read, and approved on record": {nil, true, "desk-actionable verify-desk run-after-act", fact.Unknown},
+		"not read, and approved on record": {nil, true, "desk-actionable verify-desk run-after-approval", fact.Unknown},
 	} {
 		x := world(stream("a", "P1", br))
 		x.Forge.Issues = map[int]*tree.Issue{7: {State: "closed"}} // the same number here says nothing
@@ -1008,6 +1009,18 @@ func TestAnActThatIsAMerge(t *testing.T) {
 			if r, why := issueState(x, ref); r.String()+" "+why != c.edge {
 				t.Errorf("%s: %s: a brief that waits for it: %s %s, want %s", name, ref, r, why, c.edge)
 			}
+		}
+	}
+}
+
+// Where issues and pull requests are counted apart, a merge says nothing of the issue with its number.
+func TestAnUnreadIssueIsNoPullRequest(t *testing.T) {
+	x := world()
+	x.Forge = &tree.Forge{PRs: map[int]*tree.PR{7: {Number: 7, State: "closed", MergedAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)}}, Missing: map[string]string{}}
+	for why, want := range map[string]fact.Result{"timeout": fact.Unknown, "could-not-check: acme/app#7 " + tree.IsAChange: fact.Pass} {
+		x.Forge.Missing["issue issue 7"] = why
+		if got, _ := issueState(x, "#7"); got != want {
+			t.Errorf("%s: %s, want %s", why, got, want)
 		}
 	}
 }

@@ -433,6 +433,7 @@ var actText = map[string]string{
 	actFix:           "fix, cite %s",
 	actHuman:         "do what %s asks",
 	actAfter:         "what %s asked of a person is done",
+	actApproved:      "the changed checks are approved; %s may still ask a person for more",
 	actMark:          "do what %s asks; where only a person may, say so there and label it " + tree.AsksAPerson,
 	actReadAct:       "read whether a person did what %s asks; that was not read here",
 	actFlip:          "none; stuck after one main run → file",
