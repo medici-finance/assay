@@ -27,7 +27,7 @@ func hangs(t *testing.T) (r repo, size func() int64) {
 	// It goes on until this folder does not want it any more.
 	bin.write("go-on", "")
 	bin.write("git-remote-hang", "#!/bin/sh\nwhile [ -e '"+bin.dir+"/go-on' ]; do echo >> '"+beat+"'; sleep 0.1; done\n")
-	t.Cleanup(func() { os.Remove(filepath.Join(bin.dir, "go-on")) })
+	t.Cleanup(func() { _ = os.Remove(filepath.Join(bin.dir, "go-on")) })
 	if err := os.Chmod(filepath.Join(bin.dir, "git-remote-hang"), 0o755); err != nil {
 		t.Fatal(err)
 	}
