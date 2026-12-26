@@ -130,8 +130,8 @@
     {
       "name": "#6751 rework rows' delivery: \u2014 read only the Next-up rows for declared partials, not the awaiting-rework rows, so a rework row whose only merged PR is declared covers: partial is dropped as represented again. TestPlan_PartialReworkRowOffered must go red.",
       "file": "cmd/fanoutloop/represented.go",
-      "old": "\tvar aliases *deskkit.DeliveryAliases\n\tfor _, r := range append(rows, rework...) {",
-      "new": "\tvar aliases *deskkit.DeliveryAliases\n\t_ = rework\n\tfor _, r := range rows {"
+      "old": "\tvar aliases *deskkit.DeliveryAliases\n\tfor _, r := range slices.Concat(rows, rework) {",
+      "new": "\tvar aliases *deskkit.DeliveryAliases\n\t_ = rework\n\tfor _, r := range slices.Concat(rows) {"
     },
     {
       "name": "#5853 SPEND lookups on withheld rows again: candidateBriefIDs stops leaving out the rows statusWithheld withholds, so a delivered rework row is looked up ahead of the todo rows and a rate limit on it holds them COULD-NOT-CHECK. TestWithheldRowsSkipLookup must go red.",

@@ -132,7 +132,7 @@ func TestReadNextUp_DerivesWriteScopes(t *testing.T) {
 		"## Context\n\nfiles:\n- `internal/loopengine/`\n\n## Task\ndo\n"
 	writeFile(t, root, "docs/streams/eng/brief-09-scopes.md", brief)
 
-	rows, err := readNextUp(root, "sha")
+	rows, err := newPass(root, "sha").next()
 	if err != nil {
 		t.Fatalf("readNextUp: %v", err)
 	}

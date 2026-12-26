@@ -54,7 +54,18 @@ func decisions(c *Call) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	b := c.board(t)
+	out := json.NewEncoder(c.Out)
+	out.SetEscapeHTML(false)
+	for _, r := range decisionsOf(t, c.board(t)) {
+		if err := out.Encode(r); err != nil {
+			return c.fail("%v", err)
+		}
+	}
+	return Yes
+}
+
+func decisionsOf(t *tree.Tree, b *board.Board) []decision {
+	out := []decision{}
 	waiting, owed := map[fact.ID]*board.Wait{}, map[fact.ID]bool{}
 	for i := range b.Waiting {
 		waiting[b.Waiting[i].ID] = &b.Waiting[i]
@@ -62,8 +73,6 @@ func decisions(c *Call) int {
 	for _, o := range b.Owed {
 		owed[o.ID] = true
 	}
-	out := json.NewEncoder(c.Out)
-	out.SetEscapeHTML(false)
 	for _, d := range b.Decisions {
 		br := t.ByID[d.ID]
 		r := decision{ID: d.ID, Title: br.Title, Status: br.State.Status, Wave: br.Wave, Effort: br.Effort, Gate: br.Gate,
@@ -83,9 +92,7 @@ func decisions(c *Call) int {
 		if w := waiting[d.ID]; w != nil {
 			r.Bucket, r.Owner, r.NextAct, r.Age, r.GateScore, r.BlockedCount = string(w.Bucket), w.Owner, w.Act.String(), w.Age, &w.Score, &w.Blocked
 		}
-		if err := out.Encode(r); err != nil {
-			return c.fail("%v", err)
-		}
+		out = append(out, r)
 	}
-	return Yes
+	return out
 }

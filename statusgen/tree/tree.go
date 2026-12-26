@@ -26,6 +26,7 @@ type Tree struct {
 	Sizes     map[string]int // the words of the files asked for, if they are there
 	Git       *Git
 	Forge     *Forge              // nil = not asked; a rule that needs it answers Unknown
+	Heads     *Forge              // the branches, when they are all that was read and the rest is judged as not asked for
 	Config    *Config             // identities and options
 	Changed   []string            // paths changed against Base, when a base was given
 	Base      *Tree               // the same repository at the merge base, for gates

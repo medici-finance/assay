@@ -4,9 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 func TestQueueOfRecords(t *testing.T) {
@@ -38,25 +40,22 @@ func TestQueueOfRecords(t *testing.T) {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			old, oldQueue := decisionsFn, queueFn
-			t.Cleanup(func() { decisionsFn, queueFn = old, oldQueue })
-			decisionsFn = func(string, string) ([]briefstore.Decision, error) {
+			old := askFn
+			t.Cleanup(func() { askFn = old })
+			askFn = func(string, string) (*briefstore.Board, error) {
 				if !c.converted {
 					t.Error("statusgen was asked about a repository without records")
 				}
 				if c.fail != nil {
 					return nil, c.fail
 				}
-				return ds, nil
-			}
-			queueFn = func(string, string) ([]string, error) {
 				if c.unread {
-					return nil, errors.New("the claims were not read")
+					return &briefstore.Board{Decisions: ds, Unqueued: "the claims were not read"}, nil
 				}
-				return []string{"made/01", "made/03"}, nil
+				return &briefstore.Board{Decisions: ds, Queue: []string{"made/01", "made/03"}}, nil
 			}
-			next, err1 := readNextUp(root, "sha")
-			rework, err2 := readAwaitingRework(root)
+			next, err1 := newPass(root, "sha").next()
+			rework, err2 := newPass(root, "sha").rework()
 			if (err1 != nil) != (c.wantErr || c.unread) || (err2 != nil) != c.wantErr {
 				t.Fatalf("%v, %v", err1, err2)
 			}
@@ -79,5 +78,39 @@ func TestQueueOfRecords(t *testing.T) {
 				t.Errorf("next act %q", rework[0].NextAct)
 			}
 		})
+	}
+}
+
+// One pass judges every brief once, however many of its steps read the board; the next one judges anew.
+func TestOnePassAsksOnce(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "docs/streams/made/records"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asked, first := 0, "made/01"
+	old := askFn
+	t.Cleanup(func() { askFn = old })
+	askFn = func(string, string) (*briefstore.Board, error) {
+		asked++
+		return &briefstore.Board{Decisions: []briefstore.Decision{{ID: "made/01", Status: "todo"}, {ID: "made/02", Status: "todo"}}, Queue: []string{first}}, nil
+	}
+	f := &FanoutLoop{Root: root, TargetSHA: "sha", DryRun: true}
+	f.Represented = func() (map[string]deskkit.RepresentedPR, error) {
+		f.declaredPartials("o/r")
+		_, err := f.candidateBriefIDs()
+		return nil, err
+	}
+	for _, first = range []string{"made/01", "made/02"} {
+		asked = 0
+		items, err := f.SelectQueue()
+		if err != nil || len(items) != 1 || !strings.Contains(items[0].ID, first) {
+			t.Fatalf("%v, %v", items, err)
+		}
+		if asked != 1 {
+			t.Fatalf("%s: asked %d times", first, asked)
+		}
+		if _, err := f.candidateBriefIDs(); err != nil { // after a pass; the next one must not see this answer
+			t.Fatal(err)
+		}
 	}
 }

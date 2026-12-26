@@ -3,15 +3,19 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+
+	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // asRole asks for the queue the way a desk session does, with a git that must not reach the network.
@@ -183,5 +187,53 @@ func buildInto(t *testing.T, bin string) {
 	cmd.Env = append(os.Environ(), "HOME="+homeAtStart)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestTheQueueSaysWhatWasNotRead: without the merged pull requests no delivery is proven, and an empty
+// queue must not look like no work. A call that did not ask for them says nothing of them.
+func TestTheQueueSaysWhatWasNotRead(t *testing.T) {
+	r := newRepo(t)
+	for name, c := range map[string]struct {
+		ask  []string
+		want string
+	}{
+		"read":      {[]string{"--forge-snapshot", r.said(&tree.Forge{At: clock})}, ""},
+		"no answer": {[]string{"--forge-snapshot", r.said(&tree.Forge{At: clock, Missing: map[string]string{"prs": "no answer in 60s"}})}, "no answer in 60s"},
+		"nothing":   {[]string{"--forge-snapshot", r.said(&tree.Forge{At: clock, Missing: map[string]string{"all": "refused"}})}, "refused"},
+		"not asked": {[]string{"--forge=false"}, ""},
+	} {
+		var got struct {
+			Why *string `json:"mergesReason"`
+		}
+		code, out, errs := r.run(append([]string{"queue", "--role-claims"}, c.ask...)...)
+		if err := json.Unmarshal([]byte(out), &got); err != nil || code != Yes || (got.Why != nil) != (c.want != "") || c.want != "" && *got.Why != c.want {
+			t.Errorf("%s: %d %v %s%s", name, code, err, out, errs)
+		}
+	}
+}
+
+// TestClaimsMoveNobodysTurn: a call that reads the claims and nothing else of the forge says of each
+// brief whose turn it is as one that reads nothing.
+func TestClaimsMoveNobodysTurn(t *testing.T) {
+	r, _ := deliveredRepo(t)
+	r.passed()
+	r.write("docs/streams/alpha/brief-01-one.md", strings.Replace(brief("01", "depends: []\ndesign: DR-one\nruling: \"https://github.com/acme/app/issues/4#issuecomment-5\"\n"),
+		"gate: model\n", "gate: human\ngate-why: \"it may hurt\"\n", 1))
+	r.write("docs/streams/decisions/DR-one.md", "---\nid: DR-one\ndate: \"2029-01-02\"\ntitle: One\nconsequence: minor\ndecided-by: \"human:ada https://github.com/acme/app/issues/4#issuecomment-5\"\nalternatives: [\"none\"]\naccepted: [\"it stays\"]\n---\n\nText.\n")
+	r.commit(worker, "a person decides")
+	_, alone, _ := r.run("decisions", "--forge=false")
+	code, out, errs := r.run("queue", "--forge=false", "--role-claims", "--decisions")
+	var both struct {
+		Decisions []decision `json:"decisions"`
+	}
+	if err := json.Unmarshal([]byte(out), &both); err != nil || code != Yes || len(both.Decisions) != 2 {
+		t.Fatalf("%d %v %s%s", code, err, out, errs)
+	}
+	for i, line := range strings.Split(strings.TrimSpace(alone), "\n") {
+		var d decision
+		if err := json.Unmarshal([]byte(line), &d); err != nil || !reflect.DeepEqual(both.Decisions[i], d) {
+			t.Errorf("%v: with the claims\n%+v\nwithout\n%+v", err, both.Decisions[i], d)
+		}
 	}
 }

@@ -22,7 +22,7 @@ type Options struct {
 	Sha, Runner, Outcome, Path, After, Before, Verdict                 string
 	Login, Target, Only, Lane, Image, Delivered                        string
 	Apply, Signed, Offline, Readmes, Verified, Attribution, All        bool
-	Landing                                                            bool
+	Landing, Decided                                                   bool
 	Token                                                              string
 	FailFirst, CI, Consume                                             bool
 	Grant, Beside                                                      []string
@@ -116,6 +116,7 @@ func (c *Call) flags(table []Command) *flag.FlagSet {
 	fs.IntVar(&o.Flood, "flood-threshold", 0, "more open findings than this is a flood")
 	fs.IntVar(&o.Span, "span", 0, "how many briefs the queue shows")
 	yes(&o.Claims, "role-claims", "read claims as the bound desk role")
+	yes(&o.Decided, "decisions", "with the queue, everything decided about each brief, from the same judgement")
 	yes(&o.Consume, "consumer-receipts by-size", "")
 
 	str(&o.Brief, "brief ruling-brief close-verify", "the brief, as <stream>/<NN>")

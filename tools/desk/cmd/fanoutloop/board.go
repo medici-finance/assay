@@ -206,11 +206,11 @@ var nextUpBriefRe = regexp.MustCompile(`^\s*(\S+)\s*(?:—|-)\s*(.*)$`)
 // a row's dispatchability is decided by the origin/main board; the brief only supplies advisory
 // tiering, and a working-tree brief that is missing or stale degrades to the economy default rather
 // than dropping the row.
-func readNextUp(root, targetSHA string) ([]BoardRow, error) {
-	if ds, rev, ok, err := decided(root); err != nil {
+func readNextUp(root, targetSHA string, ask asker) ([]BoardRow, error) {
+	if b, err := ask(); err != nil {
 		return nil, err
-	} else if ok {
-		return nextUpOf(root, rev, ds)
+	} else if b != nil {
+		return nextUpOf(root, b)
 	}
 	raw, err := statusMDContent(root)
 	if err != nil {
@@ -384,9 +384,11 @@ func statusMDContent(root string) (string, error) {
 // optional `[exec:strong]` tag (`11 [exec:strong]`, statusgen's rendering) — unlike the
 // Next-up Brief cell (`NUM — Title`), so it takes its own leading-token parse rather than
 // nextUpBriefRe's em-dash split.
-func readAwaitingRework(root string) ([]BoardRow, error) {
-	if ds, _, ok, err := decided(root); ok || err != nil {
-		return reworkOf(root, ds), err
+func readAwaitingRework(root string, ask asker) ([]BoardRow, error) {
+	if b, err := ask(); err != nil {
+		return nil, err
+	} else if b != nil {
+		return reworkOf(root, b.Decisions), nil
 	}
 	raw, err := statusMDContent(root)
 	if err != nil {

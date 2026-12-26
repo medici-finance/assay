@@ -149,7 +149,7 @@ func gateScores(c *Call) int {
 }
 
 func nextUp(c *Call) int {
-	t, err := c.one(want{claims: true})
+	t, err := c.one(want{claims: true, merged: c.Decided, apart: c.Decided})
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -178,13 +178,19 @@ func nextUp(c *Call) int {
 		Claims    bool             `json:"claimsKnown"`
 		ClaimsWhy string           `json:"claimsReason,omitempty"`
 		Serial    []fact.ID        `json:"serializedUnknown,omitempty"`
+		MergesWhy string           `json:"mergesReason,omitempty"` // why a delivery may be unproven that the forge could prove
 
 		// Only while a drive is in force; deskboard adds them up over the repositories.
 		DriveCap     int    `json:"driveWorkerCap,omitempty"`
 		DriveRunning int    `json:"driveInFlight,omitempty"`
 		DriveHeld    int    `json:"heldByDriveWorkerCap,omitempty"`
 		DriveUnknown string `json:"driveWorkerUnknown,omitempty"`
+
+		Decided *[]decision `json:"decisions,omitempty"`
 	}{Repo: t.Repo, Rows: []row{}, Span: b.Limits.Span, Claims: b.Claims.Known, ClaimsWhy: b.Claims.Why}
+	if t.Forge.Asked("prs") {
+		view.MergesWhy = t.Forge.Unread("prs")
+	}
 	var room int
 	if view.DriveCap, view.DriveRunning, room = b.DriveRoom(); view.DriveCap > 0 && !b.Claims.Known {
 		view.DriveUnknown = "claims are unknown, so no brief of a drive is offered: " + b.Claims.Why
@@ -223,6 +229,10 @@ func nextUp(c *Call) int {
 				view.Serial = append(view.Serial, d.ID)
 			}
 		}
+	}
+	if c.Decided {
+		all := decisionsOf(t, b)
+		view.Decided = &all
 	}
 	return c.json(view)
 }

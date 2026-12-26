@@ -1,24 +1,40 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 )
 
 const originMain = "refs/remotes/origin/main"
 
-// decisionsFn and queueFn ask statusgen; tests replace them.
-var decisionsFn, queueFn = briefstore.Decisions, briefstore.Queue
+// askFn asks statusgen; tests replace it.
+var askFn = briefstore.AskBoard
 
-// decided asks statusgen for the queue of a repository that keeps records. ok is false for a
-// repository that has none, whose rendered board is read instead. Main as it was last fetched
-// is asked first, as for the rendered board.
-func decided(root string) (ds []briefstore.Decision, rev string, ok bool, err error) {
-	rev = originMain
+type asker = func() (*briefstore.Board, error)
+
+// pass is what the board of one repository says in one pass. The queue, the rework and the
+// reconciliation with pull requests all read it, and it is worked out once.
+type pass struct{ next, rework func() ([]BoardRow, error) }
+
+func newPass(root, targetSHA string) *pass {
+	ask := sync.OnceValues(func() (*briefstore.Board, error) { return decided(root) })
+	return &pass{
+		next:   sync.OnceValues(func() ([]BoardRow, error) { return readNextUp(root, targetSHA, ask) }),
+		rework: sync.OnceValues(func() ([]BoardRow, error) { return readAwaitingRework(root, ask) }),
+	}
+}
+
+// decided asks statusgen about a repository that keeps records. The answer is nil for one that has
+// none, whose rendered board is read instead. Main as it was last fetched is asked first, as for the
+// rendered board.
+func decided(root string) (*briefstore.Board, error) {
+	rev := originMain
 	some, err := briefstore.AnyConvertedAt(root, rev)
 	if err != nil {
 		if rev, some = "", briefstore.AnyConverted(root); some {
@@ -26,25 +42,23 @@ func decided(root string) (ds []briefstore.Decision, rev string, ok bool, err er
 		}
 	}
 	if !some {
-		return nil, "", false, nil
+		return nil, nil
 	}
-	ds, err = decisionsFn(root, rev)
-	return ds, rev, true, err
+	return askFn(root, rev)
 }
 
 // nextUpOf puts what was decided about the briefs of the queue in its order.
-func nextUpOf(root, rev string, ds []briefstore.Decision) ([]BoardRow, error) {
-	queue, err := queueFn(root, rev)
-	if err != nil {
-		return nil, err
+func nextUpOf(root string, b *briefstore.Board) ([]BoardRow, error) {
+	if b.Unqueued != "" {
+		return nil, errors.New(b.Unqueued)
 	}
-	next := make([]briefstore.Decision, 0, len(queue))
-	for _, id := range queue {
-		i := slices.IndexFunc(ds, func(d briefstore.Decision) bool { return d.ID == id })
+	next := make([]briefstore.Decision, 0, len(b.Queue))
+	for _, id := range b.Queue {
+		i := slices.IndexFunc(b.Decisions, func(d briefstore.Decision) bool { return d.ID == id })
 		if i < 0 {
 			return nil, fmt.Errorf("statusgen queues %s and says nothing else about it", id)
 		}
-		next = append(next, ds[i])
+		next = append(next, b.Decisions[i])
 	}
 	return boardRows(root, next), nil
 }

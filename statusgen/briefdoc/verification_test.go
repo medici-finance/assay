@@ -518,8 +518,13 @@ func TestVerificationDefinitionClassGuard(t *testing.T) {
 			top, _, _ := strings.Cut(at, "/")
 			return slices.Contains([]string{"legacy", "tree", "convert"}, top)
 		}
-		if got := slices.DeleteFunc(callers(t, statusgen, "legacy", "Facts"), inside); len(got) > 0 {
-			t.Errorf("%v reads old rows: take the checks from the tree, which knows whether the brief was converted", got)
+		for _, way := range []string{"Facts", "Checks"} {
+			if got := slices.DeleteFunc(callers(t, statusgen, "legacy", way), inside); len(got) > 0 {
+				t.Errorf("%v reads old rows: take the checks from the tree, which knows whether the brief was converted", got)
+			}
+			if got := callers(t, filepath.Join(statusgen, "tree"), "legacy", way); len(got) == 0 {
+				t.Errorf("positive control: the loader's own call of %s was not found", way)
+			}
 		}
 		plant := t.TempDir()
 		for name, text := range map[string]string{
@@ -538,9 +543,6 @@ func TestVerificationDefinitionClassGuard(t *testing.T) {
 		want := []string{"readercaps/tree/y.go:f", "x/alias.go:f", "x/dot.go:f", "x/plain.go:f", "x/value.go:"}
 		if got := slices.DeleteFunc(callers(t, plant, "legacy", "Facts"), inside); !slices.Equal(got, want) {
 			t.Errorf("planted readers: found %v, want %v", got, want)
-		}
-		if got := callers(t, filepath.Join(statusgen, "tree"), "legacy", "Facts"); len(got) == 0 {
-			t.Error("positive control: the loader's own call was not found")
 		}
 	})
 }

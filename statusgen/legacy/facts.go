@@ -34,10 +34,15 @@ type doc struct {
 	verifyAt, evAt int     // first line of each section
 }
 
-func read(in Input) (d doc) {
-	d.said = map[*fact.Run]said{}
-	d.lines = strings.Split(in.Body, "\n")
-	var rows []verifyRow
+// Checks reads what one brief asks and nothing of what was answered.
+func Checks(body string) []fact.Check {
+	d := doc{lines: strings.Split(body, "\n")}
+	d.asks()
+	return d.checks
+}
+
+// asks reads the Verify section.
+func (d *doc) asks() (rows []verifyRow) {
 	if from, to, ok := section(d.lines, isVerify); ok {
 		var p []string
 		text, open := masked(d.lines[from:to])
@@ -52,6 +57,13 @@ func read(in Input) (d doc) {
 	for _, r := range rows {
 		d.checks = append(d.checks, r.Check)
 	}
+	return rows
+}
+
+func read(in Input) (d doc) {
+	d.said = map[*fact.Run]said{}
+	d.lines = strings.Split(in.Body, "\n")
+	rows := d.asks()
 	outcomes, p := readOutcomes(in.Outcomes)
 	d.prob = append(d.prob, p...)
 	if from, to, ok := section(d.lines, isEvidence); ok {

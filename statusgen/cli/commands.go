@@ -28,7 +28,7 @@ func commands() []Command {
 		{Name: "rules", Doc: "list the rules", Run: listRules},
 		{Name: "enforcement-status", Doc: "the rules as the table that the authoring guide shows", Run: enforcementStatus},
 
-		{Name: "queue", Flag: "next-up", Doc: "the work to hand out next, as JSON", Run: nextUp, Takes: "json span role-claims consumer-receipts"},
+		{Name: "queue", Flag: "next-up", Doc: "the work to hand out next, as JSON", Run: nextUp, Takes: "json span role-claims consumer-receipts decisions"},
 		{Name: "waiting", Flag: "gate-scores", Doc: "delivered briefs and whose turn each is, as JSON", Run: gateScores, Takes: "json"},
 		{Name: "eligibility", Flag: "eligibility", Doc: "whether each brief may start, and what holds it", Run: eligibility, Takes: "json consumer-receipts"},
 		{Name: "decisions", Doc: "everything decided about each brief, one JSON object a line", Run: decisions, Takes: "span"},

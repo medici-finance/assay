@@ -29,10 +29,11 @@ func (c Claims) inStream(name string) (n int) {
 
 // unread says why an area of the forge is not known, or "" when it is.
 func unread(t *tree.Tree, area string) string {
-	if t.Forge == nil {
+	f := cmp.Or(t.Forge, t.Heads)
+	if f == nil {
 		return "the forge was not read"
 	}
-	return t.Forge.Unread(area)
+	return f.Unread(area)
 }
 
 func readClaims(t *tree.Tree) Claims {
@@ -40,7 +41,7 @@ func readClaims(t *tree.Tree) Claims {
 	if c.Why = unread(t, "branches"); c.Why != "" {
 		return c
 	}
-	heads, read := t.Forge.Branches.All()
+	heads, read := cmp.Or(t.Forge, t.Heads).Branches.All()
 	if !read {
 		c.Why = "the branches were not read"
 		return c

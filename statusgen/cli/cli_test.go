@@ -363,6 +363,26 @@ func TestDecisions(t *testing.T) {
 			t.Errorf("%+v, want %+v", d, want)
 		}
 	}
+	var both struct {
+		Rows      []any             `json:"rows"`
+		Known     bool              `json:"claimsKnown"`
+		Decisions []json.RawMessage `json:"decisions"`
+	}
+	code, out, errs = r.run("--forge=false", "queue", "--json", "--role-claims", "--decisions", "--now", "2030-02-01T00:00:00Z")
+	if err := json.Unmarshal([]byte(out), &both); err != nil || code != Yes || both.Known || len(both.Rows) != 1 || len(both.Decisions) != len(lines) {
+		t.Fatalf("%d, %v: %s%s", code, err, out, errs)
+	}
+	for i, line := range lines {
+		if string(both.Decisions[i]) != line {
+			t.Errorf("the queue says %s, decisions says %s", both.Decisions[i], line)
+		}
+	}
+	if _, out, _ = r.run("queue"); strings.Contains(out, "decisions") {
+		t.Errorf("nobody asked for them: %s", out)
+	}
+	if code, _, _ = r.run("eligibility", "--decisions"); code == Yes {
+		t.Error("only the queue has them")
+	}
 	if code, _, _ := r.run("decisions", "--now", "yesterday"); code != Unchecked {
 		t.Error("a time that does not read was accepted")
 	}

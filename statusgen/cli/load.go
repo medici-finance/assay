@@ -25,6 +25,7 @@ import (
 // want is what a command needs beyond the board itself.
 type want struct {
 	docs, claims bool
+	apart        bool // the claims decide the queue alone: whose turn a brief is, is judged as without them
 	merged, open bool // of the forge
 	pulls        bool // open pull requests
 	labelled     bool // issues that report a bug or ask a person, answered ones too
@@ -115,6 +116,9 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 		t.Proposals = c.proposals(t, named, online)
 	}
 	if t.Forge = claims; !online {
+		if w.apart {
+			t.Forge, t.Heads = nil, claims
+		}
 		return t, nil
 	}
 	on := *t

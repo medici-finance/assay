@@ -287,6 +287,10 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 			dispatchStage.Blind = appendBlind(dispatchStage.Blind, fmt.Sprintf("existing PRs could not be checked for %d issue rows; depth is a lower bound", dv.IssuePRUnknown))
 		}
 		rep.Roots = dv.Roots
+		if len(dv.MergesUnread) > 0 {
+			dispatchStage.Blind = appendBlind(dispatchStage.Blind,
+				fmt.Sprintf("depth is a lower bound: the merged pull requests were not read for %d root(s)", len(dv.MergesUnread)))
+		}
 		if len(dv.ClaimsDegraded) > 0 {
 			dispatchStage.Blind = appendBlind(dispatchStage.Blind,
 				fmt.Sprintf("depth is an UNFILTERED superset: the claim read did not run for %d root(s)",

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -32,10 +33,18 @@ func Decisions(root, rev string) ([]Decision, error) {
 	return parseDecisions(out)
 }
 
-// Queue names the briefs to hand out next, best first. It reads the claims as the role in charge.
-// While they are not known, some of this work may have begun, so there is no queue.
-func Queue(root, rev string) ([]string, error) {
-	out, err := ask("queue", root, rev, "--role-claims")
+// Board is one answer of statusgen about a checkout: every decision, and the work to hand out next,
+// best first. It reads the claims as the role in charge. While they are not known, some of that work
+// may have begun: Unqueued says why there is no queue.
+type Board struct {
+	Decisions []Decision
+	Queue     []string
+	Unqueued  string
+}
+
+// AskBoard has everything judged once; asking for the parts one by one judges every brief each time.
+func AskBoard(root, rev string) (*Board, error) {
+	out, err := ask("queue", root, rev, "--json", "--role-claims", "--decisions")
 	if err != nil {
 		return nil, err
 	}
@@ -43,20 +52,27 @@ func Queue(root, rev string) ([]string, error) {
 		Rows []struct {
 			Brief string `json:"brief"`
 		} `json:"rows"`
-		Known bool   `json:"claimsKnown"`
-		Why   string `json:"claimsReason"`
+		Known     bool        `json:"claimsKnown"`
+		Why       string      `json:"claimsReason"`
+		Decisions *[]Decision `json:"decisions"`
 	}
 	if err := json.Unmarshal(out, &q); err != nil {
 		return nil, fmt.Errorf("statusgen queue for %s: %w", root, err)
+	} else if q.Decisions == nil {
+		return nil, fmt.Errorf("statusgen queue for %s left out the decisions; install the desk tools again, all of one version", root)
+	}
+	b := &Board{Decisions: *q.Decisions}
+	if slices.ContainsFunc(b.Decisions, func(d Decision) bool { return d.ID == "" }) {
+		return nil, fmt.Errorf("statusgen queue for %s gave a decision that names no brief", root)
 	}
 	if !q.Known {
-		return nil, fmt.Errorf("the claims of %s were not read, so nothing is handed out: %s", root, q.Why)
+		b.Unqueued = fmt.Sprintf("the claims of %s were not read, so nothing is handed out: %s", root, q.Why)
+		return b, nil
 	}
-	var ids []string
 	for _, r := range q.Rows {
-		ids = append(ids, r.Brief)
+		b.Queue = append(b.Queue, r.Brief)
 	}
-	return ids, nil
+	return b, nil
 }
 
 func ask(command, root, rev string, args ...string) ([]byte, error) {

@@ -63,6 +63,7 @@ type dispatchView struct {
 	HeldByDriveCap    int                `json:"heldByDriveCap"`
 	ClaimsKnown       bool               `json:"claimsKnown"`
 	ClaimsReason      string             `json:"claimsReason"`
+	MergesReason      string             `json:"mergesReason"` // why the merged pull requests were not read
 	SerializedUnknown []string           `json:"serializedUnknown"`
 	MeasuresGated     []string           `json:"measuresGated"`
 	MeasuresUnknown   []string           `json:"measuresUnknown"`
@@ -183,6 +184,9 @@ type dispatchReport struct {
 	// ClaimsDegraded names roots whose claim read did not run — what they
 	// offer may have begun, so none of it is in Rows.
 	ClaimsDegraded []dispatchDegraded `json:"claimsDegraded"`
+	// MergesUnread names roots whose merged pull requests were not read. Any brief there may be
+	// delivered already, so statusgen offers none, and the empty queue does not mean no work.
+	MergesUnread []dispatchDegraded `json:"mergesUnread,omitempty"`
 	// Admission filter (admission.go, medici-finance/assay#2744): the rows deskdispatch
 	// would refuse at claim-acquire, dropped from Rows and counted by reason. DispatchTier
 	// is the --tier the board was asked for ("" = none, no tier filter). AdmissionUnknown
@@ -339,6 +343,9 @@ func mergeDispatch(hdr Header, verbUsed string, resolved []deskkit.RootConfig, v
 			})
 			v.Rows = nil // somebody may have begun any of them
 		}
+		if v.MergesReason != "" {
+			rep.MergesUnread = append(rep.MergesUnread, dispatchDegraded{Repo: repo, Root: r.Path, Reason: v.MergesReason})
+		}
 		for _, h := range v.Handoffs {
 			h.Repo = repo
 			rep.Handoffs = append(rep.Handoffs, h)
@@ -462,7 +469,7 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		return nil, err
 	}
 
-	return &Report{value: *rep, render: func(w io.Writer) {
+	return &Report{value: *rep, unread: len(rep.MergesUnread) > 0, render: func(w io.Writer) {
 		fmt.Fprintf(w, "asOf %s  (DISPATCH queue across %d root(s); statusgen %s, pinned %s from %s)\n",
 			hdr.AsOf, len(rep.Roots), rep.StatusgenVersion, rep.StatusgenPinned, shortRepo(rep.StatusgenPinRepo))
 		fmt.Fprintf(w, "population: %s (todo/in-progress, unclaimed) — the queue to START from; NOT `awaiting` (implemented/verified) (#321)\n",
@@ -478,6 +485,10 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 			_, _ = fmt.Fprintf(w, "DEGRADED %s (%s): the claims could not be read (%s), so its rows are not shown; "+
 				"dispatch nothing from this root until a run that reads them\n",
 				shortRepo(d.Repo), d.Root, d.Reason)
+		}
+		for _, d := range rep.MergesUnread {
+			_, _ = fmt.Fprintf(w, "COULD-NOT-CHECK %s (%s): could not read the forge (%s); a brief without a proven delivery "+
+				"may be merged already, so none is offered from this root\n", shortRepo(d.Repo), d.Root, d.Reason)
 		}
 		// Drive worker floor could-not-check: in-flight drive work unknown on a
 		// root, so no drive row is offered anywhere this run.
@@ -506,7 +517,9 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		}
 		fmt.Fprintf(w, "queue: %d shown of %d eligible; %s\n", rep.Shown, rep.Eligible, dispatchHeldBackLine(rep))
 		if len(rep.Rows) == 0 {
-			if rep.Eligible == 0 {
+			if len(rep.MergesUnread) > 0 {
+				_, _ = fmt.Fprintln(w, "(nothing shown, but the queue is not known to be empty: see COULD-NOT-CHECK above)")
+			} else if rep.Eligible == 0 {
 				fmt.Fprintf(w, "(no dispatchable briefs — all %d configured root(s) read successfully; nothing at todo/in-progress is eligible + unclaimed)\n", len(rep.Roots))
 			} else {
 				_, _ = fmt.Fprintf(w, "(0 shown but %d eligible — rows are held back; the queue is not drained; see the queue line above)\n", rep.Eligible)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -307,7 +308,7 @@ func (f *FanoutLoop) declaredPartials(repo string) map[string]map[int]bool {
 	}
 	out := map[string]map[int]bool{}
 	var aliases *deskkit.DeliveryAliases
-	for _, r := range append(rows, rework...) {
+	for _, r := range slices.Concat(rows, rework) {
 		if strings.TrimSpace(r.BriefPath) == "" {
 			continue
 		}

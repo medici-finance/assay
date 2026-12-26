@@ -52,28 +52,37 @@ func TestParseDecisions(t *testing.T) {
 	}
 }
 
-// Work that somebody may have begun is not handed out.
-func TestQueueNeedsTheClaims(t *testing.T) {
+// One call answers everything, and work that somebody may have begun is not handed out.
+func TestAskBoard(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in is a shell script")
 	}
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const all = `"decisions":[{"id":"a/01"},{"id":"a/02"}]`
 	for name, c := range map[string]struct {
-		does string
-		want []string
-		says string
+		does           string
+		want           []string
+		unqueued, says string
 	}{
-		"read":     {`[ "$*" = "queue --root r --role-claims --rev v" ] && echo '{"claimsKnown":true,"rows":[{"brief":"a/02"},{"brief":"a/01"}]}'`, []string{"a/02", "a/01"}, ""},
-		"not read": {`echo '{"claimsKnown":false,"claimsReason":"no role","rows":[{"brief":"a/02"}]}'`, nil, "nothing is handed out: no role"},
-		"it fails": {`echo why >&2; exit 2`, nil, "why"},
+		"read":                      {`[ "$*" = "queue --root r --json --role-claims --decisions --rev v" ] && echo '{"claimsKnown":true,"rows":[{"brief":"a/02"},{"brief":"a/01"}],` + all + `}'`, []string{"a/02", "a/01"}, "", ""},
+		"not read":                  {`echo '{"claimsKnown":false,"claimsReason":"no role","rows":[{"brief":"a/02"}],` + all + `}'`, nil, "nothing is handed out: no role", ""},
+		"it fails":                  {`echo why >&2; exit 2`, nil, "", "why"},
+		"a decision about nothing":  {`echo '{"claimsKnown":true,"rows":[],"decisions":[{"title":"x"}]}'`, nil, "", "names no brief"},
+		"it knows no such question": {`echo '{"claimsKnown":true,"rows":[{"brief":"a/02"}]}'`, nil, "", "left out the decisions"},
 	} {
 		if err := os.WriteFile(filepath.Join(bin, "statusgen"), []byte("#!/bin/sh\n"+c.does+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got, err := Queue("r", "v")
-		if !slices.Equal(got, c.want) || (err != nil) != (c.says != "") || err != nil && !strings.Contains(err.Error(), c.says) {
-			t.Errorf("%s: %q, %v", name, got, err)
+		got, err := AskBoard("r", "v")
+		if c.says != "" {
+			if err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err != nil || len(got.Decisions) != 2 || !slices.Equal(got.Queue, c.want) || (got.Unqueued != "") != (c.unqueued != "") || !strings.Contains(got.Unqueued, c.unqueued) {
+			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
 }

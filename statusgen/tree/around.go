@@ -283,7 +283,7 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		if v := f.m["checks"]; !ok && v != nil {
 			checks, err = fact.DecodeChecks(v)
 		} else if !ok {
-			checks, _, _ = legacy.Facts(legacy.Input{ID: b.ID, Path: b.Path, Meta: f.m, Body: body, Now: t.Now})
+			checks = legacy.Checks(body)
 		}
 		if err != nil {
 			return checks, err
