@@ -983,7 +983,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	}
 	result, why := judge(c.Expect, e)
 	refused := ""
-	if result == fact.Fail && offline {
+	if result == fact.Fail && offline && !partRe.MatchString(c.Run) {
 		refused = refusedAll(e.both())
 	}
 	switch {

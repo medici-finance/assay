@@ -230,6 +230,7 @@ func TestWhatASandboxLacksIsNotAFailure(t *testing.T) {
 func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 	const (
 		end   = "FAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
+		crash = "FAIL\texample.org/m/a\t0.12s\nFAIL\n" // the tests themselves did not say FAIL
 		bwrap = "--- FAIL: TestA (0.01s)\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\n"
 		chown = "--- FAIL: TestB (0.01s)\n    b_test.go:9: chown /tmp/x/foreign.sock: invalid argument\n"
 		root  = "--- FAIL: TestC (0.02s)\n    --- FAIL: TestC/one (0.01s)\n        c_test.go:9: exit status 5\n            git: untrusted installation directory /. Nothing was claimed.\n"
@@ -257,6 +258,10 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"a package does not build":            {bwrap + end + "FAIL\texample.org/m/b [build failed]\n", fact.Fail},
 		"a panic":                             {bwrap + "panic: test timed out after 1s\n" + end, fact.Fail},
 		"it never came to an end":             {bwrap, fact.Fail},
+		"a crash":                             {bwrap + "fatal error: concurrent map writes\n" + crash, fact.Fail},
+		"a crash that says nothing":           {bwrap + crash, fact.Fail},
+		"a crash in the next go test":         {bwrap + end + bwrap + crash, fact.Fail},
+		"a test printed the end of another":   {real + "ok  \texample.org/m/x\t0.1s\n" + bwrap + end, fact.Fail},
 		"no go test at all":                   {"bwrap: setting up uid map: Read-only file system\n", fact.Fail},
 		"a folder below root":                 {"--- FAIL: TestC (0.02s)\n    c_test.go:9: untrusted installation directory /opt/desk-tools\n" + end, fact.Fail},
 		"another word for a chown":            {"--- FAIL: TestB (0.02s)\n    c_test.go:9: chown /x: operation not permitted\n" + end, fact.Fail},
@@ -268,6 +273,11 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		}
 		if got := decide(c, e, false, nil, false); got.result != fact.Fail {
 			t.Errorf("%s: %v on the machine itself", name, got.result)
+		}
+		for _, part := range []string{"go test ./... 2>&1 | tail -20", "go test ./... >log || grep FAIL log"} {
+			if got := decide(one("1", "ci", part), e, true, nil, false); got.result != fact.Fail {
+				t.Errorf("%s: %v, although %s may leave out a failure", name, got.result, part)
+			}
 		}
 		e.Exit = 0
 		if got := decide(c, e, true, nil, false); got.result != fact.Pass {

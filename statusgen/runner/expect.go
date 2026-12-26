@@ -381,11 +381,13 @@ var (
 	// a root folder that is known to belong to root
 	refusedRe = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
 	goTurnRe  = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
-	goEndRe   = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
+	// what may show only a part of the output, or fail for a reason of its own
+	partRe  = regexp.MustCompile(`\b(?:tail|head|[ef]?grep|sed|awk)\b`)
+	goEndRe = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
 )
 
 // refusedAll returns those words if they are in the own output of every test that failed, and nothing
-// but failed tests made a go test fail. A panic, a build that failed or one test that failed for
+// but failed tests made a go test fail. A crash, a build that failed or one test that failed for
 // another reason leaves it "".
 func refusedAll(out []byte) (words string) {
 	type test struct {
@@ -393,22 +395,27 @@ func refusedAll(out []byte) (words string) {
 		words               string
 	}
 	tests, now, in, seen := map[string]*test{}, "", 0, false // in: how far the lines of now are indented
+	ended := false                                           // the tests said FAIL themselves, which they do not after a crash
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, "\r\n")
 		if m := goTurnRe.FindStringSubmatch(line); m != nil {
 			if now, in = m[3], len(m[1])+4; tests[now] == nil {
 				tests[now] = &test{}
 			}
-			tests[now].failed = tests[now].failed || m[2] == "FAIL"
+			tests[now].failed, ended = tests[now].failed || m[2] == "FAIL", false
 			continue
 		}
+		ended = ended || line == "FAIL"
 		if strings.HasPrefix(line, "panic: ") {
 			return ""
 		}
 		if m := goEndRe.FindStringSubmatch(line); m != nil {
+			failed := slices.DeleteFunc(slices.Sorted(maps.Keys(tests)), func(name string) bool { return !tests[name].failed })
+			if !strings.HasPrefix(line, "FAIL") && len(failed) > 0 {
+				return "" // a test printed this line
+			}
 			if strings.HasPrefix(line, "FAIL") {
-				failed := slices.DeleteFunc(slices.Sorted(maps.Keys(tests)), func(name string) bool { return !tests[name].failed })
-				if m[1] == "" || len(failed) == 0 {
+				if m[1] == "" || len(failed) == 0 || !ended {
 					return ""
 				}
 				for _, name := range failed {
@@ -425,7 +432,7 @@ func refusedAll(out []byte) (words string) {
 				}
 				seen = true
 			}
-			tests, now = map[string]*test{}, ""
+			tests, now, ended = map[string]*test{}, "", false
 			continue
 		}
 		for indent := len(line) - len(strings.TrimLeft(line, " ")); now != "" && indent < in; in -= 4 {
