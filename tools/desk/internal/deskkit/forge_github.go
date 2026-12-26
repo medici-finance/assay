@@ -380,6 +380,7 @@ type ghPullWire struct {
 		Repo *ghPullRepoWire `json:"repo"`
 	} `json:"base"`
 	HTMLURL   string `json:"html_url"`
+	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 	MergedAt  string `json:"merged_at"`
 	Merged    bool   `json:"merged"`
@@ -657,6 +658,7 @@ func ghPullFromWire(w ghPullWire) *PullRequest {
 		ChangedFiles: w.ChangedFiles,
 		Author:       Account{Login: w.User.Login, ID: w.User.ID},
 		HeadSHA:      w.Head.SHA,
+		CreatedAt:    w.CreatedAt,
 		UpdatedAt:    w.UpdatedAt,
 		MergedAt:     w.MergedAt,
 		Merged:       w.Merged,
