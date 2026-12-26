@@ -831,13 +831,27 @@ func (l *loader) held() {
 		l.gap("", errors.New(HeldUnread+": the roster names no board writer by id, so work that landed without a record may be offered again"), false)
 		return
 	}
-	found, prob := legacy.Held(on, writers, t.Local, g.landed)
+	found, prob := legacy.Held(on, writers, t.Local, g.landed, l.recorded)
 	for _, p := range prob {
 		l.gap("", errors.New(p), false)
 	}
 	for _, e := range found {
 		l.deliver(e)
 	}
+}
+
+// recorded reports a brief whose deliveries are in the records on every side it is on.
+func (l *loader) recorded(id fact.ID) bool {
+	known := false
+	for _, side := range []*Tree{l.t, l.t.Base} {
+		if side == nil || side.ByID[id] == nil || side.ByID[id].Stream == nil {
+			continue
+		}
+		if known = side.ByID[id].Stream.Native; !known {
+			return false
+		}
+	}
+	return known
 }
 
 func metaText(m map[string]any, k string) string {

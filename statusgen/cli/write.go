@@ -352,6 +352,10 @@ func reconcile(c *Call) int {
 	type waits struct {
 		ID      fact.ID      `json:"id"`
 		Verdict gate.Verdict `json:"verdict"`
+		// The last delivery known of it, on record or not.
+		Where string `json:"repo,omitempty"`
+		PR    int    `json:"pr,omitempty"`
+		Merge string `json:"merge,omitempty"`
 	}
 	out := struct {
 		Repo    string  `json:"repo"`
@@ -379,9 +383,19 @@ func reconcile(c *Call) int {
 	for _, id := range slices.Sorted(maps.Keys(no)) {
 		skips = append(skips, gate.Skip{Brief: id, Verdict: gate.Verdict{Result: fact.Fail, Reasons: []gate.Reason{{Code: "problem", Detail: no.why(id), Owner: "author", Result: fact.Fail}}}})
 	}
-	witness := map[fact.ID]string{}
+	witness, landed := map[fact.ID]string{}, map[fact.ID]fact.Delivery{}
+	for _, s := range skips {
+		if b := t.ByID[s.Brief]; b != nil {
+			for _, e := range b.Events {
+				if e.Delivery != nil {
+					landed[s.Brief] = *e.Delivery
+				}
+			}
+		}
+	}
 	for _, e := range events {
 		if d := e.Delivery; d != nil {
+			landed[e.Brief] = *d
 			witness[e.Brief] = cmp.Or(fmt.Sprintf("#%d", d.PR), d.Merge) + " @ " + d.Merge
 		} else if a := e.Approval; a != nil {
 			witness[e.Brief] = fmt.Sprintf("signed off on #%d", a.Issue)
@@ -392,7 +406,8 @@ func reconcile(c *Call) int {
 		}
 	}
 	for _, s := range skips {
-		out.Held = append(out.Held, waits{s.Brief, s.Verdict})
+		d := landed[s.Brief]
+		out.Held = append(out.Held, waits{s.Brief, s.Verdict, d.Repo, d.PR, d.Merge})
 	}
 	if out.Would == nil && out.Looked && (!c.Apply || c.DryRun) {
 		out.Would = []moved{}
