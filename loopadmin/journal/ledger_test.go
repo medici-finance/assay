@@ -294,12 +294,33 @@ func TestJournalPassiveRestore(t *testing.T) {
 	}
 }
 
+// Check the role split in its own fixture so the main test must also be able
+// to migrate on the same server after this fixture has cleaned up.
+// regression: #9713
+func checkMigrationRoleIsolation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	pg := newPG(t)
+	cfg := pg.create(ctx, "")
+	must(t, Migrate(ctx, cfg))
+	rt := pg.runtimeLogin(ctx, cfg)
+	if rows(t, ctx, rt, `SELECT count(*) FROM pg_catalog.pg_roles
+		WHERE rolname = current_user AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb
+		AND pg_has_role(current_user, 'loopadmin_runtime', 'USAGE')
+		AND NOT pg_has_role(current_user, 'loopadmin_owner', 'MEMBER')`) != 1 {
+		t.Fatal("runtime login must have runtime access only")
+	}
+}
+
 // TestJournalRuntimeGrants covers Verify row 8 (DR-graph-exec-41, option 1):
 // the migration owner owns every journal object, and the runtime role cannot
 // change the schema, rewrite or remove consumed-launch rows, or write a
 // budget or a limit.
 // regression: #5492
 func TestJournalRuntimeGrants(t *testing.T) {
+	if !t.Run("isolated-owner", checkMigrationRoleIsolation) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	pg := newPG(t)
