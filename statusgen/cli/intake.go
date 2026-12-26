@@ -21,15 +21,18 @@ import (
 // rounds bounds how often a lane may ask for more: issues, then commits, then runs, then once more.
 const rounds = 6
 
-// shared reports whether the root is a main checkout, which others work in. A person who has a
-// clone to themselves says so.
+// shared reports whether the root is a main checkout, which others work in. It is one, too, while
+// git cannot tell. A person who has a clone to themselves says so.
 func (c *Call) shared(root string) bool {
 	if v := c.env("STATUSGEN_SCAN_PRIMARY_OK"); v == "1" || strings.EqualFold(v, "true") {
 		return false
 	}
-	out, err := c.git(root, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-	dirs := strings.Fields(out)
-	return err == nil && len(dirs) == 2 && dirs[0] == dirs[1]
+	dirs, err := c.gitPaths(root, 2, "--git-dir", "--git-common-dir")
+	if err != nil {
+		c.note("whether others share this checkout is not known, so it counts as shared: %v", err)
+		return true
+	}
+	return dirs[0] == dirs[1]
 }
 
 // signOff reads the comment that arms an unattended lane.

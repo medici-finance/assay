@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/statusgen/internal/gittest"
 	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -126,12 +126,7 @@ func TestAVerifierIsAskedForItsAdmission(t *testing.T) {
 	if err := os.Remove(filepath.Join(r.dir, ".git/assay-verifier-attestation.json")); err != nil {
 		t.Fatal(err)
 	}
-	real, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	answer := gittest.Answer(t)
 	path := filepath.Join(r.dir, ".git/assay-verifier-attestation.json")
 	for name, c := range map[string]struct {
 		does string
@@ -145,10 +140,7 @@ func TestAVerifierIsAskedForItsAdmission(t *testing.T) {
 		"an old git":     {"echo --path-format=absolute; echo .git/assay-verifier-attestation.json", false},
 		"two paths":      {"echo '" + path + "'; echo '" + path + "'", false},
 	} {
-		git := "#!/bin/sh\ncase \"$*\" in *assay-verifier-attestation*) " + c.does + "; exit ;; esac\nexec '" + real + "' \"$@\"\n"
-		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(git), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		answer("*assay-verifier-attestation*", c.does)
 		_, out, errs := r.runIn(nil, "verifyrun", "alpha/01", "--dry-run")
 		if held := strings.Contains(errs, "no check ran") && !strings.Contains(out, "VERIFY: "); held == c.runs {
 			t.Errorf("git answers with %s: %s%s", name, out, errs)

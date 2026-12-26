@@ -243,6 +243,20 @@ func (c *Call) git(root string, args ...string) (string, error) {
 	return c.output("", "git", args[0], func(ctx context.Context) *exec.Cmd { return tree.GitCmd(ctx, root, args...) })
 }
 
+// gitPaths asks git where n of its files are. An old git repeats an option that it doesn't know, so
+// anything but n absolute paths is no answer.
+func (c *Call) gitPaths(root string, n int, args ...string) ([]string, error) {
+	out, err := c.git(root, append([]string{"rev-parse", "--path-format=absolute"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(strings.ReplaceAll(strings.TrimRight(out, "\r\n"), "\r\n", "\n"), "\n")
+	if len(paths) != n || slices.ContainsFunc(paths, func(p string) bool { return !filepath.IsAbs(p) }) {
+		return nil, fmt.Errorf("git rev-parse did not answer with absolute paths, %d of them", n)
+	}
+	return paths, nil
+}
+
 func (c *Call) deskgit(root string, args ...string) (string, error) {
 	return c.output(root, "deskgit", args[0], func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, "deskgit", args...) })
 }
