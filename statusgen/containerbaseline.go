@@ -15,10 +15,10 @@ import (
 )
 
 type containerBaseline struct {
-	receipt                  bracketReceipt
-	record, path, descriptor string
-	plan                     protectedPlan
-	logs                     *baseOutputLog
+	receipt                        bracketReceipt
+	record, path, descriptor, home string
+	plan                           protectedPlan
+	logs                           *baseOutputLog
 }
 
 func (c *containerBaseline) retain(logs *baseOutputLog) { c.logs = logs }
@@ -31,7 +31,7 @@ func (c *containerBaseline) recheck(ff map[string]failFirst, risky map[string]bo
 	if err != nil {
 		return err
 	}
-	fresh, descriptor, transition, why := containerAcceptance(c.receipt, c.record, verify)
+	fresh, descriptor, transition, why := containerAcceptance(c.receipt, c.record, verify, c.home)
 	if why != "" || !transition || descriptor != c.descriptor || !reflect.DeepEqual(fresh, c.plan) {
 		return fmt.Errorf("protected comparison plan or approval changed: %s", why)
 	}
@@ -43,6 +43,9 @@ func (c *containerBaseline) recheck(ff map[string]failFirst, risky map[string]bo
 // ordinary head-only run and passes unchanged. a is the host's fresh re-plan,
 // already equal to the receipt's.
 func containerBaselineWitness(home, brief string, check []byte, a *receiptAcceptance, descriptor string, block containerBlock) error {
+	if a.Delivery == journalDelivery && a.Changes == journalChanges {
+		return fmt.Errorf("journal requires the protected source receipt")
+	}
 	based := false
 	for _, raw := range block.rows {
 		if !witnessSeparatorLine(raw) && len(witnessCells(raw)) > witnessCellBase {

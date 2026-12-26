@@ -16,7 +16,7 @@
     {
       "name": "omit original commands from host execution",
       "file": "verifyrun.go",
-      "old": "rows, numbered = numberedVerifyRows(protectedExecution.Verify)",
+      "old": "rows, numbered = protectedRows(protectedExecution, verify)",
       "new": "rows, numbered = numberedVerifyRows(verify)"
     },
     {

@@ -10,15 +10,27 @@ import (
 // A baseline belongs to the effective approved table. The table's merge
 // base is NOT necessarily the tree immediately before the delivery.
 func hostBaselinePlan(p protectedPlan, delivery, base string, rows []verifyRow, numbered []bool) error {
+	if len(p.Added) != 0 {
+		return fmt.Errorf("require one complete protected table without supplemental rows")
+	}
+	for _, r := range rows {
+		if r.service != "" {
+			return fmt.Errorf("row %q needs a unique number and a runnable host command", r.ID)
+		}
+	}
+	return baselineRowChecks(p, delivery, base, rows, numbered)
+}
+
+func baselineRowChecks(p protectedPlan, delivery, base string, rows []verifyRow, numbered []bool) error {
 	if !isObjectID(delivery) || delivery != p.Delivery || !isObjectID(base) || base != p.DeliveryParent {
 		return fmt.Errorf("require the protected delivery and its exact first parent")
 	}
-	if len(p.Added) != 0 || len(verifyUnplacedRows(p.Verify)) != 0 || len(rows) == 0 || len(rows) != len(numbered) {
+	if len(verifyUnplacedRows(p.Verify)) != 0 || len(rows) == 0 || len(rows) != len(numbered) {
 		return fmt.Errorf("require one complete protected table without supplemental rows")
 	}
 	seen := make(map[string]bool)
 	for i, r := range rows {
-		if !numbered[i] || r.ID == "" || seen[r.ID] || r.Class == classCheckCluster || r.service != "" || r.Command == "" || r.ProseLed != "" {
+		if !numbered[i] || r.ID == "" || seen[r.ID] || r.Class == classCheckCluster || r.Command == "" || r.ProseLed != "" {
 			return fmt.Errorf("row %q needs a unique number and a runnable host command", r.ID)
 		}
 		seen[r.ID] = true
@@ -125,10 +137,8 @@ func (h *hostBaseline) recheck(ff map[string]failFirst, risky map[string]bool) e
 // baselineLogsIntact requires every risk-bearing row to hold a decided base
 // state whose retained private output is still the file and digest recorded.
 func baselineLogsIntact(logs *baseOutputLog, ff map[string]failFirst, risky map[string]bool) error {
-	dir, err := logs.dir.Stat(".")
-	currentDir, pathErr := os.Lstat(logs.dir.Name())
-	if err != nil || pathErr != nil || !os.SameFile(dir, currentDir) || dir.Mode().Perm() != 0700 {
-		return fmt.Errorf("protected baseline log directory changed")
+	if err := baselineDirIntact(logs); err != nil {
+		return err
 	}
 	for id := range risky {
 		f := ff[id]
@@ -136,14 +146,34 @@ func baselineLogsIntact(logs *baseOutputLog, ff map[string]failFirst, risky map[
 		if !ok || (f.State != baseRed && f.State != baseGreen) || entry.digest != f.OutputDigest || entry.name != f.LogName {
 			return fmt.Errorf("row %s lacks a completed comparison with retained output", id)
 		}
-		info, err := logs.dir.Lstat(entry.name)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-			return fmt.Errorf("row %s lost its private baseline log", id)
+		if err := baselineLogIntact(logs, entry, f); err != nil {
+			return fmt.Errorf("row %s: %w", id, err)
 		}
-		data, err := logs.dir.ReadFile(entry.name)
-		if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != entry.digest {
-			return fmt.Errorf("row %s baseline output changed", id)
-		}
+	}
+	return nil
+}
+
+// baselineLogIntact checks the private bytes without interpreting a verdict.
+func baselineLogIntact(logs *baseOutputLog, entry baseOutputRecord, f failFirst) error {
+	if entry.name == "" || entry.digest != f.OutputDigest || entry.name != f.LogName {
+		return fmt.Errorf("baseline log binding changed")
+	}
+	info, err := logs.dir.Lstat(entry.name)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		return fmt.Errorf("lost its private baseline log")
+	}
+	data, err := logs.dir.ReadFile(entry.name)
+	if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != entry.digest {
+		return fmt.Errorf("baseline output changed")
+	}
+	return nil
+}
+
+func baselineDirIntact(logs *baseOutputLog) error {
+	dir, err := logs.dir.Stat(".")
+	currentDir, pathErr := os.Lstat(logs.dir.Name())
+	if err != nil || pathErr != nil || !os.SameFile(dir, currentDir) || dir.Mode().Perm() != 0700 {
+		return fmt.Errorf("protected baseline log directory changed")
 	}
 	return nil
 }

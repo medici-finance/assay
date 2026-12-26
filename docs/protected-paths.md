@@ -451,7 +451,7 @@ The open step authenticates the delivery and its first parent and records both i
 the receipt. The container reads no host Git and no forge, so it takes them from
 the receipt only. The container run needs `--history-pack`, `--base-log`, `--base`
 and `--delivering-commit`. It refuses any other base or delivery, a receipt
-without the recorded pair, `--rows`, `--dry-run`, supplemental rows, a
+without the recorded pair, `--rows`, `--dry-run`, supplemental rows (except the D7 case below), a
 source-acceptance receipt and a cross-repository receipt.
 The approved table runs at the first parent and then at head. Close the bracket
 with the same record and `--acceptance-forge`: close re-reads the approval. When
@@ -475,7 +475,7 @@ Source acceptance is refused for a version-2 receipt. Execution with `--acceptan
 and `--in-container` or `--check` still refuses, as does `--fail-first` under
 cross-repository admission. The fenced runner gains no network access.
 Row retirement, shell changes, a class change outside an ordered v2 `Class` link
-(see below), row add/delete/renumber, supplemental amendment or promotion, and table-layout migrations other than the `Env`-column addition of an
+(see below), row add/delete/renumber, supplemental amendment (except the D7 case below) or promotion, and table-layout migrations other than the `Env`-column addition of an
 ordered `Env` link remain unsupported. Human closure gates, independent review and release/pin
 requirements remain separate; this mechanism performs none of those actions.
 
@@ -589,6 +589,20 @@ Env on an unnamed row, but `statusgen --lint` refuses one on a `check` or
 name every env-bound row. An `Env` link earns no
 credit: every original row still needs a fresh witness at or after the final
 amendment. The receipt below names each net Env change as `Env`.
+
+**Graph-execution/41 only.** The [D7 extension](https://github.com/medici-finance/assay/issues/8271#issuecomment-7962166099)
+allows one Env-only change to the supplemental runtime-grants check.
+Link 2 follows the row 6 amendment in #7786 and must name
+`rows=1:Env,2:Env,4:Env,5:Env,7:Env,8:Env` after landing. Only rows 1, 2,
+4, 5 and 8 declare the disposable PostgreSQL service. Row 7 declares `tree`
+and unsets the DSN. The receipt reports `8=Env` for execution only.
+
+Use the protected container comparison above with `--service-lane witness-job`.
+Compare rows 1–7 against the first parent with retained outputs. Each tagged
+execution starts a fresh server, including on the parent. Missing infrastructure
+holds the run. Row 8 runs only at head with Base unselected. Require its separate
+successful result marked `author-added` with no acceptance credit. The approval,
+source, freshness and independent review requirements still apply to the full run.
 
 Use `Class` (`rows=<id>:Class`) in a v2 approval for a row whose execution class
 alone changes, for example `check +dereference` to `gate:model +dereference`.
@@ -813,10 +827,42 @@ after the delivery, fails closed. The guard reads coordinates
 only. Crediting the re-baselined table still needs the planner's corroboration. A
 descriptor pull request edits Evidence only and leaves the Verify section unchanged.
 
+### Protected first-parent comparison for graph-execution/41
+
+[D7](https://github.com/medici-finance/assay/issues/8271#issuecomment-7962166099)
+covers only the [journal brief](streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md)
+in this repository. The host binds delivery `c390a492abceafc7b6d8ac993296216cbf3ca8c5`
+to first parent and original `802417f24038d39f96854886bfaf1fa852e76304`.
+It checks the [row 6 ruling](https://github.com/medici-finance/assay/issues/9507#issuecomment-7934464050)
+followed by the landed Env amendment's approval on [#9588](https://github.com/medici-finance/assay/issues/9588)
+at both open and close. The design ruling cannot serve as either approval.
+
+The witness Job uses the admitted checkout history and a freshly screened
+cache for both revisions. External history packs and partial runs are refused.
+The receipt binds the eight source rows in `source_verify_sha256` and the
+seven approved obligations in `verify_sha256`. The witness reconstructs
+the latter using the original preamble and the approved source rows.
+Each execution of rows 1, 2, 4 and 5 gets a fresh disposable PostgreSQL
+instance. Rows 3, 6 and 7 run without a database. Row 8 must succeed on
+its own instance at head and receives no acceptance credit.
+
+Retain the seven original parent command logs under `observed/` in the
+private log directory, separate from the reproducible proof records. Closing a bracket records one run.
+It requires the Kubernetes observation, ordered results, matching log
+digests and the separate grants result. For [option 1b](https://github.com/medici-finance/assay/issues/9527#issuecomment-8001121024),
+transport only sealed comparisons. Preserve the historical result. Rows
+1, 2 and 3 require preservation, row 6 the original range refusal, and
+rows 4, 5 and 7 an established mismatch. Never substitute a shell exit or a missing
+test for that mismatch.
+
+A transport check grants no credit. The shared reader must replay the
+approved definitions and authenticate both admissions before closure.
+Until matching readers, actual row programs, independent approvals and
+a qualified image are available, keep the journal profile disabled.
+
 ### Protected first-parent comparison for forge-neutral/39
 
-The Kubernetes adapter can request a comparison for this one same-repository
-brief. The host opens the existing source acceptance bracket with the exact
+This profile applies only to the same-repository forge-neutral/39 brief. The host opens the existing source acceptance bracket with the exact
 [three-link record](streams/forge-neutral/brief-39-typed-forge-service-contract-and-scoped-client-sdk.md),
 a new module cache, `--fail-first`, `--delivering-commit 322a0f6d7cc67497d89ddae29557d4a039462f2b`
 and `--base 933e3cbb552db7f8ebc1245312c553e221a32362`. The table's original

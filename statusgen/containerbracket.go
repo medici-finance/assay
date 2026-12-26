@@ -492,8 +492,10 @@ func containerAdmission(receiptPath, root, brief string) (containerAdmit, error)
 			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
 		}
 	}
-	cell := bracketReceipt{Check: r.Check, Runner: r.Runner, RunnerSource: r.RunnerSource, RunnerTree: r.RunnerTree, OnBehalfOf: r.OnBehalfOf, Acceptance: r.Acceptance}
-	return containerAdmit{attestation: line, tree: tree, cell: cell, moduleCache: moduleCache, moduleBase: moduleBase, roster: roster, trackingRoot: trackingRoot, trackingTree: r.TrackingTree}, nil
+	// Keep the validated source and parent-cache coordinates for the
+	// protected execution check. Dropping the cache here makes every
+	// source comparison look like a head-only receipt.
+	return containerAdmit{attestation: line, tree: tree, cell: r, moduleCache: moduleCache, moduleBase: moduleBase, roster: roster, trackingRoot: trackingRoot, trackingTree: r.TrackingTree}, nil
 }
 
 // containerTrackingMount is the container half of a version-2 run's second
@@ -852,10 +854,14 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		return refuse("adoption needs the exact fail-first base and delivery with a file descriptor")
 	}
 	contract := contractOpen(sourceAcceptance, record, ff)
+	journal := journalOpen(sourceAcceptance, record, ff)
+	if journal && (historyOut != "" || gitHistory != "") {
+		return refuse("journal source comparison uses only the admitted checkout history")
+	}
 	// comparing is the protected comparison's open step: it downloads the
 	// delivery's first parent's modules (#9487). The names given here are
 	// held to the authenticated plan below, before any download.
-	comparing := ff.on && record != "" && !adopting && !contract
+	comparing := ff.on && record != "" && !adopting && !contract && !journal
 	if ff.on && (moduleCache == "" || comparing && (sourceAcceptance || ff.base == "" || ff.delivering == "")) {
 		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache; a protected (--transition-record) run also needs --base and --delivering-commit and takes no --source-acceptance")
 	}
@@ -972,7 +978,12 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			if err != nil {
 				return refuse("%v", err)
 			}
-			if acceptance.Verify != current {
+			if journal {
+				if acceptanceSHA([]byte(current)) != journalSourceSHA || acceptanceSHA([]byte(acceptance.Verify)) != journalEffectiveSHA {
+					return refuse("journal source or approved obligations differ from the pinned table")
+				}
+				acceptance.SourceVerifySHA = journalSourceSHA
+			} else if acceptance.Verify != current {
 				return refuse("source acceptance requires the byte-identical planned Verify section in admitted source")
 			}
 			// Use only descriptor bytes the planner just authenticated. A coordinate
@@ -986,7 +997,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			acceptance.SourceRecord = descriptor
 			acceptance.Verify = ""
 		}
-		if contract && !contractPlan(check, acceptance) {
+		if (contract && !contractPlan(check, acceptance)) || (journal && !journalSourcePlan(check, acceptance)) {
 			return refuse("protected baseline differs from the approved source and transition chain")
 		}
 		if comparing {
@@ -1483,7 +1494,7 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 		if err != nil {
 			return refuse("%v", err)
 		}
-		observed, why := receipt.Acceptance.withSourceTable(current)
+		observed, why := receipt.Acceptance.withSourceTable(home, current)
 		if why != "" {
 			return refuse("%s", why)
 		}
@@ -1491,7 +1502,11 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 			return refuse("acceptance plan differs from the host re-plan (including the byte-exact execution table)")
 		}
 		if receipt.Acceptance.SourceRecord != "" {
-			if receipt.ModuleCache != nil && receipt.ModuleCache.Base != "" {
+			if receipt.Acceptance.SourceVerifySHA != "" {
+				if err := journalClose(receipt, block, observation); err != nil {
+					return refuse("%v", err)
+				}
+			} else if receipt.ModuleCache != nil && receipt.ModuleCache.Base != "" {
 				if err := contractWitness(receipt, block, observation); err != nil {
 					return refuse("%v", err)
 				}
@@ -1931,10 +1946,13 @@ type receiptAcceptance struct {
 	Verify        string   `json:"verify,omitempty"`
 	// SourceRecord carries only the protected coordinates. The admitted Verify section
 	// supplies the exact plan bytes at execution, bound by VerifySHA and the home digest.
-	SourceRecord string            `json:"source_record,omitempty"`
-	VerifySHA    string            `json:"verify_sha256"`
-	Original     string            `json:"original"`
-	Revisions    map[string]string `json:"revisions"`
+	// SourceVerifySHA is present only for the pinned journal projection.
+	// VerifySHA continues to bind the effective seven-row obligations.
+	SourceVerifySHA string            `json:"source_verify_sha256,omitempty"`
+	SourceRecord    string            `json:"source_record,omitempty"`
+	VerifySHA       string            `json:"verify_sha256"`
+	Original        string            `json:"original"`
+	Revisions       map[string]string `json:"revisions"`
 	// TrackingSource and BriefSHA256 are carried by a version-2
 	// (cross-repository) member only: the tracking commit the plan was
 	// computed at and the brief digest it read, each equal to the binding's
@@ -2029,24 +2047,44 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 }
 
 // withSourceTable expands only after checking the exact descriptor and Verify bytes.
-func (a *receiptAcceptance) withSourceTable(current string) (*receiptAcceptance, string) {
+func (a *receiptAcceptance) withSourceTable(home, current string) (*receiptAcceptance, string) {
 	if a.SourceRecord == "" {
+		if a.SourceVerifySHA != "" {
+			return nil, "journal source digest without a source record"
+		}
 		return a, ""
+	}
+	if a.SourceVerifySHA != "" {
+		if home == "" || a.SourceVerifySHA != journalSourceSHA || a.VerifySHA != journalEffectiveSHA || journalAmendment(a.SourceRecord) == "" {
+			return nil, "invalid journal table projection"
+		}
+		raw, err := transitionBriefBytes(home, journalBrief, journalParent)
+		if err != nil {
+			return nil, "missing journal first-parent history"
+		}
+		original, _ := briefSectionsOf(string(raw))
+		current, err = journalProjection(original, current)
+		if err != nil {
+			return nil, err.Error()
+		}
 	}
 	if a.Verify != "" || acceptanceSHA([]byte(current)) != a.VerifySHA ||
 		acceptanceSHA([]byte(a.SourceRecord)) != a.DescriptorSHA {
 		return nil, "source acceptance table or descriptor differs from the receipt"
 	}
 	full := *a
-	full.Verify, full.SourceRecord = current, ""
+	full.Verify, full.SourceRecord, full.SourceVerifySHA = current, "", ""
 	return &full, ""
 }
 
-func containerAcceptance(receipt bracketReceipt, record, verify string) (protectedPlan, string, bool, string) {
+func containerAcceptance(receipt bracketReceipt, record, verify, home string) (protectedPlan, string, bool, string) {
 	fail := func(why string) (protectedPlan, string, bool, string) {
 		return protectedPlan{}, "", false, "statusgen verifyrun: container acceptance refused; no row ran: " + why
 	}
 	a := receipt.Acceptance
+	if a != nil && a.SourceVerifySHA != "" && !journalReceipt(receipt) {
+		return fail("journal source requires the exact protected comparison")
+	}
 	if a == nil || (a.SourceRecord == "" && record == "") {
 		return fail("receipt acceptance and --acceptance-record must both be present")
 	}
@@ -2081,7 +2119,7 @@ func containerAcceptance(receipt bracketReceipt, record, verify string) (protect
 		}
 		raw = []byte(a.SourceRecord)
 		descriptor = strings.TrimSpace(a.SourceRecord)
-		a, why = a.withSourceTable(verify)
+		a, why = a.withSourceTable(home, verify)
 		if why != "" {
 			return fail(why)
 		}

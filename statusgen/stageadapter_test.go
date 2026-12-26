@@ -94,3 +94,38 @@ func TestComparisonStagePromotion(t *testing.T) {
 		})
 	}
 }
+
+// regression: #9588
+func TestJournalStageProjection(t *testing.T) {
+	source := strings.Repeat("a", 40)
+	tree := "sha256:" + strings.Repeat("b", 64)
+	cache := "sha256:" + strings.Repeat("c", 64)
+	request := "graph-execution/41-v1 " + source + " " + tree + " " + cache
+	r, err := parseStageComparison([]byte(request), source)
+	if err != nil || r.Base != journalParent || r.Delivery != journalDelivery || r.Tree != tree || r.CacheDigest != cache {
+		t.Fatalf("journal stage did not select the approved pair: %+v %v", r, err)
+	}
+	for _, bad := range []string{request + "\n", request + " " + journalParent, strings.Replace(request, "41-v1", "41-v2", 1), strings.Replace(request, "41-v1", "39-v1", 1), strings.Replace(request, "graph-execution", "forge-neutral", 1), strings.Replace(request, source, journalDelivery, 1)} {
+		if _, err := parseStageComparison([]byte(bad), source); err == nil {
+			t.Fatalf("accepted malformed journal projection %q", bad)
+		}
+	}
+	downloads := stubDownload(t)
+	requests := stubPublicAssay(t, 200, publicAssayMetadata)
+	for _, tc := range []struct{ delivery, base, want string }{
+		{journalDelivery, journalParent, "complete checkout"},
+		{contractDelivery, journalParent, "coordinates"},
+		{journalDelivery, contractParent, "coordinates"},
+		{contractDelivery, contractParent, "coordinates"},
+		{journalDelivery, journalDelivery, "coordinates"},
+	} {
+		x := r
+		x.Delivery, x.Base = tc.delivery, tc.base
+		if _, err := prepareProtectedStageCache(t.TempDir(), t.TempDir(), x, io.Discard); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("stage %s/%s expected %s, got %v", tc.delivery, tc.base, tc.want, err)
+		}
+	}
+	if len(downloads.calls) > 0 || *requests != 0 {
+		t.Fatal("invalid stage reached the network")
+	}
+}

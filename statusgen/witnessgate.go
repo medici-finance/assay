@@ -293,6 +293,16 @@ func failFirstClosureChecks(root, id, status string, art briefArtifacts, plan pr
 	rows := briefVerifyRows(plan.Verify)
 	unplaced := verifyUnplacedRows(plan.Verify)
 	risky := failFirstRiskyIDs(art.Risk, rows)
+	// The seven obligations above determine closure. Reopen comparison
+	// definitions against the exact eight-row source used at enrollment,
+	// never a reconstructed preamble. Do not add a grants obligation.
+	if plan.Delivery == journalDelivery && plan.Changes == journalChanges {
+		if !journalProofTables(plan, art.Verify) {
+			return []string{fmt.Sprintf("%s: journal proof tables changed", id)}, nil
+		}
+		plan.Verify = art.Verify
+		risky = journalComparisons()
+	}
 	mergeBase, mergeBaseDone := "", false
 	for _, u := range unplaced {
 		problems = append(problems, fmt.Sprintf("%s: cannot close as %s — the Verify section holds %s that `statusgen verifyrun` cannot place, so it is never run, witnessed or held to a fail-first record. Give the table a `Command` column (and a Command cell on every row)", id, status, u))

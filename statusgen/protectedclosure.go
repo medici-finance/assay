@@ -288,6 +288,12 @@ func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, p
 			return refuse(why)
 		}
 		changes = acceptanceChanges(originalVerify, baseline, revisions)
+		if delivery == journalDelivery && journalTable(verify) {
+			changes += ",8=Env"
+			if changes != journalChanges {
+				return refuse("incomplete journal Env transition")
+			}
+		}
 		delivered = verify
 	}
 	if strings.TrimSpace(verify) != strings.TrimSpace(delivered) {
@@ -350,6 +356,9 @@ func (sel runSelection) protectedAcceptance(verify, evidence, proposal string, p
 		cells := witnessCells(latest)
 		if proposal == "" && (len(cells) == 0 || normalizeCommandText(witnessCommandOf(latest)) != normalizeCommandText(row.Command) || witnessStateOf(latest) != "" || !strings.HasPrefix(strings.TrimSpace(cells[witnessCellResult]), "author-added;") || !strings.HasSuffix(strings.TrimSpace(cells[witnessCellResult]), "no acceptance credit")) {
 			return refuse("row " + row.ID + " requires its latest matching witness to say author-added; no acceptance credit")
+		}
+		if proposal == "" && delivery == journalDelivery && changes == journalChanges && strings.TrimSpace(cells[witnessCellResult]) != journalGrantResult {
+			return refuse("runtime grants require a separate successful witness Job execution without acceptance credit")
 		}
 		added = append(added, checkFinding{row.ID, stateAuthorAdded, "supplemental row; no acceptance credit (immutable original table preserved)"})
 	}

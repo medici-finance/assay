@@ -430,7 +430,21 @@ case $1 in
     # An explicit protected comparison is selected by the host receipt.
     # No new pod input, script or external history path is accepted.
     baseline=()
-    if [ "$1" = forge-neutral/39 ]; then
+    if [ "$1" = graph-execution/41 ]; then
+      # The host binds the two approved links. Only the pinned GE/41 pair
+      # may reach verifyrun, which checks the full receipt and history.
+      [ "$SOURCE_PROOF" = 1 ] && [ -z "$DELIVERY_SHA$DELIVERY_BASE" ] || die "journal comparison requires source proof without delivery overrides"
+      parent=802417f24038d39f96854886bfaf1fa852e76304
+      delivery=c390a492abceafc7b6d8ac993296216cbf3ca8c5
+      /usr/bin/jq -es --arg source "$SOURCE_SHA" --arg delivery "$delivery" --arg parent "$parent" '
+        length == 1 and (.[0] |
+          .acceptance.source == $source and
+          (.acceptance.source_record | type == "string" and length > 0) and
+          .acceptance.delivery == $delivery and
+          .acceptance.delivery_parent == $parent and
+          .module_cache.base == $parent)' "$RECEIPT" >/dev/null || die "unbound journal comparison"
+      baseline=(--fail-first --base "$parent" --delivering-commit "$delivery" --base-log /tmp/verify-parent-output)
+    elif [ "$1" = forge-neutral/39 ]; then
       parent=$(/usr/bin/jq -er 'if .acceptance.source_record != null and .module_cache.base != null then .module_cache.base else "none" end' "$RECEIPT") || die "invalid source receipt"
       if [ "$parent" != none ]; then
         [ "$SOURCE_PROOF" = 1 ] && [ "$parent" = 933e3cbb552db7f8ebc1245312c553e221a32362 ] || die "unbound comparison"

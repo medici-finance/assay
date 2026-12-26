@@ -14,11 +14,12 @@ import (
 // remain mandatory, including before the first module request.
 func parseStageComparison(data []byte, source string) (protectedStageRequest, error) {
 	fields := strings.Split(string(data), " ")
-	if len(fields) != 4 || fields[0] != "forge-neutral/39-v1" || fields[1] != source ||
+	delivery, parent, ok := stageCoordinates(fields[0])
+	if !ok || len(fields) != 4 || fields[1] != source ||
 		!hex40Re.MatchString(source) || !sha256DigestRe.MatchString(fields[2]) || !sha256DigestRe.MatchString(fields[3]) {
 		return protectedStageRequest{}, fmt.Errorf("invalid protected stage projection")
 	}
-	return protectedStageRequest{Source: source, Delivery: contractDelivery, Base: contractParent, Tree: fields[2], CacheDigest: fields[3]}, nil
+	return protectedStageRequest{Profile: fields[0], Source: source, Delivery: delivery, Base: parent, Tree: fields[2], CacheDigest: fields[3]}, nil
 }
 
 func readStageComparison(dir, source string) (protectedStageRequest, error) {
