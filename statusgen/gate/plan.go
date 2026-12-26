@@ -26,44 +26,52 @@ func Reconcile(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 	g := New(t)
 	var out []fact.Event
 	var skips []Skip
-	for _, b := range g.head.all {
-		s := g.subject(b)
-		if b.Archived || b.Placeholder || s.state.Status == fact.Withdrawn || s.state.Status == fact.Done {
-			continue
-		}
-		now := *b
-		now.Events = slices.Clone(b.Events)
-		merges, unsure := s.undelivered(false)
-		for _, m := range merges {
-			if m.there != nil {
-				now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by, Basis: fact.Recorded,
-					Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.authors[0]}})
-				continue
-			}
-			d := fact.Delivery{Repo: t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.authors[0]}
-			now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by,
-				Commit: m.commit.Hash, Basis: fact.Recorded, Delivery: &d})
-		}
-		if unsure != nil && (unsure[0].Code != "delivery-unknown" || !s.arrived()) { // one is on record already
-			skips = append(skips, Skip{b.ID, fact.Implemented, verdict(unsure)})
-			continue
-		}
-		if s.state.Status.Rank() < fact.Implemented.Rank() && len(merges) == 0 && !s.arrived() {
-			if why := s.onlyPages(); why != nil {
-				skips = append(skips, Skip{b.ID, fact.Implemented, verdict(why)})
-			}
-		}
-		if s.state.Status != fact.Blocked && s.state.Status.Rank() < fact.Implemented.Rank() && g.subject(&now).arrived() {
-			// The delivery is a fact whether or not the brief may advance on it.
-			if v := g.judge(&now, fact.Implemented); v.Result == fact.Pass {
-				now.Events = append(now.Events, g.moved(b, s.state.Status, fact.Implemented, by, "delivered"))
-			} else {
-				skips = append(skips, Skip{b.ID, fact.Implemented, v})
-			}
-		}
-		out = append(out, now.Events[len(b.Events):]...)
+	found := make([]struct {
+		events []fact.Event
+		skips  []Skip
+	}, len(g.head.all))
+	g.Each(len(found), func(g *Gate, i int) { found[i].events, found[i].skips = g.reconcile(g.head.all[i], by) })
+	for _, f := range found {
+		out, skips = append(out, f.events...), append(skips, f.skips...)
 	}
 	return out, skips
+}
+
+func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips []Skip) {
+	s := g.subject(b)
+	if b.Archived || b.Placeholder || s.state.Status == fact.Withdrawn || s.state.Status == fact.Done {
+		return nil, nil
+	}
+	now := *b
+	now.Events = slices.Clone(b.Events)
+	merges, unsure := s.undelivered(false)
+	for _, m := range merges {
+		if m.there != nil {
+			now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by, Basis: fact.Recorded,
+				Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.authors[0]}})
+			continue
+		}
+		d := fact.Delivery{Repo: g.t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.authors[0]}
+		now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by,
+			Commit: m.commit.Hash, Basis: fact.Recorded, Delivery: &d})
+	}
+	if unsure != nil && (unsure[0].Code != "delivery-unknown" || !s.arrived()) { // one is on record already
+		return nil, []Skip{{b.ID, fact.Implemented, verdict(unsure)}}
+	}
+	if s.state.Status.Rank() < fact.Implemented.Rank() && len(merges) == 0 && !s.arrived() {
+		if why := s.onlyPages(); why != nil {
+			skips = append(skips, Skip{b.ID, fact.Implemented, verdict(why)})
+		}
+	}
+	if s.state.Status != fact.Blocked && s.state.Status.Rank() < fact.Implemented.Rank() && g.subject(&now).arrived() {
+		// The delivery is a fact whether or not the brief may advance on it.
+		if v := g.judge(&now, fact.Implemented); v.Result == fact.Pass {
+			now.Events = append(now.Events, g.moved(b, s.state.Status, fact.Implemented, by, "delivered"))
+		} else {
+			skips = append(skips, Skip{b.ID, fact.Implemented, v})
+		}
+	}
+	return now.Events[len(b.Events):], skips
 }
 
 // arrived: something was delivered, and not before the brief was reopened. A state recorded since
@@ -409,8 +417,13 @@ func (s *subject) namedBy(parts bool, over func(merge) bool) (out []merge, unsur
 			try(s.commit(pr.Merge))
 		}
 	}
+	titled := map[*tree.Commit]bool{}
+	for _, id := range append(slices.Clone(s.ids), fact.ID(s.b.UUID)) {
+		maps.Copy(titled, s.byTitle()[titleKey(string(id))])
+	}
+	declares := slices.ContainsFunc(s.declaring().Delivers, func(d tree.Delivers) bool { return d.Covers == "full" })
 	for _, c := range s.t.Git.Chain() {
-		if s.vouched(c.Hash) || s.titled(c) || c.PR != 0 && s.declared(s.citeOf("", c.PR)) { // a note says where to look, and no more
+		if s.vouched(c.Hash) || titled[c] && s.titled(c) || declares && c.PR != 0 && s.declared(s.citeOf("", c.PR)) { // a note says where to look, and no more
 			try(c)
 		}
 	}
@@ -500,14 +513,40 @@ func (s *subject) citeOf(repo string, pr int) tree.Cite {
 	return tree.Cite{Repo: strings.ToLower(repo), PR: pr}
 }
 
-// declared: the brief as it stands on main says that this pull request delivered all of it. That
-// tells where to look, and what a merge that names several briefs held of this one; it ties nothing.
-func (s *subject) declared(c tree.Cite) bool {
+// declaring is the brief as it stands on main, or an empty one.
+func (s *subject) declaring() *tree.Brief {
 	b := s.b
 	if s.t.Base != nil {
 		b = s.was
 	}
-	return b != nil && slices.ContainsFunc(b.Delivers, func(d tree.Delivers) bool {
+	return cmp.Or(b, &tree.Brief{})
+}
+
+// byTitle are the changes on the first-parent line by the brief that their title starts with.
+func (g *Gate) byTitle() map[string]map[*tree.Commit]bool {
+	if g.titles == nil {
+		g.titles = map[string]map[*tree.Commit]bool{}
+		if g.t.Git != nil {
+			for _, c := range g.t.Git.Chain() {
+				if name, _ := g.local(string(c.Title)); c.Title != "" {
+					k := titleKey(name)
+					if g.titles[k] == nil {
+						g.titles[k] = map[*tree.Commit]bool{}
+					}
+					g.titles[k][c] = true
+				}
+			}
+		}
+	}
+	return g.titles
+}
+
+func titleKey(name string) string { return strings.ToLower(string(normID(fact.ID(name)))) }
+
+// declared: the brief as it stands on main says that this pull request delivered all of it. That
+// tells where to look, and what a merge that names several briefs held of this one; it ties nothing.
+func (s *subject) declared(c tree.Cite) bool {
+	return slices.ContainsFunc(s.declaring().Delivers, func(d tree.Delivers) bool {
 		at, ok := s.cite(d.In)
 		return ok && at == c && d.Covers == "full"
 	})

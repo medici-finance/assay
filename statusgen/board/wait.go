@@ -492,6 +492,8 @@ func closeGaps(b *tree.Brief) []string {
 }
 
 func (b *Board) wait(g judge) {
+	from := len(b.Waiting)
+	var holds [][]tree.Hold
 	for _, d := range b.Decisions {
 		br := d.brief
 		switch br.State.Status {
@@ -506,13 +508,26 @@ func (b *Board) wait(g judge) {
 		if at := changed(br); !at.IsZero() {
 			w.Age = fact.Age(b.Now.Sub(at))
 		}
-		if br.Stream.Status != "paused" && br.Stream.Status != "parked" || g.YesFinishes(br) {
-			w.Bucket, w.Owner, w.Act = bucketOf(g, b.t, br, d.Holds)
+		b.Waiting = append(b.Waiting, w)
+		holds = append(holds, d.Holds)
+	}
+	place := func(g judge, i int) {
+		w := &b.Waiting[from+i]
+		if at := w.brief.Stream.Status; at != "paused" && at != "parked" || g.YesFinishes(w.brief) {
+			w.Bucket, w.Owner, w.Act = bucketOf(g, b.t, w.brief, holds[i])
 		}
+	}
+	if own, ok := g.(*gate.Gate); ok {
+		own.Each(len(holds), func(own *gate.Gate, i int) { place(own, i) })
+	} else {
+		for i := range holds {
+			place(g, i)
+		}
+	}
+	for _, w := range b.Waiting[from:] {
 		if w.Bucket == Desk || w.Bucket == Unchecked {
 			b.Debt.Desk++
 		}
-		b.Waiting = append(b.Waiting, w)
 	}
 	slices.SortFunc(b.Waiting, func(x, y Wait) int {
 		return cmp.Or(y.Score-x.Score, cmp.Compare(x.ID.Stream(), y.ID.Stream()), cmp.Compare(x.ID.Num(), y.ID.Num()))

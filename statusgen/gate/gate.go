@@ -93,6 +93,7 @@ type Gate struct {
 	counted  map[*tree.Brief]Counted
 	subjects map[*tree.Brief]*subject
 	pages    *pages
+	titles   map[string]map[*tree.Commit]bool
 
 	// Proposed is for the conversion alone: the earlier pages that it is about to put on record.
 	Proposed map[fact.ID]*fact.Earlier
@@ -109,29 +110,26 @@ func New(t *tree.Tree) *Gate {
 	return g
 }
 
-// Foresee works out what the gate has to know about these briefs, on every core. All that it does is to
-// make the questions about them that follow quick.
-func (g *Gate) Foresee(bs []*tree.Brief) {
-	if g.Proposed != nil || len(bs) < 2 {
-		return
-	}
+// Each does something with every index below n on every core, each with a gate of its own over the same
+// tree. What they looked up is known here afterwards.
+func (g *Gate) Each(n int, do func(own *Gate, i int)) {
 	g.t.Share()
 	if g.t.Base != nil {
 		g.t.Base.Share()
 	}
 	g.lane()
 	g.readPages()
+	g.byTitle()
 	var next atomic.Int64
 	var wg sync.WaitGroup
-	each := make([]Gate, min(runtime.GOMAXPROCS(0), len(bs)))
+	each := make([]Gate, min(runtime.GOMAXPROCS(0), n))
 	for i := range each {
 		each[i] = *g
 		own := &each[i]
 		own.subjects, own.counted = map[*tree.Brief]*subject{}, map[*tree.Brief]Counted{}
 		wg.Go(func() {
-			for i := int(next.Add(1)) - 1; i < len(bs); i = int(next.Add(1)) - 1 {
-				own.Counted(bs[i])
-				own.BeforeYes(bs[i])
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				do(own, i)
 			}
 		})
 	}

@@ -228,20 +228,15 @@ func Build(t *tree.Tree, o Options) *Board {
 	}
 	g := gate.New(t)
 	b := &Board{Now: t.Now, Limits: lim, t: t, gate: g, byID: map[fact.ID]*Decision{}}
-	var judged []*tree.Brief
 	each(t, func(br *tree.Brief) {
-		if at := br.State.Status; at == fact.Implemented || at == fact.Verified || against(br.State) != nil {
-			judged = append(judged, br)
-		}
-	})
-	g.Foresee(judged)
-	each(t, func(br *tree.Brief) {
-		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State).taking(notRun(g, br)), Alone: g.Alone(br)}
+		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State), Alone: g.Alone(br)}
 		b.Decisions = append(b.Decisions, d)
 		if b.byID[br.ID] == nil {
 			b.byID[br.ID] = d
 		}
 	})
+	failed := slices.DeleteFunc(slices.Clone(b.Decisions), func(d *Decision) bool { return d.Against == nil })
+	g.Each(len(failed), func(g *gate.Gate, i int) { failed[i].Against.taking(notRun(g, failed[i].brief)) })
 	b.score()
 	b.wait(g)
 	b.Claims = readClaims(t)
