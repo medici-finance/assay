@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/cards"
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -30,7 +31,7 @@ const (
 	scopeMerge       = "delivered-by" // and the merge commit that holds the work, though it does not say so
 	scopeUnshown     = "unshown"      // and the records of runs that a person takes though a check lacks its proof, or did not run
 	scopeEntry       = "entry"        // of a register, whose text names the person
-	scopeOwnBrief    = "own-brief"    // and the runs of a brief that only its author verified
+	scopeOwnBrief    = "own-brief"    // and the runs of a brief that only its author verified, and why they are enough
 	scopeReview      = "review"       // of a pull request, not a word anybody types
 )
 
@@ -67,7 +68,8 @@ var kinds = map[string]kind{
 type decision struct {
 	verdict               fact.Result
 	subject, scope, bound string
-	option                bool // of a question; see picked
+	option                bool   // of a question; see picked
+	reason                string // of a yes that has to give one
 }
 
 var yeses = []string{"approve", "approved"}
@@ -180,6 +182,13 @@ func (g *Gate) approval(line string) (out []decision) {
 	if is := kinds[d.scope].bound; len(rest) > 0 && is != nil && is(rest[0]) {
 		d.bound, rest = strings.ToLower(rest[0]), rest[1:]
 	}
+	if d.scope == scopeOwnBrief && d.bound != "" && len(rest) > 0 && strings.EqualFold(rest[0], "because") {
+		if said := strings.Join(strings.Fields(line)[len(w)-len(rest)+1:], " "); !conditional(said) {
+			if rest = nil; strings.ContainsFunc(said, unicode.IsLetter) {
+				d.reason = said
+			}
+		}
+	}
 	out = []decision{d}
 	for d.scope == scopeUnshown && len(rest) > 0 && isDigest(rest[0]) {
 		d.bound, rest = strings.ToLower(rest[0]), rest[1:]
@@ -192,6 +201,15 @@ func (g *Gate) approval(line string) (out []decision) {
 	}
 	return out
 }
+
+// conditional: the reason that a yes gives has a word in it that refuses, or one that may be a condition,
+// so nobody can be sure that it is a yes.
+func conditional(reason string) bool {
+	_, no := refusal("because "+reason, true, true, nil)
+	return no || strings.Contains(reason, "?") || slices.ContainsFunc(namesIn(reason), func(w string) bool { return slices.Contains(conditions, strings.ToLower(w)) })
+}
+
+var conditions = []string{"if", "unless", "until", "once", "provided", "providing", "assuming", "except", "but", "when"}
 
 // noTo reads the words of a no. One that names nothing it could be told by, and no other brief, is
 // about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief.

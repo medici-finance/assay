@@ -65,31 +65,60 @@ func (g *Gate) readPages() *pages {
 	return g.pages
 }
 
-// verifiers are those whose runs answer the checks: the runner on record, and on a table, where anybody
-// can type a name, whoever wrote the lines down.
-func (s *subject) verifiers() (who []fact.Actor, runs []*fact.Event) {
-	runs = s.proofs()
-	for _, e := range runs {
-		by := []fact.Actor{e.By}
-		if !s.native() {
-			if cs, err := s.writers(e); err == nil && len(cs) > 0 {
-				by = nil
-				for _, c := range cs {
-					by = append(by, c.Author)
-				}
+// madeBy is who a run is by: the runner on record, and on a table, where anybody can type a name,
+// whoever wrote the lines down.
+func (s *subject) madeBy(e *fact.Event) (who []fact.Actor) {
+	if !s.native() {
+		if cs, err := s.writers(e); err == nil {
+			for _, c := range cs {
+				who = append(who, c.Author)
 			}
 		}
-		who = append(who, by...)
 	}
-	return who, runs
+	if len(who) == 0 {
+		who = []fact.Actor{e.By}
+	}
+	return who
+}
+
+// stillCount are the runs whose pass of the check counts, or waits for the forge, with no other answer
+// after them. A new run by somebody takes nothing away from those before it.
+func (s *subject) stillCount(c fact.Check) (out []*fact.Event) {
+	if c.Class == "human" || c.Waits != "" {
+		return nil
+	}
+	for _, e := range s.runs() {
+		if unexplained(e.Run) {
+			return out
+		}
+		for _, r := range e.Run.Checks {
+			if r.ID != c.ID || r.Hash != c.Hash() {
+				continue
+			} else if r.Result != fact.Pass {
+				return out
+			} else if !slices.ContainsFunc(s.credit(e, c, r), func(w Reason) bool { return !NeedsForge(w.Code) }) {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+// same tells whether two accounts are one person's. An address of any name proves no difference: whoever
+// commits types it.
+func same(a, b fact.Actor) fact.Result {
+	is := a.Same(b)
+	if is == fact.Fail && (a.UID == 0 || b.UID == 0) {
+		return fact.Unknown
+	}
+	return is
 }
 
 // ownPage tells whether whoever wrote the brief is the only one who verified it. Unknown is where the
 // history cannot say it: it does not show who wrote the brief, or in all the finished briefs it shows
-// one account alone.
+// one account alone. runs are those that answer the checks now.
 func (s *subject) ownPage() (is fact.Result, author fact.Actor, runs []*fact.Event) {
-	who, runs := s.verifiers()
-	if len(runs) == 0 {
+	if runs = s.proofs(); len(runs) == 0 {
 		return fact.Fail, author, nil
 	}
 	p := s.readPages()
@@ -98,48 +127,123 @@ func (s *subject) ownPage() (is fact.Result, author fact.Actor, runs []*fact.Eve
 		return fact.Unknown, author, runs
 	}
 	author, is = c.Author, fact.Pass
-	for _, a := range who {
-		switch a.Same(author) {
-		case fact.Fail:
-			return fact.Fail, author, runs
-		case fact.Unknown:
-			is = fact.Unknown
+	another := func(e *fact.Event) bool {
+		for _, a := range s.madeBy(e) {
+			switch same(a, author) {
+			case fact.Fail:
+				return true
+			case fact.Unknown:
+				is = fact.Unknown
+			}
 		}
+		return false
 	}
-	if is == fact.Pass && !slices.ContainsFunc(p.known, func(a fact.Actor) bool { return a.Same(author) == fact.Fail }) {
+	if slices.ContainsFunc(runs, another) || slices.ContainsFunc(s.b.Checks, func(c fact.Check) bool { return slices.ContainsFunc(s.stillCount(c), another) }) {
+		return fact.Fail, author, runs
+	}
+	if is == fact.Pass && !slices.ContainsFunc(p.known, func(a fact.Actor) bool { return same(a, author) == fact.Fail }) {
 		is = fact.Unknown
 	}
 	return is, author, runs
 }
 
 // anotherVerifier: who wrote a brief chose its checks too, so somebody else has to have run one of them.
-// A person who did not write it can accept these runs of this revision.
+// A person who did not write it can accept these runs of this revision, and says why.
 func (s *subject) anotherVerifier(fact.Status) []Reason {
 	is, author, runs := s.ownPage()
 	if is != fact.Pass {
 		return nil // who cannot be told apart is no proof of anything; see Unplaced
 	}
+	p, line, why := s.acceptedOwn(author, runs)
+	if p != nil {
+		return nil
+	} else if s.t.Forge == nil {
+		return unknown("forge-unread", "operator", "the forge was not read, so whether a person accepted that only the author of the brief verified it is not known")
+	}
+	return append(fail("own-brief", "verifier", author.Login+" wrote this brief, and nobody else ran a check of it that counts; let another verifier run them, or let another mapped person comment \""+
+		line+" because <why>\", with the reason in place of <why>, on the pull request that delivered the work, or on "+s.theIssue()), why...)
+}
+
+// acceptedOwn is the comment of a person who accepts that nobody but the author made these runs. line is
+// how it starts.
+func (s *subject) acceptedOwn(author fact.Actor, runs []*fact.Event) (p *proven, line string, why []Reason) {
 	of := []string{fmt.Sprint(max(s.b.Revision, 1))}
 	for _, e := range runs {
 		of = append(of, recordDigest(e))
 	}
 	slices.Sort(of[1:])
 	this := fact.Digest(of)
-	p, why := s.approve(scopeOwnBrief, false, func(p proven) []Reason {
+	p, why = s.approve(scopeOwnBrief, false, func(p proven) []Reason {
 		if p.bound != this {
 			return fail("approval-elsewhere", "human", "the comment is about other runs, or about another revision of the brief")
-		} else if p.by.Same(author) != fact.Fail {
+		} else if is := same(p.by, author); is == fact.Pass {
 			return fail("own-brief", "human", p.by.Login+" wrote the brief and cannot accept it for somebody else")
+		} else if is != fact.Fail {
+			return unknown("own-brief", "human", "it cannot be shown that "+p.by.Login+" did not write the brief")
+		} else if p.reason == "" {
+			return held("own-brief", "human", "the comment of "+p.by.Login+" does not say why the runs of the author are enough; write the line again, and end it with \"because\" and the reason")
 		}
 		return nil
 	})
-	if p != nil {
+	return p, "approve " + string(s.b.ID) + " " + scopeOwnBrief + " " + this, why
+}
+
+// Alone is a brief that nobody but its author verified.
+type Alone struct {
+	Author string `json:"author"`
+	Word   string `json:"word"` // who accepted that, and why
+}
+
+// byTheRecord starts what the change to verified keeps of the comment, for whoever cannot read the forge.
+const byTheRecord = "nobody but its author verified it, and "
+
+// Alone tells of a brief that was verified under records by its author alone. Nil: somebody else ran a
+// check too, or it cannot be told; see Unplaced.
+func (g *Gate) Alone(b *tree.Brief) *Alone {
+	if !provenHere(b) {
 		return nil
-	} else if s.t.Forge == nil {
-		return unknown("forge-unread", "operator", "the forge was not read, so whether a person accepted that only the author of the brief verified it is not known")
 	}
-	return append(fail("own-brief", "verifier", author.Login+" wrote this brief, and nobody else ran a check of it that counts; let another verifier run them, or let another mapped person comment \"approve "+
-		string(s.b.ID)+" "+scopeOwnBrief+" "+this+"\" on the pull request that delivered the work, or on "+s.theIssue()), why...)
+	s := g.subject(b)
+	is, author, runs := s.ownPage()
+	if is != fact.Pass {
+		return nil
+	}
+	p, _, why := s.acceptedOwn(author, runs)
+	if p != nil {
+		return &Alone{author.Login, p.accepted()}
+	}
+	if s.t.Forge != nil && verdict(why).Result != fact.Unknown {
+		return &Alone{author.Login, "no comment of a person accepts the runs as they are now"}
+	}
+	for _, e := range slices.Backward(b.Events) {
+		if e.Kind == fact.KState && e.State != nil && e.State.To == fact.Verified && e.Basis == fact.Recorded {
+			if _, word, kept := strings.Cut(e.State.Why, byTheRecord); kept {
+				return &Alone{author.Login, word + " (as recorded then; the comment was not read now)"}
+			}
+			break
+		}
+	}
+	return &Alone{author.Login, "whether a person accepted that was not read"}
+}
+
+func (p *proven) accepted() string { return p.name + " accepted that because " + p.reason }
+
+// provenHere: the brief became verified, or more, under records and not by the conversion.
+func provenHere(b *tree.Brief) bool {
+	e := b.State.Since
+	return !b.Archived && b.State.Status.Rank() >= fact.Verified.Rank() && e != nil && e.Basis == fact.Recorded
+}
+
+// ByAuthorAlone names the briefs that nobody but their author verified, with who accepted that and why.
+func ByAuthorAlone(t *tree.Tree) (out []tree.Finding) {
+	g := New(t)
+	for _, b := range g.head.all {
+		if a := g.Alone(b); a != nil {
+			out = append(out, tree.Finding{Rule: "gate-own-brief-alone", Sev: tree.Notice, Path: b.Path, Brief: b.ID,
+				Msg: "nobody but " + a.Author + ", who wrote it, verified this brief; " + a.Word})
+		}
+	}
+	return out
 }
 
 // Unplaced notes the briefs that were verified under records and whose history does not tell their
@@ -148,10 +252,9 @@ func Unplaced(t *tree.Tree) []tree.Finding {
 	g := New(t)
 	var ids []string
 	for _, b := range g.head.all {
-		if e := b.State.Since; b.Archived || b.State.Status.Rank() < fact.Verified.Rank() || e == nil || e.Basis != fact.Recorded {
+		if !provenHere(b) {
 			continue
-		}
-		if is, _, _ := g.subject(b).ownPage(); is == fact.Unknown {
+		} else if is, _, _ := g.subject(b).ownPage(); is == fact.Unknown {
 			ids = append(ids, string(b.ID))
 		}
 	}

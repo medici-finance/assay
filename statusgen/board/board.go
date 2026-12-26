@@ -82,6 +82,8 @@ type Decision struct {
 	Holds []tree.Hold `json:"open_holds,omitempty"`
 	// Against is a run that failed or was held after the brief was signed off. The sign-off stands.
 	Against *Against `json:"last_run,omitempty"`
+	// Alone: nobody but its author verified the brief, and a person took that.
+	Alone *gate.Alone `json:"author_alone,omitempty"`
 
 	brief    *tree.Brief
 	critical bool
@@ -226,7 +228,7 @@ func Build(t *tree.Tree, o Options) *Board {
 	g := gate.New(t)
 	b := &Board{Now: t.Now, Limits: lim, t: t, gate: g, byID: map[fact.ID]*Decision{}}
 	each(t, func(br *tree.Brief) {
-		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State).taking(notRun(g, br))}
+		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State).taking(notRun(g, br)), Alone: g.Alone(br)}
 		b.Decisions = append(b.Decisions, d)
 		if b.byID[br.ID] == nil {
 			b.byID[br.ID] = d

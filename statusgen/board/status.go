@@ -16,7 +16,7 @@ import (
 // statusSections is STATUS.md, in order. A section that writes nothing is left out.
 var statusSections = []func(*Board, *md){
 	header, rollup, parked, nextUp, deliveryWaits, rerunSection, waitingChecks, driveSections, recordOwed,
-	intakeQueue, onlyYou, awaitingQueues, signedOffAnyway, gateAge, findings, totals, problems,
+	intakeQueue, onlyYou, awaitingQueues, signedOffAnyway, authorAlone, gateAge, findings, totals, problems,
 }
 
 // Status renders STATUS.md.
@@ -551,6 +551,21 @@ func signedOffAnyway(b *Board, w *md) {
 		{"Last run", func(d *Decision) string { return d.Against.Verdict.String() + " — " + runCell(d.brief.State.LastRun) }},
 		{"Checks that did not pass", func(d *Decision) string { return d.Against.checks() }},
 		{"Reviewed", func(d *Decision) string { _, r := cells(d.brief); return r }},
+	}, rows)
+}
+
+// authorAlone lists the briefs that only their author verified. A person accepted that, and says why.
+func authorAlone(b *Board, w *md) {
+	rows := slices.DeleteFunc(slices.Clone(b.Decisions), func(d *Decision) bool { return d.Alone == nil })
+	if len(rows) == 0 {
+		return
+	}
+	w.heading(2, "Verified by nobody but the author (%d)", len(rows))
+	table(w, []column[*Decision]{
+		{"Brief", func(d *Decision) string { return string(d.ID) + mark(d.problem) }},
+		{"Status", func(d *Decision) string { return string(d.brief.State.Status) }},
+		{"Author", func(d *Decision) string { return d.Alone.Author }},
+		{"What a person said", func(d *Decision) string { return d.Alone.Word }},
 	}, rows)
 }
 

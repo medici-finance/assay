@@ -132,7 +132,7 @@ func (c *Call) change(t *tree.Tree) []tree.Finding {
 	if t.Base != nil {
 		fs = gate.Transitions(t)
 	}
-	fs = append(fs, gate.Unplaced(t)...)
+	fs = append(append(fs, gate.Unplaced(t)...), gate.ByAuthorAlone(t)...)
 	if t.Forge != nil {
 		fs = append(fs, gate.SecurityReviews(t)...)
 	}

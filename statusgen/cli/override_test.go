@@ -19,13 +19,17 @@ import (
 // writes what the forge says of its pull request, with or without an approval at its head.
 func deliveredRepo(t *testing.T) (r repo, ask func(approved bool) string) {
 	r = newRepo(t)
+	return r, r.delivered(t)
+}
+
+func (r repo) delivered(t *testing.T) (ask func(approved bool) string) {
 	jobRoster(t)
 	r.write("src/01.txt", "done\n")
 	r.commit(worker, "add it (#7)\n\nBrief: alpha/01")
 	r.run("reconcile", "--apply")
 	r.commit(worker, "record the delivery")
 	at := r.git("rev-parse", "HEAD^")
-	return r, func(approved bool) string {
+	return func(approved bool) string {
 		pr := &tree.PR{Number: 7, Title: "add it", State: "merged", Merge: at, HeadSHA: at, MergedAt: clock, BodyRead: true,
 			Author: fact.Actor{Login: "worker[bot]", UID: 11, Kind: "bot"}, Briefs: []fact.ID{"alpha/01"}, Reviews: tree.Read[tree.Review]()}
 		if approved {

@@ -119,7 +119,10 @@ func (g *Gate) Closure(b *tree.Brief) (v Verdict, despite []Reason) {
 	s := g.subject(b)
 	open := s.unproven()
 	if v.Result == fact.Pass && len(open) == 0 {
-		return v, s.acceptedRuns()
+		if a := g.Alone(b); a != nil {
+			despite = unknown("own-brief", "human", "nobody but "+a.Author+", who wrote the brief, verified it; "+a.Word)
+		}
+		return v, append(s.acceptedRuns(), despite...)
 	}
 	answers := s.covered(fact.Verified)
 	rest := slices.DeleteFunc(slices.Clone(v.Reasons), func(r Reason) bool { return slices.Contains(answers, r) })

@@ -557,8 +557,13 @@ func Flip(t *tree.Tree, by fact.Actor) ([]fact.Event, []Skip) {
 				out = append(out, g.evidence(b, by)...)
 			}
 			e := g.moved(b, at, to, by, "every requirement holds")
-			if runs := g.subject(b).proofs(); to == fact.Verified && len(runs) > 0 {
-				e.State.Run = runs[0].FileName()
+			if s := g.subject(b); to == fact.Verified {
+				if is, author, runs := s.ownPage(); len(runs) > 0 {
+					e.State.Run = runs[0].FileName()
+					if p, _, _ := s.acceptedOwn(author, runs); is == fact.Pass && p != nil {
+						e.State.Why += "; " + byTheRecord + p.accepted()
+					}
+				}
 			}
 			out = append(out, e)
 		}

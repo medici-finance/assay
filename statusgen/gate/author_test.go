@@ -26,6 +26,9 @@ func writtenBy(author fact.Actor) (*world, *tree.Brief) {
 	return w, b
 }
 
+// adasAddress is what a commit says that carries no account.
+var adasAddress = fact.Actor{Login: "ada@home.example", Kind: "unknown"}
+
 // ran records a run of the given checks.
 func (w *world) ran(b *tree.Brief, by fact.Actor, checks ...string) {
 	e := w.result(b, fact.Pass, w.Git.Head)
@@ -46,12 +49,29 @@ func TestAnAuthorIsNotTheOnlyVerifier(t *testing.T) {
 		do     func(*world, *tree.Brief)
 		code   string // "" passes
 	}{
-		"the author alone":          {ada, func(w *world, b *tree.Brief) { w.ran(b, ada, "1", "2") }, "own-brief"},
-		"an app that wrote it":      {verifier, func(w *world, b *tree.Brief) { w.ran(b, verifier, "1", "2") }, "own-brief"},
-		"in two runs":               {ada, func(w *world, b *tree.Brief) { w.ran(b, ada, "1"); w.ran(b, ada, "2") }, "own-brief"},
-		"somebody else":             {ada, func(w *world, b *tree.Brief) { w.ran(b, verifier, "1", "2") }, ""},
-		"somebody else ran one":     {ada, func(w *world, b *tree.Brief) { w.ran(b, ada, "1"); w.ran(b, verifier, "2") }, ""},
-		"an address without number": {fact.Actor{}, func(w *world, b *tree.Brief) { w.ran(b, ada, "1", "2") }, ""},
+		"the author alone":      {ada, func(w *world, b *tree.Brief) { w.ran(b, ada, "1", "2") }, "own-brief"},
+		"an app that wrote it":  {verifier, func(w *world, b *tree.Brief) { w.ran(b, verifier, "1", "2") }, "own-brief"},
+		"in two runs":           {ada, func(w *world, b *tree.Brief) { w.ran(b, ada, "1"); w.ran(b, ada, "2") }, "own-brief"},
+		"somebody else":         {ada, func(w *world, b *tree.Brief) { w.ran(b, verifier, "1", "2") }, ""},
+		"somebody else ran one": {ada, func(w *world, b *tree.Brief) { w.ran(b, ada, "1"); w.ran(b, verifier, "2") }, ""},
+		"somebody else first":   {ada, func(w *world, b *tree.Brief) { w.ran(b, verifier, "1", "2"); w.ran(b, ada, "1", "2") }, ""},
+		"first, and it failed after": {ada, func(w *world, b *tree.Brief) {
+			w.ran(b, verifier, "1", "2")
+			e := w.result(b, fact.Fail, w.Git.Head)
+			e.By = ada
+			w.add(b, e, ada)
+			w.ran(b, ada, "1", "2")
+		}, "own-brief"},
+		"first, and it read differently": {ada, func(w *world, b *tree.Brief) {
+			now := b.Checks
+			b.Checks = []fact.Check{testCheck("1"), testCheck("2")}
+			b.Checks[0].Run, b.Checks[1].Run = "test old 1", "test old 2"
+			w.ran(b, verifier, "1", "2")
+			b.Checks = now
+			w.ran(b, ada, "1", "2")
+		}, "own-brief"},
+		"nobody wrote it":           {fact.Actor{}, func(w *world, b *tree.Brief) { w.ran(b, ada, "1", "2") }, ""},
+		"an address without number": {adasAddress, func(w *world, b *tree.Brief) { w.ran(b, ada, "1", "2") }, ""},
 		"a later edit by another": {ada, func(w *world, b *tree.Brief) {
 			w.push(mallory, b.Path)
 			w.ran(b, ada, "1", "2")
@@ -93,16 +113,18 @@ func TestAnAuthorIsNotTheOnlyVerifier(t *testing.T) {
 }
 
 func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
+	const why = "no other verifier has the device; it is one step, and I watched it."
 	line := func(w *world, b *tree.Brief) string {
 		for _, r := range Decide(w.Tree, b.ID, fact.Verified).Reasons {
 			if _, rest, ok := strings.Cut(r.Detail, "comment \""); ok && r.Code == "own-brief" {
 				rest, _, _ = strings.Cut(rest, "\"")
-				return rest
+				return strings.Replace(rest, "<why>", why, 1)
 			}
 		}
 		t.Fatal("the refusal prints no line")
 		return ""
 	}
+	bare := func(line string) string { line, _, _ = strings.Cut(line, " because "); return line }
 	for name, c := range map[string]struct {
 		do   func(w *world, b *tree.Brief, line string)
 		pass bool
@@ -113,9 +135,21 @@ func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 		"a stranger": {func(w *world, b *tree.Brief, line string) {
 			w.say(b, fact.Actor{Login: "eve", UID: 99, Kind: "human"}, line)
 		}, false},
+		"no reason":              {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)) }, false},
+		"no words in the reason": {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)+" because 1.") }, false},
+		"nothing after because":  {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)+" because") }, false},
+		"the line as printed":    {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)+" because <why>") }, false},
+		"a reason beside it":     {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)+"\n"+why) }, false},
+		"a condition in it":      {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line+" But repeat it.") }, false},
+		"a no in it":             {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line+" Do not close it yet.") }, false},
+		"a question in it":       {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)+" because it is small?") }, false},
+		"a reason after none": {func(w *world, b *tree.Brief, line string) {
+			w.say(b, mallory, bare(line))
+			w.say(b, mallory, line)
+		}, true},
 		"no digest":              {func(w *world, b *tree.Brief, _ string) { w.say(b, mallory, "approve x/01 own-brief") }, false},
 		"the delivery alone":     {func(w *world, b *tree.Brief, _ string) { w.say(b, mallory, "approve x/01 delivery") }, false},
-		"a condition":            {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line+" if it is fine") }, false},
+		"a condition":            {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, bare(line)+" if it is fine") }, false},
 		"another run after it":   {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line); w.ran(b, ada, "1") }, false},
 		"another revision":       {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line); b.Revision = 2 }, false},
 		"taken back by the same": {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line); w.say(b, mallory, "reject x/01") }, false},
@@ -145,14 +179,77 @@ func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 
 // What cannot be told is said, once for all of them.
 func TestVerifiedByWhomIsSaid(t *testing.T) {
-	w, b := writtenBy(fact.Actor{})
-	w.ran(b, verifier, "1", "2")
-	if fs := Unplaced(w.Tree); len(fs) != 0 {
-		t.Errorf("before it is verified: %v", fs)
+	for _, author := range []fact.Actor{{}, adasAddress} {
+		w, b := writtenBy(author)
+		w.ran(b, ada, "1", "2")
+		if fs := Unplaced(w.Tree); len(fs) != 0 {
+			t.Errorf("%v, before it is verified: %v", author, fs)
+		}
+		w.state(b, fact.Verified)
+		fs := Unplaced(w.Tree)
+		if len(fs) != 1 || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "x/01") || strings.Contains(fs[0].Msg, "x/02") {
+			t.Errorf("%v: got %v", author, fs)
+		}
 	}
-	w.state(b, fact.Verified)
-	fs := Unplaced(w.Tree)
-	if len(fs) != 1 || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "x/01") || strings.Contains(fs[0].Msg, "x/02") {
-		t.Errorf("got %v", fs)
+}
+
+// A commit by an address is no second account: one person has several addresses.
+func TestAnAddressIsNoOtherAccount(t *testing.T) {
+	w := newWorld()
+	other := w.brief("02", nil)
+	w.push(adasAddress, other.Path)
+	w.state(other, fact.Verified)
+	b := w.brief("01", nil)
+	w.push(ada, b.Path)
+	w.deliver(b, builder)
+	w.state(b, fact.Implemented)
+	w.ran(b, ada, "1")
+	if v := Decide(w.Tree, b.ID, fact.Verified); has(v.Reasons, "own-brief") {
+		t.Errorf("the history shows one account and one address: %v", v.Reasons)
+	}
+}
+
+// Who took it that the author alone verified a brief, and why, is shown for as long as that is so.
+func TestTheAcceptedRunsAreShown(t *testing.T) {
+	const why = "no other verifier has the device"
+	w, b := writtenBy(ada)
+	w.say(b, reviewer, "an issue to talk on")
+	w.ran(b, ada, "1", "2")
+	_, line, _ := New(w.Tree).subject(b).acceptedOwn(ada, New(w.Tree).subject(b).proofs())
+	said := w.say(b, mallory, line+" because "+why)
+	events, _ := Flip(w.Tree, verifier)
+	var e fact.Event
+	for _, x := range events {
+		if x.State != nil && x.State.To == fact.Verified {
+			e = x
+		}
+	}
+	if e.State == nil || !strings.Contains(e.State.Why, "mallory accepted that because "+why) {
+		t.Fatalf("the change to verified does not say it: %+v", e.State)
+	}
+	w.add(b, e, verifier)
+	shows := func(when, want string) {
+		t.Helper()
+		fs := ByAuthorAlone(w.Tree)
+		if len(fs) != 1 || fs[0].Brief != b.ID || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "ada") || !strings.Contains(fs[0].Msg, want) {
+			t.Errorf("%s: %v", when, fs)
+		}
+	}
+	shows("read from the comment", "verified this brief; mallory accepted that because "+why)
+	if v, despite := New(w.Tree).Closure(b); v.Result != fact.Pass || len(despite) != 1 || !strings.Contains(despite[0].Detail, why) {
+		t.Errorf("the proof: %v, in spite of %v", v, despite)
+	}
+	forge := w.Forge
+	w.Forge = nil
+	shows("without the forge", why+" (as recorded then; the comment was not read now)")
+	last := &b.Events[len(b.Events)-1]
+	last.State.Why = "every requirement holds"
+	shows("without the forge, and no word of it on record", "was not read")
+	w.Forge = forge
+	said.Body = "thank you"
+	shows("with the comment gone", "no comment of a person accepts")
+	w.ran(b, verifier, "1")
+	if fs := ByAuthorAlone(w.Tree); len(fs) != 0 {
+		t.Errorf("somebody else has run one since: %v", fs)
 	}
 }
