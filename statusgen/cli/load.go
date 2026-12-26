@@ -253,7 +253,9 @@ func (c *Call) deskgit(root string, args ...string) (string, error) {
 // The program starts in dir, or where this one stands if dir is empty. One that is told the root as an
 // argument gets no dir, or an absolute root: a relative one would count twice.
 func (c *Call) output(dir, name, verb string, program func(context.Context) *exec.Cmd) (string, error) {
-	ctx, cancel := context.WithTimeout(c.Ctx, readTimeout)
+	told, done := procgroup.Told(c.Ctx)
+	defer done()
+	ctx, cancel := context.WithTimeout(told, readTimeout)
 	defer cancel()
 	cmd := program(ctx)
 	if name != "git" {

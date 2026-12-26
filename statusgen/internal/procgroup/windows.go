@@ -2,7 +2,10 @@
 
 package procgroup
 
-import "os/exec"
+import (
+	"context"
+	"os/exec"
+)
 
 // Own returns what kills cmd. There are no process groups here, so what it started goes on.
 func Own(cmd *exec.Cmd) func() {
@@ -12,3 +15,6 @@ func Own(cmd *exec.Cmd) func() {
 		}
 	}
 }
+
+// Told adds nothing here: no such signal comes.
+func Told(ctx context.Context) (told context.Context, done func()) { return ctx, func() {} }
