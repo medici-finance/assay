@@ -38,3 +38,23 @@ func TestACheckoutIsSharedUntilGitSaysOtherwise(t *testing.T) {
 		}
 	}
 }
+
+// The time of the file stands in for the commit only outside git: a fresh checkout has fresh files.
+func TestTheWatchdogDoesNotTakeAFailureForAFreshBoard(t *testing.T) {
+	r := newRepo(t)
+	if err := os.Chtimes(filepath.Join(r.dir, "STATUS.md"), *r.now, *r.now); err != nil {
+		t.Fatal(err)
+	}
+	answer := gittest.Answer(t)
+	answer("*format=%cI*", "echo 'fatal: bad object HEAD' >&2; exit 128")
+	if code, out, errs := r.run("--watchdog"); code != Unchecked || !strings.Contains(errs, "bad object HEAD") {
+		t.Errorf("git fails: exit %d %s%s", code, out, errs)
+	}
+	if err := os.RemoveAll(filepath.Join(r.dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	answer("nothing", "exit 1")
+	if code, out, errs := r.run("--watchdog"); code != Yes {
+		t.Errorf("a fresh file outside git: exit %d %s%s", code, out, errs)
+	}
+}

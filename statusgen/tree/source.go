@@ -321,6 +321,16 @@ func GitEnv(env []string) []string {
 	return append(out, "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+filepath.Join(os.DevNull, "none"), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 }
 
+// NoRepo is what git says in a folder that is in no repository. Only then does "git failed" mean
+// that there is nothing to ask it.
+const NoRepo = "not a git repository"
+
+// absent reports that git looked for one thing and it is not there. Any other failure says nothing.
+func absent(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
+}
+
 func git(ctx context.Context, root string, args ...string) ([]byte, error) {
 	c := GitCmd(ctx, root, args...)
 	var e bytes.Buffer

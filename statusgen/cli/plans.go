@@ -387,10 +387,15 @@ func watchdog(c *Call) int {
 	}
 	root := c.Roots[0]
 	var at time.Time
-	if out, err := c.git(root, "log", "-1", "--format=%cI", "--", "STATUS.md"); err == nil {
+	out, failed := c.git(root, "log", "-1", "--format=%cI", "--", "STATUS.md")
+	if failed == nil {
 		at, _ = time.Parse(time.RFC3339, strings.TrimSpace(out))
+	} else if strings.Contains(failed.Error(), tree.NoRepo) {
+		failed = nil
+	} else {
+		c.note("when STATUS.md was last committed is not known: %v", failed)
 	}
-	if fi, err := os.Stat(filepath.Join(root, "STATUS.md")); at.IsZero() && err == nil {
+	if fi, err := os.Stat(filepath.Join(root, "STATUS.md")); at.IsZero() && err == nil && failed == nil {
 		at = fi.ModTime()
 	}
 	return c.carry(cards.Watchdog(root, at, c.clock()))

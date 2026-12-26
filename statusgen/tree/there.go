@@ -135,7 +135,10 @@ func (t *Tree) Clone(ctx context.Context, repo string) string {
 	if up, err := git(ctx, dir, "rev-parse", "--show-prefix"); err != nil || strings.TrimSpace(string(up)) != "" {
 		return "" // git would search upwards and answer for a repository around it
 	}
-	origin, _ := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	origin, err := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	if err != nil && !absent(err) {
+		return ""
+	}
 	if of := t.Config.repoOf(string(origin)); !strings.EqualFold(of, repo) && (of != "" || !t.Registered(repo)) {
 		return ""
 	}
@@ -186,8 +189,11 @@ func mainOf(ctx context.Context, dir string) string {
 		return ""
 	}
 	for _, ref := range []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
-		if at, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+		at, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err == nil {
 			return strings.TrimSpace(string(at))
+		} else if !absent(err) {
+			return "" // the next one may be another branch than the main one
 		}
 	}
 	return ""
