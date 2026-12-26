@@ -25,7 +25,7 @@ _Repo: `medici-finance/assay`. Other repositories have their own board._
 | [desktools-go-git](docs/streams/desktools-go-git/README.md) | P2 | active | 5/8 | 2026-12-23 | — |
 | [desktools-v2](docs/streams/desktools-v2/README.md) | P2 | active | 5/66 | 2026-12-26 | 18 withdrawn |
 | [forge-gitlab](docs/streams/forge-gitlab/README.md) | P2 | active | 12/18 | 2026-12-19 | 4 closed with no independent run* · 3 closed with a risk-bearing check never run‡ |
-| [forge-neutral](docs/streams/forge-neutral/README.md) | P1 | active | 6/56 | 2026-12-23 | 2 closed with no independent run* · 2 closed with a risk-bearing check never run‡ |
+| [forge-neutral](docs/streams/forge-neutral/README.md) | P1 | active | 6/56 | 2026-12-26 | 2 closed with no independent run* · 2 closed with a risk-bearing check never run‡ |
 | [graph-execution](docs/streams/graph-execution/README.md) | P1 | active | 4/40 | 2026-12-25 | 1 withdrawn |
 | [harness-portability](docs/streams/harness-portability/README.md) | P2 | active | 5/16 | 2026-12-25 | 1 withdrawn · 1 closed with a risk-bearing check never run‡ |
 | [intake-class-routing](docs/streams/intake-class-routing/README.md) | P1 | active | 0/5 | 2026-12-22 | — |
@@ -66,26 +66,27 @@ _Repo: `medici-finance/assay`. Other repositories have their own board._
 
 > **DRIVE NOT APPLIED — desktools-v2: it expired on 2026-11-27.** No score below carries it.
 
-> **Already landed but still open on the board; see below (12):** desk-tools/43 → PR #4311, desk-tools/49 → PR #4229, desk-tools/52 → PR #4898, desktools-v2/30 → PR #3155, desktools-v2/35 → PR #4553, desktools-v2/70 → PR #4074, desktools-v2/76 → PR #4846, forge-neutral/52 → PR #5423, forge-neutral/53 → PR #5421, statusgen/27 → PR #4134, statusgen/28 → PR #4140, statusgen/32 → PR #4137.
+> **Already landed but still open on the board; see below (6):** desktools-v2/30 → PR #3155, desktools-v2/70 → PR #4074, forge-neutral/52 → PR #5423, statusgen/27 → PR #4134, statusgen/28 → PR #4140, statusgen/32 → PR #4137.
 
-_Next-up: 12 of 18 that could start; held back: stream-cap (6). At most 20 at a time, and 4 of a stream unless it sets less._
+_Next-up: 13 of 21 that could start; held back: stream-cap (8). At most 20 at a time, and 4 of a stream unless it sets less._
 
-_At their stream's limit: statusgen (4), desk-tools (2)._
+_At their stream's limit: desk-tools (4), statusgen (4)._
 
 | Stream | Brief | Wave | Score |
 |---|---|---|---|
 | test-fixture-isolation | 01 — Shared explicit fixture environment [exec:strong] | 0 | 7120 |
 | desk-tools | 46 — Reuse accepted verification inputs to stop repeated PASS dispatch [exec:strong] | 3 | 4800 |
+| desk-tools | 49 — Deduplicate verifier filings by their canonical work identity [exec:strong] | 1 | 4300 |
 | forge-neutral | 18 — statusgen off gh — one desk-tools read verb on the seam, offline lint by default, one git walk [exec:strong] | 5 | 3800 |
 | build-less-brittle | 13 — Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle [exec:strong] | 6 | 3120 |
 | derived-board | 07 — this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb | 4 | 2300 |
+| desk-tools | 52 — Link decision and verification cards without conflating their authority [exec:strong] | 1 | 2300 |
 | milestone-support | 10 — Enforce milestone capabilities at dispatch and pickup [exec:strong] | 6 | 1800 |
 | desk-containers | 45 — An unattended maintenance class in the cell-operation contract, with cellctl gc as its only member [exec:strong] | 8 | 1540 |
-| desk-tools | 60 — Operate is human, and the gate ladder — what an agent fleet owns, what a human owns, and the written condition under which a human gate may ever widen (every threshold recorded as not set) | 1 | 1300 |
-| desk-tools | 67 — Pin the verdict transcriber's trust anchors in a committed file [exec:strong] | 1 | 1300 |
+| desk-containers | 40 — Host-surface role secrets — per-role OS identity launch and its verified checks [exec:strong] | 10 | 1300 |
+| desktools-v2 | 76 — Move statusgen's git launches to go-git and ratchet git launches down [exec:strong] | 1 | 1300 |
 | forge-gitlab | 16 — The review-tick conformance walk — one live GitLab review tick, every verb, zero hand-built calls [exec:strong] | 5 | 1300 |
 | statusgen | 33 — Drive active notice severity from the existing registry after cleanup [exec:strong] | 9 | 1300 |
-| desk-containers | 40 — Host-surface role secrets — per-role OS identity launch and its verified checks [exec:strong] | 10 | 1290 |
 
 ## Waiting on a delivery
 
@@ -100,7 +101,7 @@ These checks passed, but were edited since or their pass does not say which text
 
 | Dependency | Run again | Frees | Holds | Also in the way | Briefs held |
 |---|---|---|---|---|---|
-| desktools-v2/16 | 7, 8 | 11 | 21 | — | comms-core/04, desktools-v2/17, desktools-v2/18, desktools-v2/25, desktools-v2/29, desktools-v2/30, desktools-v2/35, desktools-v2/42, desktools-v2/49, desktools-v2/50, desktools-v2/51, desktools-v2/52, desktools-v2/53, desktools-v2/54, desktools-v2/55, desktools-v2/56, desktools-v2/57, desktools-v2/80, desktools-v2/82, desktools-v2/84, desktools-v2/85 |
+| desktools-v2/16 | 7, 8 | 12 | 21 | — | comms-core/04, desktools-v2/17, desktools-v2/18, desktools-v2/25, desktools-v2/29, desktools-v2/30, desktools-v2/35, desktools-v2/42, desktools-v2/49, desktools-v2/50, desktools-v2/51, desktools-v2/52, desktools-v2/53, desktools-v2/54, desktools-v2/55, desktools-v2/56, desktools-v2/57, desktools-v2/80, desktools-v2/82, desktools-v2/84, desktools-v2/85 |
 | desktools-v2/63 | 1, 2, 3, 4 | 1 | 3 | — | desktools-v2/62, desktools-v2/67, performance-collection/02 |
 | desktools-v2/03 | 8 | 1 | 1 | — | desktools-v2/06 |
 | desk-containers/27 | 3, 6, 10a, 9 | 0 | 3 | — | cell-api/05, desk-containers/29, desk-containers/43 |
@@ -108,21 +109,15 @@ These checks passed, but were edited since or their pass does not say which text
 | forge-neutral/04 | 4 | 0 | 1 | no pass for checks 1, 8, 11 and its last run is not a pass (medici-finance/assay#1281) | forge-neutral/10 |
 | forge-neutral/36 | 11 | 0 | 1 | a blocker is recorded that no later run has cleared (medici-finance/assay#7036) | forge-neutral/37 |
 
-## Delivered, record owed (12)
+## Delivered, record owed (6)
 
 > **INCOMPLETE — not known without the forge:** only the 500 merged pull requests that changed last were read. Work whose brief is named only in a pull request's body is missing from this list and may still be offered above.
 
 | Brief | Row | Delivery PR | Missing | Next act | Owner |
 |---|---|---|---|---|---|
-| desk-tools/43 | todo | PR #4311 | design record; ruling | the gate still asks: a guarded brief cites an approved design record before work starts | worker |
-| desk-tools/49 | todo | PR #4229 | design record; ruling | the gate still asks: a guarded brief cites an approved design record before work starts | worker |
-| desk-tools/52 | todo | PR #4898 | design record; ruling | the gate still asks: a guarded brief cites an approved design record before work starts | worker |
 | desktools-v2/30 | todo | PR #3155 | design record | the gate still asks: a guarded brief cites an approved design record before work starts | worker |
-| desktools-v2/35 | todo | PR #4553 | design record; ruling | the gate still asks: a guarded brief cites an approved design record before work starts | worker |
 | desktools-v2/70 | todo | PR #4074 | design record | none: nothing waits on it | — |
-| desktools-v2/76 | todo | PR #4846 | ruling | none: nothing waits on it | — |
 | forge-neutral/52 | todo | PR #5423 | design record | none: nothing waits on it | — |
-| forge-neutral/53 | todo | PR #5421 | — | none: nothing waits on it | — |
 | statusgen/27 | todo | PR #4134 | design record; ruling | the gate still asks: a guarded brief cites an approved design record before work starts | worker |
 | statusgen/28 | todo | PR #4140 | design record; ruling | the gate still asks: a guarded brief cites an approved design record before work starts | worker |
 | statusgen/32 | todo | PR #4137 | design record; ruling | none: nothing waits on it | — |
@@ -143,11 +138,11 @@ _0 untriaged entries._
 | desk-tools/57 | desk-tools/57: driver approval of row-4 acceptance transition in machine form | medici-finance/assay#7712 | run checks 1, 2, 3, 4 again; no other brief waits for it |
 | desktools-v2/76 | decide on #4655: no human ruling is recorded; comment "approve desktools-v2/76 design" on the decision issue, with "Ruling-Subject: assay:assay:desktools-v2:b-76@1 card=none" on the next line and nothing else | #4655 | no other brief waits for it |
 
-## Awaiting verification / review (246: 4 for the driver · 6 only a person can do · 65 for workers · 48 for an operator · 57 runner-pending · 63 for the desk · 3 could-not-check)
+## Awaiting verification / review (247: 4 for the driver · 6 only a person can do · 65 for workers · 48 for an operator · 57 runner-pending · 64 for the desk · 3 could-not-check)
 
 _Highest score first: priority + idle days × 10 + value + 500 per brief waiting on it. `*` closed with no independent run; `‡` closed with a risk-bearing check never run._
 
-> **The desk owes 66 judgements against 128 done.** Drain this queue before starting new work.
+> **The desk owes 67 judgements against 128 done.** Drain this queue before starting new work.
 
 ### Awaiting human gate (4)
 
@@ -178,15 +173,15 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | forge-neutral | 07 [exec:strong] | implemented | 5300 | 6 | 41d | worker | fix, cite medici-finance/assay#1281; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 again with a witness | — | — |
 | contributor-trust | 02 [exec:strong] | implemented | 4800 | 5 | 41d | worker | fix, cite medici-finance/assay#5210; then run checks 1, 2, 3, 4, 5, 6, 10 again | — | — |
 | derived-board | 03 [exec:strong] | implemented | 4800 | 5 | 41d | worker | fix, cite medici-finance/assay#4173; then run checks 4, 5, 9, 10 again | — | — |
-| tool-refactoring | 01 [exec:strong] | implemented | 4800 | 5 | 34d | worker | fix, cite medici-finance/assay#1702; then run checks 1, 2, 3, 4 again | — | — |
+| tool-refactoring | 01 [exec:strong] | implemented | 4800 | 5 | 35d | worker | fix, cite medici-finance/assay#1702; then run checks 1, 2, 3, 4 again | — | — |
 | forge-neutral | 34 [exec:strong] | implemented | 4300 | 4 | 41d | worker | fix, cite medici-finance/assay#2475; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20 again | — | — |
 | forge-neutral | 49 [exec:strong] | implemented | 4300 | 4 | 41d | worker | fix, cite medici-finance/assay#5564; then run checks 4 again | — | — |
 | harness-portability | 04 [exec:strong] | implemented | 4300 | 6 | 41d | worker | fix, cite medici-finance/assay#1834; then run checks 2, 2a, 3, 3a, 6, 8 again | — | — |
 | comms-core | 02 [exec:strong] | implemented | 4100 | 4 | 10d | worker | fix, cite medici-finance/assay#9109; then run checks 3, 4, 6 again | — | — |
 | forge-neutral | 04 [exec:strong] | implemented | 3800 | 3 | 41d | worker | fix, cite medici-finance/assay#1281; then run checks 1, 4, 8, 11 again | — | — |
 | statusgen | 44 [exec:strong] | implemented | 3800 | 5 | 39d | worker | fix, cite medici-finance/assay#7498; then run checks 1, 3, 4, 6 again | — | — |
-| tool-refactoring | 03 [exec:strong] | implemented | 3800 | 3 | 34d | worker | fix, cite medici-finance/assay#7389; then run checks 1, 2, 3, 4 again | — | — |
-| tool-refactoring | 05 [exec:strong] | implemented | 3300 | 2 | 34d | worker | fix, cite medici-finance/assay#7389; then run checks 1, 2, 3, 4 again | — | — |
+| tool-refactoring | 03 [exec:strong] | implemented | 3800 | 3 | 35d | worker | fix, cite medici-finance/assay#7389; then run checks 1, 2, 3, 4 again | — | — |
+| tool-refactoring | 05 [exec:strong] | implemented | 3300 | 2 | 35d | worker | fix, cite medici-finance/assay#7389; then run checks 1, 2, 3, 4 again | — | — |
 | tool-refactoring | 06 [exec:strong] | implemented | 3300 | 2 | 35d | worker | fix, cite medici-finance/assay#7389; then run checks 1, 2, 3, 4 again | — | — |
 | cell-api | 09 [exec:strong] | implemented | 2800 | 3 | 41d | worker | fix, cite medici-finance/assay#9246; then run checks 4, 5 again | — | — |
 | forge-neutral | 09 [exec:strong] | implemented | 2800 | 1 | 41d | worker | fix, cite medici-finance/assay#1281; then run checks 6, 7 again | — | — |
@@ -203,7 +198,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | verifyrun-services | 01 [exec:strong] | implemented | 2120 | 2 | 12d | worker | fix, cite medici-finance/assay#6099; then run checks 6, 7 again | — | — |
 | graph-execution | 08 [exec:strong] | implemented | 2110 | 0 | 11d | worker | fix, cite medici-finance/assay#9094; then run checks 7, 8 again | — | — |
 | agent-execution | 10 [exec:strong] | implemented | 1800 | 1 | 38d | worker | fix, cite medici-finance/assay#7553; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 again | — | — |
-| desk-tools | 34 [exec:strong] | implemented | 1800 | 1 | 34d | worker | fix, cite medici-finance/assay#7658; then run checks 3, 4, 5, 6, 7 again | — | — |
+| desk-tools | 34 [exec:strong] | implemented | 1800 | 1 | 35d | worker | fix, cite medici-finance/assay#7658; then run checks 3, 4, 5, 6, 7 again | — | — |
 | desktools-go-git | 05 | implemented | 1800 | 1 | 41d | worker | fix, cite medici-finance/assay#8272; then run checks 1, 2, 3, 6 again | — | — |
 | desktools-go-git | 06 | verified | 1800 | 1 | 41d | worker | fix, cite medici-finance/assay#2337; then run checks 6 again | 2026-10-30 assay-verifier-app[bot] @ 40925e8233c8 (forge-identity) | — |
 | harness-portability | 17 [exec:strong] | implemented | 1800 | 1 | 41d | worker | fix, cite medici-finance/assay#9420; then run checks 9, 10, 11, 12, 13 again | — | — |
@@ -219,13 +214,13 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 31 [exec:strong] | implemented | 1300 | 0 | 41d | worker | fix, cite medici-finance/assay#1927; then run checks 3, 4, 5, 6 again | — | — |
 | desk-tools | 33 [exec:strong] | implemented | 1300 | 0 | 31d | worker | fix, cite medici-finance/assay#8580; then run checks 3, 4 again | — | — |
 | desk-tools | 36 [exec:strong] | implemented | 1300 | 0 | 41d | worker | fix, cite medici-finance/assay#2688; then run checks 3, 4 again | — | — |
-| desk-tools | 56 [exec:strong] | implemented | 1300 | 0 | 40d | worker | fix, cite medici-finance/assay#6659; then run checks 3 again | — | — |
+| desk-tools | 56 [exec:strong] | implemented | 1300 | 0 | 41d | worker | fix, cite medici-finance/assay#6659; then run checks 3 again | — | — |
 | desk-tools | 59 | implemented | 1300 | 0 | 41d | worker | fix, cite medici-finance/assay#8974; then run checks 4, 5 again | — | — |
 | desktools-v2 | 13 [exec:strong] | implemented | 1300 | 0 | 41d | worker | fix, cite medici-finance/assay#4700; then run checks 13 again | — | — |
 | forge-gitlab | 18 [exec:strong] | implemented | 1300 | 0 | 41d | worker | fix, cite medici-finance/assay#5782; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 again | — | — |
 | desk-tools | 55 [exec:strong] | implemented | 1250 | 0 | 25d | worker | fix, cite medici-finance/assay#9232; then run checks 3 again | — | — |
-| desk-tools | 53 [exec:strong] | implemented | 1150 | 0 | 15d | worker | fix, cite medici-finance/assay#9202; then run checks 5, 8, 12, 13 again | — | — |
-| agent-execution | 07 [exec:strong] | implemented | 1060 | 0 | 7d | worker | fix, cite medici-finance/assay#9414; then run checks 4 again | — | — |
+| desk-tools | 53 [exec:strong] | implemented | 1160 | 0 | 16d | worker | fix, cite medici-finance/assay#9202; then run checks 5, 8, 12, 13 again | — | — |
+| agent-execution | 07 [exec:strong] | implemented | 1070 | 0 | 7d | worker | fix, cite medici-finance/assay#9414; then run checks 4 again | — | — |
 | statusgen | 50 [exec:strong] | implemented | 1060 | 0 | 6d | worker | fix, cite medici-finance/assay#9063; then run checks 1, 3, 4, 5, 6, 7, 8, 9 again | — | — |
 
 ### Environment-blocked (48)
@@ -244,15 +239,15 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | forge-neutral | 33 [exec:strong] | implemented | 12800 | 21 | 41d | operator | environment blocker, cite medici-finance/assay#4823; then run checks 1, 18 again | — | — |
 | desktools-v2 | 66 [exec:strong] | implemented | 11800 | 21 | 41d | operator | environment blocker, cite medici-finance/assay#5112; then run checks 5 again | — | — |
 | desk-supervision | 28 [exec:strong] | implemented | 11300 | 20 | 41d | operator | environment blocker, cite medici-finance/assay#4322; then run checks 1, 9 again | — | — |
-| desk-tools | 42 [exec:strong] | implemented | 10800 | 19 | 40d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3 again | — | — |
+| desk-tools | 42 [exec:strong] | implemented | 10800 | 19 | 41d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3 again | — | — |
 | forge-neutral | 01 [exec:strong] | implemented | 9800 | 15 | 41d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1 again | — | — |
 | forge-neutral | 21 [exec:strong] | implemented | 6800 | 9 | 41d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13 again | — | — |
 | forge-neutral | 02 [exec:strong] | implemented | 6300 | 8 | 41d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1 again | — | — |
 | cellctl-windows | 00 [exec:strong] | implemented | 5800 | 7 | 41d | operator | environment blocker, cite medici-finance/assay#2045; then run checks 1, 2, 3, 5 again | — | — |
 | milestone-support | 06 [exec:strong] | implemented | 4300 | 6 | 41d | operator | environment blocker, cite medici-finance/assay#6656; then run checks 1, 2 again with a witness | — | — |
-| desk-containers | 27 | implemented | 4090 | 6 | 9d | operator | read whether a person did what medici-finance/assay#9113 asks; the forge was not asked; then run checks 3, 6, 9, 10a again | — | — |
-| graph-execution | 35 [exec:strong] | implemented | 3600 | 3 | 10d | operator | environment blocker, cite medici-finance/assay#4823; then run checks 11, 13, 14, 15 again | — | — |
-| review-profiles | 01 [exec:strong] | implemented | 3600 | 5 | 10d | operator | environment blocker, cite medici-finance/assay#4322; then run checks 2 again | — | — |
+| desk-containers | 27 | implemented | 4100 | 6 | 10d | operator | read whether a person did what medici-finance/assay#9113 asks; the forge was not asked; then run checks 3, 6, 9, 10a again | — | — |
+| graph-execution | 35 [exec:strong] | implemented | 3610 | 3 | 11d | operator | environment blocker, cite medici-finance/assay#4823; then run checks 11, 13, 14, 15 again | — | — |
+| review-profiles | 01 [exec:strong] | implemented | 3610 | 5 | 11d | operator | environment blocker, cite medici-finance/assay#4322; then run checks 2 again | — | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3300 | 0 | 41d | operator | environment blocker, cite medici-finance/assay#7292; then run checks 6 again | 2026-10-26 assay-verifier-app[bot] @ e07782de22a5 (forge-identity) | — |
 | iso-9001 | 03 [exec:strong] | verified | 3300 | 4 | 41d | operator | environment blocker, cite medici-finance/assay#7662; then run checks 9 again | 2026-10-19 assay-verifier-app[bot] @ 810a5edf064b (claude-opus-5-5) | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2800 | 1 | 41d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 again | — | — |
@@ -306,7 +301,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | build-less-brittle | 05 [exec:strong] | verified | 4300 | 2 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | build-less-brittle | 06 [exec:strong] | verified | 4300 | 2 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ d6662bbc6b4f (claude-opus-5-5) | — |
 | statusgen | 22 [exec:strong] | verified | 4300 | 6 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
-| graph-execution | 45 [exec:strong] | verified | 4100 | 4 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
+| graph-execution | 45 [exec:strong] | verified | 4110 | 4 | 11d | CI auto-flip | none; stuck after one main run → file | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
 | build-less-brittle | 09 [exec:strong] | verified | 3800 | 1 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | build-less-brittle | 11 [exec:strong] | verified | 3800 | 1 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ ecb8c74a4ae8 (claude-opus-5-5) | — |
 | harness-portability | 06 [exec:strong] | verified | 3800 | 5 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ bed1a31ba875 (claude-opus-5-5) | — |
@@ -318,14 +313,14 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | derived-board | 11 [exec:strong] | verified | 2300 | 0 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
 | graph-execution | 32 [exec:strong] | verified | 2300 | 0 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
 | measured-status | 04 [exec:strong] | verified | 2300 | 0 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-22 assay-verifier-app[bot] @ 05dc9fbc88f2 (claude-opus-5-5) | — |
-| milestone-support | 11 [exec:strong] | verified | 2300 | 2 | 34d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe485c7 (claude-opus-5-5) | — |
+| milestone-support | 11 [exec:strong] | verified | 2300 | 2 | 35d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe485c7 (claude-opus-5-5) | — |
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
-| desk-tools | 69 [exec:strong] | verified | 2010 | 2 | 43h | CI auto-flip | none; stuck after one main run → file | 2026-12-23 assay-verifier-app[bot] @ 2054e15d43e1 (forge-identity) | — |
+| desk-tools | 69 [exec:strong] | verified | 2010 | 2 | 46h | CI auto-flip | none; stuck after one main run → file | 2026-12-23 assay-verifier-app[bot] @ 2054e15d43e1 (forge-identity) | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ 70deba75a577 (claude-opus-5-5) | — |
 | statusgen | 17 | verified | 1800 | 1 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 54c024fca36e (claude-opus-5-5) | — |
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-29 assay-verifier-app[bot] @ 4264d1027198 (forge-identity) | — |
 | forge-gitlab | 13 [exec:strong] | verified | 1540 | 1 | 4d | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 17891d2825b4 (forge-identity) | — |
-| milestone-support | 13 [exec:strong] | implemented | 1530 | 1 | 3d | verify runner | none | — | — |
+| milestone-support | 13 [exec:strong] | implemented | 1540 | 1 | 4d | verify runner | none | — | — |
 | desk-containers | 05 | verified | 1300 | 0 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ dbfa166d5d96 (forge-identity) | — |
 | desk-supervision | 18 [exec:strong] | verified | 1300 | 0 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-20 assay-verifier-app[bot] @ b73d90d774fc (claude-opus-5-5) | — |
 | desk-supervision | 27 [exec:strong] | verified | 1300 | 0 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 8eb028b49bc5 (claude-opus-5-5) | — |
@@ -343,7 +338,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | statusgen | 26 [exec:strong] | verified | 1040 | 0 | 4d | CI auto-flip | none; stuck after one main run → file | 2026-12-19 assay-verifier-app[bot] @ 1fa6514602d1 (forge-identity) | — |
 | statusgen | 18 | verified | 1030 | 0 | 3d | CI auto-flip | none; stuck after one main run → file | 2026-12-21 assay-verifier-app[bot] @ 80269c92d8ab (forge-identity) | — |
 
-### Desk-actionable (63)
+### Desk-actionable (64)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
@@ -353,6 +348,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | graph-execution | 31 [exec:strong] | implemented | 16300 | 28 | 41d | verify-desk | run checks 1, 2, 3, 4, 5 again with a witness before sign-off | — | — |
 | desk-containers | 02 | implemented | 15800 | 29 | 41d | verify-desk | what medici-finance/assay#900 asked of a person is done; then run checks 1, 2, 3, 4, 5, 6, 7 again with a witness | — | — |
 | desk-tools | 45 [exec:strong] | implemented | 14300 | 26 | 41d | verify-desk | run checks 1, 2, 3, 4, 5, 6 again with a witness before sign-off | — | — |
+| forge-neutral | 53 [exec:strong] | implemented | 13300 | 22 | 41d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9: no run has answered them as they are written now | — | — |
 | desk-containers | 18 [exec:strong] | implemented | 7800 | 13 | 41d | verify-desk | do what medici-finance/assay#5472 asks; where only a person may, say so there and label it needs-decision; then run checks 7, 8 again | — | — |
 | desktools-v2 | 63 [exec:strong] | implemented | 7800 | 13 | 41d | verify-desk | run checks 1, 2, 3, 4 again with a witness before sign-off | — | — |
 | forge-neutral | 20 [exec:strong] | implemented | 7300 | 10 | 41d | verify-desk | do what medici-finance/assay#7869 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5 again | — | — |
@@ -382,8 +378,8 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | measured-status | 01 | implemented | 2300 | 0 | 41d | verify-desk | do what medici-finance/assay#7869 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5 again | — | — |
 | measured-status | 02 [exec:strong] | implemented | 2300 | 0 | 41d | verify-desk | do what #4730 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 5 again | — | — |
 | windows-port | 08 [exec:strong] | implemented | 2300 | 2 | 41d | verify-desk | do what medici-finance/assay#1795 asks; where only a person may, say so there and label it needs-decision; then run checks 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19 again | — | — |
-| verifyrun-services | 02 [exec:strong] | implemented | 2190 | 2 | 19d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9: no run has answered them as they are written now | — | — |
-| desk-tools | 70 | implemented | 2020 | 2 | 2d | verify-desk | run checks 1, 2, 3, 4: no run has answered them as they are written now | — | — |
+| verifyrun-services | 02 [exec:strong] | implemented | 2200 | 2 | 20d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9: no run has answered them as they are written now | — | — |
+| desk-tools | 70 | implemented | 2030 | 2 | 3d | verify-desk | run checks 1, 2, 3, 4: no run has answered them as they are written now | — | — |
 | desktools-v2 | 03 [exec:strong] | implemented | 1800 | 1 | 41d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8 again with a witness before sign-off | — | — |
 | desktools-v2 | 10 [exec:strong] | implemented | 1800 | 1 | 41d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 again with a witness before sign-off | — | — |
 | desktools-v2 | 19 [exec:strong] | implemented | 1800 | 1 | 41d | verify-desk | do what medici-finance/assay#7869 asks; where only a person may, say so there and label it needs-decision; then run checks 4, 9 again | — | — |
@@ -393,13 +389,13 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 73 [exec:strong] | implemented | 1740 | 1 | 24d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8: no run has answered them as they are written now | — | — |
 | verifyrun-services | 03 [exec:strong] | implemented | 1610 | 1 | 11d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12: no run has answered them as they are written now | — | — |
 | desk-containers | 30 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | dispatch one judge | — | — |
-| desk-containers | 34 [exec:strong] | implemented | 1300 | 0 | 40d | verify-desk | do what medici-finance/assay#6301 asks; where only a person may, say so there and label it needs-decision; then run checks 2, 5, 6, 7, 9 again | — | — |
+| desk-containers | 34 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | do what medici-finance/assay#6301 asks; where only a person may, say so there and label it needs-decision; then run checks 2, 5, 6, 7, 9 again | — | — |
 | desk-supervision | 09 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | do what medici-finance/assay#1185 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3b, 4, 5, 7, 8, 10, 11 again | — | — |
 | desk-supervision | 20 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | do what medici-finance/assay#3765 asks; where only a person may, say so there and label it needs-decision | — | — |
 | desk-supervision | 21 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | do what medici-finance/assay#3764 asks; where only a person may, say so there and label it needs-decision | — | — |
 | desk-tools | 18 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | run checks 5, 7, 8, 11 again with a witness before sign-off | — | — |
 | desk-tools | 29 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | say why checks 9 failed, then fix them or run them again | — | — |
-| desk-tools | 30 [exec:strong] | implemented | 1300 | 0 | 31d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14: no run has answered them as they are written now | — | — |
+| desk-tools | 30 [exec:strong] | implemented | 1300 | 0 | 32d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14: no run has answered them as they are written now | — | — |
 | desktools-v2 | 11 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 again with a witness before sign-off | — | — |
 | desktools-v2 | 72 | implemented | 1300 | 0 | 41d | verify-desk | do what medici-finance/assay#7869 asks; where only a person may, say so there and label it needs-decision; then run checks 4, 6, 7 again | — | — |
 | forge-gitlab | 05 [exec:strong] | implemented | 1300 | 0 | 41d | verify-desk | do what medici-finance/assay#1794 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4 again | — | — |
@@ -456,7 +452,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | windows-port | 41d | 03 |
 | tool-refactoring | 35d | 06 |
 | intake-class-routing | 31d | 02 |
-| verifyrun-services | 19d | 02 |
+| verifyrun-services | 20d | 02 |
 | comms-core | 10d | 02 |
 
 ## Unresolved findings
