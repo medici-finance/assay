@@ -945,8 +945,25 @@ func (s *session) toolDirs(box Sandbox) []string {
 				system := slices.ContainsFunc(systemDirs[:], func(p string) bool { return d == p || strings.HasPrefix(d, p+"/") })
 				if err == nil && st.IsDir() && filepath.IsAbs(d) && !system {
 					out = append(out, filepath.Clean(d))
+					out = append(out, libraryOf(filepath.Clean(d))...)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// libraryOf returns the folders that go in bin reads beside its own. What else stands there may be
+// somebody's home, so it is not shown.
+func libraryOf(bin string) (out []string) {
+	root := filepath.Dir(bin)
+	version, _ := os.ReadFile(filepath.Join(root, "VERSION"))
+	if !bytes.HasPrefix(version, []byte("go")) || !exists(filepath.Join(bin, "go")) || !isDir(filepath.Join(root, "pkg", "tool")) || !isDir(filepath.Join(root, "src", "runtime")) {
+		return nil
+	}
+	for _, d := range []string{"lib", "pkg", "src"} {
+		if at := filepath.Join(root, d); isDir(at) {
+			out = append(out, at)
 		}
 	}
 	return out
@@ -960,6 +977,9 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	}
 	if why := shellMissed(e.Outcome); why != "" && (!brought || e.Exit != 127) {
 		return unknown(BlockEnvironment, why)
+	}
+	if goLostRe.Match(e.both()) { // whatever was expected: a check that wants a failure too
+		return unknown(BlockEnvironment, "go did not find its own library, so it did nothing")
 	}
 	result, why := judge(c.Expect, e)
 	switch {

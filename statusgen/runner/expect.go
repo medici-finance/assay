@@ -369,6 +369,7 @@ var (
 	// or a file in a place where only somebody's own machine has files
 	missingRe = regexp.MustCompile(`(?i)could not resolve host|temporary failure in name resolution|network is unreachable|cannot connect to the docker daemon|gh auth login` +
 		`|(?m:^|[\s'"=:(])/(?:opt|home|root|users|mnt|srv)/[^\n]*: no such file or directory|no such file or directory: '/(?:opt|home|root|users|mnt|srv)/[^'\n]*`)
+	goLostRe    = regexp.MustCompile(`(?m)^go: cannot find GOROOT directory`)
 	lookupRe    = regexp.MustCompile(`module lookup disabled by GOPROXY=off`)
 	goResolveRe = regexp.MustCompile(`module lookup disabled by GOPROXY=off|\(running go [^)]*GOTOOLCHAIN=local\)|missing go\.sum entry|modcache/cache(?:/download/\S*)?: read-only file system`)
 )

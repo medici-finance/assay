@@ -77,8 +77,6 @@ func testRunner(t *testing.T, r repo) Runner {
 		Lanes: map[string]Lane{"ci": {Sandbox: Netns{}}, "host": {Sandbox: None{}, Target: "lab"}}}
 }
 
-func isDir(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }
-
 func one(id, class, run string, expect ...fact.Expect) fact.Check {
 	if len(expect) == 0 {
 		expect = []fact.Expect{{Kind: "exit", Value: "0"}}

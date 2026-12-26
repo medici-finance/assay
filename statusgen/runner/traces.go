@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,6 +22,9 @@ func (t *traces) walk(see func(path string, now stamp)) error {
 		err := filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
 			if slices.Contains(t.skip, p) {
 				return filepath.SkipDir
+			}
+			if _, known := t.seen[p]; !known && d != nil && errors.Is(err, fs.ErrPermission) {
+				return filepath.SkipDir // new and closed by the check: seen already, and it goes as a whole
 			}
 			if err != nil {
 				return err
@@ -76,3 +80,5 @@ func (t *traces) clear() (spoiled string, err error) {
 }
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+func isDir(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }

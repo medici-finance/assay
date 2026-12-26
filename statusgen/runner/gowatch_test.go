@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,5 +106,56 @@ func TestCheckWithoutGo(t *testing.T) {
 	r.Host = []string{"PATH=" + bin}
 	if got, seen, _ := ask(t, r, rp.commit(nil), one("1", "ci", "! command -v go")); got.Result != fact.Pass {
 		t.Errorf("got %v (%s)\n%s", got.Result, seen.Why, seen.Tail)
+	}
+}
+
+// go finds its library beside its own folder. A check sees both and nothing else that stands there, or
+// its answer says that go was lost, also when it waits for a failure.
+func TestGoOutsideTheSystemFolders(t *testing.T) {
+	needNetns(t)
+	rp := newRepo(t)
+	commit := rp.commit(nil)
+	const program = "#!/bin/sh\ntest -d \"${0%/*}/../src/runtime\" && exit 0\necho 'go: cannot find GOROOT directory: none' >&2\nexit 2\n"
+	whole := map[string]string{"VERSION": "go1.99\n", "pkg/tool/vet": "", "src/runtime/a.go": "", "lib/time/zone": ""}
+	home := map[string]string{"src/runtime/a.go": ""} // somebody's own work, beside a folder bin
+	for name, c := range map[string]struct {
+		files           map[string]string
+		linked          bool
+		builds, refuses fact.Result
+	}{
+		"with its library":    {whole, false, fact.Pass, fact.Fail},
+		"through a link":      {whole, true, fact.Pass, fact.Fail},
+		"without its library": {nil, false, fact.Unknown, fact.Unknown},
+		"in a home":           {home, false, fact.Unknown, fact.Unknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "go1.99")
+			put := func(name, text string) {
+				t.Helper()
+				p := filepath.Join(root, name)
+				if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(text), 0o755)); err != nil { //nolint:gosec // one is a program
+					t.Fatal(err)
+				}
+			}
+			put("bin/go", program)
+			put("own/key", "made-up")
+			for name, text := range c.files {
+				put(name, text)
+			}
+			if c.linked {
+				link := filepath.Join(filepath.Dir(root), "go")
+				if err := os.Symlink("go1.99", link); err != nil {
+					t.Fatal(err)
+				}
+				root = link
+			}
+			r := testRunner(t, rp)
+			r.Host = []string{"PATH=" + filepath.Join(root, "bin") + ":" + os.Getenv("PATH")}
+			for run, want := range map[string]fact.Result{"go build ./...": c.builds, "! go build ./...": c.refuses, "true": fact.Pass, "test ! -e '" + root + "/own'": fact.Pass} {
+				if got, seen, _ := ask(t, r, commit, one("1", "ci", run)); got.Result != want {
+					t.Errorf("%s: got %v (%s), want %v\n%s", run, got.Result, seen.Why, want, seen.Tail)
+				}
+			}
+		})
 	}
 }
