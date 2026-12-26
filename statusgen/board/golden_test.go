@@ -242,7 +242,7 @@ func TestWorkThatMeasuresAQueue(t *testing.T) {
 			t.Errorf("%s: %q, offered %v", c.name, got, ids)
 		}
 		if page := b.Status(); strings.Contains(page, line+" a/01") != (c.want != "") {
-			t.Errorf("%s: held on the page %t", c.name, !(c.want != ""))
+			t.Errorf("%s: held on the page %t", c.name, c.want == "")
 		}
 	}
 }
