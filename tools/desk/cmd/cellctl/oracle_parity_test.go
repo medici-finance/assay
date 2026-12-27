@@ -15,8 +15,15 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
-// onlyScrubbed: nothing but cells that need a sandbox went wrong, so one that cannot work explains it.
+// insideSandbox is how the suite says that it copes without a sandbox of its own.
+const insideSandbox = "parity: inside a sandbox"
+
+// onlyScrubbed: nothing but cells that need a sandbox went wrong, so one that cannot work explains it,
+// unless the suite already did without one.
 func onlyScrubbed(only, out string) bool {
+	if strings.Contains(out, insideSandbox) {
+		return false
+	}
 	if only != "" {
 		return strings.HasPrefix(only, "scrubbed/")
 	}
@@ -27,6 +34,31 @@ func onlyScrubbed(only, out string) bool {
 		}
 	}
 	return len(cells) > 0
+}
+
+// A cell that diverges where the suite copes without a sandbox is a fault, and nothing may explain it away.
+func TestOnlyScrubbed(t *testing.T) {
+	suite, err := os.ReadFile("../../../cellctl/tests/parity.test.sh")
+	if err != nil || !strings.Contains(string(suite), `echo "`+insideSandbox) {
+		t.Fatalf("the suite does not say %q: %v", insideSandbox, err)
+	}
+	const scrubbed, other = "DIVERGENT  scrubbed/claude/tmux/desk\n", "DIVERGENT  house/claude/tmux/check\n"
+	for _, c := range []struct {
+		only, out string
+		want      bool
+	}{
+		{"", scrubbed, true},
+		{"", scrubbed + other, false},
+		{"", "parity: 200 cells, 0 divergent\n", false},
+		{"scrubbed/claude/tmux/desk", scrubbed, true},
+		{"house/claude/tmux/check", other, false},
+		{"", insideSandbox + ", so\n" + scrubbed, false},
+		{"scrubbed/claude/tmux/desk", insideSandbox + ", so\n" + scrubbed, false},
+	} {
+		if got := onlyScrubbed(c.only, c.out); got != c.want {
+			t.Errorf("%q, %q: %v, want %v", c.only, c.out, got, c.want)
+		}
+	}
 }
 
 // regression: #6455
