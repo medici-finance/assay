@@ -47,6 +47,8 @@ func TestNeed(t *testing.T) {
 
 // others are the tests that skip for a cause of their own.
 var others = map[string]string{
+	"runner.TestSealedRefusesANetwork": "it needs a network to refuse",
+
 	"runner.TestContainerLive": "it needs an image",
 	"cli.TestInsidePod":        "it is a part of other tests",
 	"cli.asRole":               "the stand-ins are shell scripts",
