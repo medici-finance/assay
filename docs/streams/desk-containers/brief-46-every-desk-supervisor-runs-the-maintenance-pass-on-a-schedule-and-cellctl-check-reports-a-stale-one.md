@@ -37,6 +37,133 @@ consumers:
   - "docs/cellctl.md: follow-up desk-containers/46 (this brief: the schedule and the setting)"
   - "docs/cellctl-cli-reference.md: follow-up desk-containers/46 (this brief: the setting and the check row)"
   - "cells that set CELL_SCRATCH_SWEEP_INTERVAL: out-of-scope (the key keeps its meaning; Verify row 6 holds that)"
+files:
+    - tools/desk/cmd/cellctl/scratch_maintain.go
+    - tools/desk/cmd/cellctl/cadence.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/check.go
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/gc.go
+    - tools/desk/cmd/cellctl/maintain.go
+    - tools/desk/cmd/cellctl/maintain_schedule.go
+    - tools/desk/cmd/cellctl/maintain_schedule_test.go
+    - tools/desk/cmd/cellctl/scratch_maintain_test.go
+    - tools/desk/cmd/cellctl/startup_guard_test.go
+    - tools/desk/cmd/cellctl/cadence-cache-mutations.json
+    - docs/cellctl.md
+    - docs/cellctl-cli-reference.md
+    - tools/desk/README.md
+    - changelog/cellctl-maintenance-schedule.md
+checks:
+  - id: "1"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainSchedule$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainSchedule '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainSchedule \('}
+    text: 'Named PASS (planned). With a fake clock, in interactive and in cadence mode: nothing before the delay, then one pass per interval; `0` never runs the pass; a value under the floor is refused; an overlapping tick is dropped. With one desk alone, passes still run.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: with a fake clock, in interactive and in cadence mode: nothing before the delay, then one pass for each interval; `0` never runs the pass; a value under the floor is refused; an overlapping tick is dropped; with one desk alone, passes still run.'
+      - The implementer creates TestMaintainSchedule under this name; it is not in the tree today.
+  - id: "2"
+    class: host
+    tags: [flow, risk-bearing]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainScheduleFlow$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainScheduleFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainScheduleFlow \('}
+    text: Named PASS (planned). A supervisor started with all three desk markers set runs the real built binary as its child on a fixture cell. The finished scratch task and the merged worktree are removed, the live task stays, the state file records a completed pass, and the check row passes.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: a supervisor started with all three desk markers runs the real built binary as its child; the finished scratch task and the merged worktree are removed, the live task stays, the state file records a completed pass and the check row passes.'
+      - The implementer creates TestMaintainScheduleFlow under this name; it is not in the tree today.
+  - id: "3"
+    class: host
+    tags: [mutation]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestOneMaintenanceOwner$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestOneMaintenanceOwner '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOneMaintenanceOwner \('}
+    text: Named PASS (planned). A walk of the non-test source finds two in-process callers of a sweep or cache removal on a supervisor path, `startScratchMaintenance` and `cadenceCacheMaintenance`, both behind the single check for a `0` interval. A planted third caller, and either of the two moved outside that check, are each reported by name.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the walk of the source finds exactly `startScratchMaintenance` and `cadenceCacheMaintenance`, both behind the single check for a `0` interval; a planted third caller, and either of the two moved outside that check, are each reported by name.'
+      - The implementer creates TestOneMaintenanceOwner under this name; it is not in the tree today.
+  - id: "4"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainChildLifecycle$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainChildLifecycle '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainChildLifecycle \('}
+    text: Named PASS (planned). The child is resolved at each tick, so a binary replaced between ticks is the one that runs. Desk stop cancels it and leaves no process. A failing, hanging or missing child is logged, the desk keeps running, and an interactive terminal receives no bytes.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the child is resolved at each tick, so a binary replaced between ticks is the one that runs; a desk stop cancels it and leaves no process; a failing, hanging or missing child is logged and the desk keeps running; an interactive terminal receives no bytes.'
+      - The implementer creates TestMaintainChildLifecycle under this name; it is not in the tree today.
+  - id: "5"
+    class: host
+    tags: [mutation]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestCheckMaintenanceStale$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestCheckMaintenanceStale '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCheckMaintenanceStale \('}
+    text: Named PASS (planned). With the timer disabled and the setting on, the row fails after three intervals. It passes on a recent pass, says off at `0`, says held with the flag's path, and reports could-not-check on an unreadable state file. A refused, failed or partial pass does not refresh it.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: with the timer off and the setting on, the row fails after three intervals; it passes on a recent pass, says off at `0`, says held with the path of the flag, and reports could-not-check on an unreadable state file; a refused, failed or partial pass does not refresh it.'
+      - The implementer creates TestCheckMaintenanceStale under this name; it is not in the tree today.
+  - id: "6"
+    class: host
+    tags: [neighbour]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestScratchIntervalKept$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestScratchIntervalKept '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestScratchIntervalKept \('}
+    text: Named PASS (planned). `CELL_SCRATCH_SWEEP_INTERVAL` still sets how often scratch is swept, and `0` still turns that target off while the others run.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: `CELL_SCRATCH_SWEEP_INTERVAL` still sets how often scratch is swept, and `0` turns that target off while the others run.'
+      - The implementer creates TestScratchIntervalKept under this name; it is not in the tree today.
+  - id: "7"
+    class: host
+    tags: [dereference]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainDocsMatch$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainDocsMatch '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainDocsMatch \('}
+    text: Named PASS (planned). The default and floor stated in `docs/cellctl.md` equal the declared key's. A planted wrong default fails.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the default and the floor in `docs/cellctl.md` equal those of the declared key; a planted wrong default fails.'
+      - The implementer creates TestMaintainDocsMatch under this name; it is not in the tree today.
+  - id: "8"
+    class: host
+    env: tree
+    run: grep -n -F 'CELL_GC_INTERVAL' tools/desk/cmd/cellctl/envkeys.go && statusgen --root . --consumers --brief desk-containers/46 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:.*CELL_GC_INTERVAL'}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 3 corroborated, 0 disproved, 1 unchecked\b'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: The key is found (red on base), and the summary reads `3 corroborated, 0 disproved, 1 unchecked`. The one UNCHECKED obligation is the `out-of-scope` entry for `CELL_SCRATCH_SWEEP_INTERVAL`.
+    unmatched:
+      - 'That the one unchecked entry is the one for `CELL_SCRATCH_SWEEP_INTERVAL` marked out of scope: the reviewer confirms it.'
+  - id: "9"
+    class: host
+    tags: [mutation]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainOffKeepsToday$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainOffKeepsToday '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainOffKeepsToday \('}
+    text: Named PASS (planned). With a fake clock and `CELL_GC_INTERVAL` at `0`, scratch is swept on its own interval in both window modes, the cache is trimmed between passes in cadence mode, and no maintenance child starts. Above `0`, the child starts and neither of the other two does. A planted build that stops both at `0` fails.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: with a fake clock and `CELL_GC_INTERVAL` at `0`, scratch is swept on its own interval in both window modes, the cache is trimmed between passes in cadence mode and no maintenance child starts; above `0` the child starts and neither of the other two does; a planted build that stops both at `0` fails.'
+      - The implementer creates TestMaintainOffKeepsToday under this name; it is not in the tree today.
+  - id: F1
+    class: model
+    target: 'Do checks 3, 7 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: A planted third caller, and either of the two moved outside that check, are each reported by name. Check 7: A planted wrong default fails. Check 9: A planted build that stops both at `0` fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 46 — Every desk supervisor runs the maintenance pass on a schedule, and cellctl check reports a stale one
@@ -229,17 +356,6 @@ Default if no answer: none — blocks until answered
 
 Rows 1 to 7 and 9 are planned tests: each must be red on the base because the test does not exist there.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainSchedule$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainSchedule ' "$o")` | Named PASS (planned). With a fake clock, in interactive and in cadence mode: nothing before the delay, then one pass per interval; `0` never runs the pass; a value under the floor is refused; an overlapping tick is dropped. With one desk alone, passes still run. |
-| 2 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainScheduleFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainScheduleFlow ' "$o")` | Named PASS (planned). A supervisor started with all three desk markers set runs the real built binary as its child on a fixture cell. The finished scratch task and the merged worktree are removed, the live task stays, the state file records a completed pass, and the check row passes. |
-| 3 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestOneMaintenanceOwner$' > "$o" 2>&1 && grep -F -- '--- PASS: TestOneMaintenanceOwner ' "$o")` | Named PASS (planned). A walk of the non-test source finds two in-process callers of a sweep or cache removal on a supervisor path, `startScratchMaintenance` and `cadenceCacheMaintenance`, both behind the single check for a `0` interval. A planted third caller, and either of the two moved outside that check, are each reported by name. |
-| 4 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainChildLifecycle$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainChildLifecycle ' "$o")` | Named PASS (planned). The child is resolved at each tick, so a binary replaced between ticks is the one that runs. Desk stop cancels it and leaves no process. A failing, hanging or missing child is logged, the desk keeps running, and an interactive terminal receives no bytes. |
-| 5 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestCheckMaintenanceStale$' > "$o" 2>&1 && grep -F -- '--- PASS: TestCheckMaintenanceStale ' "$o")` | Named PASS (planned). With the timer disabled and the setting on, the row fails after three intervals. It passes on a recent pass, says off at `0`, says held with the flag's path, and reports could-not-check on an unreadable state file. A refused, failed or partial pass does not refresh it. |
-| 6 | check +neighbour | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestScratchIntervalKept$' > "$o" 2>&1 && grep -F -- '--- PASS: TestScratchIntervalKept ' "$o")` | Named PASS (planned). `CELL_SCRATCH_SWEEP_INTERVAL` still sets how often scratch is swept, and `0` still turns that target off while the others run. |
-| 7 | check +dereference | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainDocsMatch$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainDocsMatch ' "$o")` | Named PASS (planned). The default and floor stated in `docs/cellctl.md` equal the declared key's. A planted wrong default fails. |
-| 8 | check | tree | `grep -n -F 'CELL_GC_INTERVAL' tools/desk/cmd/cellctl/envkeys.go && statusgen --root . --consumers --brief desk-containers/46 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | The key is found (red on base), and the summary reads `3 corroborated, 0 disproved, 1 unchecked`. The one UNCHECKED obligation is the `out-of-scope` entry for `CELL_SCRATCH_SWEEP_INTERVAL`. |
-| 9 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainOffKeepsToday$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainOffKeepsToday ' "$o")` | Named PASS (planned). With a fake clock and `CELL_GC_INTERVAL` at `0`, scratch is swept on its own interval in both window modes, the cache is trimmed between passes in cadence mode, and no maintenance child starts. Above `0`, the child starts and neither of the other two does. A planted build that stops both at `0` fails. |
 
 After release, one house confirms on a real host that a pass completed within an hour of a
 restart. That is an operational check for the daily system report, not a Verify row.

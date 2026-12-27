@@ -38,6 +38,33 @@ consumers:
   - "spec/brief-flow-event-v1.md: fixed-here (sections 4.1, 9.1 and 14.3)"
   - "docs/streams/statusgen/README.md: fixed-here"
   - "docs/streams/milestone-support/brief-13-trace-and-report-a-selected-milestone-through-canonical-readers.md: follow-up milestone-support/13 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - statusgen/history.go
+    - statusgen/backfill.go
+    - statusgen/briefflow.go
+    - statusgen/flow.go
+    - statusgen/testdata/milestone-support/12/
+    - spec/brief-flow-event-v1.md
+    - docs/streams/statusgen/README.md
+    - changelog/milestone-support-12.md
+    - statusgen/testdata/milestone-support/12-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneHistory$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneHistory '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: 'Three cases have no test: a renamed brief, work added after the acceptance, and the date of a merge.'
+    text: and named PASS; same brief keeps one trajectory across aliases, scope growth changes total without erasing past acceptance; present-membership backfill fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneImportExport$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneImportExport '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The program can no longer write its observations out and read them in again.
+    text: and named PASS; actual adapters round-trip legacy/current observations and refuse unsupported or mismatched subjects before writing; missing period is unknown, not zero.
 ---
 
 # Brief 12 — Preserve milestone scope and identity in history and exports
@@ -102,10 +129,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneHistory$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneHistory ' "$milestone_verify_out")` | exit 0 and named PASS; same brief keeps one trajectory across aliases, scope growth changes total without erasing past acceptance; present-membership backfill fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneImportExport$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneImportExport ' "$milestone_verify_out")` | exit 0 and named PASS; actual adapters round-trip legacy/current observations and refuse unsupported or mismatched subjects before writing; missing period is unknown, not zero. |
 
 ## Pre-mortem and dispatch check
 
@@ -119,10 +142,6 @@ The wrong-but-plausible delivery is the mutation named in each Verify row. Each 
 
 Context: run by a fresh verifier, not the implementer, from a home worktree detached at merged main 796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307. `deskdispatch --check-verifier` (desk tools v1.0.104) exited 0 before any row and bound run b906cd4c1245 (attestation medici-finance/assay#9156, model claude-opus-5-5, tier strong, runtime darwin-arm64). Both rows are check:ci, so both ran in one closed admission bracket (attempt 1, 2026-12-18T15:02:57Z to 15:20:05Z): `--open-bracket` on the host with an admission module cache (sha256:3c2a7f823efd, covering the head and the fail-first base) and a history pack, one container run of `statusgen verifyrun --sandbox=container-netns --fail-first --delivering-commit 16389ef100df2b84a02dcf7f716c85ac79eb2c50 --history-pack`, then `--close-bracket` on the host. The container ran with `--network none`, `--read-only`, the home, receipt, history pack and module cache mounted read-only, an exec-enabled tmpfs for scratch, HOME and the Go build cache, GOPROXY=off, GOTOOLCHAIN=local, KUBECONFIG=/dev/null and `--user 501:20`, on the linux/arm64 image sha256:41fdda8a038c that the house image lock pins for verify-runner v1.0.104. `--bracket-digest` on the closed witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. No row was run by hand. The table below is that witness, byte for byte.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneHistory$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneHistory ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=cab7c7a76471 red rc=1 · head=796b690b4e6c · delivering=16389ef100df |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneImportExport$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneImportExport ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=cab7c7a76471 red rc=1 · head=796b690b4e6c · delivering=16389ef100df |
 Tree-Digest: sha256:6c13ff9305e71ba7254990655c0099bff219c1e97dd3e2da68a7942b0ebb09b4
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed

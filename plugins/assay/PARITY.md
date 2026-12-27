@@ -255,7 +255,7 @@ section per rule). Every per-harness delivery artifact is GENERATED from it by
 (`resident --check`, wired in `.github/workflows/tools.yml`):
 
 - `hooks/resident-rules.payload.txt` — the Claude Code SessionStart payload; the
-  hook script now only wraps it as the `{systemMessage: …}` JSON. The payload
+  hook script now only wraps it as the hook's JSON output. The payload
   text is **byte-identical** to the pre-refactor heredoc (locked by
   `tools/harnessgen`'s golden test) — this was a plumbing move, no rule-content
   change (HP/05 ground rule: content edits are their own PRs).

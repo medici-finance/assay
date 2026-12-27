@@ -41,6 +41,80 @@ consumers:
   - "tools/desk/internal/deskkit/pushtransport-mutations.json: follow-up desktools-v2/22 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/cellctl.md: follow-up desktools-v2/22 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/22 (owned rows flip to migrated)"
+files:
+    - tools/desk/cmd/deskwt
+    - tools/desk/cmd/deskwt/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-22.json
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/cli-worktree.md
+    - docs/deskwt-cli-compat.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run ''^TestCLIHelpOffline$'' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run ''^TestCLIConfigFlow$'' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run ''^TestCLILegacyForms$'' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar''s last line itself (`n` is the spec''s mutation count), because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test -count=1 ./cmd/deskwt/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every pre-existing test in the owned packages still passes
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOOS=windows go vet ./cmd/deskwt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here)
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package
+  - id: "8"
+    class: host
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every inherited floor seed still runs and passes
+  - id: "9"
+    class: host
+    run: 'o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief desktools-v2/22 --delivery 0d9cb252285a910f63aac4d8d48333618328090f --base 378520e583862ffd841c25279ca912598d31c73d > "$o" 2>&1 && grep -F -e ''summary: 4 corroborated, 0 disproved, 5 unchecked,'' "$o" && test "$(grep -c -F -e ''  CORROBORATED  tools/desk/cmd/deskwt:'' -e ''  CORROBORATED  docs/deskwt-cli-compat.md:'' -e ''  CORROBORATED  tools/desk/README.md:'' -e ''  CORROBORATED  docs/streams/desktools-v2/cli-migration.json:'' "$o")" -eq 4'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: '(f=$(mktemp) && trap ''rm -f "$f"'' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run ''^TestCLILifecycleParity$'' > "$f" 2>&1 && grep -F -e ''--- PASS: TestCLILifecycleParity '' "$f")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; the refreshed command inventory reaches unchanged lifecycle handlers; maintenance stays read-only without apply, invalid input/help has zero effects, and the declared mutation cases fail in row 4.
 ---
 
 # Brief 22 — Migrate deskwt to Cobra and Viper
@@ -122,18 +196,6 @@ sweep scheduling out of parsing/configuration; hooks cannot become a second prun
    in the mutation spec; each must fail. No fixture calls the host installed tool or service.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads |
-| 2 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value |
-| 3 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented |
-| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
-| 5 | check | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | exit 0; every pre-existing test in the owned packages still passes |
-| 6 | check | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | exit 0; the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here) |
-| 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package |
-| 8 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 9 | check | `o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/22 --delivery 0d9cb252285a910f63aac4d8d48333618328090f --base 378520e583862ffd841c25279ca912598d31c73d > "$o" 2>&1 && grep -F -e 'summary: 4 corroborated, 0 disproved, 5 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  tools/desk/cmd/deskwt:' -e '  CORROBORATED  docs/deskwt-cli-compat.md:' -e '  CORROBORATED  tools/desk/README.md:' -e '  CORROBORATED  docs/streams/desktools-v2/cli-migration.json:' "$o")" -eq 4` | exit 0; no declared consumer routing disproved by the change |
-| 10 | check +flow | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | exit 0; named PASS; the refreshed command inventory reaches unchanged lifecycle handlers; maintenance stays read-only without apply, invalid input/help has zero effects, and the declared mutation cases fail in row 4. |
 
 ## Pre-mortem
 
@@ -147,18 +209,6 @@ Only imports change while the old parser stays: TestCLIOwnerMigrated and /17's s
 ## Evidence
 <!-- Independent verifier records actual command, exit, output, date and runner. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-22.json` | pass exit=0 | sha256:daf2d86c6d28 | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:2bfa7461a264 | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:982667f1232f | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:ad506b2a5d75 | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:6baddbb920ee | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:242de75da2c6 | 2026-10-26 | assay-verifier-app[bot] @ 15e8729fb955 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4488 run=8a95d41df5af2e23dcac885d4b6c8881b800b61c398b9067b4305379d08bd2da source=15e8729fb955468d32de92f6b899b69189c13c38 brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (2026-10-26, dispatched non-implementer verifier, merged main 15e8729fb955, delivered by #4460). All ten rows are class check (none is check:ci), so the whole table ran on the host in one statusgen verifyrun; no container bracket applies.
@@ -175,18 +225,6 @@ RISK-VALUE: DERIVED — maintain min-interval = 6*time.Hour, timeout = 30*time.S
 **VERIFY: PASS** — 10/10 rows pass exit=0 at 15e8729fb955; first verification of this brief.
 Re-verification, 2026-10-27, dispatched non-implementer verifier, merged main e25479a69d69 (delivery: #4460, squash commit 0d9cb252285a; base 378520e58386). All ten rows are class check with no risk-bearing, live, mutating or end-to-end tag and every frontmatter risk field is "no", so no fail-first witness applies; none is check:ci, so the table ran on the host in one statusgen verifyrun.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-22.json` | pass exit=0 | sha256:9eb470457951 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:fef4604ce833 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:90fd91e070aa | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:3c2e2723489a | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:da69cda1291f | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:790fa634c311 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4591 run=d3cceee63c89ca10b9ec0effc255e44596715bf1a532cdac917e23deef5a27a1 source=e25479a69d69ad678c15253309fcac6b7b0c86b0 brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (supplemental same-commit re-runs with output kept outside the home; no extra acceptance credit):
@@ -203,18 +241,6 @@ RISK-VALUE: DERIVED — maintain min-interval = 6*time.Hour, timeout = 30*time.S
 **VERIFY: PASS** — 10/10 rows pass exit=0 at e25479a69d69; re-verification at current main.
 Re-verification, 2026-10-30, dispatched non-implementer verifier, merged main 40925e8233c8 (delivery: #4460, squash commit 0d9cb252285a). All ten rows are class check with no risk-bearing, live, mutating or end-to-end tag and every frontmatter risk field is "no", so no fail-first witness applies; none is check:ci, so the table ran on the host in one statusgen verifyrun (installed v1.0.66).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-22.json` | pass exit=0 | sha256:1757fd455eda | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:4397907a6ba1 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:958e87e47465 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:23fbd1d85fda | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:7381ed7b2e37 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:5824f224d1c2 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4960 run=a71fa5f2dede795ae726ca1a2ca0029bc19bfacdfd26891ddcc4198c013c228a source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (supplemental same-commit re-runs with output kept outside the home; no extra acceptance credit):
@@ -231,18 +257,6 @@ RISK-VALUE: DERIVED — maintain min-interval = 6*time.Hour, timeout = 30*time.S
 **VERIFY: PASS** — 10/10 rows pass exit=0 at 40925e8233c8; re-verification at current main.
 Re-verification, 2026-11-01, dispatched non-implementer verifier (claude-opus-5-5, strong), merged main 40a7aace82c8 (delivery: #4460, squash commit 0d9cb252285a; first parent 378520e58386). All ten rows are class check with no risk-bearing, live, mutating or end-to-end tag and every frontmatter risk field is "no", so no fail-first witness applies; none is check:ci, so the table ran on the host in one statusgen verifyrun (installed v1.0.67, 19:38Z to 19:53Z).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-22.json` | pass exit=0 | sha256:76fc5802048c | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:4988d306976e | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:a78d44b76c34 | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:4f9a935bad16 | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:7dcbe594ced3 | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:629d5e782be4 | 2026-11-01 | assay-verifier-app[bot] @ 40a7aace82c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5174 run=1c5125a3f6d716f32511d18718a135111e1fa718ac9629c1f1c48ea3521a9efa source=40a7aace82c8601e6f4042476cb32556a3a12dfc brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (supplemental same-commit re-runs with output kept outside the home; no extra acceptance credit):
@@ -263,18 +277,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 Desk note (2026-11-01): the implemented→verified flip is held. A simulated flip in a scratch clone adds one statusgen lint PROBLEM, `[consumer-delivery-range]` on Verify row 9: the unpinned `--consumers` form has no explicit `--base`. That is a check-definition blocker tracked at medici-finance/assay#1927. The outcome is recorded as blocked (check-definition), and the row stays implemented until the row is re-authored.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-22.json` | pass exit=0 | sha256:141625c83db6 | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:59c0f45ec19e | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:464dd6621501 | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:22d21b407097 | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:aa21a4eea11a | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:593a5fb9e6ec | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5623 run=b3cdf3d15e5cca1727895bd9681848caffa6d2441e231cc726ae216babb71b0f source=bc078e9179c862dde02b367d35177f8ffdf1b421 brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Re-verification, 2026-11-06, dispatched non-implementer verifier (claude-opus-5-5, strong), merged main bc078e9179c8 (delivery: #4460, squash commit 0d9cb252285a; first parent 378520e58386). The witness table above is the statusgen verifyrun output (installed v1.0.75, host run 17:51:55Z to 17:58:44Z, darwin arm64, KUBECONFIG=/dev/null, no forge credential in the run environment). All ten rows are class check (none is check:ci, so no container bracket applies); `statusgen verifyrun --check` reports 10 pass, 0 fail, 0 could-not-run/missing of 10 Verify rows. Fail-first: the selection is empty, because every frontmatter risk field is "no" and no row carries a risk-bearing, live, mutating or end-to-end tag (row tags are +dereference, +flow and +mutation only).
@@ -295,18 +297,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 **VERIFY: BLOCKED** — 9 of 10 obligations discharged at bc078e9179c8 and no obligation failed; row 9 exits 0 but its unpinned --consumers form cannot establish corroboration on merged main (lint [consumer-delivery-range]), check-definition blocker medici-finance/assay#1927.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:8c9fddd615b3 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:552d0b36e3e4 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:23b797b0bb7c | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:3500e8589c56 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:938a538575ae | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:23adc4497801 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6004 run=71219bee156f8c9185a75c783a4e52bf407047afe621b435810d46d19e1cce93 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 
@@ -328,18 +318,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 **VERIFY: BLOCKED** — 9 of 10 obligations discharged at 612750a12406 and no obligation failed; row 9 exits 0 but its unpinned --consumers form stays deferred on the open check-definition blocker medici-finance/assay#1927.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:d069e9da1963 | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:f5a798999a64 | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:ead2aadbf727 | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:a7021d0d07bf | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:2790fa2c14c3 | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:60b15c35a005 | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:2a0ef4755b67 | 2026-11-13 | assay-verifier-app[bot] @ 570cc3149c29 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6348 run=c24716b8d5ca3996d7c75dab070b2638c45156c97d4860bed635809807ae02fe source=570cc3149c2982273060e8934901562951dfa866 brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (no acceptance credit):
@@ -359,18 +337,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 **VERIFY: BLOCKED** — 9 of 10 obligations discharged at 570cc3149c29 and no obligation failed; row 9 exits 0 but its unpinned --consumers form judges no consumer on merged main, a check-definition blocker tracked at medici-finance/assay#1927 (bare-row shape: medici-finance/assay#5346).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:be2c70167292 | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | pass exit=0 | sha256:b3e4cd4b5ceb | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:761d6de00995 | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:6ed31f996a47 | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:6e66eccbae57 | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:2a23845a3b79 | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6473 run=3d6b63da6172ef52401a6b22f22a99a185b9045ce2a4d05cb19fd11dd251e812 source=876ca4bca37c465d80158bc8c11a5f9346736ef0 brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (no acceptance credit):
@@ -394,18 +360,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 The row 9 note above misattributes its quoted output. The "summary: 0 corroborated, 0 disproved, 9 unchecked, 0 brief(s) claiming nothing" and "UNCHECKED entries are NOT passes" lines came from a supplemental re-run taken while this verifier's uncommitted Evidence edit to this brief was in the working tree. That edit put this brief into the default diff, so the output is not merged main's. On clean merged main 876ca4bca37c, row 9 exits 0 and prints only "consumers: no brief files in the diff against 876ca4bca37c465d80158bc8c11a5f9346736ef0 — nothing to corroborate", with no summary line and no UNCHECKED line. Reproduction: in a detached clean checkout at 876ca4bca37c465d80158bc8c11a5f9346736ef0, with origin/main at that commit and statusgen v1.0.84, run statusgen --root . --consumers. It prints that single line and exits 0. Copy this brief with the uncommitted Evidence edit into the tree and the same command prints the "9 unchecked" summary. Restore the file and the single line comes back. Either way row 9 judges no consumer on merged main, so the conclusion stands. No row result changes: row 9 stays deferred and the other nine rows stay pass. The BLOCKED verdict (9 of 10 obligations discharged) does not change.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:796c338559fd | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | fail exit=1 | sha256:0b88a47d97bf | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:b3080a2ca9bc | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:3a8d3092099a | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:899acfc64b85 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:72ee6343d37c | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7172 run=08655d23cbb21be48fceb964255fd9ef021658bcff0a61a64ad76f4023b8ba97 source=44a02f3dc7ab850eec2143981f060769ca9b492c brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (no acceptance credit):
@@ -423,18 +377,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 **VERIFY: BLOCKED** — 8 of 10 obligations discharged at 44a02f3dc7ab and no implementation failure was observed. Row 5's witnessed fail comes from the declared verifier Git environment (GIT_CONFIG_GLOBAL=/dev/null breaks four non-hermetic fixtures; same class as medici-finance/assay#7007). Row 9 is the open check-definition blocker medici-finance/assay#1927.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:51a87ba8138b | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | fail exit=1 | sha256:20d9df663069 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:19ee54b57e41 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:cf1447cb42d0 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/22 --delivery 0d9cb252285a910f63aac4d8d48333618328090f --base 378520e583862ffd841c25279ca912598d31c73d > "$o" 2>&1 && grep -F -e 'summary: 4 corroborated, 0 disproved, 5 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  tools/desk/cmd/deskwt:' -e '  CORROBORATED  docs/deskwt-cli-compat.md:' -e '  CORROBORATED  tools/desk/README.md:' -e '  CORROBORATED  docs/streams/desktools-v2/cli-migration.json:' "$o")" -eq 4` | pass exit=0 | sha256:f0374ba42625 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:b64875c6321d | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7696 run=dee607b9c7bd6f6a3ee724241fb3d52917b24dff9376522db5bf858d0bb3c003 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (no acceptance credit):
@@ -455,18 +397,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 **VERIFY: BLOCKED** — 9 of 10 obligations discharged at 77ff0f2222a2 and no implementation failure was observed. Row 9 now passes on its re-authored, pinned form. Row 5's witnessed fail comes from the declared verifier Git environment (GIT_CONFIG_GLOBAL=/dev/null breaks six non-hermetic fixtures), tracked as the open blocker medici-finance/assay#7322.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:e48887668fda | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | fail exit=1 | sha256:68e3e4085785 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:72e338f3d1e9 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:19d792fa8681 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 9 | `o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/22 --delivery 0d9cb252285a910f63aac4d8d48333618328090f --base 378520e583862ffd841c25279ca912598d31c73d > "$o" 2>&1 && grep -F -e 'summary: 4 corroborated, 0 disproved, 5 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  tools/desk/cmd/deskwt:' -e '  CORROBORATED  docs/deskwt-cli-compat.md:' -e '  CORROBORATED  tools/desk/README.md:' -e '  CORROBORATED  docs/streams/desktools-v2/cli-migration.json:' "$o")" -eq 4` | pass exit=0 | sha256:f0374ba42625 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:62686fa4c9b2 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
 Verification-Attestation: medici-finance/assay#8577 run=f2ff3ff21343b43a52e3a17a331d3facbfa0321d9e199b0e1f7713b3cfff5371 source=acf60c2b823d4bb08ac1299e8556ca5042e43b4c brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main
@@ -491,18 +421,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 **VERIFY: BLOCKED** — 7 of 10 obligations discharged at acf60c2b823d and no implementation failure was observed. Row 5's witnessed fail comes from the declared verifier Git environment (GIT_CONFIG_GLOBAL=/dev/null breaks seven non-hermetic fixtures), the open environment blocker medici-finance/assay#7322. Rows 4 and 9 exit 0 but were amended after delivery with no acceptance transition the tools accept, held as human-action on medici-finance/assay#7869.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-22.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:7f1c65471656 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | fail exit=1 | sha256:0b0d4b70b879 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:114afdab8015 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:40fc65f83192 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 9 | `o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/22 --delivery 0d9cb252285a910f63aac4d8d48333618328090f --base 378520e583862ffd841c25279ca912598d31c73d > "$o" 2>&1 && grep -F -e 'summary: 4 corroborated, 0 disproved, 5 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  tools/desk/cmd/deskwt:' -e '  CORROBORATED  docs/deskwt-cli-compat.md:' -e '  CORROBORATED  tools/desk/README.md:' -e '  CORROBORATED  docs/streams/desktools-v2/cli-migration.json:' "$o")" -eq 4` | pass exit=0 | sha256:f0374ba42625 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 | sha256:b64875c6321d | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=af683a2dfcd0 |
 Verification-Attestation: medici-finance/assay#8853 run=f8d1f3a2530a0b857bb0de4fee5875acc5fe7e105865ab223a88ab89562cfc03 source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/desktools-v2/brief-22-migrate-deskwt-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main
@@ -527,17 +445,6 @@ RISK-VALUE: DERIVED — singleton-ttl default = defaultSingletonTTL (10 * time.M
 
 **VERIFY: BLOCKED** — 7 of 10 obligations discharged at af683a2dfcd0 and no implementation failure was observed. Row 5's witnessed fail comes from the declared verifier Git environment (GIT_CONFIG_GLOBAL=/dev/null breaks six non-hermetic fixtures), the open environment blocker medici-finance/assay#7322. Rows 4 and 9 exit 0 but were amended after delivery with no acceptance transition the tools accept, held as human-action on medici-finance/assay#7869.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIHelpOffline$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLIConfigFlow$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILegacyForms$' > "$f" 2>&1 && test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test -count=1 ./cmd/deskwt/...` | fail exit=1 sandbox=container-netns | sha256:9300e4fb97e0 | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows go vet ./cmd/deskwt` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/22 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 sandbox=container-netns | sha256:1c7d3ebe0663 | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 sandbox=container-netns | sha256:fcfe09c7b696 | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/22 --delivery 0d9cb252285a910f63aac4d8d48333618328090f --base 378520e583862ffd841c25279ca912598d31c73d > "$o" 2>&1 && grep -F -e 'summary: 4 corroborated, 0 disproved, 5 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  tools/desk/cmd/deskwt:' -e '  CORROBORATED  docs/deskwt-cli-compat.md:' -e '  CORROBORATED  tools/desk/README.md:' -e '  CORROBORATED  docs/streams/desktools-v2/cli-migration.json:' "$o")" -eq 4` | pass exit=0 sandbox=container-netns | sha256:f0374ba42625 | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(f=$(mktemp) && trap 'rm -f "$f"' 0 && cd tools/desk && go test -count=1 -v ./cmd/deskwt -run '^TestCLILifecycleParity$' > "$f" 2>&1 && grep -F -e '--- PASS: TestCLILifecycleParity ' "$f")` | pass exit=0 sandbox=container-netns | sha256:ec3bfd9667df | 2026-12-19 | assay-verifier-app[bot] @ e7f2e0e08fec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:0269545390fc0d7beaaa94c657433fa5c91e3ed86257f6fc325c5021a4e85f69
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

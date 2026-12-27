@@ -23,6 +23,74 @@ exec-tier-why: "Must distinguish genuine changed evidence from a bypass of a sta
 domain: "complicated"
 version: 1
 id: "b7bf8dad-179d-4cdc-93f7-cbb9b2f69bf8"
+files:
+    - tools/desk/internal/deskkit/checkonlycr.go
+    - tools/desk/internal/deskkit/reviewfinding.go
+    - tools/desk/internal/deskkit/externalprerequisite.go
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/cmd/deskpost/ready.go
+    - tools/desk/cmd/reviewloop/
+    - tools/desk/cmd/deskdispatch/references/review-prompt.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - tools/desk/cmd/deskpost/externalprerequisite_test.go
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteSameHead$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestExternalPrerequisiteSameHead \('}
+    text: named PASS for TestExternalPrerequisiteSameHead; a sole typed prerequisite becoming satisfied allows independent re-review at unchanged head and consistent board/ready behavior
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a sole typed prerequisite becoming satisfied allows an independent re-review at the unchanged head, with consistent board and ready behaviour'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteMixedAndForged$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestExternalPrerequisiteMixedAndForged \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteMixedAndForged/mixed_content_finding_blocks \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteMixedAndForged/worker-authored_clearance_is_ignored \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteMixedAndForged/quoted_declaration_is_not_a_declaration \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteMixedAndForged/unrelated_object_cannot_clear \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteMixedAndForged/unreadable_source_data_blocks \('}
+    text: named PASS for TestExternalPrerequisiteMixedAndForged; mixed content findings, worker-authored clearance, quoted markers, unrelated objects and unreadable source data cannot clear the rejection
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteFreshnessAndLanes$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestExternalPrerequisiteFreshnessAndLanes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteFreshnessAndLanes/wrong_revision_blocks \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteFreshnessAndLanes/prerequisite_predating_the_rejection_blocks \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteFreshnessAndLanes/later_revocation_blocks \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteFreshnessAndLanes/standing_security_failure_blocks \('}
+    text: named PASS for TestExternalPrerequisiteFreshnessAndLanes; wrong revision, prerequisite predating the rejection, later revocation and a standing security failure continue to block
+  - id: "4"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteRestartAndCheckOnly$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestExternalPrerequisiteRestartAndCheckOnly \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteRestartAndCheckOnly/deterministic_across_restart \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteRestartAndCheckOnly/check-only_exemption_is_untouched \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestExternalPrerequisiteRestartAndCheckOnly/unchanged_content_findings_still_block \('}
+    text: named PASS for TestExternalPrerequisiteRestartAndCheckOnly; restart preserves the exact condition and observation; existing check-only behavior and rejection of unchanged content findings remain intact
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go run ./cmd/muhar -spec cmd/deskpost/externalprerequisite-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT'}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +disarm the could-not-check guard '}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +disarm the unrelated-object guard '}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +disarm the revocation guard '}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +disarm the wrong-revision guard '}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +disarm the freshness guard '}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +disarm the standing-security-failure guard '}
+    text: 'Harness healthy (baseline GREEN, positive control CAUGHT); `Totals: 6 caught, 0 NOT CAUGHT` — disarming any single fail-closed guard in the same-head decision (could-not-check, unrelated-object, revocation, wrong-revision, freshness, standing-security-failure) reddens its named negative-path test. The mixed-content guard is doubly layered and covered by TestExternalPrerequisiteMixedAndForged (see the spec''s note)'
 ---
 
 # Brief 21 — Reverify changed external prerequisites without a synthetic push
@@ -101,23 +169,9 @@ Permit a same-head re-review only when the source tree is unchanged, all the dec
 
 Named tests below are planned. The verifier must see each named PASS; exit zero with no matching test is not acceptance. Use offline injected forge state.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteSameHead$ -v -count=1` | named PASS for TestExternalPrerequisiteSameHead; a sole typed prerequisite becoming satisfied allows independent re-review at unchanged head and consistent board/ready behavior |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteMixedAndForged$ -v -count=1` | named PASS for TestExternalPrerequisiteMixedAndForged; mixed content findings, worker-authored clearance, quoted markers, unrelated objects and unreadable source data cannot clear the rejection |
-| 3 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteFreshnessAndLanes$ -v -count=1` | named PASS for TestExternalPrerequisiteFreshnessAndLanes; wrong revision, prerequisite predating the rejection, later revocation and a standing security failure continue to block |
-| 4 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteRestartAndCheckOnly$ -v -count=1` | named PASS for TestExternalPrerequisiteRestartAndCheckOnly; restart preserves the exact condition and observation; existing check-only behavior and rejection of unchanged content findings remain intact |
-| 5 | check +mutation | `cd tools/desk && GOWORK=off go run ./cmd/muhar -spec cmd/deskpost/externalprerequisite-mutations.json` | Harness healthy (baseline GREEN, positive control CAUGHT); `Totals: 6 caught, 0 NOT CAUGHT` — disarming any single fail-closed guard in the same-head decision (could-not-check, unrelated-object, revocation, wrong-revision, freshness, standing-security-failure) reddens its named negative-path test. The mixed-content guard is doubly layered and covered by TestExternalPrerequisiteMixedAndForged (see the spec's note) |
 
 ## Evidence
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteSameHead$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:0932fdefbc15 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteMixedAndForged$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:2a51eb4de905 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteFreshnessAndLanes$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:2a7fa7031951 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/deskpost/ -run ^TestExternalPrerequisiteRestartAndCheckOnly$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:200ce99f0c58 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go run ./cmd/muhar -spec cmd/deskpost/externalprerequisite-mutations.json` | pass exit=0 sandbox=container-netns | sha256:a62e01dd0ecd | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
 
 Verification pass 2026-10-20 by a dispatched verifier (strong tier, not the implementer) at source b1cf3d7907080ca6ff8dc3b023a0e7558af1123e. The witness table above is a mechanical re-run of all five Verify rows by statusgen verifyrun in a local docker container (image assay-verify:go1.27, built from golang:1.27.2-trixie, git 2.47) started with `--network none`, sandbox=container-netns, the engine's default seccomp profile, offline module cache, under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). verifyrun exited 0 and `statusgen verifyrun --check` reported 5 pass, 0 fail, 0 could-not-run of 5 Verify rows. Because the witness records exit status and an output hash only, each row was also run by hand at the same source in a scratch clone on the host (darwin/arm64, go1.27.2) to read the named results the Expect cells require:
 

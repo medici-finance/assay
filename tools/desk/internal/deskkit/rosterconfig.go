@@ -49,10 +49,9 @@ package deskkit
 // records a loud reason — a partially-parsed roster is exactly the
 // configured-but-empty shape this design exists to prevent.
 //
-// KEEP IN SYNC with statusgen/rosterconfig.go. statusgen and desk-tools are
+// KEEP IN SYNC with statusgen/tree/config.go. statusgen and desk-tools are
 // separate Go modules that deliberately share no code (the documented-duplicate
-// pattern); TestScanIssuesTrustGateEnforced binds the two READERS behaviourally
-// so the duplication cannot drift.
+// pattern); shared vectors bind the two READERS so the duplication cannot drift.
 
 import (
 	trustcore "github.com/medici-finance/assay/deskcore/trust"
@@ -298,7 +297,7 @@ const (
 	// both. EnvHomeRepo is also PARSED into Config.HomeRepo: statusgen names the home
 	// repo's placeholder with the bare `issue-N.md`, and the scan-carrier lane reads the
 	// same value to know which repository a bare placeholder belongs to (#7023). KEEP
-	// IN SYNC with statusgen/rosterconfig.go's scanEnvHomeRepo / scanEnvScanRepos.
+	// IN SYNC with statusgen/tree/config.go.
 	EnvHomeRepo  = "ASSAY_HOME_REPO"
 	EnvScanRepos = "ASSAY_SCAN_REPOS"
 
@@ -309,7 +308,7 @@ const (
 	// the whole configuration), so deskkit must RECOGNISE it or a roster.env that arms
 	// the scan lane would draw an unknown-key NOTICE from the desk tools on every run.
 	// Recognised here and otherwise ignored.
-	// KEEP IN SYNC with statusgen/rosterconfig.go's scanEnvAuthorizedAuthors.
+	// KEEP IN SYNC with statusgen/tree/config.go.
 	EnvAuthorizedAuthors = "ASSAY_AUTHORIZED_AUTHORS"
 
 	// EnvFormerHumanLoginMap is a STATUSGEN-only roster value: the FORMER-humans map
@@ -321,7 +320,7 @@ const (
 	// it or a roster.env that records departed humans for statusgen would draw an
 	// unknown-key NOTICE from the desk tools on every run. Recognised here and otherwise
 	// ignored. KEEP IN SYNC
-	// with statusgen/rosterconfig.go's scanEnvFormerHumanLoginMap.
+	// with statusgen/tree/config.go.
 	EnvFormerHumanLoginMap = "ASSAY_FORMER_HUMAN_LOGIN_MAP"
 
 	// EnvChannelDriftTarget is a STATUSGEN-only roster value (the repo-relative
@@ -331,21 +330,19 @@ const (
 	// in the ASSAY_ namespace is a NOTICE here since #1261 (statusgen still REFUSES the
 	// whole configuration), so deskkit must RECOGNISE it or a roster.env that arms
 	// statusgen's in-house channel sweep would draw an unknown-key NOTICE from the desk
-	// tools on every run. Recognised here and otherwise ignored. KEEP IN SYNC with statusgen/rosterconfig.go's
-	// scanEnvChannelDriftTarget.
+	// tools on every run. Recognised here and otherwise ignored. KEEP IN SYNC with statusgen/tree/config.go.
 	EnvChannelDriftTarget = "ASSAY_CHANNEL_DRIFT_TARGET"
 
 	// EnvDeterministicGatePatterns is a STATUSGEN-only roster value: additional
 	// house-specific deterministic-gate name substrings the autonomy report merges
-	// on top of its generic built-in set (statusgen/autonomy.go's
-	// EnvDeterministicGatePatterns — a house's own build- or contract-specific
+	// on top of its generic built-in set (a house's own build- or contract-specific
 	// gate name).
 	// deskkit does not consume it — but the two readers share one roster.env, and
 	// an unknown key in the ASSAY_ namespace is a NOTICE here since #1261 (statusgen still
 	// REFUSES the whole configuration). So deskkit must RECOGNISE it, or a roster.env that
 	// configures statusgen's gate classification would draw an unknown-key NOTICE from
 	// the desk tools on every run. It is recognised here and otherwise ignored. KEEP IN SYNC with
-	// statusgen/rosterconfig.go's scanEnvDeterministicGatePatterns.
+	// statusgen/tree/config.go.
 	EnvDeterministicGatePatterns = "ASSAY_DETERMINISTIC_GATE_PATTERNS"
 
 	// EnvGitLabSessionEmails is the SESSION / implementer commit-author allowlist for
@@ -425,7 +422,7 @@ const (
 	// roster carrying it draws an unknown-key NOTICE from the desk tools on every run
 	// (an unknown ASSAY_ key is a NOTICE here since #1261; statusgen still refuses
 	// one — the ASSAY_REPO_FORGES outage class). Recognised,
-	// not applied. KEEP IN SYNC with statusgen/rosterconfig.go's scanEnvStreamCap.
+	// not applied. KEEP IN SYNC with statusgen/tree/config.go.
 	EnvStreamCap = "ASSAY_STREAM_CAP"
 
 	// EnvCriticalStampAuthorities (ASSAY_CRITICAL_STAMP_AUTHORITIES) is the
@@ -435,7 +432,7 @@ const (
 	// print an unknown-key NOTICE on every run for a roster that configures the
 	// authority set (an unknown ASSAY_ key is a NOTICE here since #1261; statusgen
 	// still refuses one). Recognised, not applied. KEEP IN SYNC with
-	// statusgen/rosterconfig.go's scanEnvCriticalStampAuthorities.
+	// statusgen/tree/config.go.
 	EnvCriticalStampAuthorities = "ASSAY_CRITICAL_STAMP_AUTHORITIES"
 
 	// EnvReviewerVendor (ASSAY_REVIEWER_VENDOR) records the model VENDOR the
@@ -449,7 +446,7 @@ const (
 	// is a NOTICE here since #1261, and still a whole-roster refusal in statusgen, which
 	// must recognise it too — the ASSAY_REPO_FORGES outage class). Documented
 	// in roster.env, never written by the brief. KEEP IN SYNC with
-	// statusgen/rosterconfig.go's scanEnvReviewerVendor and the coupling vector.
+	// statusgen/tree/config.go and the coupling vector.
 	EnvReviewerVendor = "ASSAY_REVIEWER_VENDOR"
 
 	// EnvVerifierVendor (ASSAY_VERIFIER_VENDOR) records the model VENDOR the
@@ -459,7 +456,7 @@ const (
 	// it is RECOGNISED, not applied, on both readers: a roster.env carrying it must
 	// neither collapse statusgen's configuration nor draw an unknown-key NOTICE from
 	// the desk tools on every run. KEEP IN SYNC with
-	// statusgen/rosterconfig.go's scanEnvVerifierVendor and the coupling vector.
+	// statusgen/tree/config.go and the coupling vector.
 	EnvVerifierVendor = "ASSAY_VERIFIER_VENDOR"
 
 	// EnvRunCredentials (ASSAY_RUN_CREDENTIALS) is the per-repo RUN-CREDENTIAL binding
@@ -493,6 +490,9 @@ const (
 	// the WHOLE roster. It is read from the roster file only, never from the checkout
 	// under test and never from a CI environment.
 	EnvVerifierPremergeRepos = "ASSAY_VERIFIER_PREMERGE_REPOS"
+	// EnvStrongModels names the models that count as strong. Like the pre-merge opt-in it is read
+	// from the roster file only: a session must not be able to rate its own model.
+	EnvStrongModels = trustcore.StrongModelsKey
 	// EnvClaimStore (ASSAY_CLAIM_STORE) names where this cell keeps its DISPATCH CLAIMS:
 	// `file` or `service` — one value for the cell, or comma-separated
 	// `owner/name=<store>` entries for a cell whose repos genuinely differ. It is CONSUMED
@@ -505,7 +505,7 @@ const (
 	// NOTICE naming that store and the release that ships it (medici-finance/assay#2753).
 	// Decides which store holds the fleet's mutual exclusion, so a malformed value is a
 	// refusal of the resolution, never a silent default. KEEP IN SYNC with
-	// statusgen/rosterconfig.go's scanEnvClaimStore and the coupling vector.
+	// statusgen/tree/config.go and the coupling vector.
 	EnvUsageDir   = "ASSAY_USAGE_DIR" // Consumed only by the local usage store.
 	EnvClaimStore = "ASSAY_CLAIM_STORE"
 	// EnvClaimDir (ASSAY_CLAIM_DIR) is the `file` claim store's directory: ONE absolute
@@ -540,7 +540,7 @@ const (
 	// EnvAutoApproveFPYFloor is the decimal first-pass-yield floor for the kill signal.
 	// EnvAutoApproveDailyCap is the integer per-repo, per-UTC-day lane merge cap.
 	// statusgen recognises all four and consumes none. KEEP IN SYNC with
-	// statusgen/rosterconfig.go's scanEnvAutoApprove* and the coupling vector.
+	// statusgen/tree/config.go and the coupling vector.
 	EnvAutoApproveAreas     = "ASSAY_AUTOAPPROVE_AREAS"
 	EnvAutoApproveEjectLine = "ASSAY_AUTOAPPROVE_EJECT_LINE"
 	EnvAutoApproveFPYFloor  = "ASSAY_AUTOAPPROVE_FPY_FLOOR"
@@ -584,8 +584,7 @@ const (
 	//	                 (the same ClassWrite rule as the rest of the trust surface).
 	//
 	// CONSUMED here: parseConfig lands it on cfg.StampLogins. statusgen recognises it and
-	// consumes nothing. KEEP IN SYNC with statusgen/rosterconfig.go's
-	// scanEnvStampTrustedLogins and the coupling vector.
+	// consumes nothing. KEEP IN SYNC with statusgen/tree/config.go and the coupling vector.
 	EnvStampTrustedLogins = "ASSAY_STAMP_TRUSTED_LOGINS"
 )
 
@@ -768,6 +767,9 @@ type Config struct {
 	// Empty when unset or invalid — every repository then refuses a pre-merge run.
 	// Read through VerifierPremergeOptedIn (verifierhead.go), never directly.
 	PremergeRepos map[string]bool
+
+	// StrongModels are the models a verifier may be called strong for. Empty means none.
+	StrongModels trustcore.Models
 
 	// ReleaseRepo is the configured release home (EnvReleaseRepo), empty when
 	// unset — the consumer applies its own shipped default, so "unset" and
@@ -971,6 +973,8 @@ var extKeyNames = map[string]string{
 	// falls back to its clearly-marked OS-username form) and is recorded here,
 	// never a whole-roster refusal.
 	EnvOSUserLoginMap: "os-user-login-map",
+	// A void entry in ASSAY_STRONG_MODELS makes one model less strong, so it costs that entry alone.
+	EnvStrongModels: "strong-models",
 }
 
 // ExtKeyName resolves an ASSAY_-namespace extension variable to the canonical
@@ -1079,9 +1083,7 @@ func InCI() bool { return strings.EqualFold(strings.TrimSpace(os.Getenv("GITHUB_
 // arriving through the environment is strictly wider than no map. In THIS module
 // the map has no gate-clearing consumer; in statusgen it clears THREE — the verifier
 // floor, the register human-authorisation check, and `--corroborate`'s stamp check
-// (whose exit status it flips). The exception is written down at the
-// head of statusgen/rosterconfig.go and pinned by
-// TestCIHumanLoginMapResidualBoundary there. Do not restore the phrase "the
+// (whose exit status it flips). Do not restore the phrase "the
 // environment cannot widen a decision" to either copy: it is measurably false for a
 // non-empty map, and a reader relies on this note.
 //
@@ -1829,6 +1831,14 @@ func parseConfig(class ToolClass, source string, vals map[string]string) Config 
 	cfg.RunCredentials = parseRunCredentials(vals[EnvRunCredentials], bad)
 	// --- pre-merge verifier opt-in (ASSAY_VERIFIER_PREMERGE_REPOS), a TRUST key (#7623).
 	cfg.PremergeRepos = parsePremergeRepos(vals[EnvVerifierPremergeRepos], bad)
+
+	var strongIssue extAccumulator
+	strong, void := trustcore.StrongModels(vals[EnvStrongModels])
+	for _, why := range void {
+		strongIssue.bad("%s", why)
+	}
+	cfg.StrongModels = strong
+	recordExt(&cfg, EnvStrongModels, vals[EnvStrongModels], strongIssue)
 
 	// --- auto-approve lane keys (ASSAY_AUTOAPPROVE_*) — passed through RAW. ---
 	// Deliberately NOT validated here: a malformed lane key must close the lane and nothing

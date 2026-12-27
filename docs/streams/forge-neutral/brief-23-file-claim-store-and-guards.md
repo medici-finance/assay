@@ -45,6 +45,119 @@ consumers:
   - "deletion of the forge-side mixed-store read with the forge store: follow-up forge-neutral/32"
 version: 1
 id: adab60fb-cc64-4c4f-95bf-11739ca9d449
+files:
+    - tools/desk/internal/deskkit/claimstore_file.go
+    - tools/desk/internal/deskkit/claimstore_file_test.go
+    - tools/desk/internal/deskkit/claimstore.go
+    - tools/desk/internal/deskkit/mutations.json
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `file` backend passes every row the forge store passes, including `show`/`list` byte parity (spec V1)
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreRaceExactlyOneAcquires' -count=5 -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on all five runs (spec V2)
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreTornFileIsUnverifiable' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a truncated claim file yields exit 6 on read, acquire and release; never FREE
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for p in "filestore-plain-create|go test ./internal/deskkit/ -run '^TestFileStoreRaceExactlyOneAcquires$' -count=5" "filestore-torn-reads-as-absent|go test ./internal/deskkit/ -run '^TestFileStoreTornFileIsUnverifiable$' -count=1"; do n=${p%%|*}; t=${p#*|}; f=$(grep -rlF --include='*mutations.json' -e "\"$n\"" .) && m=$(mktemp) && jq -e --arg n "$n" --arg t "$t" '.mutations |= map(select(.name==$n)) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' "$f" > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +filestore-plain-create$'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +filestore-torn-reads-as-absent$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: excludes, value: NOT_CAUGHT}
+      - {kind: stdout, op: excludes, value: COULD_NOT_MUTATE}
+      - {kind: stdout, op: regex, value: '(?s)(Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){2}'}
+    text: |-
+      the `mutations.json` entries named `filestore-plain-create` and `filestore-torn-reads-as-absent`
+      rows 3 and 4 go RED respectively
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreRefusedWithoutSingleHostDeclaration' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: refused, exit 6, message names `ASSAY_CLAIM_SINGLE_HOST` (spec V3)
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreContainerAndFilesystemGuards' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests: container detected → refused naming `service`; network filesystem identified → **resolves**, with the every-boot NOTICE naming the filesystem type; filesystem undetermined → resolves, with the every-boot NOTICE saying the type was not determined; in neither filesystem subtest is the exit code 6 (spec V7)'
+  - id: "8"
+    class: ci
+    tags: [risk-bearing]
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestMixedStoresRefuse' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests: live forge claim while resolving `file` → refused; live file claim under the legacy resolution → refused; forge read impossible → refused as could-not-check (spec V4)'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for p in "filestore-skips-mixed-store-read|go test ./internal/deskkit/ -run '^TestMixedStoresRefuse$' -count=1"; do n=${p%%|*}; t=${p#*|}; f=$(grep -rlF --include='*mutations.json' -e "\"$n\"" .) && m=$(mktemp) && jq -e --arg n "$n" --arg t "$t" '.mutations |= map(select(.name==$n)) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' "$f" > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +filestore-skips-mixed-store-read$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: excludes, value: NOT_CAUGHT}
+      - {kind: stdout, op: excludes, value: COULD_NOT_MUTATE}
+      - {kind: stdout, op: regex, value: '(?s)(Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){1}'}
+    text: |-
+      the `mutations.json` entry named `filestore-skips-mixed-store-read`
+      row 8's first subtest goes RED
+    unmatched:
+      - 'That it is the first subtest that goes red: the tool reports the test, not the subtest.'
+  - id: "10"
+    class: human
+    tags: [flow, dereference]
+    target: 'With a config home whose reviewer grant records repository **read**, `ASSAY_CLAIM_STORE=file` and the declaration set: run a review dispatch against a fixture repository, then `deskclaim-ref show fixture--issue-1` and `desksupervise status`'
+    text: dispatch reports `store file`; both readers show the holder; no ref was written to the fixture (spec V5)
+  - id: "11"
+    class: host
+    run: (cd statusgen && go build -o /tmp/statusgen-fn23 .) && /tmp/statusgen-fn23 --root . --consumers --brief forge-neutral/23
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "12"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreNetworkFilesystemStillNeedsDeclaration' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'with the directory identified as a network filesystem and `ASSAY_CLAIM_SINGLE_HOST` unset: refused, exit 6, message names the declaration; the filesystem NOTICE does not stand in for it. The declaration remains the refusing guard'
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for p in "filestore-network-fs-notice-dropped|go test ./internal/deskkit/ -run '^TestFileStoreContainerAndFilesystemGuards$' -count=1"; do n=${p%%|*}; t=${p#*|}; f=$(grep -rlF --include='*mutations.json' -e "\"$n\"" .) && m=$(mktemp) && jq -e --arg n "$n" --arg t "$t" '.mutations |= map(select(.name==$n)) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' "$f" > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +filestore-network-fs-notice-dropped$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: excludes, value: NOT_CAUGHT}
+      - {kind: stdout, op: excludes, value: COULD_NOT_MUTATE}
+      - {kind: stdout, op: regex, value: '(?s)(Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){1}'}
+    text: |-
+      the `mutations.json` entry named `filestore-network-fs-notice-dropped`
+      row 7's two filesystem subtests go RED — a resolve with no NOTICE is the silent case the ruling did not accept
+    unmatched:
+      - 'That both filesystem subtests go red: the tool reports the test, not the subtest.'
 ---
 
 # Brief 23 — File claim store and guards
@@ -162,21 +275,6 @@ Default if no answer: none — blocks until answered.
    shared by two machines is stopped by the declaration and the notice only.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s -v` | exit 0; the `file` backend passes every row the forge store passes, including `show`/`list` byte parity (spec V1) |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreRaceExactlyOneAcquires' -count=5 -timeout 300s` | exit 0 on all five runs (spec V2) |
-| 4 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreTornFileIsUnverifiable' -count=1 -timeout 120s` | exit 0 — a truncated claim file yields exit 6 on read, acquire and release; never FREE |
-| 5 | check:ci +mutation | the `mutations.json` entries named `filestore-plain-create` and `filestore-torn-reads-as-absent` | rows 3 and 4 go RED respectively |
-| 6 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreRefusedWithoutSingleHostDeclaration' -count=1 -timeout 120s` | exit 0 — refused, exit 6, message names `ASSAY_CLAIM_SINGLE_HOST` (spec V3) |
-| 7 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreContainerAndFilesystemGuards' -count=1 -timeout 120s -v` | exit 0; subtests: container detected → refused naming `service`; network filesystem identified → **resolves**, with the every-boot NOTICE naming the filesystem type; filesystem undetermined → resolves, with the every-boot NOTICE saying the type was not determined; in neither filesystem subtest is the exit code 6 (spec V7) |
-| 8 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestMixedStoresRefuse' -count=1 -timeout 120s -v` | exit 0; subtests: live forge claim while resolving `file` → refused; live file claim under the legacy resolution → refused; forge read impossible → refused as could-not-check (spec V4) |
-| 9 | check:ci +mutation | the `mutations.json` entry named `filestore-skips-mixed-store-read` | row 8's first subtest goes RED |
-| 10 | check +flow +dereference | With a config home whose reviewer grant records repository **read**, `ASSAY_CLAIM_STORE=file` and the declaration set: run a review dispatch against a fixture repository, then `deskclaim-ref show fixture--issue-1` and `desksupervise status` | dispatch reports `store file`; both readers show the holder; no ref was written to the fixture (spec V5) |
-| 11 | check | `(cd statusgen && go build -o /tmp/statusgen-fn23 .) && /tmp/statusgen-fn23 --root . --consumers --brief forge-neutral/23` | exit 0 |
-| 12 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestFileStoreNetworkFilesystemStillNeedsDeclaration' -count=1 -timeout 120s -v` | exit 0 — with the directory identified as a network filesystem and `ASSAY_CLAIM_SINGLE_HOST` unset: refused, exit 6, message names the declaration; the filesystem NOTICE does not stand in for it. The declaration remains the refusing guard |
-| 13 | check:ci +mutation | the `mutations.json` entry named `filestore-network-fs-notice-dropped` | row 7's two filesystem subtests go RED — a resolve with no NOTICE is the silent case the ruling did not accept |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

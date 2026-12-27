@@ -343,7 +343,9 @@ verifier or wake moves it, and it never gains flip authority (docs/verify-wake.m
 'plan' HOLDS a verify-fail/blocked brief until its blocker moves (docs/verify-wake.md): a
 complete receipt whose declared inputs are unchanged and whose blocker issue reads open is a
 WAIT line naming the ref and the next actor, never a DISPATCH. Changed inputs, a closed blocker
-or a newer explicit-recheck receipt wake it; an unreadable input or blocker read is
+or a newer explicit-recheck receipt wake it, except that behind an open environment,
+check-definition or human-action blocker with no reply since the held run a changed source
+file alone does not; an unreadable input or blocker read is
 could-not-check, never "unchanged" or "closed". The blocker is read through the forge as the
 verifier App, only in a repository inside the configured set (one outside it is could-not-check,
 never read), and each repository is named on stderr before its first read. A bare #N resolves

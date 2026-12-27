@@ -111,20 +111,33 @@ func briefKey(k string) string {
 	return m[1] + "/" + m[2]
 }
 
-// problemBriefKey is the normalised brief key a PROBLEM line leads with, and the
-// text after it; key is "" when the leading segment is not a brief key (a path,
-// a stream, a register, a summary line).
-func problemBriefKey(p string) (key, rest string) {
-	lead, rest, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(p, "PROBLEM:")), ":")
-	return briefKey(lead), strings.TrimSpace(rest)
+// problemBriefRe is where statusgen's lint writes the brief of a line: at the start, then what the
+// line is about in brackets when it names that, then the colon: `PROBLEM: alpha/01 (checks): …`.
+var problemBriefRe = regexp.MustCompile(`^PROBLEM: ([a-z0-9][a-z0-9-]*/[0-9]+[a-z]?)(?: (\([^()]*\)))?: (.*)$`)
+
+// problemBriefKey is the normalised brief key a PROBLEM line leads with, what the line is about
+// (with its brackets, "" when it names nothing) and the text after both. key is "" when the line
+// does not lead with a brief key (a path, a stream, a register, a summary line) or is written in
+// any other way; a key anywhere else in the line is never read.
+func problemBriefKey(p string) (key, about, rest string) {
+	m := problemBriefRe.FindStringSubmatch(strings.TrimSpace(p))
+	if m == nil {
+		return "", "", ""
+	}
+	return briefKey(m[1]), m[2], m[3]
 }
 
-// splitClosureProblems separates the lint PROBLEMs that name a brief this record
-// does not close (foreign) from the rest (own). The closure gate refuses on own
-// only, the same scoping the landing and flip gates apply through their
-// before/after diff (#4823). It fails closed: a PROBLEM naming a closed brief,
-// and any PROBLEM whose leading segment is not a parseable brief key (a path, a
-// stream, a register, a summary line), stays own and still refuses.
+// changedChecksRe is the end of a finding of statusgen's gate. About a brief's checks the gate says
+// only what is wrong with a change of them (changedChecks).
+var changedChecksRe = regexp.MustCompile(` \[gate-[a-z-]+\]$`)
+
+const changedChecks = "(checks)"
+
+// splitClosureProblems separates the lint PROBLEMs about the changed checks of a brief this record
+// does not close (foreign) from the rest (own). The closure gate refuses on own only (#4823). It
+// fails closed: a PROBLEM naming a closed brief, any other finding about any brief (its form, a
+// reference, no check at all) and any PROBLEM that does not lead with a brief key (a path, a
+// stream, a register, a summary line) stay own and still refuse.
 func splitClosureProblems(problems []string, closed map[string]bool) (own, foreign []string) {
 	closedKeys := map[string]bool{}
 	for k := range closed {
@@ -133,8 +146,8 @@ func splitClosureProblems(problems []string, closed map[string]bool) (own, forei
 		}
 	}
 	for _, p := range problems {
-		key, _ := problemBriefKey(p)
-		if key == "" || closedKeys[key] {
+		key, about, rest := problemBriefKey(p)
+		if key == "" || closedKeys[key] || about != changedChecks || !changedChecksRe.MatchString(rest) {
 			own = append(own, p)
 			continue
 		}
@@ -146,6 +159,7 @@ func splitClosureProblems(problems []string, closed map[string]bool) (own, forei
 func checkVerifiedClosure(root, key string, options childOptions) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	options.asksForge = true // as in verifiedClosureCheckAt
 	cmd := statusgenAudit(ctx, auditBrief, root, options, "--json", "--check-verified", "--check-attribution", key)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -154,7 +168,7 @@ func checkVerifiedClosure(root, key string, options childOptions) (string, error
 		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 1 {
 			return "", deskkit.Refused("verified outcome refused: " + strings.TrimSpace(stderr.String()))
 		}
-		return "", deskkit.Unverifiable("cannot validate verified closure for "+key+": "+strings.TrimSpace(stderr.String()), err)
+		return "", deskkit.Unverifiable("cannot validate verified closure for "+key+": "+strings.TrimSpace(stderr.String())+options.unasked(), err)
 	}
 	var info struct {
 		Key  string `json:"key"`

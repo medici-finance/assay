@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
@@ -21,7 +22,19 @@ var sepRe = regexp.MustCompile(`^\s*\|?\s*-{2,}`)
 // class check or check:ci (default check when there is no Class column), an
 // integer # cell, and a Command cell verifycmd.Refused does not refuse. A refused
 // cell (a comment, a no-op, prose) is never executed, so it names nothing.
+//
+// A brief with typed checks names the commands of its ci, host and service checks. A list of
+// checks that does not read names nothing here: the runner refuses such a brief itself.
 func Commands(brief string) []string {
+	if rows, native, _ := briefstore.Rows(brief); native {
+		var out []string
+		for _, r := range rows {
+			if (r.Class == "check" || r.Class == "check:ci") && r.Refused == "" {
+				out = append(out, r.Command)
+			}
+		}
+		return out
+	}
 	lines := strings.Split(verifySection(brief), "\n")
 	for i, line := range lines {
 		if !strings.HasPrefix(strings.TrimSpace(line), "|") {

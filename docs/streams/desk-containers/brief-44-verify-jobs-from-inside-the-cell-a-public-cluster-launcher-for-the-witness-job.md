@@ -42,6 +42,187 @@ design-fit:
   retires: []
   weight: images +0, components +1 (verify-admission), verbs +0, scripts +1 (the launcher), config keys +1 (the verify namespace), runtime credentials +0 (the one-run source credential is minted per run, never stored)
   why-add: The image's entrypoints exist and the bracket exists, but no public code joins them on a cluster (Context), so the cell's verify-desk cannot run a container bracket from inside Kubernetes.
+files:
+    - containers/cell/verify-job.sh
+    - containers/cell/verify-job.test.sh
+    - containers/cell/verify-job.mutate.sh
+    - containers/k8s/components/verify-jobs/kustomization.yaml
+    - containers/k8s/components/verify-jobs/stage-job.yaml
+    - containers/k8s/components/verify-jobs/witness-job.yaml
+    - containers/k8s/components/verify-admission/kustomization.yaml
+    - containers/k8s/components/verify-admission/policy.yaml
+    - containers/k8s/components/verify-admission/check.sh
+    - containers/k8s/components/verify-admission/check.mutate.sh
+    - containers/k8s/components/verify-admission/check.fixtures.sh
+    - containers/k8s/components/verify-admission/testdata/stage-job-env.yaml
+    - containers/k8s/components/verify-admission/testdata/witness-job-env.yaml
+    - containers/k8s/components/verify-jobs/serviceaccount.yaml
+    - containers/k8s/components/verify-jobs/rbac.yaml
+    - containers/k8s/components/verify-jobs/check.sh
+    - containers/k8s/components/verify-jobs/check.mutate.sh
+    - containers/cell/entrypoint.sh
+    - docs/release-images.md
+    - containers/README.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    env: tree
+    run: sh containers/cell/verify-job.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: covers each case in Task 5.
+  - id: "2"
+    class: host
+    env: tree
+    run: sh containers/cell/verify-job.mutate.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each mutation in Task 5 makes the test fail, one line per mutation.
+  - id: "3"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the Job templates pass the policy, and a template with another command, an `envFrom`, or a Secret mount outside the `source` container is refused.
+  - id: "4"
+    class: host
+    tags: [dereference]
+    env: tree
+    run: awk '/^## /{s=($0=="## Cluster entrypoint inputs")} s{print FNR":"$0}' docs/release-images.md | grep -e 'verify-admission'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:.*verify-admission'}
+    text: at least one line, in §"Cluster entrypoint inputs".
+  - id: "5"
+    class: host
+    env: tree
+    run: 'test -f containers/k8s/components/verify-jobs/check.sh && test -f containers/k8s/components/verify-jobs/check.mutate.sh && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { sh containers/k8s/components/verify-jobs/check.sh > "$o" 2>&1; c=$?; cat "$o"; test "$c" = 0; } && echo "secrets verb sets: $(sed -n ''s/^secrets: namespace=[^ ]* verbs=//p'' "$o" | sort -u | paste -s -d " " -)" && echo "create,delete rules: $(grep -c ''^secrets: .* verbs=create,delete$'' "$o")" && sh containers/k8s/components/verify-jobs/check.mutate.sh'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'secrets verb sets: create,delete get'}
+      - {kind: lines, op: contains, value: 'create,delete rules: 1'}
+      - {kind: stdout, op: regex, value: '(?m)^killed: verify-get mutant fails\b'}
+      - {kind: stdout, op: regex, value: '(?m)^killed: verify-list mutant fails\b'}
+      - {kind: stdout, op: regex, value: '(?m)^killed: verify-watch mutant fails\b'}
+      - {kind: stdout, op: regex, value: '(?m)^killed: other-namespace mutant fails\b'}
+      - {kind: stdout, op: regex, value: '(?m)^killed: other-verb mutant fails\b'}
+      - {kind: stdout, op: regex, value: '(?m)^killed: cluster-role mutant fails\b'}
+      - {kind: stdout, op: regex, value: '(?m)^killed: cluster-role-binding mutant fails\b'}
+    text: both exit 0. The listed `secrets` rules are exactly `create` and `delete` in the verify namespace (this brief) and `get` in each declared namespace (brief 43), with no `list` or `watch` anywhere; every mutation in Task 6 makes `check.sh` fail.
+    unmatched:
+      - 'The implementer makes check.sh print one line `secrets: namespace=<name> verbs=<verbs, sorted, with commas>` for each `secrets` rule of the two components together, and makes check.mutate.sh print `killed: <name> mutant fails: <reason>` for: verify-get, verify-list, verify-watch, other-namespace, other-verb, cluster-role, cluster-role-binding.'
+      - 'That the rule with create and delete is the one in the verify namespace, and that every declared namespace has its get rule: the reviewer reads the printed lines.'
+  - id: "6"
+    class: human
+    env: host
+    target: Driver runs one brief's Verify table through the launcher from a cell container on a scratch cluster
+    text: |-
+      What to look at: Run one brief's Verify table through the launcher from a cell container on a scratch cluster. Pass, all of it: the bracket closes with a passing witness; no Job, pod or Secret of the run is left; the source credential is in no log.
+      The bracket closes with a passing witness; no Job, pod or Secret from the run remains; the source credential never appears in any log.
+  - id: "7"
+    class: host
+    env: tree
+    run: test -f containers/cell/verify-job.sh && statusgen --root . --consumers --brief desk-containers/44 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+    unmatched:
+      - The entries that the report leaves unchecked stay with the reviewer; the report proves only that the delivery touches the named paths.
+  - id: "8"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh image
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template whose image is not the pinned verify-runner digest is refused.
+  - id: "9"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh service-account-name
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template naming any ServiceAccount other than the verify Job ServiceAccount is refused.
+  - id: "10"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh automount-token
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template that leaves `automountServiceAccountToken` unset or true is refused.
+  - id: "11"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh init-container
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template with an init container whose image or command is outside the policy is refused, as is one where an init container other than the stage Job's `source` mounts a Secret. The stage Job's `source` init container mounting the run's source Secret is still admitted.
+  - id: "12"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh secret-env
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template with a `valueFrom.secretKeyRef` env entry in any container is refused.
+  - id: "13"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh projected-volume
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template with a `projected` volume is refused.
+  - id: "14"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh csi-volume
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template with a `csi` volume is refused.
+  - id: "15"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh service-account-token-secret
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Secret of type `kubernetes.io/service-account-token`, or one carrying the `kubernetes.io/service-account.name` annotation, is refused in the verify namespace.
+  - id: "16"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh env-name
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a Job template with an `env` name outside Task 2''s pinned list for its container is refused, for each container and init container, with `PATH`, `LD_PRELOAD`, a `VR_*` name, and the names that change git or go behaviour `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_DIR` and `GOFLAGS` among the names tried; any `env` entry on the `source` or `seed` init container is refused; any `GIT_CONFIG_*` name on any container or init container is refused, with each of these four added to the `witness` container among the cases tried: `GIT_CONFIG_COUNT` alone, a `GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` pair with `GIT_CONFIG_COUNT`, the same pair without it, and a pair whose key is `core.sshCommand` (the other containers are covered by the name-outside-list cases above, tried on each container); a container or init container whose name and entrypoint do not pair as Task 2 binds them is refused, with a `cache` container running `witness.sh` among the cases tried.'
+  - id: "17"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh env-value
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template where a pinned name carries another value is refused, for each pinned name, with `GOPRIVATE` set to a non-empty value and a `GOPROXY` other than the pinned one among the cases tried; a name pinned to a non-empty value that arrives with no `value` field is refused, with `GOTOOLCHAIN` and `GOPROXY` on each of the `cache` and `witness` containers and `GOVCS` on the `cache` container among the cases tried.
+  - id: "20"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh env-source
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template with `envFrom`, or with an env value taken through `valueFrom` of any kind (`configMapKeyRef`, `fieldRef`, `resourceFieldRef`), on any container or init container, is refused.
+  - id: "21"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.fixtures.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the policy admits both env fixtures unchanged, with the `cache` container's `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` given as a name with no `value` field, as the API server stores an empty value; each container's env in the Task 1 templates equals its fixture's; neither fixture nor template carries a `GIT_CONFIG_*` name.
+  - id: "22"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/verify-admission/check.mutate.sh env-missing
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Job template where the `cache` or `witness` container leaves out one pinned entry is refused by the policy's check that every pinned entry is present, for each pinned entry of each of the two containers in turn, with each of the `witness` container's four entries and each of the `cache` container's nine entries among the cases tried; each refusal carries the presence check's own message, which the script matches.
 ---
 
 # Brief 44 — Verify Jobs from inside the cell: a public cluster launcher for the witness Job
@@ -228,28 +409,6 @@ list in Task 2 no longer carries `GIT_CONFIG_COUNT` or the three `GIT_CONFIG_KEY
 it and removed, and the remaining rows keep their numbers. Rows 17, 21 and 22 are adjusted to
 the shorter list, to the empty-`value` shape and to the presence check's own message.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check +flow | tree | `sh containers/cell/verify-job.test.sh` | exit 0; covers each case in Task 5. |
-| 2 | check | tree | `sh containers/cell/verify-job.mutate.sh` | exit 0; each mutation in Task 5 makes the test fail, one line per mutation. |
-| 3 | check | tree | `sh containers/k8s/components/verify-admission/check.sh` | exit 0; the Job templates pass the policy, and a template with another command, an `envFrom`, or a Secret mount outside the `source` container is refused. |
-| 4 | check +dereference | tree | `grep -n 'verify-admission' docs/release-images.md` | at least one line, in §"Cluster entrypoint inputs". |
-| 5 | check | tree | `sh containers/k8s/components/verify-jobs/check.sh && sh containers/k8s/components/verify-jobs/check.mutate.sh` | both exit 0. The listed `secrets` rules are exactly `create` and `delete` in the verify namespace (this brief) and `get` in each declared namespace (brief 43), with no `list` or `watch` anywhere; every mutation in Task 6 makes `check.sh` fail. |
-| 6 | gate:human | host | Driver runs one brief's Verify table through the launcher from a cell container on a scratch cluster | The bracket closes with a passing witness; no Job, pod or Secret from the run remains; the source credential never appears in any log. |
-| 7 | check | tree | `statusgen --consumers --brief desk-containers/44 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
-| 8 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh image` | exit 0; a Job template whose image is not the pinned verify-runner digest is refused. |
-| 9 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh service-account-name` | exit 0; a Job template naming any ServiceAccount other than the verify Job ServiceAccount is refused. |
-| 10 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh automount-token` | exit 0; a Job template that leaves `automountServiceAccountToken` unset or true is refused. |
-| 11 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh init-container` | exit 0; a Job template with an init container whose image or command is outside the policy is refused, as is one where an init container other than the stage Job's `source` mounts a Secret. The stage Job's `source` init container mounting the run's source Secret is still admitted. |
-| 12 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh secret-env` | exit 0; a Job template with a `valueFrom.secretKeyRef` env entry in any container is refused. |
-| 13 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh projected-volume` | exit 0; a Job template with a `projected` volume is refused. |
-| 14 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh csi-volume` | exit 0; a Job template with a `csi` volume is refused. |
-| 15 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh service-account-token-secret` | exit 0; a Secret of type `kubernetes.io/service-account-token`, or one carrying the `kubernetes.io/service-account.name` annotation, is refused in the verify namespace. |
-| 16 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-name` | exit 0; a Job template with an `env` name outside Task 2's pinned list for its container is refused, for each container and init container, with `PATH`, `LD_PRELOAD`, a `VR_*` name, and the names that change git or go behaviour `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_DIR` and `GOFLAGS` among the names tried; any `env` entry on the `source` or `seed` init container is refused; any `GIT_CONFIG_*` name on any container or init container is refused, with each of these four added to the `witness` container among the cases tried: `GIT_CONFIG_COUNT` alone, a `GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` pair with `GIT_CONFIG_COUNT`, the same pair without it, and a pair whose key is `core.sshCommand` (the other containers are covered by the name-outside-list cases above, tried on each container); a container or init container whose name and entrypoint do not pair as Task 2 binds them is refused, with a `cache` container running `witness.sh` among the cases tried. |
-| 17 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-value` | exit 0; a Job template where a pinned name carries another value is refused, for each pinned name, with `GOPRIVATE` set to a non-empty value and a `GOPROXY` other than the pinned one among the cases tried; a name pinned to a non-empty value that arrives with no `value` field is refused, with `GOTOOLCHAIN` and `GOPROXY` on each of the `cache` and `witness` containers and `GOVCS` on the `cache` container among the cases tried. |
-| 20 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-source` | exit 0; a Job template with `envFrom`, or with an env value taken through `valueFrom` of any kind (`configMapKeyRef`, `fieldRef`, `resourceFieldRef`), on any container or init container, is refused. |
-| 21 | check | tree | `sh containers/k8s/components/verify-admission/check.fixtures.sh` | exit 0; the policy admits both env fixtures unchanged, with the `cache` container's `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` given as a name with no `value` field, as the API server stores an empty value; each container's env in the Task 1 templates equals its fixture's; neither fixture nor template carries a `GIT_CONFIG_*` name. |
-| 22 | check | tree | `sh containers/k8s/components/verify-admission/check.mutate.sh env-missing` | exit 0; a Job template where the `cache` or `witness` container leaves out one pinned entry is refused by the policy's check that every pinned entry is present, for each pinned entry of each of the two containers in turn, with each of the `witness` container's four entries and each of the `cache` container's nine entries among the cases tried; each refusal carries the presence check's own message, which the script matches. |
 
 ### Pre-mortem map
 

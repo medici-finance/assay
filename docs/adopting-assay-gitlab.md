@@ -215,6 +215,10 @@ service-account address when only one GitLab account is bound. A list of several
 one service-account address shared by several bound accounts, refuses and names this key —
 before #4978 the tools took the first entry for every role.
 
+`statusgen` reads the same key to know which account a commit names. That is a claim and no proof:
+after a recorded run has landed, the account that ran it comments `approve <brief> run <digest>` on the
+merge request that delivered the work. `statusgen verifyrun <brief> --check --forge` prints the line.
+
 ## 2. Provisioning script — `tools/create-fleet-gitlab.sh`
 
 **On Windows, prefer `deskfleet provision` instead — this section is the fallback.**
@@ -634,7 +638,7 @@ gitlab`) cannot push the regenerated `STATUS.md` with the job's own `CI_JOB_TOKE
 default job token has no push scope. The job needs a **separate** masked **and protected**
 CI/CD variable holding a real push credential, and refuses with a clear message rather than
 guessing when it is unset. The instruction below is dereferenced from the generated file's own
-source (`statusgen/init.go`, `initGitlabCI`), whose job script prints, verbatim, on an unset
+source (`statusgen/scaffold/files/gitlab.tmpl`), whose job script prints, verbatim, on an unset
 token:
 
 ```
@@ -732,7 +736,7 @@ the instance URL is already covered: the job's empty `credential.helper=` reset 
 URL-scoped helpers too.
 
 **An older embedded copy.** `.gitlab-ci.yml` carries `statusgen/pushcred.sh` and
-`statusgen/boardadd.sh` embedded as the `.statusgen-pushcred` and `.statusgen-boardadd`
+`statusgen/scaffold/files/boardadd.sh` embedded as the `.statusgen-pushcred` and `.statusgen-boardadd`
 anchors, and `statusgen init` never overwrites an existing file. Upgrading the pinned
 statusgen therefore does not update the anchors, and the pipeline keeps the older board-push
 behaviour. `statusgen --lint` and a re-run of `statusgen init` name each anchor that differs
@@ -952,6 +956,12 @@ A roster-known **human** verifier on GitLab is accepted by the Evidence-actor ch
 private commit noreply address `<user-id>-<username>@users.noreply.<host>` the way a GitHub human
 is via the GitHub form — no extra configuration beyond the human's `ASSAY_TRUSTED_LOGINS` entry.
 
+**A run record needs one comment on GitLab.** An address can be typed, so a run counts only when the
+forge itself confirms who ran it. GitHub does that for a commit its API made; GitLab lets the caller
+type the author. There `lint` says `runner-unread` and prints the line that settles it. The verifier's
+own account or a mapped person comments it on the brief's `decision-issue` or its sign-off card:
+`approve <stream>/<NN> run <digest>`.
+
 **Loud when absent — and the lint job fails.** A missing roster file is a *refused*
 configuration, not a partial one (see [statusgen-lint-refusal.md](statusgen-lint-refusal.md)),
 so the two jobs end differently without the variable:
@@ -963,7 +973,7 @@ so the two jobs end differently without the variable:
   on it reports could-not-check, which is not a pass.
 
 With the variable unset the step prints, verbatim from the generated file's own source
-(`statusgen/init.go`, `initGitlabCI`; a test runs the step and `statusgen` and holds these lines
+(`statusgen/scaffold/files/gitlab.tmpl`; a test runs the step and `statusgen` and holds these lines
 to what the binary does, with the runner's `HOME` shown as `/root`):
 
 ```
@@ -987,50 +997,15 @@ Evidence-actor check: tamper-evident, not tamper-proof). And the acting desk too
 this variable — they are file-only everywhere, and the file they read is the one on the
 operator's machine, not the runner's.
 
-## 2f. Dead-claim decay credential — `CI_JOB_TOKEN`, or `STATUSGEN_GITLAB_TOKEN`
+## 2f. Branches as claims
 
-statusgen builds its claim set from open `origin` branch heads: a branch that looks like a
-brief's branch is treated as in-flight work and subtracts from that stream's dispatch cap.
-`git ls-remote` is a pure ref view, so it still reports the head of a branch whose change
-already landed. **Dead-claim decay** is the pass that drops those corpses, and to run it
-statusgen has to ask the forge one question per branch — has this change already merged or
-closed?
+An open branch on `origin` that is named after a brief counts as work somebody has started,
+and holds that brief back from the queue. The board job reads branch names with
+`git ls-remote` and needs no credential for it; it reads no merge requests. Delete a branch
+when its merge request is merged or closed. One that stays holds its brief back: that hides
+work, and never hands the same brief to two sessions. When the names cannot be read, the job
+says so and the queue also lists work somebody may have started.
 
-On GitLab that question is answered by the project's **merge-request listing over REST v4**
-(`GET /projects/:id/merge_requests?state=all`). No `gh` is involved, and none is needed: a
-GitLab project has no pull requests to list, which is why an earlier statusgen simply
-declined to run this pass on a GitLab remote and a GitLab adopter's claims never decayed at
-all (issue #1111).
-
-- **In CI, nothing to configure.** Every GitLab job carries the predefined `CI_API_V4_URL`,
-  `CI_PROJECT_ID` and `CI_JOB_TOKEN`, and the scaffolded `statusgen-regen` job uses them as
-  they are.
-- **Override — `STATUSGEN_GITLAB_TOKEN`.** Some instances do not expose the
-  `merge_requests` endpoint to the job token. Where yours does not, create a **project
-  access token with the `read_api` scope** and set it as a masked CI/CD variable named
-  `STATUSGEN_GITLAB_TOKEN`; statusgen prefers it over the job token. `GITLAB_TOKEN` is
-  accepted under the same rule, for a local run outside CI. This is a **read** credential
-  and is a different variable from `STATUSGEN_PUSH_TOKEN` (§2c, `write_repository`) — do not
-  reuse one for the other.
-- **Outside CI**, with neither variable set in the environment, statusgen derives the API
-  base and project path from the `origin` remote but still **requires** a token: an
-  unauthenticated listing of a private project answers `404`, whose empty body would decode
-  as "nothing is dead" and decay nothing while reading exactly like a clean run.
-
-**What an unreadable listing does — could-not-check, not a pass and not a failure.** When
-the read cannot happen (no token, a refused endpoint, an API error), the run prints
-
-```
-could-not-check: claims not decayed — merge-request state over the GitLab REST v4 API could not be read: <reason>
-```
-
-and the generated `STATUS.md` carries the matching banner at the head of its Next-up
-section. The job is **not** failed over it. The direction is why: an undecayed claim set is a
-*superset of claims*, so the board is a **subset** — briefs held behind already-merged
-branches are missing from it. That hides work; it never hands the same brief to two
-sessions, which is the failure the claim read's own `--require-claims` flag exists to stop.
-Read the banner as *some backlog may be hidden*, and regenerate once the listing is
-readable to release it.
 
 ## 2g. Renewing every role PAT at once — `tools/renew-fleet-gitlab-tokens.sh`
 

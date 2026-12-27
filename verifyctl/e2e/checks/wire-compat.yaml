@@ -1,0 +1,18 @@
+# docs/streams/desktools-v2/brief-67, Verify row 1, as a typed check.
+apiVersion: assay.dev/check/v1
+id: desktools-v2/67#1
+lane: offline
+intent: golden v1/v2/v3 unchanged; v4 supported and unknown optional versions retain correct core
+image: verify-runner
+sources:
+  - {repo: medici-finance/assay, at: subject, path: /src/assay}
+run:
+  argv: [go, -C, perfrec, test, -count=1, -v, -run, '^TestV4WireCompatibility$', .]
+  env: {GOWORK: "off"}
+  timeout: 300s
+expect:
+  exit: 0
+  output: {regex: '^--- PASS: TestV4WireCompatibility '}
+discriminates: base
+triggers: ["perfrec/**"]
+row-digest: sha256:658a0f7b268546c3b73b0f61f941bb27288aa9a704ddf97554146272de58e50a

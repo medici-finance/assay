@@ -31,6 +31,74 @@ consumers:
   - "tools/desk/internal/cellop (planned) inventory reader: follow-up desk-containers/20 (this brief; doctor and gc reuse it)"
   - "docs/cellctl.md: follow-up desk-containers/20 (this brief)"
   - "the console cockpit (the desk rail and side panel render this document): out-of-scope (the console cockpit lives in a separate repository; follow-up PR there)"
+files:
+    - tools/desk/cmd/cellctl/status.go
+    - tools/desk/internal/cellop/inventory.go
+    - docs/cellctl.md
+    - changelog/desk-containers-20-status-overview.md
+    - tools/desk/cmd/cellctl/status_test.go
+checks:
+  - id: "1"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ ./internal/cellop/ -run 'TestStatusOverview|TestInventory' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+  - id: "2"
+    class: host
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestInventoryNeverTryLocks' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: with a fixture process holding a cell lock, inventory names the holder and never acquires or contends for the lock
+  - id: "3"
+    class: host
+    run: go -C tools/desk test ./internal/cellop/ -run 'TestInventoryNullNotZero' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: an unreadable cache root yields `null` and could-not-check, not 0 bytes
+  - id: "4"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestStatusLegacyPrefix' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: the first line per role is byte-identical to the pre-change format
+  - id: "5"
+    class: model
+    tags: [flow, dereference, risk-bearing]
+    target: 'On a live cell: `cellctl status <cell> --json`, then check three of its claims by hand (one harness pid with `ps -o lstart=`, one lock holder with `lsof`, the cache bytes against `cellctl cache <cell> status`)'
+    text: |-
+      What to look at: On a live cell run `cellctl status <cell> --json`, then check one harness pid with `ps -o lstart=`, one lock holder with `lsof`, and the cache bytes against `cellctl cache <cell> status`. Pass: all three match; commands and outputs are recorded.
+      all three match. Record the commands and outputs.
+  - id: 6j
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestStatusEmitsCellOpV1' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`status --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb''s adoption of the desk-containers/15 contract'
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 6a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/20
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestStatusDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestStatusDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStatusDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Two workers/three reviewers plus paused/draining member appear independently in JSON/human output; unknown occupancy is not zero. Mutation: deduplicate members by role makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: two workers, three reviewers and a paused or draining member appear independently in the JSON and the human output; unknown occupancy is not zero'
+      - 'Mutation, not run by this command: deduplicate members by role; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: deduplicate members by role makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 20 — `cellctl status <cell>` as a cell overview
@@ -70,17 +138,6 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 - **Instance amendment:** Render /33 instance-aware results: cell/role/name/instance/generation, desired versus observed state, profile, paused/draining predecessors and successor readiness, estimated role occupancy/target, freshness and optional instance refill target. Preserve aggregate and individual unknowns and independent effect/acceptance dimensions. Role-only legacy output is explicitly limited rather than collapsing required instance data.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./cmd/cellctl/ ./internal/cellop/ -run 'TestStatusOverview\|TestInventory' -count=1 -v` | `--- PASS` |
-| 2 | check | `go -C tools/desk test ./internal/cellop/ -run 'TestInventoryNeverTryLocks' -count=1 -v` | `--- PASS` — with a fixture process holding a cell lock, inventory names the holder and never acquires or contends for the lock |
-| 3 | check | `go -C tools/desk test ./internal/cellop/ -run 'TestInventoryNullNotZero' -count=1 -v` | `--- PASS` — an unreadable cache root yields `null` and could-not-check, not 0 bytes |
-| 4 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestStatusLegacyPrefix' -count=1 -v` | `--- PASS` — the first line per role is byte-identical to the pre-change format |
-| 5 | gate:model +flow +dereference | On a live cell: `cellctl status <cell> --json`, then check three of its claims by hand (one harness pid with `ps -o lstart=`, one lock holder with `lsof`, the cache bytes against `cellctl cache <cell> status`) | all three match. Record the commands and outputs. |
-| 6j | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestStatusEmitsCellOpV1' -count=1 -v` | `--- PASS` — `status --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb's adoption of the desk-containers/15 contract |
-| 6 | check | `statusgen --root . --lint` | exit 0 |
-| 6a | check | `statusgen --root . --consumers --brief desk-containers/20` | exit 0 — the `consumers:` routing holds against the branch diff |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestStatusDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestStatusDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Two workers/three reviewers plus paused/draining member appear independently in JSON/human output; unknown occupancy is not zero. Mutation: deduplicate members by role makes the test fail. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

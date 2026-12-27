@@ -28,6 +28,60 @@ sources:
   - "freshness-checked 2026-08-25 @ 657cab1 (origin/main) — no mutation obligation exists in the lint; the mutation harness exists but is a local diagnostic, not a pull-request gate."
 version: 1
 id: ea447f9b-7a64-406f-bf59-9b1dd0f53da8
+files:
+    - statusgen/
+checks:
+  - id: "1"
+    class: host
+    run: git grep -ci 'mutation' -- statusgen/rowclass.go
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    waits: The files it searches are gone with the switch, so it finds nothing and would pass. By its own text the search has to find something once the work is delivered. That is put right in the next pull request.
+    text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the mutation obligation does not exist in the row-class source. Inverts once mistake-proofing/03 and this brief land'
+  - id: "2"
+    class: host
+    run: test -d tools/desk/cmd/muhar
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the mutation harness the failure message points at really exists, so the recommendation is not a dangling reference'
+  - id: "3"
+    class: host
+    run: git grep -n 'COLD' -- statusgen/lintaudit.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the firing audit that flags a zero-firing rule as a retirement candidate is real, which is why this check owes its own positive control'
+  - id: "4"
+    class: host
+    run: go test ./statusgen/ -run 'MutationObligation' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the promoted obligation's tests pass
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: go test ./statusgen/ -run 'MutationObligationFiresOnAddedCheck' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control** (the rule applied to itself): a diff adding a check-shaped path with no mutation row is fatal; the same diff with the row is silent; a diff touching no check-shaped path is silent. `+mutation` declares that this brief''s own deliverable carries the demonstration it demands'
+  - id: "6"
+    class: host
+    run: go test ./statusgen/ -run 'MutationObligationCouldNotCheckIsNotSilence' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an unavailable diff degrades to a conspicuous could-not-check NOTICE (not a hard PROBLEM), and is distinguishable in the output from "nothing owed"
+  - id: "7"
+    class: host
+    run: go test ./statusgen/ -run 'MutationObligationInheritedCorpusStaysAdvisory' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the promotion is transition-scoped: inherited briefs are not made fatal by this change'
+  - id: "8"
+    class: host
+    run: git grep -c 'adequacy' -- statusgen/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a non-zero count — the presence-not-adequacy boundary is stated in the source the failure message is built from. Zero hits today (2026-08-25 @ `657cab1`)
 ---
 
 # Brief 06 — D1 as a lint obligation
@@ -104,31 +158,11 @@ facts:
    catch belongs next to what it does.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `git grep -ci 'mutation' -- statusgen/rowclass.go` | exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the mutation obligation does not exist in the row-class source. Inverts once mistake-proofing/03 and this brief land |
-| 2 | check | `test -d tools/desk/cmd/muhar` | exit 0 — **DEREFERENCE**: the mutation harness the failure message points at really exists, so the recommendation is not a dangling reference |
-| 3 | check | `git grep -n 'COLD' -- statusgen/lintaudit.go` | exit 0 — **DEREFERENCE**: the firing audit that flags a zero-firing rule as a retirement candidate is real, which is why this check owes its own positive control |
-| 4 | check | `go test ./statusgen/ -run 'MutationObligation' -count=1` | exit 0 — the promoted obligation's tests pass |
-| 5 | check +mutation | `go test ./statusgen/ -run 'MutationObligationFiresOnAddedCheck' -count=1` | exit 0 — **positive control** (the rule applied to itself): a diff adding a check-shaped path with no mutation row is fatal; the same diff with the row is silent; a diff touching no check-shaped path is silent. `+mutation` declares that this brief's own deliverable carries the demonstration it demands |
-| 6 | check | `go test ./statusgen/ -run 'MutationObligationCouldNotCheckIsNotSilence' -count=1` | exit 0 — an unavailable diff degrades to a conspicuous could-not-check NOTICE (not a hard PROBLEM), and is distinguishable in the output from "nothing owed" |
-| 7 | check | `go test ./statusgen/ -run 'MutationObligationInheritedCorpusStaysAdvisory' -count=1` | exit 0 — the promotion is transition-scoped: inherited briefs are not made fatal by this change |
-| 8 | check | `git grep -c 'adequacy' -- statusgen/` | exit 0; a non-zero count — the presence-not-adequacy boundary is stated in the source the failure message is built from. Zero hits today (2026-08-25 @ `657cab1`) |
 
 ## Evidence
 ### Non-implementer verifier run — VERIFY: PASS (8/8 rows) — 2026-09-06 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `5d20ff9`
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`); statusgen rows module-scoped from `statusgen/`. `gate: model`, all risk `no`. Rows 1/8 are DEREFERENCE rows whose authoring-time result inverts on landing; both show the correct post-landing state.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | git grep -ci mutation statusgen/rowclass.go | present at impl | exit 0 — rowclass.go:12 (12 matches) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | test -d tools/desk/cmd/muhar | exit 0 | exit 0 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | git grep -n COLD statusgen/lintaudit.go | exit 0 | exit 0 — lintaudit.go:21, :179 (COLD retirement candidate) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | go test ./ -run MutationObligation (statusgen) | exit 0 | exit 0, ok — 3 subtests + fires-on-added-check PASS | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | go test -run MutationObligationFiresOnAddedCheck | exit 0; positive control | exit 0 PASS (added-check-no-row fatal / with-row silent / no-check-shape silent) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | go test -run MutationObligationCouldNotCheckIsNotSilence | exit 0 | exit 0 PASS (unavailable diff = conspicuous NOTICE) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | go test -run MutationObligationInheritedCorpusStaysAdvisory | exit 0 | exit 0 PASS (promotion transition-scoped) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | git grep -c adequacy statusgen/ | non-zero at impl | exit 0 — 7 total (main.go, newbrief.go, obligationderivation.go, rowclass.go) | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — mutationObligationFatal = true @ statusgen/obligationderivation.go:75 — the brief's stated purpose (promote the mutation-row PRESENCE obligation from advisory to fatal); correctly narrowed (obligationDerivationFatal stays false @ :61 so flow/dereference remain advisory per 03's phasing; the check-shaped path set is an explicit 4-entry enumeration @ :121-140, not an inline regex). Reversible.`
 **VERIFY: PASS** — all 8 rows PASS on merged main `5d20ff9`; the severity-promotion constant DERIVED. `gate: model`, all risk `no`.

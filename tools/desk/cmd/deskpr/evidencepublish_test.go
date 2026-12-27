@@ -344,10 +344,23 @@ func main() {
 	if err := os.WriteFile(source, []byte(script), 0600); err != nil {
 		t.Fatal(err)
 	}
-	stubBuild := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"+suffix), source)
-	stubBuild.Env = fakeBuildEnv()
-	if out, err := stubBuild.CombinedOutput(); err != nil {
-		t.Fatalf("build statusgen fixture: %v\n%s", err, out)
+	// Every installation has deskread too: the closure check has statusgen ask the forge through it.
+	reader := filepath.Join(bin, "deskread.go")
+	writeFile(t, reader, `package main
+import ("fmt"; "os"; "strings")
+func main() {
+ if os.Args[1] != "changes" && os.Args[1] != "issue-list" { os.Exit(2) }
+ var repos []string
+ for i, arg := range os.Args { if arg == "--repo" { repos = append(repos, fmt.Sprintf("{\"repo\":%q}", os.Args[i+1])) } }
+ fmt.Printf("{\"schema\":1,\"repos\":[%s]}\n", strings.Join(repos, ","))
+}
+`)
+	for name, from := range map[string]string{"statusgen": source, "deskread": reader} {
+		stubBuild := exec.Command("go", "build", "-o", filepath.Join(bin, name+suffix), from)
+		stubBuild.Env = fakeBuildEnv()
+		if out, err := stubBuild.CombinedOutput(); err != nil {
+			t.Fatalf("build %s fixture: %v\n%s", name, err, out)
+		}
 	}
 
 	for _, dry := range []bool{true, false} {

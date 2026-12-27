@@ -41,6 +41,86 @@ consumers:
 - 'workflow/controller: follow-up graph-execution/21'
 version: 3
 id: eb0a9f7c-669d-42f6-9686-e30c661a2450
+files:
+    - spec/workflow-instance-v1.md
+    - schemas/workflow-instance-v1.json
+    - statusgen/instance.go
+    - statusgen/instance_test.go
+    - statusgen/main.go
+    - statusgen/testdata/instances/
+    - docs/lifecycle.md
+    - changelog/graph-execution-09-instance-contract.md
+checks:
+  - id: "1"
+    class: ci
+    run: 'o=$(mktemp) || exit 1; trap ''rm -f "$o"'' 0; (cd workflow && GOWORK=off go test ./contract -run ''^(TestInstanceFixtures|TestInstanceCrossCellDenied|TestInstanceRoundTripIdentity|TestInstancePacketViewProvenance|TestInstancePacketChangedDependency|TestInstanceBackendRoundTrip|TestInstanceSupersession|TestInstanceUnknownCapability|TestInstanceCredentialRejected|TestInstanceSecretNotEchoed|TestInstanceParseErrNotEcho|TestInstanceParseLineOwn|TestInstanceTrustNotPromoted|TestInstanceEffectsSubset|TestInstanceMissingPattern|TestInstanceCLIJSON|TestInstanceSchemaParity|TestInstanceHumanNodeActor|TestInstanceAcceptanceUnreadable)$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 25 "$o"; test $s -eq 0 && for t in TestInstanceFixtures TestInstanceCrossCellDenied TestInstanceRoundTripIdentity TestInstancePacketViewProvenance TestInstancePacketChangedDependency TestInstanceBackendRoundTrip TestInstanceSupersession TestInstanceUnknownCapability TestInstanceCredentialRejected TestInstanceSecretNotEchoed TestInstanceParseErrNotEcho TestInstanceParseLineOwn TestInstanceTrustNotPromoted TestInstanceEffectsSubset TestInstanceMissingPattern TestInstanceCLIJSON TestInstanceSchemaParity TestInstanceHumanNodeActor TestInstanceAcceptanceUnreadable; do grep -q -e "^--- PASS: $t " "$o" || exit 1; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Every test of workflow instances runs and passes, each named in the command
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0; cd workflow || exit 1; f=contract/instance.go
+      try() { GOWORK=off go test "$@" ./contract -run '^TestInstanceCrossCellDenied$' -count=1 -v > "$d/o" 2>&1; echo "rc=$? $(grep -o -E '^--- (PASS|FAIL): TestInstanceCrossCellDenied\b' "$d/o")"; }
+      printf '{"Replace": {"%s": "%s"}}' "$PWD/$f" "$d/x.go" > "$d/overlay"
+      plant() { test "$(grep -c -F -e "$2" "$f")" -eq 1 || { echo "$1: the line to change is not there once"; exit 1; }; python3 -c 'import sys; a=sys.argv; open(a[2],"w").write(open(a[1]).read().replace(a[3],a[4]))' "$f" "$d/x.go" "$2" "$3" || exit 1; echo "$1: $(try -overlay "$d/overlay")"; }
+      echo "as it is: $(try)"
+      plant 'import from another cell' 'if inst.Work.Cell != expectCell {' 'if false && inst.Work.Cell != expectCell {'
+      plant 'actor from another cell' 'if n.Actor.Cell != inst.Work.Cell {' 'if false && n.Actor.Cell != inst.Work.Cell {'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'as it is: rc=0 --- PASS: TestInstanceCrossCellDenied'}
+      - {kind: lines, op: contains, value: 'import from another cell: rc=1 --- FAIL: TestInstanceCrossCellDenied'}
+      - {kind: lines, op: contains, value: 'actor from another cell: rc=1 --- FAIL: TestInstanceCrossCellDenied'}
+    text: The named test runs and passes. With the refusal of an import from another cell taken out, or the refusal of an actor from another cell, it must fail
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: 'o=$(mktemp) || exit 1; trap ''rm -f "$o"'' 0; (cd workflow && GOWORK=off go test ./contract -run ''^(TestInstanceRoundTripIdentity)$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 25 "$o"; test $s -eq 0 && for t in TestInstanceRoundTripIdentity; do grep -q -e "^--- PASS: $t " "$o" || exit 1; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The named test TestInstanceRoundTripIdentity runs and passes
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: 'o=$(mktemp) || exit 1; trap ''rm -f "$o"'' 0; (cd workflow && GOWORK=off go test ./contract -run ''^(TestInstancePacketViewProvenance)$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 25 "$o"; test $s -eq 0 && for t in TestInstancePacketViewProvenance; do grep -q -e "^--- PASS: $t " "$o" || exit 1; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; canonical instance → role view → handoff preserves revision, scope and omissions
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0; cd workflow || exit 1; f=contract/instance.go
+      try() { GOWORK=off go test "$@" ./contract -run '^TestInstancePacketChangedDependency$' -count=1 -v > "$d/o" 2>&1; echo "rc=$? $(grep -o -E '^--- (PASS|FAIL): TestInstancePacketChangedDependency\b' "$d/o")"; }
+      printf '{"Replace": {"%s": "%s"}}' "$PWD/$f" "$d/x.go" > "$d/overlay"
+      plant() { test "$(grep -c -F -e "$2" "$f")" -eq 1 || { echo "$1: the line to change is not there once"; exit 1; }; python3 -c 'import sys; a=sys.argv; open(a[2],"w").write(open(a[1]).read().replace(a[3],a[4]))' "$f" "$d/x.go" "$2" "$3" || exit 1; echo "$1: $(try -overlay "$d/overlay")"; }
+      echo "as it is: $(try)"
+      plant 'stale fingerprint' 'if !ok || now != b[0].Fingerprint {' 'if !ok || now == "" {'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'as it is: rc=0 --- PASS: TestInstancePacketChangedDependency'}
+      - {kind: lines, op: contains, value: 'stale fingerprint: rc=1 --- FAIL: TestInstancePacketChangedDependency'}
+    text: 'named PASS; changed dependency or omitted required evidence cannot masquerade as the previous current packet; mutation: accept a stale dependency fingerprint — the named test must fail'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0; cd workflow || exit 1; f=contract/instance.go
+      try() { GOWORK=off go test "$@" ./contract -run '^TestInstanceBackendRoundTrip$' -count=1 -v > "$d/o" 2>&1; echo "rc=$? $(grep -o -E '^--- (PASS|FAIL): TestInstanceBackendRoundTrip\b' "$d/o")"; }
+      printf '{"Replace": {"%s": "%s"}}' "$PWD/$f" "$d/x.go" > "$d/overlay"
+      plant() { test "$(grep -c -F -e "$2" "$f")" -eq 1 || { echo "$1: the line to change is not there once"; exit 1; }; python3 -c 'import sys; a=sys.argv; open(a[2],"w").write(open(a[1]).read().replace(a[3],a[4]))' "$f" "$d/x.go" "$2" "$3" || exit 1; echo "$1: $(try -overlay "$d/overlay")"; }
+      echo "as it is: $(try)"
+      plant 'no generation' 'Generation:    in.Assignment.Generation,' 'Generation:    0,'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'as it is: rc=0 --- PASS: TestInstanceBackendRoundTrip'}
+      - {kind: lines, op: contains, value: 'no generation: rc=1 --- FAIL: TestInstanceBackendRoundTrip'}
+    text: 'named PASS; export/import preserves identity, assignment and acceptance; substitution is rejected; mutation: drop the assignment generation on export — the named test must fail'
+  - id: Q1
+    class: model
+    target: Does the scan of an exported packet refuse every form of credential that the spec forbids? A good answer lists the forms, tries each one with a made-up value and names its test.
 ---
 
 # Brief 09 — Versioned workflow instances and shared identity
@@ -109,14 +189,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstance" ./...` | exit 0; output includes PASS for TestInstance, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceCrossCellDenied" ./...` | exit 0; output includes PASS for TestInstanceCrossCellDenied, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceRoundTripIdentity" ./...` | exit 0; output includes PASS for TestInstanceRoundTripIdentity, with no [no tests to run] for its owning package |
-| 4 | check:ci +flow | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketViewProvenance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketViewProvenance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketViewProvenance " "$wi_out")` | exit 0; named PASS; canonical instance → role view → handoff preserves revision, scope and omissions |
-| 5 | check:ci +mutation | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketChangedDependency.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketChangedDependency$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketChangedDependency " "$wi_out")` | exit 0; named PASS; changed dependency or omitted required evidence cannot masquerade as the previous current packet; mutation: accept a stale dependency fingerprint — the named test must fail |
-| 6 | check:ci +flow +mutation | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstanceBackendRoundTrip$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInstanceBackendRoundTrip " "$routing_out")` | exit 0; named PASS; export/import preserves identity, assignment and acceptance; substitution is rejected; mutation: drop the assignment generation on export — the named test must fail |
 
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
@@ -125,28 +197,12 @@ The flow row must call production contract code across the seam; isolated serial
 
 <!-- Independent verifier records command, exit, key output/digest, subject revision, environment and date. No implementation or execution evidence is asserted by this authoring change. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstance" ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ 7d52be61b66c (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceCrossCellDenied" ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ 7d52be61b66c (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceRoundTripIdentity" ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ 7d52be61b66c (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketViewProvenance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketViewProvenance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketViewProvenance " "$wi_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ 7d52be61b66c (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketChangedDependency.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketChangedDependency$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketChangedDependency " "$wi_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ 7d52be61b66c (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstanceBackendRoundTrip$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInstanceBackendRoundTrip " "$routing_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ 7d52be61b66c (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3060 run=271faea33f2908ed7a041095db0da25487b48d49d8dca39f6fc8b71c66ea5ba2 source=7d52be61b66cb81f5ad2ab7e1d250747a6f125de brief=docs/streams/graph-execution/brief-09-instance-contract.md model=claude-opus-5-5 tier=any
 
 ### Independent verification — 2026-10-15, merged main 7d52be61b66cb81f5ad2ab7e1d250747a6f125de
 
 The execution witness above was produced first, on the clean tree; every check:ci row in it is could-not-run because this host is darwin and has no `unshare --net`. Each Verify row was then executed by hand at the same commit, with outbound network denied by macOS sandbox-exec using the profile `(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))`. The deny was proven inside the sandbox before the runs: curl to the Go module proxy exited 6 (host could not be resolved), a raw TCP connect to 1.1.1.1:443 failed with Operation not permitted, a loopback connect succeeded, and the same curl outside the sandbox returned HTTP 200. Environment: go1.27.2 darwin/arm64, GOWORK=off, GOPROXY=off, GOTOOLCHAIN=local, throwaway HOME, the real Go build and module caches, KUBECONFIG=/dev/null, scratch TMPDIR outside the worktree.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---|---|---|---|
-| 1 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstance" ./...` | exit 0; PASS for TestInstance; owning package not [no tests to run] | exit 0; 17 tests PASS in the owning package (TestInstanceFixtures, CrossCellDenied, RoundTripIdentity, PacketViewProvenance, PacketChangedDependency, BackendRoundTrip, Supersession, UnknownCapability, CredentialRejected, SecretNotEchoed, ParseErrNotEcho, ParseLineOwn, TrustNotPromoted, EffectsSubset, MissingPattern, CLIJSON, SchemaParity); "ok github.com/medici-finance/assay/statusgen 0.424s" with no [no tests to run]; only the sibling packages contexthandoff, evaluation and streamview report [no tests to run] | 2026-10-15 assay-verifier-app[bot], model claude-opus-5-5 |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceCrossCellDenied" ./...` | exit 0; named PASS; owning package not [no tests to run]; mutation goes red | exit 0; "--- PASS: TestInstanceCrossCellDenied (0.01s)"; "ok github.com/medici-finance/assay/statusgen 0.205s". Mutations (scratch copy, see below): import Cell check disabled gives exit 1, "import into example-cell-b: err nil, want a instance-cross-cell refusal"; node actor Cell check disabled gives exit 1, "cross-cell actor: state checked-clean ... want checked-failed [instance-cross-cell]". Two independent boundaries (validator and import) each caught by the test | 2026-10-15 assay-verifier-app[bot], model claude-opus-5-5 |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceRoundTripIdentity" ./...` | exit 0; named PASS; owning package not [no tests to run] | exit 0; "--- PASS: TestInstanceRoundTripIdentity (0.02s)"; "ok github.com/medici-finance/assay/statusgen 0.297s". Flow seam: the test drives production instantiate, exportInstance, validateInstanceFile (the CLI pipeline), importInstance and re-export (byte-identical), plus tamper-after-export refused with instance-seal-mismatch | 2026-10-15 assay-verifier-app[bot], model claude-opus-5-5 |
-| 4 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketViewProvenance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketViewProvenance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketViewProvenance " "$wi_out")` | exit 0; named PASS; instance to role view to handoff keeps revision, scope and omissions | exit 0 (grep matched). Same test re-run with visible output: "--- PASS: TestInstancePacketViewProvenance (0.04s)". Flow seam: production projectPacket, buildHandoff and acceptHandoff; asserts acceptance version/ref, exclusions, omissions and unresolved reporter input carried instance to packet to handoff | 2026-10-15 assay-verifier-app[bot], model claude-opus-5-5 |
-| 5 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketChangedDependency.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketChangedDependency$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketChangedDependency " "$wi_out")` | exit 0; named PASS; mutation accepting a stale dependency fingerprint makes the test fail | exit 0 (grep matched). Visible re-run: "--- PASS: TestInstancePacketChangedDependency (0.02s)". Mutation (only a missing observation counts as stale) gives exit 1, "changed-policy.json: acceptance err nil, want a refusal containing dependencies moved"; restored gives exit 0 PASS | 2026-10-15 assay-verifier-app[bot], model claude-opus-5-5 |
-| 6 | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstanceBackendRoundTrip$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInstanceBackendRoundTrip " "$routing_out")` | exit 0; named PASS; export/import keeps identity, assignment, acceptance; substitution rejected; mutation dropping the assignment generation on export makes the test fail | exit 0 (grep matched). Visible re-run: "--- PASS: TestInstanceBackendRoundTrip (0.01s)". Mutation (export writes generation 0) gives exit 1, "import rejected: [instance-schema-violation] assignment.generation: 0 is below the minimum 1"; second mutation (same-generation backend change not treated as substitution) gives exit 1, "same-generation backend change: [], want [instance-assignment-substituted]"; both restored give exit 0 PASS | 2026-10-15 assay-verifier-app[bot], model claude-opus-5-5 |
 
 Mutation procedure: a bounded tracked snapshot of the attested commit (git archive) was extracted to a scratch directory outside the worktree; its baseline run of the TestInstance tests exited 0. Each mutation was one literal replacement in statusgen/instance.go taken from statusgen/instance-mutations.json (row 2: lines 728 and 811; row 5: line 1654; row 6: lines 647 and 1043), run sandboxed with `go test -count=1 -v -run '^<named test>$' .`, then the file was rewritten from git show of the attested commit, a diff against the attested file came back empty, and the named test re-ran green. The worktree itself was never mutated.
 
@@ -174,14 +230,6 @@ Verification-Attestation: medici-finance/assay#3060 run=271faea33f2908ed7a041095
 
 Fresh non-implementer pass at this commit. The instance surface (statusgen instance.go, instance_test.go, instance-mutations.json, the embedded and top-level workflow-instance-v1 schemas, and the instance testdata) is byte-unchanged since the 2026-10-15 pass at 7d52be61b66c (git diff empty for those paths); every row was nonetheless re-executed here. Host is darwin (no `unshare --net`), so each Verify row's exact command ran by hand under macOS sandbox-exec with outbound network denied, profile `(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))`. Deny proven before the runs: curl to the Go module proxy inside the sandbox exited 6 (could not resolve host), a raw TCP connect to 1.1.1.1:443 inside exited 1, the same curl outside returned HTTP 200. Environment: go1.27.2 darwin/arm64, GOWORK=off, GOPROXY=off, GOTOOLCHAIN=local, throwaway HOME, real Go build and module caches, KUBECONFIG=/dev/null, scratch TMPDIR outside the worktree.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---|---|---|---|
-| 1 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstance" ./...` | exit 0; PASS for TestInstance; owning package not [no tests to run] | exit 0; 17 tests PASS in the owning package (Fixtures, CrossCellDenied, RoundTripIdentity, PacketViewProvenance, PacketChangedDependency, BackendRoundTrip, Supersession, UnknownCapability, CredentialRejected, SecretNotEchoed, ParseErrNotEcho, ParseLineOwn, TrustNotPromoted, EffectsSubset, MissingPattern, CLIJSON, SchemaParity); "ok github.com/medici-finance/assay/statusgen 0.416s" with no [no tests to run]; only sibling packages contexthandoff, evaluation, streamview report [no tests to run] | 2026-10-18 assay-verifier-app[bot], model claude-opus-5-5 |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceCrossCellDenied" ./...` | exit 0; named PASS; owning package not [no tests to run]; mutation goes red | exit 0; "--- PASS: TestInstanceCrossCellDenied (0.02s)"; "ok github.com/medici-finance/assay/statusgen 0.248s". Mutations: import Cell check disabled gives exit 1, "import into example-cell-b: err nil, want a instance-cross-cell refusal"; node actor Cell check disabled gives exit 1, "cross-cell actor: state checked-clean findings [], want checked-failed [instance-cross-cell]" — two independent boundaries (validator, import) | 2026-10-18 assay-verifier-app[bot], model claude-opus-5-5 |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceRoundTripIdentity" ./...` | exit 0; named PASS; owning package not [no tests to run] | exit 0; "--- PASS: TestInstanceRoundTripIdentity (0.01s)"; "ok github.com/medici-finance/assay/statusgen 0.201s". Flow seam: test body calls production instantiate, exportInstance, validateInstanceFile and importInstance; the seal-check control mutation turns it red ("tampered import: err nil, want instance-seal-mismatch") | 2026-10-18 assay-verifier-app[bot], model claude-opus-5-5 |
-| 4 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketViewProvenance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketViewProvenance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketViewProvenance " "$wi_out")` | exit 0; named PASS; instance to role view to handoff keeps revision, scope and omissions | exit 0 (grep matched). Visible re-run: "--- PASS: TestInstancePacketViewProvenance (0.02s)". Flow seam: production projectPacket, buildHandoff, acceptHandoff; the row-4 mutations (scope, exclusions, omissions, unresolved input, acceptance revision, artifact-held) each turn the TestInstance set red | 2026-10-18 assay-verifier-app[bot], model claude-opus-5-5 |
-| 5 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketChangedDependency.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketChangedDependency$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketChangedDependency " "$wi_out")` | exit 0; named PASS; mutation accepting a stale dependency fingerprint makes the test fail | exit 0 (grep matched). Visible re-run: "--- PASS: TestInstancePacketChangedDependency (0.02s)". Mutation (only a missing observation is stale) gives exit 1, "changed-policy.json: acceptance err nil, want a refusal containing dependencies moved"; trimmed-dependency mutation also exit 1 | 2026-10-18 assay-verifier-app[bot], model claude-opus-5-5 |
-| 6 | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstanceBackendRoundTrip$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInstanceBackendRoundTrip " "$routing_out")` | exit 0; named PASS; export/import keeps identity, assignment, acceptance; substitution rejected; mutation dropping the assignment generation on export makes the test fail | exit 0 (grep matched). Visible re-run: "--- PASS: TestInstanceBackendRoundTrip (0.01s)". Mutation (export writes generation 0) gives exit 1, "import rejected: [instance-schema-violation] assignment.generation: 0 is below the minimum 1"; same-generation backend change mutation gives exit 1, "same-generation backend change: [], want [instance-assignment-substituted]" | 2026-10-18 assay-verifier-app[bot], model claude-opus-5-5 |
 
 Mutation procedure: a git-archive snapshot of 6dfb616ef546 was extracted to scratch outside the worktree; baseline TestInstance exit 0. All 25 entries of statusgen/instance-mutations.json (control plus 24) were applied one at a time as an exact single-occurrence replacement in statusgen/instance.go, run sandboxed against the row's named test (rows 2, 5, 6) or the TestInstance set (others), then restored. 25/25 killed (exit 1); one row-4 entry (attempt omissions dropped) is killed by a compile error ("declared and not used: cur") rather than a behavioural assertion. After restoration the file is byte-identical to the attested commit and TestInstance re-ran exit 0. The worktree was never mutated.
 
@@ -207,14 +255,6 @@ Verification-Attestation: medici-finance/assay#3397 run=c42bf48f63319dfa5619ccb6
 
 The table below is a statusgen verifyrun execution witness, run non-dry at merged main 4b15482af5c6c71b9312ca7df0f23b219de3f840 under the driver's 2026-10-19 interim-runner ruling (recorded on the private house tracker). The runner is a local Linux docker container started with --network none, using verifyrun --sandbox container-netns under the container engine's default seccomp profile, with GOPROXY=off and GOTOOLCHAIN=local, and statusgen built from this tree inside the container. Admission is the dispatcher attestation medici-finance/assay#3495 (run a5ecfd327e52, source 4b15482af5c6, tier strong). verifyrun exited 0; its check reads 6 pass, 0 fail, 0 could-not-run or missing of 6 Verify rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstance" ./...` | pass exit=0 sandbox=container-netns | sha256:e985d5de754d | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceCrossCellDenied" ./...` | pass exit=0 sandbox=container-netns | sha256:94f6f9fb0d95 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceRoundTripIdentity" ./...` | pass exit=0 sandbox=container-netns | sha256:cb3c928e2392 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketViewProvenance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketViewProvenance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketViewProvenance " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketChangedDependency.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketChangedDependency$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketChangedDependency " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstanceBackendRoundTrip$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInstanceBackendRoundTrip " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
 
 The substance of this verification is the by-hand Evidence block above dated 2026-10-18 at merged main 6dfb616ef5463fa886e89ab7b07803d30006c58a (6/6 rows exit 0 under a proven network-off sandbox, 25/25 declared mutations killed, risk-bearing values enumerated); the instance surface (statusgen instance.go, instance_test.go, instance-mutations.json, both workflow-instance-v1 schema copies and the instance testdata) has an empty git diff between that commit and 4b15482af5c6, and this witness adds only the Linux network-off execution of each row.
 
@@ -226,14 +266,6 @@ Verification-Attestation: medici-finance/assay#3495 run=a5ecfd327e5254f8189babb2
 
 The table below is a statusgen verifyrun execution witness, run non-dry at merged main 742839555dcd1731139b15a295cf78cdbad9dc91 under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). The runner is a local Linux docker container, image assay-verify:go1.27 (id sha256:955fd6c46c93, built from golang:1.27.2-trixie, git 2.47), started with --network none, using verifyrun --sandbox container-netns under the container engine's default seccomp profile, with GOPROXY=off and GOTOOLCHAIN=local, and statusgen built from this tree inside the container. Admission is the dispatcher attestation medici-finance/assay#3647 (run c60085ef6d0e, source 742839555dcd, tier strong). verifyrun exited 0; its check reads 6 pass, 0 fail, 0 could-not-run or missing of 6 Verify rows. The latest prior Evidence on main is the 2026-10-19 execution witness above at 4b15482af5c6, landed by medici-finance/assay#3505; this re-pass exists to carry an outcome receipt at the current source.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstance" ./...` | pass exit=0 sandbox=container-netns | sha256:4518948299dd | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceCrossCellDenied" ./...` | pass exit=0 sandbox=container-netns | sha256:5772f02f9495 | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceRoundTripIdentity" ./...` | pass exit=0 sandbox=container-netns | sha256:9ec14a1599c3 | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketViewProvenance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketViewProvenance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketViewProvenance " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketChangedDependency.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketChangedDependency$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketChangedDependency " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstanceBackendRoundTrip$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInstanceBackendRoundTrip " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 742839555dcd (on-behalf-of human:ian) (forge-identity) |
 
 The substance of this verification is the by-hand Evidence block above dated 2026-10-18 at merged main 6dfb616ef5463fa886e89ab7b07803d30006c58a (6/6 rows exit 0 under a proven network-off sandbox, 25/25 declared mutations killed, risk-bearing values enumerated); the instance surface (statusgen instance.go, instance_test.go, instance-mutations.json, both workflow-instance-v1 schema copies and the instance testdata) has an empty git diff between that commit and 742839555dcd, and this witness adds only the Linux network-off execution of each row at the current source.
 
@@ -245,14 +277,6 @@ Verification-Attestation: medici-finance/assay#3647 run=c60085ef6d0e950e7b23d4a6
 
 Fresh non-implementer re-witness of the whole Verify table at the pinned main commit 2c6c21336a60, under the driver's one-time batch re-witness ruling (medici-finance/assay#2026). The table below is a statusgen verifyrun v1.0.69 execution witness from a closed admission bracket: open-bracket on the darwin host, then a container started with --network none on the native arm64 runner image (digest below) as non-root uid 501, using verifyrun --sandbox=container-netns with GOPROXY=off and GOTOOLCHAIN=local and the home mounted read-only, then close-bracket on the host. bracket-digest reports verdict=match. Admission is the dispatcher attestation medici-finance/assay#5265 (run b455d4c547f9, source 2c6c21336a60, tier strong). All 6 rows exit 0.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstance" ./...` | pass exit=0 sandbox=container-netns | sha256:0e4e9d080c1e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceCrossCellDenied" ./...` | pass exit=0 sandbox=container-netns | sha256:b2bb27db4f8e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestInstanceRoundTripIdentity" ./...` | pass exit=0 sandbox=container-netns | sha256:fd7075d76993 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketViewProvenance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketViewProvenance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketViewProvenance " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestInstancePacketChangedDependency.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstancePacketChangedDependency$" ./... > "$wi_out" && grep -q -- "--- PASS: TestInstancePacketChangedDependency " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInstanceBackendRoundTrip$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInstanceBackendRoundTrip " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5265 run=b455d4c547f99b1fc5445a497e40f098d1daa75c6778a60007f29ade755b42c8 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-09-instance-contract.md model=claude-opus-5-5 tier=strong

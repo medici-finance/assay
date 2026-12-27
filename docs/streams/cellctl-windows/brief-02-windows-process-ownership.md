@@ -32,6 +32,69 @@ consumers:
   - "tools/desk/internal/deskkit/filelock_windows.go, filelock_unix.go: fixed-here"
   - "tools/desk/internal/celllaunch/: fixed-here"
   - "cellctl-windows/06: follow-up cellctl-windows/06"
+files:
+    - tools/desk/internal/cellprocess/
+    - tools/desk/internal/deskkit/filelock_windows.go
+    - tools/desk/internal/celllaunch/
+    - tools/desk/internal/deskkit/filelock_unix.go
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellprocess -run "^TestOwnedProcessTree$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnedProcessTree \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: Ctrl+C/graceful stop and bounded termination affect only the owned parent/descendants; nested-job and detached-console cases pass or refuse before spawn without leaks
+    unmatched:
+      - 'Only inside the test, not in its output: Ctrl+C/graceful stop and bounded termination affect only the owned parent/descendants; nested-job and detached-console cases pass or refuse before spawn without leaks.'
+  - id: "2"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellprocess -run "^TestProcessIdentityRefusal$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestProcessIdentityRefusal \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: reused PID, foreign process, corrupt record and access denial stop nothing
+    unmatched:
+      - 'Only inside the test, not in its output: reused PID, foreign process, corrupt record and access denial stop nothing.'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellprocess -run "^TestConcurrentStartAndRecovery$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestConcurrentStartAndRecovery \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: one owner under contention; cockpit death/restart recovers; failed start leaves no orphan
+    unmatched:
+      - 'Only inside the test, not in its output: one owner under contention; cockpit death/restart recovers; failed start leaves no orphan.'
+  - id: "4"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/cellctl ./internal/cellcontainer -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/cellctl\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/cellcontainer\s'}
+    text: pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform
+    unmatched:
+      - 'that no old assertion was taken out, and which tests skip themselves on this machine: a few of cmd/cellctl always do, because they wait for a switch'
+  - id: "5"
+    class: host
+    tags: ['shell:pwsh']
+    run: statusgen --root ../.. --consumers cellctl-windows/02
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer routing corroborates the implementation diff
 ---
 
 # Brief 02 — Native process ownership and lifetime on Windows
@@ -88,13 +151,6 @@ must run on Windows; Unix regression rows run separately. The Shell column is ex
 Windows witnesses use pwsh, not the row runner's default sh. Each PowerShell command
 asserts the exact selected PASS line and rejects skips as well as a nonzero exit. No live credentials are needed.
 
-| # | Command | Expect | Class | Shell |
-|---|---------|--------|-------|-------|
-| 1 | `$log = New-TemporaryFile; go test ./internal/cellprocess -run '^TestOwnedProcessTree$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestOwnedProcessTree ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; Ctrl+C/graceful stop and bounded termination affect only the owned parent/descendants; nested-job and detached-console cases pass or refuse before spawn without leaks | check +flow | pwsh |
-| 2 | `$log = New-TemporaryFile; go test ./internal/cellprocess -run '^TestProcessIdentityRefusal$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestProcessIdentityRefusal ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; reused PID, foreign process, corrupt record and access denial stop nothing | check +flow | pwsh |
-| 3 | `$log = New-TemporaryFile; go test ./internal/cellprocess -run '^TestConcurrentStartAndRecovery$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestConcurrentStartAndRecovery ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; one owner under contention; cockpit death/restart recovers; failed start leaves no orphan | check +flow | pwsh |
-| 4 | `go test ./cmd/cellctl ./internal/cellcontainer -count=1` | exit 0; pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform | check +neighbour | sh |
-| 5 | `statusgen --root ../.. --consumers cellctl-windows/02` | exit 0; declared consumer routing corroborates the implementation diff | check | pwsh |
 
 ## Threat model / pre-mortem
 

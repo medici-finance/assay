@@ -42,6 +42,81 @@ consumers:
 - "remaining authenticated executor/effect serving: follow-up forge-neutral/40 (consume56 read-only handler and57 producer)"
 - "retention, scheduler, caller cutover and full joined acceptance: follow-up forge-neutral/37"
 - "workflow execution/admission/claims/outbox and global reconstruction: out-of-scope (remain graph-execution/19)"
+files:
+    - workflow/store/
+    - workflow/store/migrations/
+    - workflow/internal/pgtest/
+    - workflow/internal/pgtest/fixture_error_test.go
+    - workflow/internal/refreshcodec/
+    - workflow/pgtestfixture/fixture.go
+    - workflow/pgtestfixture/fixture_test.go
+    - workflow/README.md
+    - workflow/go.mod
+    - workflow/go.sum
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - tools/desk/internal/deskkit/mirror_joined_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - spec/coordination-store-v1.md
+    - docs/contracts.md
+    - .github/workflows/assay-workflow.yml
+    - changelog/mirror-postgres-refresh-gate.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshGateAtomicCompletion$'' ./store > "$out" && grep -F -- ''--- PASS: TestPGRefreshGateAtomicCompletion '' "$out")'
+    text: Named PASS; current generation+transaction-bound Store+completion commit once. Stale/taken-over owner with still-matching ExpectedVersion cannot change rows/coverage; foreign Store refuses. Inject error after row staging; reopen sees whole old snapshot. Remove production generation predicate/common transaction and named control fails.
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshGateProcesses$'' ./store > "$out" && grep -F -- ''--- PASS: TestPGRefreshGateProcesses '' "$out")'
+    text: Named PASS; independent processes share only SQL, acquire one owner, join others, persist failure and survive client restart. Proved0-issued-attempt expiry can recover safely; unknown native completion holds. No per-process allowance or stale generation publish; removing durable fence fails.
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshAttemptAuthority$'' ./store > "$out" && grep -F -- ''--- PASS: TestPGRefreshAttemptAuthority '' "$out")'
+    text: 'Named PASS; actual SQL authorizes/debits unique attempts before native calls, under simultaneous caller/admission/source/window/concurrency ceilings. ObserveAttempt publishes floor/unknown atomically: later authorization refuses, earlier in-flight reservations stay truthfully accounted. Individual duplicate/foreign/out-of-order/missing/uncertain reports cannot close another slot or be invented by aggregate completion. GrantA cannot spend onB/repo/kind/operation; expired/taken-over/unknown/full budget refuses. Post-hoc totals cannot overspend; bypass upper planner and remove lower SQL debit/predicate to fail. No refund/reset on uncertainty. Individual observation identities cannot be replaced by a final aggregate Completion; duplicate, foreign or reordered reports cannot close/refund another slot or weaken a later floor. A qualified late report cannot complete a stale refresh or clear later state.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshRequirementBackoff$'' ./store > "$out" && grep -F -- ''--- PASS: TestPGRefreshRequirementBackoff '' "$out")'
+    text: Named PASS; base-only owner and stronger joined Reviews demand share one base fill; stronger immediate repeat is held. Checked Outcome binds generation+snapshot version; late outcome cannot poison recovery. Cancel/deadline/current refusal are unchecked and do not poison. Known provider floor wins; unknown/lost retry timing holds. Removing requirement/floor/late-outcome guards fails.
+  - id: "5"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshCapacityCancellation$'' ./store > "$out" && grep -F -- ''--- PASS: TestPGRefreshCapacityCancellation '' "$out")'
+    text: Named PASS; explicit finite fair caller/admission/window/failure limits; eligibleB progresses whileA saturates its own quota. Cancellation releases own waiter; owner stays bounded. Unexpired failure cannot be evicted into allowance; absent/unreadable/unknown accounting holds. Restart/epoch change does not reset usage.
+  - id: "6"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorPersistedReadThroughJoin$'' ./internal/deskkit > "$out" && grep -F -- ''--- PASS: TestMirrorPersistedReadThroughJoin '' "$out")'
+    text: Named PASS; production native SDK+mapper+coordinator+SQL Gate/Store flow.50 compatible readers share one paginated inventory; exact own base RoundTrips/pagination counted once under actual pinned no-hidden-retry SDK configuration, warm query makes0. Repeated native entries remain guarded; stale HTTP-cache replay cannot fabricate fresh completeness. Changed/empty/partial/oversize/transport/known-rate-floor/unknown-retry/caller-denial cases preserve prior watermarks, presence and truthful unavailable. Independent admissionB and stronger requirements do not share authorization/failure incorrectly. Removing source/gate/store join or lower request guard fails. This concrete evidence does not satisfy every full37 row23 condition.
+  - id: "7"
+    class: host
+    tags: [dereference, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshSchemaBoundary$'' ./store > "$out" && grep -F -- ''--- PASS: TestPGRefreshSchemaBoundary '' "$out")'
+    text: Named PASS; actual schema/manifest/ledger matches implemented contract both ways. Invalid raw SQL bypassing Go cannot create an unfenced completion or fake a fresh budget. Missing/extra column/table, competing ledger/backend, public generic transaction API or missing actual CI input fails; no guard weakening.
+  - id: "8"
+    class: host
+    tags: [risk-bearing]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./store && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -race -count=1 -v -run ''^TestPGRefresh'' ./store > "$out" && test "$(grep -cF -e ''--- PASS: TestPGRefreshGateAtomicCompletion '' -e ''--- PASS: TestPGRefreshGateProcesses '' -e ''--- PASS: TestPGRefreshAttemptAuthority '' -e ''--- PASS: TestPGRefreshRequirementBackoff '' -e ''--- PASS: TestPGRefreshCapacityCancellation '' -e ''--- PASS: TestPGRefreshSchemaBoundary '' "$out")" = 6 && ! grep -F -- ''--- SKIP'' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Exit0 against explicit container; inherited foundation/Store controls remain live; no database skips count.
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/54 --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f
+    text: Actual delivery corroborates implemented paths; out-of-scope/remaining-parent obligations stay unchecked, not PASS. Post-merge use independent immutable delivery bounds.
 ---
 
 # Brief 54 — Canonical PostgreSQL refresh gate and admitted read-through integration
@@ -154,17 +229,6 @@ This decision gates acceptance and activation. Offline implementation and synthe
 
 Qualifying named tests require the explicit verified disposable container. Missing test/fixture or a qualifying skip fails. The ordinary no-DSN desk-shard outer skip is explicitly unqualified; it supplies no Verify evidence. All provider traffic is synthetic; a client-process restart is not a server-restart claim.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateAtomicCompletion$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateAtomicCompletion ' "$out")` | Named PASS; current generation+transaction-bound Store+completion commit once. Stale/taken-over owner with still-matching ExpectedVersion cannot change rows/coverage; foreign Store refuses. Inject error after row staging; reopen sees whole old snapshot. Remove production generation predicate/common transaction and named control fails. |
-| 2 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateProcesses$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateProcesses ' "$out")` | Named PASS; independent processes share only SQL, acquire one owner, join others, persist failure and survive client restart. Proved0-issued-attempt expiry can recover safely; unknown native completion holds. No per-process allowance or stale generation publish; removing durable fence fails. |
-| 3 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshAttemptAuthority$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshAttemptAuthority ' "$out")` | Named PASS; actual SQL authorizes/debits unique attempts before native calls, under simultaneous caller/admission/source/window/concurrency ceilings. ObserveAttempt publishes floor/unknown atomically: later authorization refuses, earlier in-flight reservations stay truthfully accounted. Individual duplicate/foreign/out-of-order/missing/uncertain reports cannot close another slot or be invented by aggregate completion. GrantA cannot spend onB/repo/kind/operation; expired/taken-over/unknown/full budget refuses. Post-hoc totals cannot overspend; bypass upper planner and remove lower SQL debit/predicate to fail. No refund/reset on uncertainty. Individual observation identities cannot be replaced by a final aggregate Completion; duplicate, foreign or reordered reports cannot close/refund another slot or weaken a later floor. A qualified late report cannot complete a stale refresh or clear later state. |
-| 4 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRequirementBackoff$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshRequirementBackoff ' "$out")` | Named PASS; base-only owner and stronger joined Reviews demand share one base fill; stronger immediate repeat is held. Checked Outcome binds generation+snapshot version; late outcome cannot poison recovery. Cancel/deadline/current refusal are unchecked and do not poison. Known provider floor wins; unknown/lost retry timing holds. Removing requirement/floor/late-outcome guards fails. |
-| 5 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshCapacityCancellation$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshCapacityCancellation ' "$out")` | Named PASS; explicit finite fair caller/admission/window/failure limits; eligibleB progresses whileA saturates its own quota. Cancellation releases own waiter; owner stays bounded. Unexpired failure cannot be evicted into allowance; absent/unreadable/unknown accounting holds. Restart/epoch change does not reset usage. |
-| 6 | check +flow +mutation | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPersistedReadThroughJoin$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorPersistedReadThroughJoin ' "$out")` | Named PASS; production native SDK+mapper+coordinator+SQL Gate/Store flow.50 compatible readers share one paginated inventory; exact own base RoundTrips/pagination counted once under actual pinned no-hidden-retry SDK configuration, warm query makes0. Repeated native entries remain guarded; stale HTTP-cache replay cannot fabricate fresh completeness. Changed/empty/partial/oversize/transport/known-rate-floor/unknown-retry/caller-denial cases preserve prior watermarks, presence and truthful unavailable. Independent admissionB and stronger requirements do not share authorization/failure incorrectly. Removing source/gate/store join or lower request guard fails. This concrete evidence does not satisfy every full37 row23 condition. |
-| 7 | check +dereference +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshSchemaBoundary$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshSchemaBoundary ' "$out")` | Named PASS; actual schema/manifest/ledger matches implemented contract both ways. Invalid raw SQL bypassing Go cannot create an unfenced completion or fake a fresh budget. Missing/extra column/table, competing ledger/backend, public generic transaction API or missing actual CI input fails; no guard weakening. |
-| 8 | check | `cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./store && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -race -count=1 -v -run '^TestPGRefresh' ./store > "$out" && test "$(grep -cF -e '--- PASS: TestPGRefreshGateAtomicCompletion ' -e '--- PASS: TestPGRefreshGateProcesses ' -e '--- PASS: TestPGRefreshAttemptAuthority ' -e '--- PASS: TestPGRefreshRequirementBackoff ' -e '--- PASS: TestPGRefreshCapacityCancellation ' -e '--- PASS: TestPGRefreshSchemaBoundary ' "$out")" = 6 && ! grep -F -- '--- SKIP' "$out"` | Exit0 against explicit container; inherited foundation/Store controls remain live; no database skips count. |
-| 9 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/54 --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f` | Actual delivery corroborates implemented paths; out-of-scope/remaining-parent obligations stay unchecked, not PASS. Post-merge use independent immutable delivery bounds. |
 
 ## Substitution limits
 
@@ -174,30 +238,8 @@ This replaces51's fake Gate and52's naked-Apply substitution only for the demons
 
 <!-- Independent verifier only. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateAtomicCompletion$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateAtomicCompletion ' "$out")` | pass exit=0 | sha256:2ca5ba6244a2 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateProcesses$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateProcesses ' "$out")` | pass exit=0 | sha256:d43270459c03 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshAttemptAuthority$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshAttemptAuthority ' "$out")` | pass exit=0 | sha256:62b16ef712e9 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRequirementBackoff$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshRequirementBackoff ' "$out")` | pass exit=0 | sha256:7a22013f95a8 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshCapacityCancellation$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshCapacityCancellation ' "$out")` | pass exit=0 | sha256:f48140b82cd6 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPersistedReadThroughJoin$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorPersistedReadThroughJoin ' "$out")` | pass exit=0 | sha256:eac04426be67 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshSchemaBoundary$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshSchemaBoundary ' "$out")` | pass exit=0 | sha256:f69d363526b3 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./store` | pass exit=0 | sha256:7e5023a6a860 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers --brief forge-neutral/54 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=2 | sha256:6bf71ae6ad2e | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5693 run=65024386b4d48ce1c60469b4f7c48504a5b7e77bb395e524227dab93c673368d source=5142af8c66f4671d7cb3c575d5b65d5eadd6275b brief=docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateAtomicCompletion$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateAtomicCompletion ' "$out")` | pass exit=0 | sha256:05c58f925cc3 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 2 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateProcesses$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateProcesses ' "$out")` | pass exit=0 | sha256:d43270459c03 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 3 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshAttemptAuthority$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshAttemptAuthority ' "$out")` | pass exit=0 | sha256:efd8fd6ea745 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 4 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRequirementBackoff$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshRequirementBackoff ' "$out")` | pass exit=0 | sha256:c4f40262fcaa | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 5 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshCapacityCancellation$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshCapacityCancellation ' "$out")` | pass exit=0 | sha256:d5dd2f160d5c | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 6 | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPersistedReadThroughJoin$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorPersistedReadThroughJoin ' "$out")` | pass exit=0 | sha256:fdb6aefe9d79 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 7 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshSchemaBoundary$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshSchemaBoundary ' "$out")` | pass exit=0 | sha256:cd8c3696b34d | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 8 | `cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./store` | pass exit=0 | sha256:da6e908e5845 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 green rc=0 · head=5142af8c66f4 |
-| 9 | `statusgen --root . --consumers --brief forge-neutral/54 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pass exit=0 | sha256:b96c1bc017ab | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=2 · head=5142af8c66f4 |
 Verification-Attestation: medici-finance/assay#5693 run=65024386b4d48ce1c60469b4f7c48504a5b7e77bb395e524227dab93c673368d source=5142af8c66f4671d7cb3c575d5b65d5eadd6275b brief=docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md model=claude-opus-5-5 tier=strong
 
 Verifier notes (independent verifier, model claude-opus-5-5, strong tier; source 5142af8c66f4 on merged main; delivery medici-finance/assay#5485, merge ef8316b8814d, first parent 33b78e4273a2):
@@ -234,17 +276,6 @@ Acceptance-Changes: 8=Command,9=Command
 Verification-Table: delivery=ef8316b8814dc2625ba701089909ddd8a399e96a base=ae3e2b12ded2c8202264a90df9d666d202842aa7 original=b48186bda21cd771cd89819fd7bd8e4a290133c6
 Acceptance-Transition: amendment=38ff14612caf029ed3f82d4174701a5b43c729cd approval=https://github.com/medici-finance/assay/issues/5725#issuecomment-6715519410
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateAtomicCompletion$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateAtomicCompletion ' "$out")` | pass exit=0 | sha256:086c16ce687a | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 2 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshGateProcesses$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshGateProcesses ' "$out")` | pass exit=0 | sha256:2f4d66afe260 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 3 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshAttemptAuthority$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshAttemptAuthority ' "$out")` | pass exit=0 | sha256:7b438f9401d4 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 4 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRequirementBackoff$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshRequirementBackoff ' "$out")` | pass exit=0 | sha256:1437debdf97f | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 5 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshCapacityCancellation$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshCapacityCancellation ' "$out")` | pass exit=0 | sha256:7b162dcd9579 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 6 | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPersistedReadThroughJoin$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorPersistedReadThroughJoin ' "$out")` | pass exit=0 | sha256:f9d03c53dfbc | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 7 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshSchemaBoundary$' ./store > "$out" && grep -F -- '--- PASS: TestPGRefreshSchemaBoundary ' "$out")` | pass exit=0 | sha256:7b10b869fb46 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 8 | `cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./store && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -race -count=1 -v -run '^TestPGRefresh' ./store > "$out" && test "$(grep -cF -e '--- PASS: TestPGRefreshGateAtomicCompletion ' -e '--- PASS: TestPGRefreshGateProcesses ' -e '--- PASS: TestPGRefreshAttemptAuthority ' -e '--- PASS: TestPGRefreshRequirementBackoff ' -e '--- PASS: TestPGRefreshCapacityCancellation ' -e '--- PASS: TestPGRefreshSchemaBoundary ' "$out")" = 6 && ! grep -F -- '--- SKIP' "$out"` | pass exit=0 | sha256:0a573f17eb60 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 9 | `statusgen --root . --consumers --brief forge-neutral/54 --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f` | pass exit=0 | sha256:cb2a09fc12d6 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=2 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
 Verification-Attestation: medici-finance/assay#5740 run=a1969d943798b1660381a1d782950f9160ff5683eaba9df5f3112e3d6ed46cd4 source=010c13c16ff9b531242982a02bf86cc8e1f3ab5d brief=docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md model=claude-opus-5-5 tier=strong
 
 #### Re-verification notes — 2026-11-08 (acceptance transition)

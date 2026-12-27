@@ -9,6 +9,8 @@ unblocks:
 - iso-9001/11
 effort: M
 gate: human
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068480944"
 risk:
   regulatory: 'yes'
   customer: 'no'
@@ -17,7 +19,10 @@ risk:
 gate-why: The accountable owner reviews applicability, evidence boundaries and permitted source use; an automated preparation result must not become a conformity or authorization claim.
 decision-trigger: spec
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It re-assesses the reviews that iso-9001/09 would have prepared, and that brief is withdrawn with this one."
 authored: 2026-10-03 by Codex (author-brief)
 sources:
 - docs/streams/iso-9001/project-assurance-spec.md
@@ -31,9 +36,47 @@ consumers:
 - 'docs/evidence-bundle.md: follow-up iso-9001/10'
 version: 2
 id: bb775839-aa6d-4957-a872-3ae70dfef0ff
+files:
+    - statusgen/projectimpact.go
+    - statusgen/projectimpact_test.go
+    - statusgen/testdata/projectimpact/
+    - statusgen/main.go
+    - spec/project-obligations-v1.md
+    - spec/project-assurance-review-v1.md
+    - docs/evidence-bundle.md
+    - changelog/iso-9001-10-source-change-impact.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceSelectiveImpact$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssuranceSelectiveImpact executes, with no [no tests to run]; A6: two affected project mappings hold, unrelated mapping and historical packet bytes unchanged'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceImpactReplay$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssuranceImpactReplay executes, with no [no tests to run]; A7: duplicate source events keep one identity; late and wrong-subject approvals cannot clear new holds'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceUnknownImpact$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named TestAssuranceUnknownImpact executes, with no [no tests to run]; unreadable source links and unknown reverse references return could-not-check, never a clean empty set
 ---
 
 # Brief 10 — Reassess affected project reviews after source changes
+
+> **Withdrawn 2026-12-25.** It re-assesses the reviews that iso-9001/09 would have prepared, and
+> that brief is withdrawn with this one. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 
@@ -91,11 +134,6 @@ Explicit source/profile change + existing mapping graph → scoped impact record
 
 These commands are future implementation obligations. No execution evidence is asserted by authoring. The named test must exist and execute; a zero-test exit is not evidence.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +dereference | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceSelectiveImpact$" .` | exit 0; named TestAssuranceSelectiveImpact executes, with no [no tests to run]; A6: two affected project mappings hold, unrelated mapping and historical packet bytes unchanged |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceImpactReplay$" .` | exit 0; named TestAssuranceImpactReplay executes, with no [no tests to run]; A7: duplicate source events keep one identity; late and wrong-subject approvals cannot clear new holds |
-| 3 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceUnknownImpact$" .` | exit 0; named TestAssuranceUnknownImpact executes, with no [no tests to run]; unreadable source links and unknown reverse references return could-not-check, never a clean empty set |
 
 ## Pre-mortem and detection
 

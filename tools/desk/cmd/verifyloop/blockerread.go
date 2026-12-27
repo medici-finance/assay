@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
@@ -67,6 +68,9 @@ type blockerObservationKey struct {
 type blockerObservation struct {
 	state deskkit.BlockerState
 	why   string
+	// resolved is the kind the bare resolver answered for a reference that states none. It is
+	// empty when that read failed or refused, and the thread read then has no kind to route on.
+	resolved deskkit.TargetKind
 }
 
 func (s *forgeIssueSource) IssueState(ref deskkit.BlockerRef) (deskkit.BlockerState, string) {
@@ -110,6 +114,10 @@ func (s *forgeIssueSource) IssueState(ref deskkit.BlockerRef) (deskkit.BlockerSt
 		case iss == nil:
 			observed.why = "empty issue read"
 		default:
+			observed.resolved = deskkit.TargetIssue
+			if iss.IsPullRequest {
+				observed.resolved = deskkit.TargetChange
+			}
 			switch strings.ToLower(strings.TrimSpace(iss.State)) {
 			case "open", "opened":
 				observed.state = deskkit.BlockerOpen
@@ -134,6 +142,54 @@ func (s *forgeIssueSource) IssueState(ref deskkit.BlockerRef) (deskkit.BlockerSt
 		return observed.state, "reading " + ref.Raw + ": " + observed.why
 	}
 	return observed.state, ""
+}
+
+// IssueActivitySince reports whether the blocker's thread holds a comment created after since
+// by an account other than the verifier (the receipt's own verifier, and the bound verifier
+// role). The thread is read whole and typed, so an issue's thread is never answered by a change
+// sharing its number. A reference that states no kind takes it from the state read this pass
+// already made of it. Nothing here is could-not-check by silence: an unread thread, an unresolved
+// kind and an undated comment all say so.
+func (s *forgeIssueSource) IssueActivitySince(ref deskkit.BlockerRef, since time.Time, verifier string) (deskkit.BlockerActivity, string) {
+	defer s.performance.phase("blocker")()
+	repo := ref.Repo()
+	fg, err := s.forge(repo)
+	if err != nil {
+		return deskkit.BlockerActivityCouldNotCheck, oneLine(err)
+	}
+	var kind deskkit.TargetKind
+	switch ref.Kind {
+	case "change":
+		kind = deskkit.TargetChange
+	case "issue":
+		kind = deskkit.TargetIssue
+	default:
+		// A bare #N states no kind. The state read of this pass already asked the bare resolver;
+		// its answer is reused, so this read adds no second bare call. With no such answer the
+		// thread has no kind to be read as.
+		kind = s.blockers[blockerObservationKey{repo: repo.Slug(), number: ref.Number}].resolved
+		if kind == "" {
+			return deskkit.BlockerActivityCouldNotCheck, "reading " + ref.Raw + ": kind unresolved by this pass's state read"
+		}
+	}
+	comments, err := fg.ListCommentsTyped(repo, ref.Number, kind)
+	if err != nil {
+		return deskkit.BlockerActivityCouldNotCheck, "reading the thread of " + ref.Raw + ": " + oneLine(err)
+	}
+	bound, hasBound := deskkit.RoleAppLogin(verifyloopRole)
+	for _, c := range comments {
+		if deskkit.SameActor(c.Author.Login, verifier) || (hasBound && deskkit.SameActor(c.Author.Login, bound)) {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, strings.TrimSpace(c.CreatedAt))
+		if err != nil {
+			return deskkit.BlockerActivityCouldNotCheck, "a comment on " + ref.Raw + " carries no readable time"
+		}
+		if at.After(since) {
+			return deskkit.BlockerActivitySeen, ""
+		}
+	}
+	return deskkit.BlockerActivityNone, ""
 }
 
 // forge is the existing allowlisted coordinate and credential boundary, shared

@@ -29,6 +29,35 @@ consumers:
   - "statusgen/verifyrows.go: follow-up statusgen/30 (this brief; change is owed at implementation)"
   - "docs/verify-row-strength.md: follow-up statusgen/30 (this brief; change is owed at implementation)"
   - "changelog/fix-rows.md: follow-up statusgen/30 (this brief; change is owed at implementation)"
+files:
+    - statusgen/fixrows.go
+    - statusgen/fixrows_test.go
+    - statusgen/main.go
+    - statusgen/verifyrows.go
+    - docs/verify-row-strength.md
+    - changelog/fix-rows.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestFixRows$" -count=1 -v > "${TMPDIR:-/tmp}/notice-30.log" 2>&1 && grep -F -e "--- PASS: TestFixRows " "${TMPDIR:-/tmp}/notice-30.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: dry-run changes no bytes; each deterministic repair removes its finding and preserves expectation; unresolved patterns stay untouched; a newly planted second bad row is found; malformed rewrite rolls back all files; historical records and Evidence hashes remain unchanged; repeated write is a no-op'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 30 — Repair deterministic defects in active Verify rows with a reviewed dry run
@@ -83,11 +112,6 @@ Hold the change; no sign-off is inferred.
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestFixRows$" -count=1 -v > "${TMPDIR:-/tmp}/notice-30.log" 2>&1 && grep -F -e "--- PASS: TestFixRows " "${TMPDIR:-/tmp}/notice-30.log"` | exit 0; output contains the named PASS line. Matrix: dry-run changes no bytes; each deterministic repair removes its finding and preserves expectation; unresolved patterns stay untouched; a newly planted second bad row is found; malformed rewrite rolls back all files; historical records and Evidence hashes remain unchanged; repeated write is a no-op | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 
