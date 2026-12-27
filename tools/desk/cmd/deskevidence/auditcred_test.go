@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,8 +26,9 @@ import (
 )
 
 // The line statusgen prints when the forge refuses the credential on an approval read.
-const refusedProblem = "PROBLEM: example-stream/01: protected table: acceptance transition: " +
-	"human approval could not be corroborated: comment 6455692591 on medici-finance/assay: HTTP 401: Bad credentials"
+// TestLintAuditRefusedReadReal has it from statusgen itself.
+const refusedProblem = "PROBLEM: beta/01 (checks): could-not-check: the comments on pull request 7 were not read from the forge: " +
+	"forge API POST /graphql returned HTTP 401 [gate-forge-unread]"
 
 type mintTransport func(*http.Request) (*http.Response, error)
 
@@ -154,7 +157,7 @@ echo 'LINT: PASS'`)
 			// What the operator reads names the credential and the refused read, and
 			// reports no finding as introduced.
 			for _, want := range []string{"could-not-check: the verifier App installation credential",
-				"comment 6455692591 on medici-finance/assay: HTTP 401"} {
+				"the comments on pull request 7 were not read from the forge: forge API POST /graphql returned HTTP 401"} {
 				if !strings.Contains(said.String(), want) {
 					t.Fatalf("diagnostic lacks %q:\n%s", want, said.String())
 				}
@@ -172,10 +175,11 @@ echo 'LINT: PASS'`)
 // regression: #8395
 func TestAuditRefusedReadKinds(t *testing.T) {
 	lines := map[string]string{
-		"transition": refusedProblem,
-		"link":       "PROBLEM: x/01: acceptance transition: link 2: could-not-check human authority: issue medici-finance/assay#7: HTTP 401: Bad credentials",
-		"repair":     "PROBLEM: x/01: acceptance transition: evidence repair 0123456789ab: could-not-check human authority: comment 1 on o/r: HTTP 401: Bad credentials",
-		"ruling":     "x/01 REFUSED — the recorded ruling u does not stand: unresolvable-link — comment 1 on o/r: HTTP 401: Bad credentials (spec)",
+		"approval": refusedProblem,
+		"with a body": "PROBLEM: x/01 (done): could-not-check: the merged pull requests were not read, and one may name this brief: " +
+			"forge API GET /repos/o/r/pulls returned HTTP 401: Bad credentials (see the docs) [gate-delivery-unknown]",
+		"closure": "x/01: NOT accepted — it is done: the sign-off cards were not read, so a close cannot count: " +
+			"forge API POST /graphql returned HTTP 401 (card-unread, operator); check 1 has no run (check-not-run, verifier)",
 	}
 	run := map[string]func(c auditRunner) error{
 		"output":   func(c auditRunner) error { _, err := c.Output(); return err },
@@ -205,8 +209,8 @@ func TestAuditRefusedReadKinds(t *testing.T) {
 		options childOptions
 	}{
 		"not forwarded": {refusedProblem, childOptions{}},
-		"other failure": {"PROBLEM: x/01: comment 1 on o/r: HTTP 404: Not Found", options},
-		"quoted prose":  {"PROBLEM: x/01: row quotes HTTP 401: Bad credentials", options},
+		"other failure": {strings.Replace(refusedProblem, "401", "404", 1), options},
+		"quoted prose":  {"PROBLEM: x/01 (title): title says forge API POST /graphql returned HTTP 401. [brief-schema]", options},
 	} {
 		fakeStatusgenOnPath(t, "echo '"+c.line+"'\nexit 1")
 		_, err := statusgenAudit(context.Background(), auditLint, t.TempDir(), c.options).CombinedOutput()
@@ -214,6 +218,69 @@ func TestAuditRefusedReadKinds(t *testing.T) {
 		if !errors.As(err, &exit) {
 			t.Fatalf("control %s: error = %v, want the child's own exit status", name, err)
 		}
+	}
+}
+
+// rootWithNewChecks is a root whose HEAD changes the check of beta/01, which is delivered. The approval
+// of that is read on pull request 7. It puts this checkout's statusgen on PATH, beside a deskread
+// that reads nothing and gives reason for it.
+func rootWithNewChecks(t *testing.T, reason string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for deskread is a shell script")
+	}
+	landedStatusgenOnPath(t)
+	tool, err := exec.LookPath("statusgen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool = filepath.Join(filepath.Dir(tool), "deskread")
+	if err := os.Remove(tool); err != nil { // a link to this very test program
+		t.Fatal(err)
+	}
+	said, err := json.Marshal(map[string]any{"schema": 1, "repos": []any{}, "items": []any{},
+		"partial": []any{map[string]any{"repo": "example-org/tracker", "number": 7, "reason": reason}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\ncat <<'E'\n"+string(said)+"\nE\nexit 6\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root := plantedRoot(t, nil)
+	board, brief := filepath.Join(root, "docs/streams/beta/README.md"), filepath.Join(root, "docs/streams/beta/brief-01-one.md")
+	edit := func(file, old, with, message string) {
+		t.Helper()
+		raw, err := os.ReadFile(file)
+		if err != nil || !strings.Contains(string(raw), old) {
+			t.Fatalf("%s has no %q: %v", file, old, err)
+		}
+		writeFixtureFile(t, file, strings.Replace(string(raw), old, with, 1))
+		flGit(t, root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", message)
+	}
+	flGit(t, root, "remote", "add", "origin", "https://github.com/example-org/tracker.git")
+	writeFixtureFile(t, filepath.Join(root, "work.txt"), "work\n")
+	flGit(t, root, "add", "work.txt")
+	edit(board, "| todo | |", "| implemented | #7 |", "work (#7)\n\nBrief: beta/01")
+	flGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	edit(brief, "`true`", "`test -d docs`", "another check")
+	return root
+}
+
+// This checkout's own statusgen says that the forge refused the credential in words that the
+// audit knows, so the run is could-not-check however often the same line would come back.
+// regression: #8395
+func TestLintAuditRefusedReadReal(t *testing.T) {
+	refused := (&deskkit.ForgeAPIError{Method: "POST", Path: "/graphql", Status: http.StatusUnauthorized}).Error()
+	root := rootWithNewChecks(t, refused)
+	rev, err := landingHead(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := fixtureAuditOptions(true, "fixture", deskkit.ForgeGitHub)
+	options.rev = rev
+	got, err := statusgenLintAt(root, options)
+	if !deskkit.IsUnverifiable(err) || !strings.Contains(err.Error(), refused) || !strings.Contains(err.Error(), "installation credential was refused") {
+		t.Fatalf("problems = %q, error = %v, want could-not-check that names the credential", got, err)
 	}
 }
 
