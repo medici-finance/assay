@@ -379,7 +379,7 @@ var (
 var (
 	// the words for what nothing gets in here: a sandbox of its own, a file given to another user, and
 	// a root folder that is known to belong to root
-	refusedRe = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
+	refusedRe = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|could not start the sandbox: fork/exec /proc/self/exe: read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
 	goTurnRe  = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
 	// what may show only a part of the output, or fail for a reason of its own
 	partRe  = regexp.MustCompile(`\b(?:tail|head|[ef]?grep|sed|awk)\b`)

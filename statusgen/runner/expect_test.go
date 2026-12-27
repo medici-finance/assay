@@ -232,6 +232,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		end   = "FAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
 		crash = "FAIL\texample.org/m/a\t0.12s\nFAIL\n" // the tests themselves did not say FAIL
 		bwrap = "--- FAIL: TestA (0.01s)\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\n"
+		netns = "--- FAIL: TestN (0.01s)\n    n_test.go:9: no sandbox on this machine, and ASSAY_TEST_SANDBOX=required: could not start the sandbox: fork/exec /proc/self/exe: read-only file system\n"
 		chown = "--- FAIL: TestB (0.01s)\n    b_test.go:9: chown /tmp/x/foreign.sock: invalid argument\n"
 		root  = "--- FAIL: TestC (0.02s)\n    --- FAIL: TestC/one (0.01s)\n        c_test.go:9: exit status 5\n            git: untrusted installation directory /. Nothing was claimed.\n"
 		real  = "--- FAIL: TestD (0.00s)\n    d_test.go:9: got 1, want 2\n"
@@ -241,6 +242,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		want fact.Result
 	}{
 		"a sandbox of its own":        {bwrap + end, fact.Unknown},
+		"a sandbox of statusgen":      {netns + end, fact.Unknown},
 		"another user":                {chown + end, fact.Unknown},
 		"root's folder":               {root + end, fact.Unknown},
 		"all, among others that pass": {"ok  \texample.org/m/b\t0.1s\n" + bwrap + "printed beside\n" + chown + root + end + "?   \texample.org/m/c\t[no test files]\n", fact.Unknown},
@@ -249,6 +251,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 			"    a_test.go:9: bwrap: setting up uid map: Read-only file system\n--- FAIL: TestA (0.01s)\n" + end, fact.Unknown},
 
 		"one failed for another reason":       {bwrap + real + end, fact.Fail},
+		"another word for a sandbox":          {"--- FAIL: TestN (0.01s)\n    n_test.go:9: could not start the sandbox: exit status 1\n" + end, fact.Fail},
 		"another package did":                 {bwrap + end + real + end, fact.Fail},
 		"another part of the same test did":   {root + "    --- FAIL: TestC/two (0.01s)\n        c_test.go:9: got 1, want 2\n" + end, fact.Fail},
 		"the test itself did, beside a part":  {root + "    c_test.go:20: got 1, want 2\n" + end, fact.Fail},
