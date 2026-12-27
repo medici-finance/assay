@@ -12,7 +12,8 @@ export KUBECONFIG=/dev/null
 # skipping itself: the runner of the checks knows the reason and answers "could not check".
 export ASSAY_TEST_SANDBOX=required
 rows=$(mktemp "${TMPDIR:-/tmp}/floor-rows.XXXXXX")
-trap 'rm -f "$rows"' EXIT
+refused=$(mktemp "${TMPDIR:-/tmp}/floor-refused.XXXXXX")
+trap 'rm -f "$rows" "$refused"' EXIT
 awk -F '|' '
  /^## Dropped/ { exit }
  $2 ~ /^ #[0-9]+ $/ {
@@ -23,7 +24,7 @@ awk -F '|' '
 test -s "$rows"
 # fail ends the run with a failed test of its own name. Beside a row that was refused a sandbox, a
 # bare exit would leave that refusal as the only reason there is to read.
-fail() { printf -- '--- FAIL: check-floor (0.00s)\n    check-floor.sh: %s\n' "$1"; exit 1; }
+fail() { cat "$refused"; printf -- '--- FAIL: check-floor (0.00s)\n    check-floor.sh: %s\n' "$1"; exit 1; }
 count=0 failed=0
 while read -r pkg name; do
   case "$pkg" in
@@ -40,10 +41,10 @@ while read -r pkg name; do
   # shell_test.go), so a hung suite reports that deadline rather than a test-binary panic.
   out=$(mktemp "${TMPDIR:-/tmp}/floor-test.XXXXXX")
   if ! ( cd "$root/$module" && bash "$here/floor-go.sh" test -run "^${name}$" -count=1 -timeout 5m -v "$package" ) > "$out" 2>&1; then
-    cat "$out"
-    # Only a refused sandbox lets the other rows still say what they have to say.
-    if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out"; then rm -f "$out"; failed=1; continue; fi
-    rm -f "$out"; fail "$name failed"
+    # Only a refused sandbox lets the other rows still say what they have to say. It is printed
+    # last: whatever stands behind a failed test might be another reason why the run failed.
+    if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out"; then cat "$out" >> "$refused"; rm -f "$out"; failed=1; continue; fi
+    cat "$out"; rm -f "$out"; fail "$name failed"
   fi
   if ! grep -E -e "^--- PASS: $name [(]" "$out"; then
     cat "$out"; rm -f "$out"; fail "no top-level PASS for $name"
@@ -51,5 +52,5 @@ while read -r pkg name; do
   rm -f "$out"
   count=$((count + 1))
 done < "$rows"
-test "$failed" -eq 0 || exit 1
+if [ "$failed" -ne 0 ]; then cat "$refused"; exit 1; fi
 echo "seed passes=$count"

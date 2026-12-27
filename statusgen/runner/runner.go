@@ -982,9 +982,9 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		return unknown(BlockEnvironment, "go did not find its own library, so it did nothing")
 	}
 	result, why := judge(c.Expect, e)
-	refused := ""
-	if result == fact.Fail && offline && !partRe.MatchString(c.Run) {
-		refused = refusedAll(e.both())
+	lacks := ""
+	if result == fact.Fail && offline {
+		lacks = refused(c, e)
 	}
 	switch {
 	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
@@ -995,8 +995,8 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		return unknown(BlockEnvironment, "it asks for a Go module that no go.sum of the commit names, and only those are downloaded, before it runs")
 	case result == fact.Fail && offline && missingRe.Match(e.both()):
 		return unknown(BlockEnvironment, "it looked for something that is not in a sandbox: "+string(missingRe.Find(e.both())))
-	case refused != "":
-		return unknown(BlockEnvironment, "every test that failed needs something that a sandbox does not give: "+refused)
+	case lacks != "":
+		return unknown(BlockEnvironment, "every test that failed needs something that a sandbox does not give: "+lacks)
 	case result == fact.Unknown:
 		return unknown(BlockDefinition, why)
 	}

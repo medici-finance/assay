@@ -384,39 +384,73 @@ var (
 	// what may show only a part of the output, or fail for a reason of its own
 	partRe  = regexp.MustCompile(`\b(?:tail|head|[ef]?grep|sed|awk)\b`)
 	goEndRe = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
+	saidRe  = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
+	// what a runner of go test still says behind it
+	echoRe     = regexp.MustCompile(`^(?:\s*|exit status \d+|make(?:\[\d+\])?: \*\*\* \[.*\] Error \d+)$`)
+	testNameRe = regexp.MustCompile(`\b(?:Test|Fuzz|Example|Benchmark)[\w/.#=,:+-]*`)
 )
 
-// refusedAll returns those words if they are in the own output of every test that failed, and nothing
-// but failed tests made a go test fail. A crash, a build that failed or one test that failed for
-// another reason leaves it "".
-func refusedAll(out []byte) (words string) {
+// refused returns those words if nothing else explains why c failed: every test that failed needed what they
+// name, and each thing that c expects and did not get is the exit or the word of one of those tests. In doubt
+// c failed.
+func refused(c fact.Check, e evidence) string {
+	if partRe.MatchString(c.Run) {
+		return ""
+	}
+	words, belongs := refusedAll(e.both())
+	for _, x := range c.Expect {
+		if opOf(x) == opUnknown || words == "" {
+			continue
+		}
+		if r, _ := match(x, e); r == fact.Pass || x.Kind == "exit" && opOf(x) == "==" && x.Value == "0" {
+			continue
+		}
+		names := testNameRe.FindAllString(strings.ReplaceAll(x.Value, `\`, ""), -1)
+		if opOf(x) == "excludes" || len(names) == 0 || slices.ContainsFunc(names, func(n string) bool { return !belongs(n) }) {
+			return ""
+		}
+	}
+	return words
+}
+
+// refusedAll returns those words if they are in the own message of every test that failed, nothing but failed
+// tests made a go test fail, and nothing else was said behind the last one. A crash, a build that failed or one
+// test that failed for another reason leaves it "". belongs tells the tests that they explain: one that failed,
+// and a part that one of them did not get to. The output does not tell t.Log from t.Error, so any message
+// without the words counts as an error of its own. An error inside the same message can't be told apart.
+func refusedAll(out []byte) (words string, belongs func(string) bool) {
 	type test struct {
-		failed, inner, told bool // inner: a part of it failed; told: it printed something
-		words               string
+		failed, inner bool // inner: a part of it failed
+		told          bool // it printed something
+		said, last    bool // it had a message, and the words are in the last one
+		other         bool // a message was without them
+		words         string
 	}
 	tests, now, in, seen := map[string]*test{}, "", 0, false // in: how far the lines of now are indented
 	ended := false                                           // the tests said FAIL themselves, which they do not after a crash
+	behind := 0                                              // since the last FAIL: 1 only packages that pass, 2 anything else
+	explained := map[string]bool{}                           // true: it had the words itself
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, "\r\n")
 		if m := goTurnRe.FindStringSubmatch(line); m != nil {
 			if now, in = m[3], len(m[1])+4; tests[now] == nil {
 				tests[now] = &test{}
 			}
-			tests[now].failed, ended = tests[now].failed || m[2] == "FAIL", false
+			tests[now].failed, ended, behind = tests[now].failed || m[2] == "FAIL", false, 2
 			continue
 		}
-		ended = ended || line == "FAIL"
 		if strings.HasPrefix(line, "panic: ") {
-			return ""
+			return "", nil
 		}
 		if m := goEndRe.FindStringSubmatch(line); m != nil {
 			failed := slices.DeleteFunc(slices.Sorted(maps.Keys(tests)), func(name string) bool { return !tests[name].failed })
+			behind = 1
 			if !strings.HasPrefix(line, "FAIL") && len(failed) > 0 {
-				return "" // a test printed this line
+				return "", nil // a test printed this line
 			}
 			if strings.HasPrefix(line, "FAIL") {
 				if m[1] == "" || len(failed) == 0 || !ended {
-					return ""
+					return "", nil
 				}
 				for _, name := range failed {
 					if i := strings.LastIndex(name, "/"); i > 0 && tests[name[:i]] != nil {
@@ -425,32 +459,53 @@ func refusedAll(out []byte) (words string) {
 				}
 				for _, name := range failed {
 					t := tests[name]
-					if t.words == "" && (t.told || !t.inner) {
-						return ""
+					if t.told || !t.inner {
+						if t.other || !t.last {
+							return "", nil
+						}
 					}
-					words = cmp.Or(words, t.words)
+					words, explained[name] = cmp.Or(words, t.words), t.last
 				}
-				seen = true
+				seen, behind = true, 0
 			}
 			tests, now, ended = map[string]*test{}, "", false
 			continue
+		}
+		switch {
+		case line == "FAIL":
+			if ended = true; behind == 1 {
+				behind = 0
+			}
+		case !echoRe.MatchString(line):
+			behind = 2
 		}
 		for indent := len(line) - len(strings.TrimLeft(line, " ")); now != "" && indent < in; in -= 4 {
 			now = now[:max(0, strings.LastIndex(now, "/"))] // it goes on with the outer test, or beside all
 		}
 		if t := tests[now]; t != nil {
-			t.told, t.words = true, cmp.Or(t.words, strings.TrimSpace(refusedRe.FindString(line)))
+			t.told = true
+			if at := saidRe.FindString(line); at != "" && len(at)-len(strings.TrimLeft(at, " ")) == in {
+				t.other, t.said, t.last = t.other || t.said && !t.last, true, false
+			}
+			if w := strings.TrimSpace(refusedRe.FindString(line)); w != "" && t.said {
+				t.words, t.last = cmp.Or(t.words, w), true
+			}
 		}
 	}
-	for _, t := range tests {
-		if t.failed { // and its go test never came to an end
-			return ""
+	if !seen || behind != 0 {
+		return "", nil
+	}
+	return words, func(name string) bool {
+		if _, ok := explained[name]; ok {
+			return true
 		}
+		for i := strings.LastIndex(name, "/"); i > 0; i = strings.LastIndex(name[:i], "/") {
+			if explained[name[:i]] {
+				return true
+			}
+		}
+		return false
 	}
-	if !seen {
-		return ""
-	}
-	return words
 }
 
 // probeList names the scripts that may have the login of the cluster.
