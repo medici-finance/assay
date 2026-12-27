@@ -260,6 +260,8 @@ func TestWhatASandboxLacksIsNotAFailure(t *testing.T) {
 	}
 }
 
+// Neither this test nor the next prints got.why: it can hold the words of a refusal, and the rule
+// would then read its own red test as "could not check".
 func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 	const (
 		end   = "FAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
@@ -320,19 +322,19 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		e := evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(x.out)}}
 		c := one("1", "ci", "go test ./...")
 		if got := decide(c, e, true, nil, false); got.result != x.want {
-			t.Errorf("%s: %v %s, want %v", name, got.result, got.why, x.want)
+			t.Errorf("%s: %v, want %v", name, got.result, x.want)
 		}
 		if got := decide(c, e, false, nil, false); got.result != fact.Fail {
-			t.Errorf("%s: %v %s, on the machine itself", name, got.result, got.why)
+			t.Errorf("%s: %v on the machine itself", name, got.result)
 		}
 		for _, part := range []string{"go test ./... 2>&1 | tail -20", "go test ./... >log || grep FAIL log"} {
 			if got := decide(one("1", "ci", part), e, true, nil, false); got.result != fact.Fail {
-				t.Errorf("%s: %v %s, although %s may leave out a failure", name, got.result, got.why, part)
+				t.Errorf("%s: %v, although %s may leave out a failure", name, got.result, part)
 			}
 		}
 		e.Exit = 0
 		if got := decide(c, e, true, nil, false); got.result != fact.Pass {
-			t.Errorf("%s: a pass became %v %s", name, got.result, got.why)
+			t.Errorf("%s: a pass became %v", name, got.result)
 		}
 	}
 }
@@ -372,7 +374,7 @@ func TestARefusedTestExplainsOnlyItsOwnLines(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if got := decide(check, evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(out)}}, true, nil, false); got.result != c.want {
-			t.Errorf("%s: %v %s, want %v", name, got.result, got.why, c.want)
+			t.Errorf("%s: %v, want %v", name, got.result, c.want)
 		}
 	}
 }
