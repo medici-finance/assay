@@ -51,6 +51,123 @@ consumers:
 - 'tools/desk/cmd/deskusage/ record path (desk-supervision/34''s verb; the enrolled-worker skip): follow-up graph-execution/27 (this brief; `deskusage record` writes nothing for an enrolled worker role, Verify row 5; flips to fixed-here when the implementation edits the path)'
 version: 13
 id: af7e88a8-b411-40f9-b205-6b93f04ebed8
+files:
+    - tools/desk/internal/loopengine/loopadmin.go
+    - tools/desk/internal/loopengine/loopadmin_test.go
+    - tools/desk/internal/deskkit/loopadminprofile.go
+    - tools/desk/internal/deskkit/loopadminprofile_test.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/cadence.go
+    - tools/desk/internal/cellcadence/
+    - loopadmin/clients/desk/
+    - plugins/assay/references/loop-admin.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - tools/desk/cmd/deskusage/record.go
+    - loopadmin/testdata/desk/
+    - docs/loop-admin.md
+    - .github/workflows/ci.yml
+    - changelog/graph-execution-27-standing-desks.md
+    - tools/desk/internal/deskclient/
+    - tools/desk/internal/reviewflow/
+    - tools/desk/internal/issueflow/
+    - tools/desk/cmd/cellctl/up.go
+    - tools/desk/cmd/cellctl/down.go
+    - tools/desk/cmd/cellctl/prepare_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskFiveRolesThroughLoopAdmin$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskFiveRolesThroughLoopAdmin " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; all five role profiles and permitted child launches use the same shared supervisor with workflow controller/storage absent; mutation: route one enrolled role through the legacy cellctl launch path — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskIdleAttachAndNextItem$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskIdleAttachAndNextItem " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; idle/reconnect launches nothing; completed receipt reaches existing desk logic and only a new actionable item invokes again; mutation: launch a model request on viewer attach — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskLauncherTransferUnknown$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskLauncherTransferUnknown " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; legacy and shared launchers cannot own the same binding generation — with an enrolled role running, a cellctl legacy launch of that role is refused by the cellcadence per-role lease; unknown stop holds rollback and direct role escalation is denied; mutation: skip the cellcadence per-role lease when the shared launcher starts an enrolled role — the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskStopHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskStopHolds " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; with the existing desk stop control set for an enrolled role, the shared supervisor launches nothing for that role, standing or child, until the stop clears; mutation: drop the stop-control mapping into the common envelope — the named test must fail'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd tools/desk && test -d cmd/deskusage && usage_out=$(mktemp) && trap ''rm -f "$usage_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskEnrolledWorkerOneUsageRecord$" ./... > "$usage_out" && grep -q -- "--- PASS: TestStandingDeskEnrolledWorkerOneUsageRecord " "$usage_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; with `tools/desk/cmd/deskusage` absent the row exits 1. The test completes one worker run per arm through the offline fixture, with `ASSAY_USAGE_DIR` and the /26 journal in temp dirs, then calls the real `deskusage record --claim-key <key>` exactly as desk-supervision/34''s Task 5 skill step does, and counts usage records for that run''s `dispatch_ref` in BOTH stores: enrolled worker → journal 1, `usage.jsonl` 0; non-enrolled worker → journal 0, `usage.jsonl` 1; the total is exactly 1 in each arm; an unreadable binding → exit 5 and `usage.jsonl` byte-identical; mutation: keep the record for an enrolled worker role (the enrollment check in `deskusage record` reports not-enrolled) — `usage.jsonl` gains a second record for the run, the total is 2, and the named test must fail'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestStandingCellPrep$'' ./... > "$o" && grep -F -- ''--- PASS: TestStandingCellPrep '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Five-role mixed enrollment, direct starts and restart/rollback consume one preparation contract; 1x/10x history and in-flight maintenance cause no recursive admission walks, duplicate owner or data loss. Mutation: one role falls back to synchronous Sweep, or stale preparation bypasses a stop; test fails.'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestStandingDeskUnchangedWaitNoModel$'' ./... > "$o" && grep -F -- ''--- PASS: TestStandingDeskUnchangedWaitNoModel '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. All five production role adapters with Codex and Claude fixtures perform due non-model checks but start zero model jobs for unchanged queues, pending CI, repeated errors/events and viewer attach. A changed eligible item starts exactly once and a freed slot refills. Mutation: invoke a model on an unchanged queue/CI tick; the named test fails.'
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestStandingDeskBoundedJobsAndUsage$'' ./... > "$o" && grep -F -- ''--- PASS: TestStandingDeskBoundedJobsAndUsage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Actual role/adapter flow keeps unrelated item histories separate, preserves prior findings and independent lanes, attributes supervisor plus child usage once, and keeps missing telemetry unknown. Mutation: hide child usage or carry an unrelated completed-item conversation into the next assignment; the named test fails.'
+  - id: "9"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestStandingDeskQualifiedLoopRetirement$'' ./... > "$o" && grep -F -- ''--- PASS: TestStandingDeskQualifiedLoopRetirement '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Enrolled review mode uses code-owned progression and exactly one routine watcher while non-enrolled mode remains compatible; independent final reads and held unknown-stop rollback remain. Mutation: leave the legacy model conductor active beside the enrolled client; the named test fails.'
+  - id: "10"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDeskPlannerParity$'' ./... > "$o" && grep -F -- ''--- PASS: TestDeskPlannerParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. The coordinator, intake, worker and review role bindings give equal ranked/selected/held results to prose and discrete clients on identical observations and policy; pure refill/reprioritization adds zero GH attempts. The verify role is compared the same way whenever the desk-tools/51 prose adapter is present on the tree under test. Presence is read from the declaration that brief delivers, a `TestVerifyDriverPlan` (planned) test function anywhere in the `tools/desk/cmd/verifyloop` package, whatever file holds it, and this brief''s binding registers a present adapter itself. Only when the package was read in full and holds no such declaration does the test report verify-role parity `unavailable` and pass on the other four. A package that could not be read or parsed is could-not-check and fails the named test; it is never read as absent. Mutations, each of which must fail the named test: the adapter present and the verify role reported `unavailable`; the adapter present and left out of the binding; the declaration moved to another file in the package and the role reported `unavailable`; the package unreadable and the role reported `unavailable`; the adapter absent and the verify role reported compared; the verify role reported equal from a mocked adapter. Second-root, capped, unmapped, duplicate, key-order and denied fixtures plus moved-head admission discriminate a copied ranker, repeated collection or omitted source.'
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/cellctl/... -run ''^TestStandingDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestStandingDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStandingDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Two workers and three reviewers with mixed qualified profiles divide tasks/lanes, preserve a paused peer and produce one usage record per invocation; singleton duplicate role still refuses. Bypass upper selection: conflicting claim cannot launch. Mutation: prefix work claims with instance or retain a legacy conductor makes the test fail.'
+    unmatched:
+      - 'Only inside the test, not in its output: the divided work, the paused peer, one usage record per call.'
+      - 'Not run by this command: prefixing claims with the instance, or keeping the old conductor.'
+      - 'Only inside the test: with the upper selection bypassed a conflicting claim cannot launch, and a second copy of a singleton role is refused.'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: prefix work claims with instance or retain a legacy conductor makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5, 6, 7, 8, 9 and 10 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: route one enrolled role through the legacy cellctl launch path — the named test must fail. Check 2: mutation: launch a model request on viewer attach — the named test must fail. Check 3: mutation: skip the cellcadence per-role lease when the shared launcher starts an enrolled role — the named test must fail. Check 4: mutation: drop the stop-control mapping into the common envelope — the named test must fail. Check 5: mutation: keep the record for an enrolled worker role (the enrollment check in `deskusage record` reports not-enrolled) — `usage.jsonl` gains a second record for the run, the total is 2, and the named test must fail. Check 6: Mutation: one role falls back to synchronous Sweep, or stale preparation bypasses a stop; test fails. Check 7: Mutation: invoke a model on an unchanged queue/CI tick; the named test fails. Check 8: Mutation: hide child usage or carry an unrelated completed-item conversation into the next assignment; the named test fails. Check 9: Mutation: leave the legacy model conductor active beside the enrolled client; the named test fails. Check 10: Mutations, each of which must fail the named test: the adapter present and the verify role reported `unavailable`; the adapter present and left out of the binding; the declaration moved to another file in the package and the role reported `unavailable`; the package unreadable and the role reported `unavailable`; the adapter absent and the verify role reported compared; the verify role reported equal from a mocked adapter. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 27 — Standing desk clients for the shared loop-admin
@@ -198,19 +315,6 @@ Existing custody, rollout, legacy rollback and human gates remain unchanged.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskFiveRolesThroughLoopAdmin$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskFiveRolesThroughLoopAdmin " "$routing_out")` | exit 0; named PASS; all five role profiles and permitted child launches use the same shared supervisor with workflow controller/storage absent; mutation: route one enrolled role through the legacy cellctl launch path — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskIdleAttachAndNextItem$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskIdleAttachAndNextItem " "$routing_out")` | exit 0; named PASS; idle/reconnect launches nothing; completed receipt reaches existing desk logic and only a new actionable item invokes again; mutation: launch a model request on viewer attach — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskLauncherTransferUnknown$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskLauncherTransferUnknown " "$routing_out")` | exit 0; named PASS; legacy and shared launchers cannot own the same binding generation — with an enrolled role running, a cellctl legacy launch of that role is refused by the cellcadence per-role lease; unknown stop holds rollback and direct role escalation is denied; mutation: skip the cellcadence per-role lease when the shared launcher starts an enrolled role — the named test must fail |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskStopHolds$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStandingDeskStopHolds " "$routing_out")` | exit 0; named PASS; with the existing desk stop control set for an enrolled role, the shared supervisor launches nothing for that role, standing or child, until the stop clears; mutation: drop the stop-control mapping into the common envelope — the named test must fail |
-| 5 | check:ci +flow +mutation +dereference | `(cd tools/desk && test -d cmd/deskusage && usage_out=$(mktemp) && trap 'rm -f "$usage_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestStandingDeskEnrolledWorkerOneUsageRecord$" ./... > "$usage_out" && grep -q -- "--- PASS: TestStandingDeskEnrolledWorkerOneUsageRecord " "$usage_out")` | exit 0; named PASS; with `tools/desk/cmd/deskusage` absent the row exits 1. The test completes one worker run per arm through the offline fixture, with `ASSAY_USAGE_DIR` and the /26 journal in temp dirs, then calls the real `deskusage record --claim-key <key>` exactly as desk-supervision/34's Task 5 skill step does, and counts usage records for that run's `dispatch_ref` in BOTH stores: enrolled worker → journal 1, `usage.jsonl` 0; non-enrolled worker → journal 0, `usage.jsonl` 1; the total is exactly 1 in each arm; an unreadable binding → exit 5 and `usage.jsonl` byte-identical; mutation: keep the record for an enrolled worker role (the enrollment check in `deskusage record` reports not-enrolled) — `usage.jsonl` gains a second record for the run, the total is 2, and the named test must fail |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStandingCellPrep$' ./... > "$o" && grep -F -- '--- PASS: TestStandingCellPrep ' "$o")` | exit 0; named PASS. Five-role mixed enrollment, direct starts and restart/rollback consume one preparation contract; 1x/10x history and in-flight maintenance cause no recursive admission walks, duplicate owner or data loss. Mutation: one role falls back to synchronous Sweep, or stale preparation bypasses a stop; test fails. |
-| 7 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStandingDeskUnchangedWaitNoModel$' ./... > "$o" && grep -F -- '--- PASS: TestStandingDeskUnchangedWaitNoModel ' "$o")` | exit 0; named PASS. All five production role adapters with Codex and Claude fixtures perform due non-model checks but start zero model jobs for unchanged queues, pending CI, repeated errors/events and viewer attach. A changed eligible item starts exactly once and a freed slot refills. Mutation: invoke a model on an unchanged queue/CI tick; the named test fails. |
-| 8 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStandingDeskBoundedJobsAndUsage$' ./... > "$o" && grep -F -- '--- PASS: TestStandingDeskBoundedJobsAndUsage ' "$o")` | exit 0; named PASS. Actual role/adapter flow keeps unrelated item histories separate, preserves prior findings and independent lanes, attributes supervisor plus child usage once, and keeps missing telemetry unknown. Mutation: hide child usage or carry an unrelated completed-item conversation into the next assignment; the named test fails. |
-| 9 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStandingDeskQualifiedLoopRetirement$' ./... > "$o" && grep -F -- '--- PASS: TestStandingDeskQualifiedLoopRetirement ' "$o")` | exit 0; named PASS. Enrolled review mode uses code-owned progression and exactly one routine watcher while non-enrolled mode remains compatible; independent final reads and held unknown-stop rollback remain. Mutation: leave the legacy model conductor active beside the enrolled client; the named test fails. |
-| 10 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskPlannerParity$' ./... > "$o" && grep -F -- '--- PASS: TestDeskPlannerParity ' "$o")` | exit 0; named PASS. The coordinator, intake, worker and review role bindings give equal ranked/selected/held results to prose and discrete clients on identical observations and policy; pure refill/reprioritization adds zero GH attempts. The verify role is compared the same way whenever the desk-tools/51 prose adapter is present on the tree under test. Presence is read from the declaration that brief delivers, a `TestVerifyDriverPlan` (planned) test function anywhere in the `tools/desk/cmd/verifyloop` package, whatever file holds it, and this brief's binding registers a present adapter itself. Only when the package was read in full and holds no such declaration does the test report verify-role parity `unavailable` and pass on the other four. A package that could not be read or parsed is could-not-check and fails the named test; it is never read as absent. Mutations, each of which must fail the named test: the adapter present and the verify role reported `unavailable`; the adapter present and left out of the binding; the declaration moved to another file in the package and the role reported `unavailable`; the package unreadable and the role reported `unavailable`; the adapter absent and the verify role reported compared; the verify role reported equal from a mocked adapter. Second-root, capped, unmapped, duplicate, key-order and denied fixtures plus moved-head admission discriminate a copied ranker, repeated collection or omitted source. |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/cellctl/... -run '^TestStandingDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestStandingDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Two workers and three reviewers with mixed qualified profiles divide tasks/lanes, preserve a paused peer and produce one usage record per invocation; singleton duplicate role still refuses. Bypass upper selection: conflicting claim cannot launch. Mutation: prefix work claims with instance or retain a legacy conductor makes the test fail. |
 
 ## Pre-mortem and dispatch checks
 

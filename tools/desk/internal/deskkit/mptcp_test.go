@@ -355,12 +355,15 @@ func repoSweepInputs(t *testing.T, root string) (manifests, markdown, dockerfile
 
 // noWorkloadRoots are the kustomize roots allowed to render no pod spec: the
 // CloudNativePG components declare custom resources and NetworkPolicies, and the
-// operator creates the pods (DR-desk-containers-27, item 3). The exemption is
-// per root, not a count: the MPTCP check still runs on every pod spec these roots
+// operator creates the pods (DR-desk-containers-27, item 3); the verifyctl admin
+// root declares only a custom resource, admission policies, their parameters and
+// priority classes, and the tenant root holds the pods. The exemption is per
+// root, not a count: the MPTCP check still runs on every pod spec these roots
 // ever render, and any other root that renders no workload still fails.
 var noWorkloadRoots = map[string]bool{
 	"containers/k8s/components/postgres":               true,
 	"containers/k8s/components/postgres-networkpolicy": true,
+	"verifyctl/deploy/admin":                           true,
 }
 
 // renderedWorkloadProblem judges one rendered kustomize root: it returns "" or

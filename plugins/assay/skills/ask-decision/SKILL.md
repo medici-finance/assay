@@ -214,6 +214,8 @@ visible phrase naming the recommended option, else `not derivable — desk to fi
    the brief as it reads now, and tell the driver it is derived. If that says the item cannot
    take a ruling yet, or that the issue's decision text differs from the brief, fix what it
    names before asking.
+   When the brief has moved to a newer version than the issue's line names, that line is refused:
+   the inbox then prints no reply. Use the same command, never the line on the issue.
    The desk's own `gh` calls run as its role App, per
    [desk-shell.md §Forge CLI as the role](../../references/desk-shell.md#forge-cli-as-the-role) —
    never ambient auth, and never the driver's login.

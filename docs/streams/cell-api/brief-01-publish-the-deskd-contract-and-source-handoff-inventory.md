@@ -41,6 +41,67 @@ consumers:
   - "docs/library-first.md: follow-up cell-api/01"
   - "changelog/cell-api-contract.md: follow-up cell-api/01"
   - "legacy source consumers: out-of-scope (private source owner retains their exact crosswalk; this brief records public dispositions and does not edit them)"
+files:
+    - tools/desk/cellapi/
+    - spec/cell-api-v1.md
+    - schemas/cell-api-v1.json
+    - tools/desk/testdata/cellapi/
+    - docs/cell-api-handoff.md
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/cell-api-contract.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellWireCompat$'' ./cellapi/... > "$o" && grep -F -- ''--- PASS: TestCellWireCompat '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Legacy/new fixtures cross real codecs/client; schema-valid wrong cell, false completeness and wrong resync fail the oracle.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestCellClientBoundary$'' ./cellapi/... > "$o" && grep -F -- ''--- PASS: TestCellClientBoundary '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. An external consumer builds; planted internal/credential import or ambient endpoint discovery fails. Explicit-input mapping has no hidden I/O.
+  - id: "3"
+    class: ci
+    tags: [dereference, neighbour, mutation, risk-bearing]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestHandoffCoverage$'' ./cellapi/... > "$o" && grep -F -- ''--- PASS: TestHandoffCoverage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Published dispositions resolve to public contracts plus source-owner receipt metadata; a planted second consumer or live source obligation prevents complete/retirable output.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/01 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review.
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited.
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cellapi/... -run ''^TestDeskInstanceContract$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceContract '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceContract \('}
+    text: 'Named test executes (zero matching tests is not a pass); Schema/public client carries distinct peers and paused/draining state; old required-capability reader refuses and unknown fields retain existing extension rules. Mutation: key response members by role makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the schema and public client carry distinct peers and paused/draining state; an old reader lacking a required capability is refused and unknown fields keep the existing extension rules'
+      - 'Mutation, not run by this command: key response members by role; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: key response members by role makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: schema-valid wrong cell, false completeness and wrong resync fail the oracle. Here the fault is a wrong answer in place of the right one, not a change of the program. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 01 — Publish the deskd contract and source handoff inventory
@@ -155,14 +216,6 @@ snapshot. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. R
 exact corroborated/disproved/unchecked counts; unchecked required consumers remain held
 and omitted consumers remain a review obligation. These are future delivery inputs.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellWireCompat$' ./cellapi/... > "$o" && grep -F -- '--- PASS: TestCellWireCompat ' "$o")` | exit 0; named PASS. Legacy/new fixtures cross real codecs/client; schema-valid wrong cell, false completeness and wrong resync fail the oracle. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestCellClientBoundary$' ./cellapi/... > "$o" && grep -F -- '--- PASS: TestCellClientBoundary ' "$o")` | exit 0; named PASS. An external consumer builds; planted internal/credential import or ambient endpoint discovery fails. Explicit-input mapping has no hidden I/O. |
-| 3 | check:ci +dereference +neighbour +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestHandoffCoverage$' ./cellapi/... > "$o" && grep -F -- '--- PASS: TestHandoffCoverage ' "$o")` | exit 0; named PASS. Published dispositions resolve to public contracts plus source-owner receipt metadata; a planted second consumer or live source obligation prevents complete/retirable output. |
-| 4 | check:ci +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/01 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review. |
-| 5 | check | `statusgen --root . --lint` | exit 0; no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited. |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cellapi/... -run '^TestDeskInstanceContract$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceContract ' "$o")` | Named test executes (zero matching tests is not a pass); Schema/public client carries distinct peers and paused/draining state; old required-capability reader refuses and unknown fields retain existing extension rules. Mutation: key response members by role makes the test fail. |
 
 ## Threat model and detection
 

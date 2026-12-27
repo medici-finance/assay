@@ -23,8 +23,8 @@ import (
 // single source. Each field is the exact byte content of one committed file.
 type Artifacts struct {
 	// ClaudePayload is the SessionStart payload text that
-	// plugins/assay/hooks/inject-resident-rules.sh wraps as the JSON
-	// {systemMessage: ...}. It MUST remain byte-identical to the text the hook
+	// plugins/assay/hooks/inject-resident-rules.sh wraps as the hook's JSON
+	// output. It MUST remain byte-identical to the text the hook
 	// carried before the single-source refactor — rule-content changes are their
 	// own PRs, never smuggled into plumbing.
 	ClaudePayload string

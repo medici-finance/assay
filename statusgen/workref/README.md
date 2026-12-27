@@ -30,19 +30,18 @@ substitute. No source revision or approval is inferred here.
 
 Existing production entrypoints select explicit profiles:
 
-- `contexthandoff.ResolveQualifiedID` calls `Resolve` with `LegacyQualified`.
-  It preserves strict colon-only qualified IDs, optional letter suffixes, exact old
-  diagnostics and the existing absence of graph-registry validation. Its declaration
-  context remains copied as before. The remaining name/number regexes in that package
-  validate snapshot root fields and board-row labels, rather than reinterpreting references.
+- `report/milestone` resolves the references of a milestone plan with `TypedBrief` and
+  `TypedMilestone`; a reference that does not resolve is named in the report.
+- `deskevidence` checks the subject of a record with `Resolve` and `LegacyQualified`: colon-only
+  qualified IDs, no `b-`, `m-` or revision.
 - `deskkit.SplitBriefTrailer` and `SplitCrossRepoBriefTrailer` call `Parse` with
   `LegacyTrailer` and `LegacyCrossRepo`. They preserve their different projection rules,
   numeric lengths, trimming and case behavior; `CanonicalBriefID` still lowercases.
 - `deskkit.ResolveWorkTrailer` explicitly selects `TypedBrief` and retains the exact
   revision separately. Operational writers do not call this adapter in this delivery.
 
-Neither legacy entrypoint gains `b-`, `m-` or revision support. `statusgen/briefv2.go`
-and verification-domain's strict boundary remain unchanged. Capability negotiation,
+Neither legacy entrypoint gains `b-`, `m-` or revision support. The strict boundary of new
+authoring (`statusgen/author`) and of verification-domain remain unchanged. Capability negotiation,
 record loading and claims belong to subsequent milestone briefs.
 No operational prefixed writes or milestone capability advertisement is enabled here.
 
@@ -76,14 +75,3 @@ The external consumer test serves the actual statusgen manifest and required pur
 package source through a local file proxy, with GOWORK off and no consumer replace.
 It proves this API can be consumed; it is not proof that placeholder sibling versions
 or a statusgen release have been published. A release/pin update remains separate work.
-
-Run the four named Verify tests in the brief. After committing, run
-`python3 statusgen/testdata/milestone-support/01-mutate.py` from the repository root.
-The manifest uses the explicit `workref-mutations-v1` schema: `cases` hold
-repo-root-relative `target` paths. It is a Python runner input, separate from
-the native muhar spec format, whose edits are relative to a Go module and cannot
-create these planted source files. The runner first requires each pristine
-named test to pass, then requires every case to fail its named test; build or
-setup failures do not count. All ten cases remain covered, including three
-that plant a second production source with an effect import. The runner restores
-each plant. The repository's native muhar anchor check remains unchanged.

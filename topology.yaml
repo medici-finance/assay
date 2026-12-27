@@ -31,12 +31,12 @@
 # the filesystem is not the repo. A consuming module therefore carries a COMPILED
 # derivation of this file. In this tree that derivation is:
 #
-#   statusgen/topologyvalues.go                (package main)
+#   statusgen/tree/brief.go                    (the label sets)
 #
 # Compiled-in is legal; hand-synced copies were the defect. The derivation is
 # diffed against THIS file by a test that reads it:
 #
-#   statusgen                     TestTopologyValuesMatchSource (yaml.v3)
+#   statusgen                     TestLabelsAreThoseOfTheTopology (yaml.v3)
 #
 # A derivation that disagrees with this file is a hard test failure naming the
 # site. A test that cannot READ this file reports could-not-check and fails —

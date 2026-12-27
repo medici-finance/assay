@@ -49,6 +49,95 @@ consumers:
   - "tools/dispatch-claim.sh in consumer repositories: out-of-scope (it lives in each consumer repository; after N+1 nothing in this tree invokes it, and the release notes tell consumers to delete it)"
 version: 1
 id: f7d785b6-1a22-4da6-a4a0-afe5d7018d4a
+files:
+    - tools/desk/cmd/deskclaim-ref/gogit.go
+    - tools/desk/cmd/deskclaim-ref/claim.go
+    - tools/desk/cmd/deskclaim-ref/main.go
+    - tools/desk/internal/deskkit/claimstore.go
+    - tools/desk/internal/deskkit/preflight.go
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/README.md
+    - docs/UPGRADING.txt
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: grep -n -F '<that release>' docs/UPGRADING.txt
+    text: |-
+      Read the release recorded in the spec's §11 proof table (brief 30 row 8), then [command] and compare with the version this change is cut for
+      the proof table names a release; it is the release this change targets; a mismatch or an empty proof table means STOP — the window has not been shown to have run
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStore' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: unset key → refused, exit 6, message contains both `file` and `service`; `forge-ref` as a value → refused with the same two values; no subtest resolves a forge store (spec V8, N+1 half)
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for p in "claimstore-unset-key-resolves|go test ./internal/deskkit/ -run '^TestResolveClaimStore$' -count=1"; do n=${p%%|*}; t=${p#*|}; f=$(grep -rlF --include='*mutations.json' -e "\"$n\"" .) && m=$(mktemp) && jq -e --arg n "$n" --arg t "$t" '.mutations |= map(select(.name==$n)) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' "$f" > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +claimstore-unset-key-resolves$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: excludes, value: NOT_CAUGHT}
+      - {kind: stdout, op: excludes, value: COULD_NOT_MUTATE}
+      - {kind: stdout, op: regex, value: '(?s)(Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){1}'}
+    text: |-
+      the `mutations.json` entry named `claimstore-unset-key-resolves`
+      row 3 goes RED — an unset key that quietly resolves is the silent case the refusal exists to prevent
+  - id: "5"
+    class: ci
+    run: cd tools/desk && ! grep -rn -e 'refs/dispatch' -e 'forge-ref' --include='*.go' cmd/deskclaim-ref cmd/deskdispatch internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and no line printed — no forge store code path or name remains at those sites
+  - id: "6"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the two remaining backends still pass the whole table
+  - id: "7"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/desksupervise/ ./cmd/deskpost/ ./cmd/fanoutloop/ -count=1 -timeout 900s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the claim readers (supervisor enumeration, verdict-stamp liveness, fan-out release) pass unchanged; this change's diff touches none of their test files
+  - id: "8"
+    class: human
+    tags: [flow]
+    target: 'With `ASSAY_CLAIM_STORE=file` and the declaration set, against a fixture repository: run a review dispatch, then `deskclaim-ref show fixture--issue-1` and `desksupervise status`; repeat with `service` on loopback'
+    text: under both stores the dispatch acquires and both readers show the holder — claim readers are unaffected by the deletion
+  - id: "9"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/deskclaim-ref/ ./cmd/deskdispatch/ -count=1 -timeout 900s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: nothing that belongs to the remaining stores went with the deletion
+  - id: "10"
+    class: host
+    run: awk '{k=$1} k !~ /^v[0-9]+\.[0-9]+/{k=last} {last=k; l=tolower($0); gsub(/[ \t]+/," ",l); t[k]=t[k] " " l} END{for (k in t) if (t[k] ~ /assay_claim_store/ && t[k] ~ /unset/ && t[k] ~ /refus/ && t[k] ~ /no longer supported/) n++; print "entries=" n+0}' docs/UPGRADING.txt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '^entries=[1-9][0-9]*\n?$'}
+    text: the N+1 entry states the refusal and the unsupported topology
+    unmatched:
+      - That the entry is the one for release N+1, and which topology it names, is a read.
+  - id: "11"
+    class: host
+    run: (cd statusgen && go build -o /tmp/statusgen-fn32 .) && /tmp/statusgen-fn32 --root . --consumers --brief forge-neutral/32
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 32 — Release-N+1 deletion of the forge claim store
@@ -137,19 +226,6 @@ Default if no answer: none — blocks until answered. The deletion does not land
 4. Run rows 2–11.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check +dereference | Read the release recorded in the spec's §11 proof table (brief 30 row 8), then `grep -n -F '<that release>' docs/UPGRADING.txt` and compare with the version this change is cut for | the proof table names a release; it is the release this change targets; a mismatch or an empty proof table means STOP — the window has not been shown to have run |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStore' -count=1 -timeout 120s -v` | exit 0; unset key → refused, exit 6, message contains both `file` and `service`; `forge-ref` as a value → refused with the same two values; no subtest resolves a forge store (spec V8, N+1 half) |
-| 4 | check:ci +mutation | the `mutations.json` entry named `claimstore-unset-key-resolves` | row 3 goes RED — an unset key that quietly resolves is the silent case the refusal exists to prevent |
-| 5 | check:ci | `cd tools/desk && ! grep -rn -e 'refs/dispatch' -e 'forge-ref' --include='*.go' cmd/deskclaim-ref cmd/deskdispatch internal/deskkit` | exit 0 and no line printed — no forge store code path or name remains at those sites |
-| 6 | check:ci +neighbour | `cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s` | exit 0 — the two remaining backends still pass the whole table |
-| 7 | check:ci +neighbour | `cd tools/desk && go test ./cmd/desksupervise/ ./cmd/deskpost/ ./cmd/fanoutloop/ -count=1 -timeout 900s` | exit 0 — the claim readers (supervisor enumeration, verdict-stamp liveness, fan-out release) pass unchanged; this change's diff touches none of their test files |
-| 8 | check +flow | With `ASSAY_CLAIM_STORE=file` and the declaration set, against a fixture repository: run a review dispatch, then `deskclaim-ref show fixture--issue-1` and `desksupervise status`; repeat with `service` on loopback | under both stores the dispatch acquires and both readers show the holder — claim readers are unaffected by the deletion |
-| 9 | check:ci +neighbour | `cd tools/desk && go test ./cmd/deskclaim-ref/ ./cmd/deskdispatch/ -count=1 -timeout 900s` | exit 0 — nothing that belongs to the remaining stores went with the deletion |
-| 10 | check | `grep -n -i -e 'unset' -e 'no longer supported' docs/UPGRADING.txt` | the N+1 entry states the refusal and the unsupported topology |
-| 11 | check | `(cd statusgen && go build -o /tmp/statusgen-fn32 .) && /tmp/statusgen-fn32 --root . --consumers --brief forge-neutral/32` | exit 0 |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

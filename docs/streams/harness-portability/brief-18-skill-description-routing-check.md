@@ -35,6 +35,96 @@ exec-tier-why: >-
   (a): the fixture prompts must be paraphrases a user would actually type, not the description's
   own trigger phrases. An echo fixture scores 100% and measures nothing, and no test can tell
   the two apart.
+files:
+    - tools/skillslint/routing.go
+    - tools/skillslint/routing_test.go
+    - tools/skillslint/routing/baseline.yaml
+    - tools/skillslint/testdata/routing/
+    - tools/skillslint/main.go
+    - tools/skillslint/README.md
+    - changelog/harness-portability-18-skill-description-routing-check.md
+    - "tools/skillslint/routing/*.yaml"
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/skillslint && go build -o /tmp/skillslint-hp18 . && /tmp/skillslint-hp18 --skills-dir testdata/routing/collide
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stderr, op: contains, value: NOTICE}
+      - {kind: stderr, op: contains, value: alpha-collide}
+      - {kind: stderr, op: contains, value: beta-collide}
+    text: exit 0; stderr contains `NOTICE`, `alpha-collide` and `beta-collide`
+  - id: "2"
+    class: host
+    run: 'cd tools/skillslint && go build -o /tmp/skillslint-hp18 . && /tmp/skillslint-hp18 --root ../.. --routing-report > /tmp/hp18-a.txt && /tmp/skillslint-hp18 --root ../.. --routing-report > /tmp/hp18-b.txt && cmp /tmp/hp18-a.txt /tmp/hp18-b.txt && grep -F "rank-1 overall: $(sed -n ''s/^rank1: //p'' routing/baseline.yaml)" /tmp/hp18-a.txt'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the two stdout captures are byte-identical; the `rank-1 overall:` line printed to stdout equals `rank1:` in the committed `routing/baseline.yaml` (planned)
+  - id: "3"
+    class: host
+    run: 'rm -rf /tmp/hp18-swap && cp -R plugins/assay/skills /tmp/hp18-swap && mv /tmp/hp18-swap/worker-desk/SKILL.md /tmp/hp18-swap/w.md && mv /tmp/hp18-swap/verify-desk/SKILL.md /tmp/hp18-swap/worker-desk/SKILL.md && mv /tmp/hp18-swap/w.md /tmp/hp18-swap/verify-desk/SKILL.md && perl -pi -e ''s/^name: verify-desk$/name: worker-desk/'' /tmp/hp18-swap/worker-desk/SKILL.md && perl -pi -e ''s/^name: worker-desk$/name: verify-desk/'' /tmp/hp18-swap/verify-desk/SKILL.md && (cd tools/skillslint && go build -o /tmp/skillslint-hp18 .) && /tmp/skillslint-hp18 --skills-dir /tmp/hp18-swap --routing-fixture tools/skillslint/routing'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stderr, op: contains, value: NOTICE}
+      - {kind: stderr, op: contains, value: below baseline}
+    text: exit 0 (notice mode); stderr contains `NOTICE` and `below baseline`
+  - id: "4"
+    class: host
+    run: 'T=$(mktemp -d) && trap ''rm -rf "$T"'' 0 && { cp -R plugins/assay/skills "$T/swap" && mv "$T/swap/worker-desk/SKILL.md" "$T/w.md" && mv "$T/swap/verify-desk/SKILL.md" "$T/swap/worker-desk/SKILL.md" && mv "$T/w.md" "$T/swap/verify-desk/SKILL.md" && perl -pi -e ''s/^name: verify-desk$/name: worker-desk/'' "$T/swap/worker-desk/SKILL.md" && perl -pi -e ''s/^name: worker-desk$/name: verify-desk/'' "$T/swap/verify-desk/SKILL.md" && GOWORK=off go build -C tools/skillslint -o "$T/skillslint" . && test -f tools/skillslint/routing/baseline.yaml; } || { echo ''setup failed''; exit 9; }; "$T/skillslint" --skills-dir "$T/swap" --routing-fixture tools/skillslint/routing --routing-enforce'
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: output, op: contains, value: below baseline}
+    text: |-
+      after row 3:
+      (mutation: swapped descriptions redden the ratchet in enforce mode)
+  - id: "5"
+    class: host
+    run: cd tools/skillslint && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "6"
+    class: host
+    run: 'cd tools/skillslint && go test -run ''^TestRoutingSwapDropsBelowBaseline$'' -v -count=1 . > /tmp/hp18-t.txt && grep -F -- ''--- PASS: TestRoutingSwapDropsBelowBaseline'' /tmp/hp18-t.txt'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the named test ran and passed (chained with `&&`, not piped, and the PASS line is grepped: `-run` on a missing name exits 0 with "no tests to run")'
+  - id: "7"
+    class: host
+    run: grep -c -i -e 'stoplist' -e 'threshold' -e 'flip condition' -e 'addyosmani/agent-skills' tools/skillslint/README.md; ls tools/skillslint/testdata/routing/mini/*.yaml | wc -l
+    expect:
+      - {kind: stdout, op: '>=', value: "4"}
+    text: first command prints >= 4 (README covers method, stoplist, thresholds, flip condition and prior-art credit by URL); second prints the `mini/` fixture count, one skill short of the full set (the missing-fixture-file path from Task 4 is exercised)
+  - id: "8"
+    class: host
+    run: curl -fsSL -o /tmp/hp18-run-evals.js https://raw.githubusercontent.com/addyosmani/agent-skills/bcab6a1b8503100e8618c3b4e32cc78de43de769/scripts/run-evals.js && grep -c -e 'COLLISION_WARN = 0.5' -e 'COLLISION_ERROR = 0.75' -e "indexOf('--min-rank1')" /tmp/hp18-run-evals.js
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "3"}
+    needs: [network]
+    text: exit 0; prints `3` (the cited prior-art thresholds resolve at the pinned SHA)
+  - id: "9"
+    class: host
+    run: find tools/skillslint -name '*.js'
+    expect:
+      - {kind: stdout, op: ==, value: ""}
+    text: no output (nothing vendored from the prior art)
+  - id: "10"
+    class: host
+    run: statusgen --consumers --root . --brief harness-portability/18 --base "$(git merge-base refs/remotes/origin/main HEAD)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: pre-merge only; ; branch routing dispositions are checked against the pinned fork. Inherited and out-of-scope routes remain unchecked obligations. At implementation replace this provisional command with the actual full delivery and first-parent pins, plus exact summary counts, before post-merge verification (see [delivery contract](../../consumer-delivery-checks.md)).
+  - id: "11"
+    class: host
+    run: 'd=$(mktemp -d) && (cd statusgen && go build -o "$d/statusgen" .) && { "$d/statusgen" --root . --lint > "$d/out" 2>&1; c=$?; grep -E -e ''^LINT: '' -e ''^PROBLEM'' "$d/out"; exit "$c"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: PASS$'}
+      - {kind: stdout, op: excludes, value: PROBLEM}
+      - {kind: exit, op: unknown, value: "5"}
+    text: |-
+      `statusgen --lint --root .` (built from this repo's `statusgen/`)
+      no PROBLEM line naming this brief
 ---
 
 # Brief 18 — Skill description routing check
@@ -109,19 +199,6 @@ facts:
    fragment with one `### Added` bullet.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/skillslint && go build -o /tmp/skillslint-hp18 . && /tmp/skillslint-hp18 --skills-dir testdata/routing/collide` | exit 0; stderr contains `NOTICE`, `alpha-collide` and `beta-collide` |
-| 2 | `cd tools/skillslint && go build -o /tmp/skillslint-hp18 . && /tmp/skillslint-hp18 --root ../.. --routing-report > /tmp/hp18-a.txt && /tmp/skillslint-hp18 --root ../.. --routing-report > /tmp/hp18-b.txt && cmp /tmp/hp18-a.txt /tmp/hp18-b.txt && grep -F "rank-1 overall: $(sed -n 's/^rank1: //p' routing/baseline.yaml)" /tmp/hp18-a.txt` | exit 0; the two stdout captures are byte-identical; the `rank-1 overall:` line printed to stdout equals `rank1:` in the committed `routing/baseline.yaml` (planned) |
-| 3 | `rm -rf /tmp/hp18-swap && cp -R plugins/assay/skills /tmp/hp18-swap && mv /tmp/hp18-swap/worker-desk/SKILL.md /tmp/hp18-swap/w.md && mv /tmp/hp18-swap/verify-desk/SKILL.md /tmp/hp18-swap/worker-desk/SKILL.md && mv /tmp/hp18-swap/w.md /tmp/hp18-swap/verify-desk/SKILL.md && perl -pi -e 's/^name: verify-desk$/name: worker-desk/' /tmp/hp18-swap/worker-desk/SKILL.md && perl -pi -e 's/^name: worker-desk$/name: verify-desk/' /tmp/hp18-swap/verify-desk/SKILL.md && (cd tools/skillslint && go build -o /tmp/skillslint-hp18 .) && /tmp/skillslint-hp18 --skills-dir /tmp/hp18-swap --routing-fixture tools/skillslint/routing` | exit 0 (notice mode); stderr contains `NOTICE` and `below baseline` |
-| 4 | after row 3: `/tmp/skillslint-hp18 --skills-dir /tmp/hp18-swap --routing-fixture tools/skillslint/routing --routing-enforce` | exit 1 (mutation: swapped descriptions redden the ratchet in enforce mode) |
-| 5 | `cd tools/skillslint && go test ./... -count=1` | exit 0 |
-| 6 | `cd tools/skillslint && go test -run '^TestRoutingSwapDropsBelowBaseline$' -v -count=1 . > /tmp/hp18-t.txt && grep -F -- '--- PASS: TestRoutingSwapDropsBelowBaseline' /tmp/hp18-t.txt` | exit 0; the named test ran and passed (chained with `&&`, not piped, and the PASS line is grepped: `-run` on a missing name exits 0 with "no tests to run") |
-| 7 | `grep -c -i -e 'stoplist' -e 'threshold' -e 'flip condition' -e 'addyosmani/agent-skills' tools/skillslint/README.md; ls tools/skillslint/testdata/routing/mini/*.yaml \| wc -l` | first command prints >= 4 (README covers method, stoplist, thresholds, flip condition and prior-art credit by URL); second prints the `mini/` fixture count, one skill short of the full set (the missing-fixture-file path from Task 4 is exercised) |
-| 8 | `curl -fsSL -o /tmp/hp18-run-evals.js https://raw.githubusercontent.com/addyosmani/agent-skills/bcab6a1b8503100e8618c3b4e32cc78de43de769/scripts/run-evals.js && grep -c -e 'COLLISION_WARN = 0.5' -e 'COLLISION_ERROR = 0.75' -e "indexOf('--min-rank1')" /tmp/hp18-run-evals.js` | exit 0; prints `3` (the cited prior-art thresholds resolve at the pinned SHA) |
-| 9 | `find tools/skillslint -name '*.js'` | no output (nothing vendored from the prior art) |
-| 10 | `statusgen --consumers --root . --brief harness-portability/18 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pre-merge only; exit 0; branch routing dispositions are checked against the pinned fork. Inherited and out-of-scope routes remain unchecked obligations. At implementation replace this provisional command with the actual full delivery and first-parent pins, plus exact summary counts, before post-merge verification (see [delivery contract](../../consumer-delivery-checks.md)). |
-| 11 | `statusgen --lint --root .` (built from this repo's `statusgen/`) | exit 0; no PROBLEM line naming this brief |
 
 Pre-mortem → detection map:
 

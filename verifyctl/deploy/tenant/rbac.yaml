@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: verifyctl, namespace: verify-control}
+---
+# The two Pod identities. Neither is bound to anything or handed a token.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: verify-stage, namespace: verify-checks}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: verify-witness, namespace: verify-checks}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: verifyctl, namespace: verify-checks}
+rules:
+  - {apiGroups: [verify.assay.dev], resources: [verifyruns], verbs: [create, get, list, watch]}
+  - {apiGroups: [verify.assay.dev], resources: [verifyruns/status], verbs: [update]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, get, list, watch, delete]}
+  - {apiGroups: [""], resources: [persistentvolumeclaims], verbs: [create, list, delete]}
+  - {apiGroups: [""], resources: [pods], verbs: [list]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: verifyctl, namespace: verify-checks}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: verifyctl}
+subjects: [{kind: ServiceAccount, name: verifyctl, namespace: verify-control}]
+---
+# The leader-election lease, in the controller's own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: verifyctl-lease, namespace: verify-control}
+rules:
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], resourceNames: [verifyctl], verbs: [get, update]}
+  - {apiGroups: ["", events.k8s.io], resources: [events], verbs: [create, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: verifyctl-lease, namespace: verify-control}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: verifyctl-lease}
+subjects: [{kind: ServiceAccount, name: verifyctl, namespace: verify-control}]

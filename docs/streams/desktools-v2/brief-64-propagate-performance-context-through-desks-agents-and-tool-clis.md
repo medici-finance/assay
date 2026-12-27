@@ -44,6 +44,69 @@ consumers:
   - "statusgen/: follow-up statusgen/26"
   - "qualgen/ and other standalone maintained entrypoints: out-of-scope (inventory their integration gaps here; future CLI owners adopt the public perfrec API, with statusgen/26 the qualified standalone producer)"
   - "perfdata/adapters/: follow-up performance-collection/02"
+files:
+    - perfrec/lifecycle.go
+    - .github/workflows/ci.yml
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - tools/desk/cmd/cellctl/
+    - tools/desk/cmd/deskdispatch/
+    - tools/desk/internal/deskkit/runtool.go
+    - tools/desk/internal/deskkit/dispatchrecord.go
+    - tools/desk/internal/cli/
+    - tools/desk/cmd/deskboard/main.go
+    - tools/desk/cmd/deskread/main.go
+    - tools/desk/cmd/deskgitlab/main.go
+    - tools/desk/internal/clicontract/
+    - tools/desk/cmd/deskclaim-ref/
+    - tools/desk/cmd/deskclaim/
+    - tools/desk/cmd/deskboot/
+    - tools/desk/cmd/desktoken/
+    - docs/streams/desktools-v2/cli-migration.json
+    - loopadmin/runner/
+    - plugins/assay/references/desk-shell.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - plugins/assay/skills/pr-shepherd/SKILL.md
+    - docs/streams/desktools-v2/cli-contract.md
+    - docs/performance-attribution-spec.md
+    - docs/telemetry.md
+    - tools/desk/README.md
+    - changelog/perf-v3-propagation.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3LauncherChildFlow$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestPerfV3LauncherChildFlow '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual launch/parsed binary/child/writer/report flow distinguishes two subjects and child IDs/roles; planted inherited child invocation/agent ID, stale work and cross-task global context fail.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3CLIContextPrecedence$'' ./internal/clicontract/ > "$out" && grep -F -- ''--- PASS: TestPerfV3CLIContextPrecedence '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. All declared flags/envs reach the typed resolver; explicit-empty and work-list replacement, invalid metadata, no-profile legacy and tool-only filtering and launcher refusal to create opt-in preserve operation exit/output and offline help. Exercise the actual current-parser claim/token-custody entrypoints named in the inventory; changing claim identity, token custody or their parser exemptions is a failing control.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3RunnerIdentityLifecycle$'' ./... > "$out" && grep -F -- ''--- PASS: TestPerfV3RunnerIdentityLifecycle '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual runner adapter carries fresh/resumed/replaced identities without changing authority/accounting; unknown native ID remains a gap and disabled sink cannot block launch.
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desktools-v2/64
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: changed consumer routing corroborates the actual diff; unavailable is not pass.
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: planted inherited child invocation/agent ID, stale work and cross-task global context fail. Check 2: changing claim identity, token custody or their parser exemptions is a failing control (the test compares the programs with and without the new flags; none of its cases changes those three). A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 64 — Propagate performance context through desks, agents and tool CLIs
@@ -156,12 +219,6 @@ prerequisite of this local integration. Record each actual owner in the inventor
 Named tests below are planned. Each command requires its exact PASS line; a missing test
 cannot pass. Plant the stated defect through the production boundary, not a duplicate checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3LauncherChildFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3LauncherChildFlow ' "$out")` | exit 0; named PASS. Actual launch/parsed binary/child/writer/report flow distinguishes two subjects and child IDs/roles; planted inherited child invocation/agent ID, stale work and cross-task global context fail. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3CLIContextPrecedence$' ./internal/clicontract/ > "$out" && grep -F -- '--- PASS: TestPerfV3CLIContextPrecedence ' "$out")` | exit 0; named PASS. All declared flags/envs reach the typed resolver; explicit-empty and work-list replacement, invalid metadata, no-profile legacy and tool-only filtering and launcher refusal to create opt-in preserve operation exit/output and offline help. Exercise the actual current-parser claim/token-custody entrypoints named in the inventory; changing claim identity, token custody or their parser exemptions is a failing control. |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RunnerIdentityLifecycle$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3RunnerIdentityLifecycle ' "$out")` | exit 0; named PASS. Actual runner adapter carries fresh/resumed/replaced identities without changing authority/accounting; unknown native ID remains a gap and disabled sink cannot block launch. |
-| 4 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/64` | exit 0; changed consumer routing corroborates the actual diff; unavailable is not pass. |
 
 ## Pre-mortem and detection
 
@@ -205,12 +262,6 @@ KUBECONFIG=/dev/null. Each row was also run by hand inside a local docker contai
 (image assay-verify:go1.27, `--network none`, only loopback present, home mounted read-only),
 with the same exit and named result as on the host.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---|---|---|---|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3LauncherChildFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3LauncherChildFlow ' "$out")` | exit 0; named PASS; planted inherited child invocation/agent ID, stale work and cross-task global context fail | exit 0 — `--- PASS: TestPerfV3LauncherChildFlow (1.13s)` (container: exit 0, 3.90s). Fail-first at base b73d90d7: exit 1 (named test absent). Mutation: all 7 named plants red (inherited agent ID, inherited invocation ID, grandparent parent invocation, stale work, cross-task global context 3 of 3 reps, manufactured child opt-in, attribution overriding the desk loop). Discriminating. | 2026-10-20 assay-verifier-app[bot] @ f3724a2d07a8 (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3CLIContextPrecedence$' ./internal/clicontract/ > "$out" && grep -F -- '--- PASS: TestPerfV3CLIContextPrecedence ' "$out")` | exit 0; named PASS; changing claim identity, token custody or their parser exemptions is a failing control | exit 0 — `--- PASS: TestPerfV3CLIContextPrecedence (6.56s)` (container: exit 0, 6.21s). Fail-first at base: exit 1. Mutation: claim identity (claim target repo from attribution work) and token custody (custody role from attribution role) plants are red. **Parser-exemption control does not discriminate:** flipping the registry state exempt to migrated in docs/streams/desktools-v2/cli-migration.json for deskclaim (line 598), deskclaim-ref (619), desktoken (1387) and deskboot (564), one at a time, leaves this exact command at exit 0 with `--- PASS: TestPerfV3CLIContextPrecedence` every time. The same desktoken flip turns TestCLIInventory, TestCLIResearchReplay and TestCLIRoutingMutations red in the same package, which this row's run filter excludes. Row FAILS its mutation obligation. | 2026-10-20 assay-verifier-app[bot] @ f3724a2d07a8 (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 3 | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RunnerIdentityLifecycle$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3RunnerIdentityLifecycle ' "$out")` | exit 0; named PASS; fresh/resumed/replaced identities, unknown native ID stays a gap, disabled sink cannot block launch | exit 0 — `--- PASS: TestPerfV3RunnerIdentityLifecycle (0.00s)` (container: exit 0). Fail-first at base: exit 1. Mutation: 7 of 7 plants red (no explicit resume, retention past seven UTC days, concealed unknown-mapping gap, replacement inheriting the previous agent, disabled sink blocking launch, diagnostics mutating the launch request, resume keeping stale work). Discriminating. | 2026-10-20 assay-verifier-app[bot] @ f3724a2d07a8 (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/64` | exit 0; changed consumer routing corroborates the actual diff; unavailable is not pass | exit 2 — `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:desktools-v2:64 is not in the diff against f3724a2d…, and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery. No routing claim was corroborated and none was disproved.` Same in the container. Could-not-check, counted as unpassed. The cause is ordering: the marker in this Evidence run is not on main yet. Supplemental probes with no acceptance credit: `--delivery 4b7f4847… --base 9d4ae27f…` gave exit 0, 13 corroborated, 0 disproved, 2 unchecked (both out-of-scope entries). The exact row command in a local-only scratch clone with this marker committed (never pushed) gave exit 0 with the same 13/0/2 summary. | 2026-10-20 assay-verifier-app[bot] @ f3724a2d07a8 (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
 
 Totals: 4 required rows. Rows 1 and 3 pass and discriminate. Row 2 has an exit 0 named PASS
 but fails its mutation obligation (parser-exemption control). Row 4 is could-not-check
@@ -269,12 +320,6 @@ The statusgen verifyrun container witness was not re-run. In the first run it co
 
 Verification-Table: delivery=4b7f4847f7f3531185fdfb23fbf978ae9551a242 base=b73d90d774fca8aec8974ef410da63ebcb10eece original=3d737b4871bf604e698c6c96427bb89c5e794db7
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3LauncherChildFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3LauncherChildFlow ' "$out")` | pass exit=0 (carried forward from the run at f3724a2d07a8; host and container hand runs; all named plants killed) | sha256:4219e8e52f92 | 2026-10-20 | assay-verifier-app[bot] @ f3724a2d07a8 (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3CLIContextPrecedence$' ./internal/clicontract/ > "$out" && grep -F -- '--- PASS: TestPerfV3CLIContextPrecedence ' "$out")` | exit=0 named PASS, mutation obligation failed (carried forward from the run at f3724a2d07a8): a flipped parser exemption for deskclaim, deskclaim-ref, desktoken or deskboot in the CLI migration registry still passes | sha256:8af2549f2fdb | 2026-10-20 | assay-verifier-app[bot] @ f3724a2d07a8 (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 3 | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RunnerIdentityLifecycle$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3RunnerIdentityLifecycle ' "$out")` | pass exit=0 (carried forward from the run at f3724a2d07a8; host and container hand runs; 7 of 7 plants killed) | sha256:f2e42d58df1a | 2026-10-20 | assay-verifier-app[bot] @ f3724a2d07a8 (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/64` | pass exit=0 (host); exit=0 in the `--network none` container | sha256:e3fb036a0321 | 2026-10-20 | assay-verifier-app[bot] @ a570e840520a (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
 
 Output line: `summary: 13 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`, over `base 9d4ae27f2d0dcf429b1ac2e82094464b6ba2a7a3..4b7f4847f7f3531185fdfb23fbf978ae9551a242 (immutable delivered snapshot)`. The container run printed the identical summary line.
 
@@ -308,12 +353,6 @@ Why this re-run: the previous run at f3724a2d07a8 recorded a fail verdict, with 
 
 By-hand runs: host macOS, go1.27.2, pinned desk shims v1.0.53, offline, KUBECONFIG=/dev/null. Each ran in a scratch clone at the source with a dead push URL and origin/main pinned to the source.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---|---|---|---|
-| 1 | exact row 1 command | exit 0; named PASS; plants fail | exit 0 — `--- PASS: TestPerfV3LauncherChildFlow (1.03s)` (sha256:4befbc4a997f). All plants named by the row are red: inherited agent, child invocation reused as parent, stale work, cross-task global context (3 of 3 reps), manufactured opt-in, attribution overriding the desk loop. | 2026-10-21 assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 2 | exact row 2 command | exit 0; named PASS; claim identity, token custody or parser-exemption changes fail | exit 0 — `--- PASS: TestPerfV3CLIContextPrecedence (11.30s)` (sha256:59d7a1529c52). The claim-identity and token-custody plants are red, and all four parser-exemption plants are red (table below). Discriminating. | 2026-10-21 assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 3 | exact row 3 command | exit 0; named PASS; lifecycle plants fail | exit 0 — `--- PASS: TestPerfV3RunnerIdentityLifecycle (0.00s)` (sha256:f2e42d58df1a). Red: no explicit resume, retention past seven UTC days, concealed unknown-mapping gap, replacement inheriting the previous agent, disabled sink blocking launch, resume keeping stale work. Discriminating. | 2026-10-21 assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
-| 4 | exact row 4 command | exit 0; routing corroborated; unavailable is not pass | exit 0 (sha256:e3fb036a0321) — `summary: 13 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing` over base 9d4ae27f2d0d..4b7f4847f7f3 (immutable delivered snapshot). Both unchecked entries are out of scope: graph-execution/19 and /16 with forge-neutral/40, and qualgen/ with the other standalone entrypoints. | 2026-10-21 assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (claude-opus-5-5 dispatched verifier, hand run) |
 
 Row 2 fail-first, the control that failed last time. Each plant flips one registry state from exempt to migrated in docs/streams/desktools-v2/cli-migration.json, one at a time, and runs the exact row 2 command:
 
@@ -344,12 +383,6 @@ Advisory (no verdict weight):
 
 Raw outputs that print the role-context flag by name, roster echo lines and full test logs stay in the verifier's local scratch and are not copied here.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3LauncherChildFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3LauncherChildFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:369919d0f0b5 | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3CLIContextPrecedence$' ./internal/clicontract/ > "$out" && grep -F -- '--- PASS: TestPerfV3CLIContextPrecedence ' "$out")` | pass exit=0 sandbox=container-netns | sha256:d1ef66704cda | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RunnerIdentityLifecycle$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3RunnerIdentityLifecycle ' "$out")` | pass exit=0 sandbox=container-netns | sha256:f2e42d58df1a | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/64` | pass exit=0 sandbox=container-netns | sha256:3c6bfee6a7c4 | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) |
 
 **VERIFY: PASS** — at 5dcdff9fb1ec all four rows exit 0 with their named result, both in the container-netns verifyrun witness and by hand. Row 2's parser-exemption control now discriminates: deskclaim, deskclaim-ref, desktoken and deskboot each exit 1. Rows 1 and 3 kill their named plants, and row 4 corroborates 13 with 0 disproved.
 
@@ -363,12 +396,6 @@ Delivery #3582 was independently read from the forge. Its first parent is 9d4ae2
 
 The installed v1.0.53 statusgen executed `verifyrun --fail-first --base 9d4ae27f2d0dcf429b1ac2e82094464b6ba2a7a3 --dry-run` against the exact admitted home and brief. Exit 2. It returned the following native witness, retained unchanged. No command filter, modified Verify/Expect, substituted binary, installation or confinement relaxation was used.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3LauncherChildFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3LauncherChildFlow ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) | base=9d4ae27f2d0d unproven · head=5dcdff9fb1ec |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3CLIContextPrecedence$' ./internal/clicontract/ > "$out" && grep -F -- '--- PASS: TestPerfV3CLIContextPrecedence ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) | base=9d4ae27f2d0d unproven · head=5dcdff9fb1ec |
-| 3 | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RunnerIdentityLifecycle$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3RunnerIdentityLifecycle ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) | base=9d4ae27f2d0d unproven · head=5dcdff9fb1ec |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/64` | pass exit=0 | sha256:7d1ac15c760b | 2026-10-21 | assay-verifier-app[bot] @ 5dcdff9fb1ec (on-behalf-of human:ian) (forge-identity) | base=9d4ae27f2d0d red rc=2 · head=5dcdff9fb1ec |
 
 Verification-Attestation: medici-finance/assay#3818 run=72193a797b5e9c2281ddbac5bdf82d50a584d66f6becee36cbd287c331c33356 source=5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7 brief=docs/streams/desktools-v2/brief-64-propagate-performance-context-through-desks-agents-and-tool-clis.md model=gpt-6-astra tier=strong
 
@@ -403,11 +430,6 @@ The module cache is an environment input and does not relax the sandbox. The ima
 
 The block below is the closed witness file, byte for byte:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3LauncherChildFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3LauncherChildFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a603a7e66097 | 2026-10-27 | assay-verifier-app[bot] @ 3a140e111928 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3CLIContextPrecedence$' ./internal/clicontract/ > "$out" && grep -F -- '--- PASS: TestPerfV3CLIContextPrecedence ' "$out")` | pass exit=0 sandbox=container-netns | sha256:ff51dbd7b3f4 | 2026-10-27 | assay-verifier-app[bot] @ 3a140e111928 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RunnerIdentityLifecycle$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3RunnerIdentityLifecycle ' "$out")` | pass exit=0 sandbox=container-netns | sha256:6f48fd77ba7d | 2026-10-27 | assay-verifier-app[bot] @ 3a140e111928 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:60739cd7cd47c269cc1c35d0c634ace19ed97562a41e7d8e2a15173dda6010ba
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4618 run=3a9a9acf9834435e24c59571547e2a2e86179330afbd0e171e0c6850471ef3a7 source=3a140e11192866bf4c06bae7a318333d576d6f09 brief=docs/streams/desktools-v2/brief-64-propagate-performance-context-through-desks-agents-and-tool-clis.md model=claude-opus-5-5 tier=strong
@@ -415,9 +437,6 @@ Admission-Bracket: run=3a9a9acf9834435e24c59571547e2a2e86179330afbd0e171e0c68504
 
 Row 4 is class check (not check:ci). It reads git history and needs no network sandbox, so it ran on the host as a disjoint selection: statusgen verifyrun --rows 4 --fail-first --base 9d4ae27f2d0d (the first parent of the delivering merge), after the bracket closed. The table below is that run's witness as printed:
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 4 | `statusgen --root . --consumers --brief desktools-v2/64` | pass exit=0 | sha256:7d1ac15c760b | 2026-10-27 | assay-verifier-app[bot] @ 3a140e111928 (on-behalf-of human:ian) (forge-identity) | base=9d4ae27f2d0d red rc=2 · head=3a140e111928 |
 Verification-Attestation: medici-finance/assay#4618 run=3a9a9acf9834435e24c59571547e2a2e86179330afbd0e171e0c6850471ef3a7 source=3a140e11192866bf4c06bae7a318333d576d6f09 brief=docs/streams/desktools-v2/brief-64-propagate-performance-context-through-desks-agents-and-tool-clis.md model=claude-opus-5-5 tier=strong
 
 Row 4 output line: summary: 13 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing. The two unchecked entries are out of scope, the same as at a570e840520a: graph-execution/19 and /16 with forge-neutral/40, and qualgen/ and the other standalone entrypoints. At base the row is red (rc=2).
@@ -487,11 +506,6 @@ Rows 1 to 3 are check:ci. The darwin host cannot run the unshare sandbox, so the
 
 The block below is the closed witness file, byte for byte:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3LauncherChildFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3LauncherChildFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:41476a8f11df | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3CLIContextPrecedence$' ./internal/clicontract/ > "$out" && grep -F -- '--- PASS: TestPerfV3CLIContextPrecedence ' "$out")` | pass exit=0 sandbox=container-netns | sha256:1d1e0502cb3b | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RunnerIdentityLifecycle$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3RunnerIdentityLifecycle ' "$out")` | pass exit=0 sandbox=container-netns | sha256:2ba9234aabb0 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:93796457ee1c2fb9b349ec6bbef3bfdc96fa55c7877b4c2ac9082ed859095fb0
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5196 run=50c1a22b4f529d56fd9e699c3fb434658e591df6e4defdad8616ff508980ccc9 source=1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88 brief=docs/streams/desktools-v2/brief-64-propagate-performance-context-through-desks-agents-and-tool-clis.md model=claude-opus-5-5 tier=strong
@@ -499,9 +513,6 @@ Admission-Bracket: run=50c1a22b4f529d56fd9e699c3fb434658e591df6e4defdad8616ff508
 
 Row 4 is class check (not check:ci). It reads git history and needs no network sandbox, so it ran on the host after the bracket closed, as statusgen verifyrun --rows 4. The table below is that run's witness as printed:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `statusgen --root . --consumers --brief desktools-v2/64` | fail exit=2 | sha256:8902a8736467 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5196 run=50c1a22b4f529d56fd9e699c3fb434658e591df6e4defdad8616ff508980ccc9 source=1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88 brief=docs/streams/desktools-v2/brief-64-propagate-performance-context-through-desks-agents-and-tool-clis.md model=claude-opus-5-5 tier=strong
 
 Row 4 output line: statusgen: --consumers: COULD-NOT-CHECK: assay:assay:desktools-v2:64 is not in the diff against 1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88, and the brief's delivery could not be derived: the committed Evidence names more than one delivery; this instrument does not choose between them. No routing claim was corroborated and none was disproved.

@@ -36,6 +36,72 @@ consumers:
   - "docs/how-assay-works.md: out-of-scope (methodology, not install mechanics)"
 version: 1
 id: 76b90784-54de-4789-afa1-7cd2ed6b51bf
+files:
+    - plugins/assay/skills/install/SKILL.md
+    - plugins/assay/skills/adopt/SKILL.md
+    - docs/adopting-assay.md
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: host
+    run: 'grep -cE -e ''^### PRIMITIVE: setup-apps'' -e ''^## Choosing a tier'' -e ''Without deskapps'' docs/adopting-assay.md'
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+  - id: "2"
+    class: host
+    run: grep -cE -e 'deskapps init' plugins/assay/skills/install/SKILL.md docs/adopting-assay.md
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+    text: ≥ 2 (one per file)
+  - id: "3"
+    class: host
+    run: grep -cE -e 'click.*Create GitHub App' -e 'click.*Install' -e 'avatar' plugins/assay/skills/install/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+  - id: "4"
+    class: host
+    run: grep -cE -e 'the tiers change who does the work, never the method' docs/adopting-assay.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+  - id: "5"
+    class: host
+    run: sh tools/desk/scripts/claims-check.sh; echo $?
+    expect:
+      - {kind: stdout, op: contains, value: "0"}
+    text: last line `0`
+  - id: "6"
+    class: host
+    run: printf 'deskapps creates the App\n' > /tmp/bad.md && sh tools/desk/scripts/claims-check.sh /tmp/bad.md; echo $?
+    expect:
+      - {kind: stdout, op: contains, value: "1"}
+    text: last line `1` (the check fires on a planted overclaim)
+  - id: "7"
+    class: host
+    run: grep -cE -e 'ASSAY_TRUSTED_BOT_SLUGS' -e 'only when' docs/adopting-assay.md
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "8"
+    class: host
+    run: grep -cE -e 'deskapps' tools/desk/README.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "9"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "11"
+    class: host
+    run: grep -cE -e 'Solo means you do the work' docs/adopting-assay.md plugins/assay/skills/install/SKILL.md
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: (one per file, above the tier table)
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief apps-installer/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
 ---
 
 # Brief 07 — Install skill and runbook cutover
@@ -89,19 +155,6 @@ facts:
    1 on a hit; wire nothing into CI here (that is a lint decision), but make it runnable.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `grep -cE -e '^### PRIMITIVE: setup-apps' -e '^## Choosing a tier' -e 'Without deskapps' docs/adopting-assay.md` | 3 |
-| 2 | `grep -cE -e 'deskapps init' plugins/assay/skills/install/SKILL.md docs/adopting-assay.md` | ≥ 2 (one per file) |
-| 3 | `grep -cE -e 'click.*Create GitHub App' -e 'click.*Install' -e 'avatar' plugins/assay/skills/install/SKILL.md` | ≥ 3 |
-| 4 | `grep -cE -e 'the tiers change who does the work, never the method' docs/adopting-assay.md` | 1 |
-| 5 | `sh tools/desk/scripts/claims-check.sh; echo $?` | last line `0` |
-| 6 | `printf 'deskapps creates the App\n' > /tmp/bad.md && sh tools/desk/scripts/claims-check.sh /tmp/bad.md; echo $?` | last line `1` (the check fires on a planted overclaim) |
-| 7 | `grep -cE -e 'ASSAY_TRUSTED_BOT_SLUGS' -e 'only when' docs/adopting-assay.md` | ≥ 2 |
-| 8 | `grep -cE -e 'deskapps' tools/desk/README.md` | ≥ 1 |
-| 9 | `statusgen --root . --lint` | exit 0 |
-| 11 | `grep -cE -e 'Solo means you do the work' docs/adopting-assay.md plugins/assay/skills/install/SKILL.md` | 2 (one per file, above the tier table) |
-| 10 | `statusgen --root . --consumers --brief apps-installer/07` | exit 0 (routing claims corroborated against the diff) |
 
 ## Evidence
 <!-- appended at implementation time -->

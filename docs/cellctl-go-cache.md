@@ -132,8 +132,8 @@ that holds a symlink or a hard link is refused, so it stays until someone remove
 it by hand.
 
 The sweep never holds admission: a refusal is reported in the pass's
-`tmp_sweep` object (`removed`, `removed_bytes`, `kept`, `held`, `other` and a `reason`
-starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
+`tmp_sweep` object (`removed`, `removed_bytes`, `kept`, `held`, `held_count`,
+`held_bytes`, `other` and a `reason` starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
 what it would remove and removes nothing.
 
 The bound this gives is the oldest live record's lifetime, not the trim age
@@ -142,7 +142,9 @@ every work directory created after it enrolled is kept, whichever consumer
 created it, including consumers that have already exited: the sweep cannot tell
 whose directory it is, and no PID or age is accepted as proof. Each such
 `go-build*` directory is listed in `held` with the record that holds it, so a window holding
-the sweep is visible in the report. The record named is the oldest live one. A
+the sweep is visible in the report, and `held_count` and `held_bytes` total them.
+The recorded report keeps only the first few (see [Recorded report size](#recorded-report-size));
+`cellctl cache <cell> status` prints every one. The record named is the oldest live one. A
 directory goes at the first pass after every live record that enrolled before it
 last changed is released; until then each pass names the oldest such record
 still live. A policy recorded before this setting existed
@@ -579,6 +581,15 @@ removal; reclaimed bytes are a before/after difference that concurrent
 builds can blur. Retention
 is bounded; export reports if longer history is needed. Status and dispatch also
 emit current JSON. Failure to persist a live report refuses admission.
+
+### Recorded report size
+
+A reader refuses a `report.json` over 64 KiB, so the recorded report is cut to
+fit: each list (`skipped_active`, `swept_stale`, `failures`, and `removed` and
+`held` under `tmp_sweep`) keeps its first 8 entries, `omitted` counts the ones
+left out by list name, and each entry and `reason` is cut to 512 bytes. The
+report a command prints is not cut. A report still over the limit is not
+written: the previous one stays and the pass reports the failure.
 
 Usage and reclaimed bytes are **logical**, not allocated blocks. Sparse files,
 compression and copy-on-write mean logical reclamation need not equal space

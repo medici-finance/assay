@@ -196,7 +196,7 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 	if err != nil || string(owner) != schema+"\n"+p.Domain+"\n" {
 		return no("cache ownership not proven")
 	}
-	b, err := readMetaBounded(r, dev, "report.json", 64<<10)
+	b, err := readMetaBounded(r, dev, "report.json", reportLimit)
 	if errors.Is(err, fs.ErrNotExist) {
 		// An owned root with no report yet: nothing is wrong with it that a
 		// fresh measurement does not settle.

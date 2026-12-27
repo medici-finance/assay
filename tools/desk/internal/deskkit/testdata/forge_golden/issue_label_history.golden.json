@@ -28,6 +28,22 @@
         "Removed": true,
         "CreatedAt": "2026-10-03T10:00:00Z",
         "AppliedByID": 0
+      },
+      {
+        "Name": "risk:high",
+        "AppliedBy": "owner",
+        "Removed": true,
+        "CreatedAt": "2026-10-04T10:00:00Z",
+        "AppliedByID": 7,
+        "Via": "hand"
+      },
+      {
+        "Name": "risk:high",
+        "AppliedBy": "owner",
+        "Removed": true,
+        "CreatedAt": "2026-10-05T10:00:00Z",
+        "AppliedByID": 7,
+        "Via": "app"
       }
     ],
     "Complete": true

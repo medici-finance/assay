@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -327,38 +328,190 @@ func TestCITransportRefusedOutsideCI(t *testing.T) {
 	}
 }
 
-// Layer: kind. A kind absent from ciTransportKinds is refused even though readKinds serves it.
-func TestCITransportRefusesUnlistedKind(t *testing.T) {
-	srv := newRecSrv(t)
-	ciSetup(t, srv)
-	for _, k := range []string{"issue-list", "changes", "default-branch"} {
-		stdout, stderr, code := runCI(t, k, "--repo", ciRepo, "--ci-workflow-token")
-		if k == "issue-list" || k == "changes" {
-			// these need --state; supply it so the kind layer is the only refusal.
-			stdout, stderr, code = runCI(t, k, "--repo", ciRepo, "--state", map[string]string{"issue-list": "open", "changes": "merged"}[k], "--ci-workflow-token")
-		}
-		wantRefusal(t, k, layerKind, code, stdout, stderr, srv)
+// ciAddress is a full, well-formed command line for a kind on repo, so that the layer under test is
+// the only one that can refuse it.
+func ciAddress(kind, repo string) []string {
+	switch {
+	case kind == "issue-list":
+		return []string{kind, "--repo", repo, "--state", "all", "--label", "verify-gate"}
+	case kind == "changes":
+		return []string{kind, "--repo", repo, "--state", "merged"}
+	case kind == "commit-changes", kind == "commit":
+		return []string{kind, "--repo", repo, "--sha", strings.Repeat("a", 40)}
+	case repoKinds[kind]:
+		return []string{kind, "--repo", repo}
+	case changeKinds[kind] && !issueKinds[kind]:
+		return []string{kind, "--change", repo + "#7"}
 	}
+	return []string{kind, "--issue", repo + "#7"}
+}
+
+// Layer: kind. Every kind absent from ciTransportKinds is refused even though readKinds serves it.
+func TestCITransportRefusesUnlistedKind(t *testing.T) {
 	// A kind added to readKinds but not to ciTransportKinds is refused (the closed-set property).
 	readKinds["zz-test-only"] = "test-only kind absent from ciTransportKinds"
 	defer delete(readKinds, "zz-test-only")
-	stdout, stderr, code := runCI(t, "zz-test-only", "--repo", ciRepo, "--ci-workflow-token")
-	wantRefusal(t, "zz-test-only", layerKind, code, stdout, stderr, srv)
+	srv := newRecSrv(t)
+	ciSetup(t, srv)
+	refused := 0
+	for _, k := range sortedKinds() {
+		if ciTransportKinds[k] {
+			continue
+		}
+		refused++
+		args := ciAddress(k, ciRepo)
+		if k == "zz-test-only" {
+			args = []string{k, "--repo", ciRepo}
+		}
+		stdout, stderr, code := runCI(t, append(args, "--ci-workflow-token")...)
+		wantRefusal(t, k, layerKind, code, stdout, stderr, srv)
+	}
+	if refused < 2 {
+		t.Fatalf("only %d kinds were tried", refused)
+	}
 }
 
 // Every ciTransportKinds entry is a real read kind, and the set is explicitly pinned.
 // Adding a kind requires a reviewed change to this test as well.
 func TestCITransportKindsAreReads(t *testing.T) {
-	if len(ciTransportKinds) == 0 {
-		t.Fatal("ciTransportKinds is empty")
-	}
-	if got := strings.Join(sortedCIKinds(), ","); got != "comments,issue,issues,label-events,trust" || len(ciTransportKinds) != 5 {
-		t.Errorf("ciTransportKinds = %v, want exactly comments, issue, issues, label-events, trust", ciTransportKinds)
+	const want = "change,change-commits,change-record,change-trust,changes,comments,commit,issue,issue-list,issue-record,issue-states,issues,label-events,reviews,trust"
+	if got := strings.Join(sortedCIKinds(), ","); got != want || len(ciTransportKinds) != 15 {
+		t.Errorf("ciTransportKinds = %v, want exactly %s", ciTransportKinds, want)
 	}
 	for k := range ciTransportKinds {
 		if _, ok := readKinds[k]; !ok {
 			t.Errorf("ciTransportKinds names %q, which is not a readKinds kind", k)
 		}
+	}
+}
+
+// wireReq is one request as the forge saw it: enough to tell a read of one repository from
+// anything else.
+type wireReq struct{ method, path, auth, query, owner, name string }
+
+// ciWire maps every served kind to the forge's answer and to the proof that the answer arrived.
+// A kind that is added to ciTransportKinds without a row here fails the test below.
+var ciWire = map[string]struct{ path, body, want string }{
+	"change-commits": {"/repos/" + ciRepo + "/pulls/7/commits", `[{"sha":"0123456789abcdef0123456789abcdef01234567","author":` + someApp + `,"committer":` + webFlow + `,` + signed + `}]`, `"web-flow"`},
+	"issues":         {"/repos/" + ciRepo + "/issues", ciIssueBody, `"number": 11`},
+	"issue":          {"/repos/" + ciRepo + "/issues/7", `{"number":7,"state":"closed","title":"a card","user":{"login":"verifier","id":42}}`, `"a card"`},
+	"label-events":   {"/repos/" + ciRepo + "/issues/7/timeline", `[{"event":"labeled","label":{"name":"some-label"},"actor":{"login":"dispatcher","id":43}}]`, `"some-label"`},
+	"trust":          {"/graphql", ciTrustBody, `"bodyEditedAt": "2026-09-01T10:00:00Z"`},
+	"comments": {"/graphql", `{"data":{"repository":{"issue":{"comments":{"pageInfo":{"hasNextPage":false},"nodes":[
+	  {"databaseId":5,"body":"a remark","createdAt":"2026-09-02T00:00:00Z","updatedAt":"2026-09-02T00:00:00Z",
+	   "author":{"login":"authority","__typename":"User","databaseId":100001}}]}}}}}`, `"a remark"`},
+	"issue-list": {"/graphql", `{"data":{"repository":{"issues":{"pageInfo":{"hasNextPage":false},"nodes":[
+	  {"number":8,"title":"a sign-off card","state":"CLOSED","createdAt":"2026-09-01T00:00:00Z","closedAt":"2026-09-02T00:00:00Z",
+	   "labels":{"pageInfo":{"hasNextPage":false},"nodes":[{"name":"verify-gate"}]}}]}}}}`, `"a sign-off card"`},
+	"issue-states": {"/graphql", `{"data":{"repository":{"issue":{"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[
+	  {"__typename":"ClosedEvent","createdAt":"2026-09-02T00:00:00Z","stateReason":"COMPLETED","closer":null,
+	   "actor":{"login":"authority","__typename":"User","databaseId":100001}}]},
+	  "closedByPullRequestsReferences":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, `"kind": "closed"`},
+	"changes": {"/graphql", `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[
+	  {"number":9,"state":"MERGED","title":"a merged change","mergedAt":"2026-09-02T00:00:00Z","isCrossRepository":false}]}}}}`, `"a merged change"`},
+	"change":  {"/repos/" + ciRepo + "/pulls/7", `{"number":7,"state":"closed","title":"one change","merged":true,"merge_commit_sha":"abc","head":{"sha":"def"},"user":{"login":"worker","id":44}}`, `"mergeCommitSha": "abc"`},
+	"commit":  {"/repos/" + ciRepo + "/commits/" + strings.Repeat("a", 40), `{"sha":"` + strings.Repeat("a", 40) + `",` + `"author":` + someApp + `,"committer":` + webFlow + `,` + signed + `}`, `"web-flow"`},
+	"reviews": {"/repos/" + ciRepo + "/pulls/7/reviews", `[{"id":1,"state":"APPROVED","commit_id":"def","submitted_at":"2026-09-02T00:00:00Z","user":{"login":"reviewer","id":45}}]`, `"APPROVED"`},
+	"change-trust": {"/graphql", `{"data":{"repository":{"pullRequest":{"lastEditedAt":"2026-09-03T00:00:00Z",
+	  "comments":{"pageInfo":{"hasNextPage":false},"nodes":[]},"reviews":{"pageInfo":{"hasNextPage":false},"nodes":[]},
+	  "reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, `"bodyEditedAt": "2026-09-03T00:00:00Z"`},
+	"issue-record": {"/graphql", `{"data":{"repository":{"nameWithOwner":"` + ciRepo + `","a0":{"number":7,"repository":{"nameWithOwner":"` + ciRepo + `"},"state":"OPEN","title":"one issue","lastEditedAt":null,
+	  "author":{"login":"authority","__typename":"User","databaseId":100001},"labels":{"pageInfo":{"hasNextPage":false},"nodes":[]},"closes":{"pageInfo":{"hasNextPage":false},"nodes":[]},
+	  "comments":{"pageInfo":{"hasNextPage":false},"nodes":[]},"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]},"marks":{"pageInfo":{"hasNextPage":false},"nodes":[]},
+	  "closedByPullRequestsReferences":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, `"one issue"`},
+	"change-record": {"/graphql", `{"data":{"repository":{"nameWithOwner":"` + ciRepo + `","a0":{"number":7,"repository":{"nameWithOwner":"` + ciRepo + `"},"state":"OPEN","isDraft":false,"merged":false,"changedFiles":1,
+	  "headRefOid":"def","title":"one change","lastEditedAt":null,"author":{"login":"authority","__typename":"User","databaseId":100001},
+	  "comments":{"pageInfo":{"hasNextPage":false},"nodes":[]},"reviews":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}`, `"one change"`},
+}
+
+func newWireSrv(t *testing.T, kind string) (*recSrv, func() []wireReq) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []wireReq
+	s := &recSrv{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &in)
+		q := wireReq{method: r.Method, path: r.URL.Path, auth: r.Header.Get("Authorization"), query: in.Query}
+		q.owner, _ = in.Variables["owner"].(string)
+		q.name, _ = in.Variables["name"].(string)
+		mu.Lock()
+		got = append(got, q)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		// The second request of a kind that makes two.
+		if second := map[string]string{"commit /pulls": `[]`, "change-commits ": `{"number":7,"commits":1}`}[kind+" "+strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(ciWire[kind].path, "/commits"))]; second != "" {
+			_, _ = io.WriteString(w, second)
+			return
+		}
+		if r.URL.Path != ciWire[kind].path {
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, ciWire[kind].body)
+	}))
+	t.Cleanup(s.Close)
+	return s, func() []wireReq { mu.Lock(); defer mu.Unlock(); return append([]wireReq(nil), got...) }
+}
+
+// Every served kind answers with the CI token alone, asks the forge for nothing but reads of the
+// job's own repository, sends nothing for another repository, and stays on the custody path
+// without the flag.
+func TestCITransportServesEachKindAsARead(t *testing.T) {
+	for _, kind := range sortedCIKinds() {
+		t.Run(kind, func(t *testing.T) {
+			if ciWire[kind].path == "" {
+				t.Fatal("this kind is served and has no row in ciWire")
+			}
+			srv, seen := newWireSrv(t, kind)
+			custody := ciSetup(t, srv)
+			stdout, stderr, code := runCI(t, append(ciAddress(kind, ciRepo), "--ci-workflow-token")...)
+			if code != deskkit.ExitOK || !strings.Contains(stdout, ciWire[kind].want) || !strings.Contains(stdout, `"partial": []`) {
+				t.Fatalf("exit=%d stdout=%s stderr=%s", code, stdout, stderr)
+			}
+			reqs := seen()
+			if len(reqs) == 0 {
+				t.Fatal("no request reached the forge")
+			}
+			for _, r := range reqs {
+				graph := r.path == "/graphql" && r.method == http.MethodPost && regexp.MustCompile(`^(fragment item on \w+\{[^$]*\} )?query\(`).MatchString(strings.TrimSpace(r.query)) &&
+					!strings.Contains(r.query, "mutation") && r.owner+"/"+r.name == ciRepo
+				if !graph && (r.method != http.MethodGet || !strings.HasPrefix(r.path, "/repos/"+ciRepo+"/")) {
+					t.Errorf("not a read of the job's repository: %+v", r)
+				}
+				if !strings.HasSuffix(r.auth, " "+ciTestToken) {
+					t.Errorf("%s was not asked with the job's token", r.path)
+				}
+			}
+			if custody.role != 0 || custody.mint != 0 {
+				t.Errorf("the CI read used custody: %+v", custody)
+			}
+
+			before := len(reqs)
+			stdout, stderr, code = runCI(t, append(ciAddress(kind, ciOtherRepo), "--ci-workflow-token")...)
+			if repoKinds[kind] {
+				if code != deskkit.ExitUnverifiable || !strings.Contains(stdout, "only the job's own repository") {
+					t.Errorf("another repository: exit=%d stdout=%s", code, stdout)
+				}
+			} else if code != deskkit.ExitRefused || !strings.Contains(stderr, "[ci-transport:"+layerRepository+"]") {
+				t.Errorf("another repository: exit=%d stderr=%s", code, stderr)
+			}
+			if n := len(seen()); n != before {
+				t.Errorf("another repository was asked for: %+v", seen()[before:])
+			}
+
+			sessionRoleFn = func(string) (string, string, error) {
+				return "", "", deskkit.Refused("no role in this session")
+			}
+			stdout, _, code = runCI(t, ciAddress(kind, ciRepo)...)
+			if code == deskkit.ExitOK || strings.Contains(stdout, ciWire[kind].want) || len(seen()) != before {
+				t.Errorf("without the flag: exit=%d stdout=%s, %d more requests", code, stdout, len(seen())-before)
+			}
+		})
 	}
 }
 
@@ -424,6 +577,56 @@ func TestCITransportBindsJobRepository(t *testing.T) {
 	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "beta"}
 	if _, _, err := deskkit.ReadOnlyForgeForCIToken(fr, ciRepo, ciTestToken); err == nil || !deskkit.IsRefused(err) {
 		t.Errorf("constructor built a backend for another repository: %v", err)
+	}
+}
+
+// Each check of the repository refuses alone: here the ones behind it cannot be what refuses.
+func TestEachRepositoryCheckStandsAlone(t *testing.T) {
+	srv := newRecSrv(t)
+	ciSetup(t, srv)
+	// The constructor would refuse this token first, and as a refusal.
+	f, _, err := ciForgeFor(ciOtherRepo, &ciTransport{token: "no installation token", repository: ciRepo})
+	if f != nil || deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || !strings.Contains(err.Error(), "only the job's own repository") {
+		t.Errorf("deskread's own check: %v", err)
+	}
+	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "beta"}
+	if f, _, err := deskkit.ReadOnlyForgeForCIToken(fr, ciRepo, ciTestToken); f != nil || !deskkit.IsRefused(err) {
+		t.Errorf("the constructor's check: %v", err)
+	}
+	o := readOpts{ciT: &ciTransport{repository: ciRepo}, items: []issueTarget{{Repo: ciRepo, Number: 1}, {Repo: ciOtherRepo, Number: 2}}}
+	if layer, _ := ciGateTargets("issue", o); layer != layerRepository {
+		t.Errorf("the check of the items: %q", layer)
+	}
+	own, _, err := ciForgeFor(ciRepo, &ciTransport{token: ciTestToken, repository: ciRepo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, read := range deskkit.ReadItems(own, fr, deskkit.ItemIssue, []int{1, 2}) {
+		if !deskkit.IsRefused(read.Err) {
+			t.Errorf("the batch's check: #%d: %v", n, read.Err)
+		}
+	}
+	if n := len(srv.seen()); n != 0 {
+		t.Errorf("%d requests were sent for another repository", n)
+	}
+}
+
+// What this tool holds in a CI job cannot write, whatever a later line of it calls.
+func TestCITransportCannotWrite(t *testing.T) {
+	srv := newRecSrv(t)
+	ciSetup(t, srv)
+	f, fr, err := forgeForRun(ciRepo, readOpts{ciT: &ciTransport{token: ciTestToken, repository: ciRepo}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, labels := f.ApplyLabels(fr, 7, deskkit.LabelChange{Remove: []string{"question"}})
+	for what, err := range map[string]error{"labels": labels, "edit": f.EditComment(fr, "node", "text")} {
+		if !deskkit.IsRefused(err) || !strings.Contains(err.Error(), "read-only") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if n := len(srv.seen()); n != 0 {
+		t.Errorf("%d requests were sent", n)
 	}
 }
 
@@ -560,6 +763,7 @@ func TestCustodyPathUnchangedByCITransport(t *testing.T) {
 		t.Errorf("custody identity = %s", id)
 	}
 	delete(m, "identity")
+	delete(m, "usage")
 	got, _ := json.Marshal(m)
 	const golden = `{"kind":"issues","partial":[],"repos":[{"issues":[{"authorId":42,"authorLogin":"someone","createdAt":"2026-09-01T00:00:00Z","labels":["question"],"number":11,"state":"open","title":"first","url":"https://example.test/example-org/alpha/issues/11"}],"repo":"example-org/alpha"}],"schema":1}`
 	var gm, wm any

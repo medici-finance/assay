@@ -23,6 +23,42 @@ sources:
   - "docs/streams/quality/spec.md §8 — join keys (PR number + merge SHA + stream/task ID)"
 version: 1
 id: 588a9f77-9bdb-4b99-a92b-435b4eaaefa5
+files:
+    - qualgen/m4/forensics.go
+    - qualgen/m4/forensics_test.go
+    - qualgen/telemetry/source.go
+    - qualgen/telemetry/fileadapter.go
+    - qualgen/telemetry/fileadapter_test.go
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./telemetry/ ./m4/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./telemetry/ ./m4/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: interface, file-adapter, and forensics-join tests pass
+  - id: 3 (DEREFERENCE)
+    class: host
+    run: cd qualgen && go test ./m4/ -run TestForensics_JoinDereferencesTelemetry -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fixture: file adapter reads a telemetry JSONL where session S has retries=7; a fixture M1 outcome marks S''s PR high-churn; the emitted join row for S carries retries=7 pulled THROUGH the interface AND the churn outcome from M1 (proves the join resolved telemetry to the correct PR, not merely that a row exists)'
+  - id: 4 (three-state)
+    class: host
+    run: cd qualgen && go test ./m4/ -run TestForensics_MissingTelemetryIsCouldNotMeasure -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture PR with no telemetry record emits status could-not-measure for that PR, never zero
+  - id: 5 (OSS boundary)
+    class: host
+    run: cd qualgen && grep -L -e fileadapter -e 'Adapter{' m4/forensics.go && d=$(mktemp) && go list -deps ./m4/ > "$d" && grep -c 'qualgen/telemetry$' "$d"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: forensics.go names NO concrete adapter (depends on the interface package only); the only concrete `TelemetrySource` implementation in-tree is the file reference adapter, and it takes an operator-supplied path
 ---
 
 # Brief 13 — M4 session forensics: telemetry-source interface + file reference adapter
@@ -84,13 +120,6 @@ facts:
    configuration, not a fork of this code.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./telemetry/ ./m4/` | exit 0 |
-| 2 | `cd qualgen && go test ./telemetry/ ./m4/` | exit 0; interface, file-adapter, and forensics-join tests pass |
-| 3 (DEREFERENCE) | `cd qualgen && go test ./m4/ -run TestForensics_JoinDereferencesTelemetry -v` | exit 0 — fixture: file adapter reads a telemetry JSONL where session S has retries=7; a fixture M1 outcome marks S's PR high-churn; the emitted join row for S carries retries=7 pulled THROUGH the interface AND the churn outcome from M1 (proves the join resolved telemetry to the correct PR, not merely that a row exists) |
-| 4 (three-state) | `cd qualgen && go test ./m4/ -run TestForensics_MissingTelemetryIsCouldNotMeasure -v` | exit 0 — a fixture PR with no telemetry record emits status could-not-measure for that PR, never zero |
-| 5 (OSS boundary) | `cd qualgen && grep -L -e fileadapter -e 'Adapter{' m4/forensics.go && d=$(mktemp) && go list -deps ./m4/ > "$d" && grep -c 'qualgen/telemetry$' "$d"` | exit 0 — forensics.go names NO concrete adapter (depends on the interface package only); the only concrete `TelemetrySource` implementation in-tree is the file reference adapter, and it takes an operator-supplied path |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -100,13 +129,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); rows run from inside `qualgen/` (nested module). Packages present: `qualgen/telemetry/`, `qualgen/m4/`.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./telemetry/ ./m4/` | 0 | build + vet clean, no output |
-| 2 | `cd qualgen && go test ./telemetry/ ./m4/` | 0 | `ok qualgen/telemetry`, `ok qualgen/m4` |
-| 3 | `go test ./m4/ -run TestForensics_JoinDereferencesTelemetry -v` | 0 | `--- PASS` — join resolves retries THROUGH the interface to the correct PR + M1 churn |
-| 4 | `go test ./m4/ -run TestForensics_MissingTelemetryIsCouldNotMeasure -v` | 0 | `--- PASS` — missing telemetry → could-not-measure, never zero |
-| 5 | (from `qualgen/`) `grep -L -e fileadapter -e 'Adapter{' qualgen/m4/forensics.go && go list -deps ./m4/ | grep -c 'qualgen/telemetry$'` | 0 | `grep -L` names NO concrete adapter in `qualgen/m4/forensics.go`; deps count of the interface package `qualgen/telemetry` = 1 (interface pkg only) — the OSS boundary holds |
 
 `RISK-VALUE: NAMED, NOT DERIVED — behavior-count band boundaries 0 / 2 / 5 in behaviorLabel() @ qualgen/m4/forensics.go:166-177` (buckets "0","1-2","3-5","6+"), applied to both named correlations (retries-band × churn-rate, refusal-count × defect-inducing rate). **These are PRESENTATION buckets, not safety guards** (gate:model, all risk answers no; advisory M4 forensics analytics — no fault-to-damage guard). The file itself documents the derivation gap and its owner: *"Bucket boundaries are a documented, coarse starting point (not a tuned threshold) — quality/12's later ritual work is where band width gets revisited against a seasoned corpus."* The durable pointer for tuning is therefore **quality/12** (band-width revisit against a seasoned corpus); recorded here rather than a separate question issue since quality/12 already owns it. The OSS boundary holds: `forensics.go` depends on the `qualgen/telemetry` interface package only, names no concrete adapter; the sole in-tree `TelemetrySource` is the file reference adapter reading an operator-supplied `--telemetry` path.
 
