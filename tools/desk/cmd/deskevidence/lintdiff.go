@@ -129,12 +129,12 @@ var lintDiffStderr io.Writer = os.Stderr
 // lintDiffAt, and the flip) attributes after-only lines by brief key, with the parser the
 // closure gate's splitClosureProblems uses (outcome.go): an after-only could-not-check from
 // a KNOWN producer (couldNotCheckRe) on a brief OUTSIDE what the write touches is reported,
-// not refused. Everything else still refuses — any line in scope (the write's own brief, or
-// every brief of a stream whose README it writes), any finding that is not a known
-// producer's could-not-check wherever it lands, every
-// line when the write names no brief or stream, and every line while either run reports a
-// stream whose frontmatter name differs from its directory (which of the two a line means by
-// its key is then in doubt).
+// not refused. Every other after-only line still refuses — any line in scope (the write's own
+// brief, or every brief of a stream whose README it writes), any finding that is not a known
+// producer's could-not-check wherever it lands, every line when the write names no brief or
+// stream, and every line while either run reports a stream whose frontmatter name differs from
+// its directory (which of the two a line means by its key is then in doubt). A line that both
+// runs print in the same words is not compared further, in scope or not.
 
 // landingScope is what a write touches, in statusgen's keys: whole briefs, and whole
 // streams (a README is an input of every brief on its board).
