@@ -59,7 +59,7 @@ image digest that does not exist. `deploy/base` has no database; `deploy/compone
 The database holds all state, so back it up. Do not put it behind a pooler in transaction mode: the leader holds a session lock.
 `runtimeClassName` in `controller.yaml` covers the controller only. For the workers, which run code that nobody has read, set
 `WORKER_RUNTIME_CLASS` in `fleet.env`, and `WORKER_NODE_SELECTOR` if only some nodes have that runtime. The worker's
-tests, the one that tries to steal the attempt token included, pass in a bare gVisor sandbox. No run on a cluster under gVisor or Kata has
+tests pass in a bare gVisor sandbox, and no attempt to steal the attempt token worked there. No run on a cluster under gVisor or Kata has
 been tried. One thing differs under gVisor: a job can end or freeze its own worker with a signal. That counts as a lost worker, and the job is
 held for the owner after `MAX_LOSSES`.
 
