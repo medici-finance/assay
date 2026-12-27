@@ -177,7 +177,7 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	if merr != nil {
 		return nil, deskkit.ForgeRepo{}, deskkit.VerifierReceipt{}, merr
 	}
-	ac.options.credential = credential
+	ac.options.credential, ac.options.repo = credential, repoSlug
 	fg, fr, ferr := forgeForFn(owner, name)
 	if ferr != nil {
 		return nil, fr, deskkit.VerifierReceipt{}, ferr

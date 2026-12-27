@@ -168,7 +168,6 @@ func TestRetiredNameTransientUnused(t *testing.T) {
 	}
 }
 
-// regression: #8411
 // TestRetiredNameOnTheBoard — the generated board may name the retired loop, and
 // is as good when it no longer does. A board elsewhere is no generated one.
 func TestRetiredNameOnTheBoard(t *testing.T) {
@@ -187,6 +186,7 @@ func TestRetiredNameOnTheBoard(t *testing.T) {
 	}
 }
 
+// regression: #8411
 // TestRetiredNameOtherStale — the exemption reaches only the fragment glob and
 // the generated board. Run
 // the whole real allowlist over a tree that names the retired loop nowhere:

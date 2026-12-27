@@ -129,12 +129,12 @@ var lintDiffStderr io.Writer = os.Stderr
 // lintDiffAt, and the flip) attributes after-only lines by brief key, with the parser the
 // closure gate's splitClosureProblems uses (outcome.go): an after-only could-not-check from
 // a KNOWN producer (couldNotCheckRe) on a brief OUTSIDE what the write touches is reported,
-// not refused. Everything else still refuses — any line in scope (the write's own brief, or
-// every brief of a stream whose README it writes), any finding that is not a known
-// producer's could-not-check wherever it lands, every
-// line when the write names no brief or stream, and every line while either run reports a
-// stream whose frontmatter name differs from its directory (which of the two a line means by
-// its key is then in doubt).
+// not refused. Every other after-only line still refuses — any line in scope (the write's own
+// brief, or every brief of a stream whose README it writes), any finding that is not a known
+// producer's could-not-check wherever it lands, every line when the write names no brief or
+// stream, and every line while either run reports a stream whose frontmatter name differs from
+// its directory (which of the two a line means by its key is then in doubt). A line that both
+// runs print in the same words is not compared further, in scope or not.
 
 // landingScope is what a write touches, in statusgen's keys: whole briefs, and whole
 // streams (a README is an input of every brief on its board).
@@ -251,22 +251,38 @@ func printExcused(w io.Writer, target string, excused []string) {
 	}
 }
 
-// unjudgedRootRe matches the lines that say statusgen could not judge the root as a whole: no
-// stream was found, or a file is unreadable that the rest of the board hangs on. That is
-// docs/streams itself, a stream's directory or README, a finding, and the frontmatter of a brief;
-// of an archived stream, whose README the lint only gives a notice about, the frontmatter of both.
-// An unreadable record, decision, requirement or intake entry is one file's own trouble: it does
-// not stop a landing elsewhere, and a landing that causes it is refused by the comparison.
+// unjudged reports whether a lint line says that statusgen did not judge the root as a whole: no
+// stream was found, or something could not be read that the board or the judgement of a change is
+// made of. Every [unreadable] line counts, but for those of oneFileRe. Of what the lint only gives
+// a notice about, the archive and what a whole run is judged by count: the files, the history and
+// the older versions of the briefs.
 //
-// The rule's id is read only as the last word of the line, where statusgen writes it, and the
-// path only at its start: `PROBLEM: <path> (<why>): … [<rule>]`.
-var unjudgedRootRe = regexp.MustCompile(`^(?:PROBLEM: .* \[empty-root\]|PROBLEM: (?:` +
-	`docs/streams(?:/[^/. ]+|/[^/ ]+/README\.md|/findings/[^/ ]+\.md)?[ :]|` +
-	`docs/streams/[^/ ]+ \(a stream directory needs a README\.md\)|` +
-	`docs/(?:streams|archive)/[^/ ]+/brief-[^/ ]+\.md ` + badFront +
-	`).* \[unreadable\]|NOTICE: docs/archive/[^/ ]+/README\.md ` + badFront + `.* \[not-checked\])$`)
+// The rule's id is read only as the last word of the line, where statusgen writes it, and what the
+// line is about only at its start: `PROBLEM: <path> (<why>): … [<rule>]`, without a path
+// `PROBLEM: <why>: … [<rule>]`.
+func unjudged(line string) bool {
+	switch rule := line[strings.LastIndexByte(line, ' ')+1:]; {
+	case strings.HasPrefix(line, "PROBLEM: "):
+		return rule == "[empty-root]" || rule == "[unreadable]" && (!oneFileRe.MatchString(line) || lostBriefRe.MatchString(line))
+	case strings.HasPrefix(line, "NOTICE: "):
+		return rule == "[not-checked]" && wholeRunRe.MatchString(line)
+	}
+	return false
+}
 
-const badFront = `\((?:yaml: |frontmatter is not closed)`
+var (
+	// oneFileRe: one file's own trouble, which leaves every brief on the board. That is a record, a
+	// decision, a requirement, an intake entry, and the checks of a brief whose file is read. It does
+	// not stop a landing elsewhere, and a landing that causes it is refused by the comparison.
+	oneFileRe = regexp.MustCompile(`^PROBLEM: docs/(?:streams/(?:decisions|requirements|intake)/[^ ]+ \(|` +
+		`(?:streams|archive)/[^/ ]+/(?:records/[^ ]+ \(|brief-[^/ ]+\.md \((?:checks|verify-hidden): ))`)
+
+	// lostBriefRe: records whose brief is not on the board.
+	lostBriefRe = regexp.MustCompile(`^PROBLEM: [^ ]+ \(records for a brief that has no file\): `)
+
+	wholeRunRe = regexp.MustCompile(`^NOTICE: (?:listing files: |git history: |older versions of the briefs: |docs/archive \(|` +
+		`docs/archive/[^/ ]+/README\.md \((?:yaml: |frontmatter is not closed))`)
+)
 
 // statusgenLintAt shells `statusgen --root <root> --lint` from a neutral working directory
 // (os.TempDir(), exactly as deskpreflight's runStatusgenLint does — cmd/deskpreflight/main.go
@@ -283,7 +299,7 @@ const badFront = `\((?:yaml: |frontmatter is not closed)`
 //     configuration. It may have printed PROBLEM lines before that, and they are not its
 //     whole answer. This is could-not-check too.
 //
-// A line that says that statusgen could not judge this root as a whole (unjudgedRootRe) is
+// A line that says that statusgen could not judge this root as a whole (unjudged) is
 // could-not-check whatever the exit code.
 //
 // Could-not-check is Unverifiable, NOT "0 problems / clean" and not a set of lines to compare:
@@ -296,7 +312,7 @@ func statusgenLintAt(root string, options childOptions) ([]string, error) {
 	if _, err := exec.LookPath("statusgen"); err != nil {
 		return nil, deskkit.Unverifiable("statusgen is not on PATH — cannot check this landing for introduced PROBLEMs", err)
 	}
-	// --all: without it only the first few notices of a rule are listed, and one may be of unjudgedRootRe.
+	// --all: without it only the first few notices of a rule are listed, and one of the rest may count (unjudged).
 	cmd := statusgenAudit(context.Background(), auditLint, root, options, "--all")
 	cmd.Dir = os.TempDir()
 	out, cerr := cmd.CombinedOutput()
@@ -309,11 +325,11 @@ func statusgenLintAt(root string, options childOptions) ([]string, error) {
 		exit = ee.ExitCode()
 	}
 	var problems []string
-	var diag, unjudged string // the first structural or summary line, and the first unjudgedRootRe line
+	var diag, unread string // the first structural or summary line, and the first unjudged one
 	for _, ln := range strings.Split(string(out), "\n") {
 		t := strings.TrimSpace(ln)
-		if unjudged == "" && unjudgedRootRe.MatchString(t) {
-			unjudged = t
+		if unread == "" && unjudged(t) {
+			unread = t
 		}
 		if strings.HasPrefix(t, "PROBLEM:") {
 			problems = append(problems, t)
@@ -323,12 +339,12 @@ func statusgenLintAt(root string, options childOptions) ([]string, error) {
 			diag = t
 		}
 	}
-	if unjudged == "" && (exit == 0 || exit == 1 && len(problems) > 0) {
+	if unread == "" && (exit == 0 || exit == 1 && len(problems) > 0) {
 		return problems, nil
 	}
 	msg := fmt.Sprintf("statusgen --lint could not evaluate %s for the landing PROBLEM-diff (exit %d, %d PROBLEM line(s)). "+
 		"The root may be an incomplete or absent checkout of the target repo, so what it says cannot be compared", root, exit, len(problems))
-	if why := cmp.Or(unjudged, diag); why != "" {
+	if why := cmp.Or(unread, diag); why != "" {
 		msg += ": " + why
 	}
 	return nil, deskkit.Unverifiable(msg, nil)

@@ -21,6 +21,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -59,7 +60,8 @@ rechecks the live destination. Nothing is pushed: open the draft PR from the wor
 
 The after-lint judges the COMMITTED flip (some checks read history, not the tree), so a
 refusal there — and --dry-run — makes the commit and then takes it back off the branch
-(reset --soft to the parent, README restored): the branch, index and tree end as they began.`
+(reset --soft to the parent, README restored): the branch, index and tree end as they began.
+If the change cannot be taken back, flip exits 6 and names what may have stayed changed.`
 
 // verifyFlipFn runs `statusgen verifyflip` (seam: tests stub it). It returns the
 // README path relative to root and the derived stamp.
@@ -163,23 +165,25 @@ func runFlip(args []string, options childOptions) error {
 
 	// The write: statusgen's own refusals run again on the live tree.
 	if _, stamp2, err := verifyFlipFn(abs, *brief, *sha, name, false, options); err != nil {
-		restore()
-		return err
+		return stopped(restore(), err)
 	} else if stamp2 != stamp {
-		restore()
-		return deskkit.Unverifiable("flip: statusgen derived two different stamps for one tree", nil)
+		return stopped(restore(), deskkit.Unverifiable("flip: statusgen derived two different stamps for one tree", nil))
 	}
 	if _, err := checkVerifiedFn(abs, *brief, options); err != nil {
-		restore()
-		return err
+		return stopped(restore(), err)
 	}
 	if rel, err = written(); err != nil {
-		restore()
-		return err
+		return stopped(restore(), err)
+	}
+	unstage := func() error {
+		var staged error
+		if _, err := gitOut(abs, "reset", "-q", "--", rel); err != nil {
+			staged = deskkit.Unverifiable("flip: cannot unstage "+rel+" — inspect the index before any push", err)
+		}
+		return errors.Join(staged, restore())
 	}
 	if _, err := gitOut(abs, "add", "--", rel); err != nil {
-		restore()
-		return deskkit.Unverifiable("flip: cannot stage "+rel, err)
+		return stopped(unstage(), deskkit.Unverifiable("flip: cannot stage "+rel, err))
 	}
 
 	// The commit. Several lint checks (the human-stamp gain gate among them) judge
@@ -191,9 +195,7 @@ func runFlip(args []string, options childOptions) error {
 		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
 		"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email)
 	if out, err := commit.CombinedOutput(); err != nil {
-		_, _ = gitOut(abs, "reset", "-q", "--", rel)
-		restore()
-		return deskkit.Unverifiable("flip: git commit failed: "+strings.TrimSpace(string(out)), err)
+		return stopped(unstage(), deskkit.Unverifiable("flip: git commit failed: "+strings.TrimSpace(string(out)), err))
 	}
 	got, err := gitOut(abs, "log", "-1", "--format=%an%x00%ae%x00%cn%x00%ce%x00%H")
 	parts := strings.Split(got, "\x00")
@@ -208,38 +210,22 @@ func runFlip(args []string, options childOptions) error {
 		if _, rerr := gitOut(abs, "reset", "-q", "--soft", "HEAD~1"); rerr != nil {
 			return deskkit.Unverifiable("flip: cannot take the flip commit "+flipSHA+" back — drop it before any push", rerr)
 		}
-		if _, rerr := gitOut(abs, "reset", "-q", "--", rel); rerr != nil {
-			return deskkit.Unverifiable("flip: cannot unstage "+rel+" — inspect the index before any push", rerr)
-		}
-		restore()
-		return nil
+		return unstage()
 	}
 	if parts[0] != name || parts[1] != email || parts[2] != name || parts[3] != email {
-		if uerr := uncommit(); uerr != nil {
-			return uerr
-		}
-		return deskkit.Unverifiable(fmt.Sprintf("flip: the commit did not carry the verifier identity (%q) — taken back", got), nil)
+		return stopped(uncommit(), deskkit.Unverifiable(fmt.Sprintf("flip: the commit did not carry the verifier identity (%q) — taken back", got), nil))
 	}
 	if err := publishIdentityGate(abs, *base, remoteTip, tipWhy); err != nil {
-		if uerr := uncommit(); uerr != nil {
-			return uerr
-		}
-		return err
+		return stopped(uncommit(), err)
 	}
 	after, err := statusgenLintFn(abs, options)
 	if err != nil {
-		if uerr := uncommit(); uerr != nil {
-			return uerr
-		}
-		return err
+		return stopped(uncommit(), err)
 	}
 	introduced, excused := attributeIntroduced(before, after, flipScope(rel, *brief))
 	printExcused(stderr, rel, excused)
 	if len(introduced) > 0 {
-		if uerr := uncommit(); uerr != nil {
-			return uerr
-		}
-		return deskkit.Refused("flip: the flip would introduce statusgen PROBLEM(s) — the commit was taken back:\n" + strings.Join(introduced, "\n"))
+		return stopped(uncommit(), deskkit.Refused("flip: the flip would introduce statusgen PROBLEM(s) — the commit was taken back:\n"+strings.Join(introduced, "\n")))
 	}
 	if *dryRun {
 		if uerr := uncommit(); uerr != nil {
@@ -300,9 +286,19 @@ func flipScope(readme, brief string) landingScope {
 	return s
 }
 
+// stopped is why a flip ended. When back says that its change was not taken back, that comes first,
+// and the end is could-not-check whatever the reason was.
+func stopped(back, why error) error {
+	if back == nil {
+		return why
+	}
+	return deskkit.Unverifiable(back.Error()+"\nThe flip had stopped because: "+why.Error(), nil)
+}
+
 // flipWrite returns how the one change a flip makes is read back and taken back. On a stream
-// that keeps records it is one new state record; on any other, one line of its README.
-func flipWrite(root, readme, brief string) (written func() (string, error), restore func(), err error) {
+// that keeps records it is one new state record; on any other, one line of its README. An error of
+// restore names what may have stayed changed.
+func flipWrite(root, readme, brief string) (written func() (string, error), restore func() error, err error) {
 	if key := strings.TrimSpace(brief); briefstore.Converted(root, key) {
 		stream, num, _ := strings.Cut(key, "/")
 		return recordFlipWrite(root, "docs/streams/"+stream+"/records/"+num)
@@ -322,10 +318,18 @@ func flipWrite(root, readme, brief string) (written func() (string, error), rest
 		}
 		return readme, nil
 	}
-	return written, func() { _ = os.WriteFile(file, orig, 0o644) }, nil
+	return written, func() error {
+		if now, err := os.ReadFile(file); err == nil && bytes.Equal(now, orig) {
+			return nil
+		}
+		if err := os.WriteFile(file, orig, 0o644); err != nil {
+			return deskkit.Unverifiable("flip: "+readme+" could not be put back as it was and may have stayed changed — restore it before anything else is done here", err)
+		}
+		return nil
+	}, nil
 }
 
-func recordFlipWrite(root, dir string) (written func() (string, error), restore func(), err error) {
+func recordFlipWrite(root, dir string) (written func() (string, error), restore func() error, err error) {
 	changed := func() ([]string, error) {
 		out, err := gitOut(root, "status", "--porcelain", "-z", "--untracked-files=all", "--", "docs/streams")
 		return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), err
@@ -348,14 +352,23 @@ func recordFlipWrite(root, dir string) (written func() (string, error), restore 
 		register, _ := deskkit.OriginRepoSlug(root)
 		return briefstore.HideReferencesIn(root, file, register, nil)
 	}
-	return added, func() {
-		// Nothing there differed from HEAD before, so every new record in dir is this flip's.
+	return added, func() error {
+		// Nothing there differed from HEAD before, so every new record in dir is this flip's, and
+		// whatever still differs afterwards has stayed changed.
 		now, _ := changed()
 		for _, f := range now {
 			if file, isNew := strings.CutPrefix(f, "?? "); isNew && path.Dir(file) == dir {
 				_ = os.Remove(filepath.Join(root, filepath.FromSlash(file)))
 			}
 		}
+		left, err := changed()
+		if err != nil {
+			return deskkit.Unverifiable("flip: cannot read whether docs/streams is as it was; a new state record in "+dir+" may have stayed — inspect it before anything else is done here", err)
+		}
+		if len(left) > 0 {
+			return deskkit.Unverifiable(fmt.Sprintf("flip: docs/streams could not be put back as it was, this has stayed changed: %q — restore it before anything else is done here", left), nil)
+		}
+		return nil
 	}, nil
 }
 

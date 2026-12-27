@@ -223,8 +223,17 @@ func TestAuditRefusedReadKinds(t *testing.T) {
 
 // rootWithNewChecks is a root whose HEAD changes the check of beta/01, which is delivered. The approval
 // of that is read on pull request 7. It puts this checkout's statusgen on PATH, beside a deskread
-// that reads nothing and gives reason for it.
+// that can read no pull request by its number and gives reason for it.
 func rootWithNewChecks(t *testing.T, reason string) string {
+	t.Helper()
+	statusgenBeside(t, `case "$*" in *"--change "*) `+saying(t, reason)+` ;; esac`)
+	return rootOnForge(t, func(root string) {
+		editFixture(t, filepath.Join(root, "docs/streams/beta/brief-01-one.md"), "`true`", "`test -d docs`")
+	})
+}
+
+// statusgenBeside puts this checkout's statusgen on PATH, beside the deskread of fakeDeskread.
+func statusgenBeside(t *testing.T, script string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in for deskread is a shell script")
@@ -234,35 +243,49 @@ func rootWithNewChecks(t *testing.T, reason string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool = filepath.Join(filepath.Dir(tool), "deskread")
-	if err := os.Remove(tool); err != nil { // a link to this very test program
+	if err := os.Remove(filepath.Join(filepath.Dir(tool), "deskread")); err != nil { // a link to this very test program
 		t.Fatal(err)
 	}
+	fakeDeskread(t, filepath.Dir(tool), script)
+}
+
+// saying ends a deskread as one that could read nothing, for reason.
+func saying(t *testing.T, reason string) string {
+	t.Helper()
 	said, err := json.Marshal(map[string]any{"schema": 1, "repos": []any{}, "items": []any{},
 		"partial": []any{map[string]any{"repo": "example-org/tracker", "number": 7, "reason": reason}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(tool, []byte("#!/bin/sh\ncat <<'E'\n"+string(said)+"\nE\nexit 6\n"), 0o755); err != nil {
-		t.Fatal(err)
+	return "cat <<'E'\n" + string(said) + "\nE\nexit 6\n"
+}
+
+func editFixture(t *testing.T, file, old, with string) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil || !strings.Contains(string(raw), old) {
+		t.Fatalf("%s has no %q: %v", file, old, err)
 	}
+	writeFixtureFile(t, file, strings.Replace(string(raw), old, with, 1))
+}
+
+// rootOnForge is a root of example-org/tracker where pull request 7 delivered beta/01 on main, and
+// HEAD has one commit more, with what change does.
+func rootOnForge(t *testing.T, change func(root string)) string {
+	t.Helper()
 	root := plantedRoot(t, nil)
-	board, brief := filepath.Join(root, "docs/streams/beta/README.md"), filepath.Join(root, "docs/streams/beta/brief-01-one.md")
-	edit := func(file, old, with, message string) {
+	commit := func(message string) {
 		t.Helper()
-		raw, err := os.ReadFile(file)
-		if err != nil || !strings.Contains(string(raw), old) {
-			t.Fatalf("%s has no %q: %v", file, old, err)
-		}
-		writeFixtureFile(t, file, strings.Replace(string(raw), old, with, 1))
-		flGit(t, root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", message)
+		flGit(t, root, "add", "-A")
+		flGit(t, root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", message)
 	}
 	flGit(t, root, "remote", "add", "origin", "https://github.com/example-org/tracker.git")
 	writeFixtureFile(t, filepath.Join(root, "work.txt"), "work\n")
-	flGit(t, root, "add", "work.txt")
-	edit(board, "| todo | |", "| implemented | #7 |", "work (#7)\n\nBrief: beta/01")
+	editFixture(t, filepath.Join(root, "docs/streams/beta/README.md"), "| todo | |", "| implemented | #7 |")
+	commit("work (#7)\n\nBrief: beta/01")
 	flGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
-	edit(brief, "`true`", "`test -d docs`", "another check")
+	change(root)
+	commit("one more")
 	return root
 }
 
