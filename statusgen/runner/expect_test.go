@@ -278,11 +278,26 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"a sandbox of statusgen":      {netns + end, fact.Unknown},
 		"another user":                {chown + end, fact.Unknown},
 		"root's folder":               {root + end, fact.Unknown},
-		"all, among others that pass": {"ok  \texample.org/m/b\t0.1s\n" + bwrap + "printed beside\n" + chown + root + end + "?   \texample.org/m/c\t[no test files]\n", fact.Unknown},
+		"all, among others that pass": {"ok  \texample.org/m/b\t0.1s\n" + bwrap + "printed beside\n" + chown + root + end[:len(end)-5] + "?   \texample.org/m/c\t[no test files]\nFAIL\n", fact.Unknown},
 		"two packages":                {bwrap + end + chown + end, fact.Unknown},
 		"with -v": {"=== RUN   TestD\n    d_test.go:3: fine\n--- PASS: TestD (0.00s)\n=== RUN   TestA\n" +
 			"    a_test.go:9: bwrap: setting up uid map: Read-only file system\n--- FAIL: TestA (0.01s)\n" + end, fact.Unknown},
 
+		"its runner says it failed":   {bwrap + end + "\nexit status 1\nmake[1]: *** [Makefile:12: test] Error 1\nmake: *** [test] Error 2\n", fact.Unknown},
+		"a package with -v behind it": {bwrap + end[:len(end)-5] + "=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\nPASS\nok  \texample.org/m/b\t0.1s\nFAIL\n", fact.Unknown},
+		"each message has the words":  {bwrap + "    a_test.go:12: bwrap: setting up uid map: Read-only file system\n" + end, fact.Unknown},
+		"words below the message":     {"--- FAIL: TestA (0.01s)\n    a_test.go:9: exit status 1\n        b.go:3: chown /tmp/x: invalid argument\n" + end, fact.Unknown},
+
+		"something else failed behind it":     {bwrap + end + "3 files are not formatted\n", fact.Fail},
+		"the same, and it says FAIL":          {bwrap + end + "3 files are not formatted\nFAIL\n", fact.Fail},
+		"another command's error":             {bwrap + end + "make: *** No rule to make target 'x'.  Stop.\n", fact.Fail},
+		"a passing test behind it":            {bwrap + end + "--- PASS: TestE (0.00s)\n", fact.Fail},
+		"a passing package behind it":         {bwrap + end + "ok  \texample.org/m/b\t0.1s\n", fact.Fail},
+		"an error before the words":           {strings.Replace(bwrap, "\n    ", "\n    a_test.go:7: got 1, want 2\n    ", 1) + end, fact.Fail},
+		"an error after the words":            {bwrap + "    a_test.go:12: got 1, want 2\n" + end, fact.Fail},
+		"an error after them in a part":       {root + "        c_test.go:12: got 1, want 2\n" + end, fact.Fail},
+		"the words without a message":         {"--- FAIL: TestA (0.01s)\nbwrap: setting up uid map: Read-only file system\n" + end, fact.Fail},
+		"the words beside an error":           {"=== RUN   TestA\nchown /tmp/x: invalid argument\n    a_test.go:9: got 1, want 2\n--- FAIL: TestA (0.01s)\n" + end, fact.Fail},
 		"one failed for another reason":       {bwrap + real + end, fact.Fail},
 		"another word for a sandbox":          {"--- FAIL: TestN (0.01s)\n    n_test.go:9: could not start the sandbox: exit status 1\n" + end, fact.Fail},
 		"another package did":                 {bwrap + end + real + end, fact.Fail},
@@ -308,16 +323,56 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 			t.Errorf("%s: %v %s, want %v", name, got.result, got.why, x.want)
 		}
 		if got := decide(c, e, false, nil, false); got.result != fact.Fail {
-			t.Errorf("%s: %v on the machine itself", name, got.result)
+			t.Errorf("%s: %v %s, on the machine itself", name, got.result, got.why)
 		}
 		for _, part := range []string{"go test ./... 2>&1 | tail -20", "go test ./... >log || grep FAIL log"} {
 			if got := decide(one("1", "ci", part), e, true, nil, false); got.result != fact.Fail {
-				t.Errorf("%s: %v, although %s may leave out a failure", name, got.result, part)
+				t.Errorf("%s: %v %s, although %s may leave out a failure", name, got.result, got.why, part)
 			}
 		}
 		e.Exit = 0
 		if got := decide(c, e, true, nil, false); got.result != fact.Pass {
-			t.Errorf("%s: a pass became %v", name, got.result)
+			t.Errorf("%s: a pass became %v %s", name, got.result, got.why)
+		}
+	}
+}
+
+// What a check expects and did not get has to be the word of a test that was refused, or the check failed.
+func TestARefusedTestExplainsOnlyItsOwnLines(t *testing.T) {
+	const out = "--- PASS: TestE (0.00s)\n--- FAIL: TestA (0.01s)\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\n" +
+		"--- FAIL: TestC (0.02s)\n    --- FAIL: TestC/one (0.01s)\n        c_test.go:9: chown /tmp/x: invalid argument\nFAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
+	x := func(kind, op, value string) fact.Expect { return fact.Expect{Kind: kind, Op: op, Value: value} }
+	for name, c := range map[string]struct {
+		want   fact.Result
+		expect []fact.Expect
+	}{
+		"the exit":                      {fact.Unknown, []fact.Expect{x("exit", "==", "0")}},
+		"a refused test passes":         {fact.Unknown, []fact.Expect{x("exit", "==", "0"), x("stdout", "regex", `(?m)^--- PASS: TestA \(`)}},
+		"the same as a word":            {fact.Unknown, []fact.Expect{x("stdout", "contains", "--- PASS: TestA")}},
+		"the test around a refused one": {fact.Unknown, []fact.Expect{x("stdout", "regex", `(?m)^--- PASS: TestC \(`)}},
+		"a part of a refused one":       {fact.Unknown, []fact.Expect{x("stdout", "regex", `(?m)^ *--- PASS: TestA/not_reached \(`)}},
+		"one of two refused ones":       {fact.Unknown, []fact.Expect{x("output", "regex", `--- PASS: (TestA|TestC/one) `)}},
+		"what is there, too":            {fact.Unknown, []fact.Expect{x("stdout", "regex", `(?m)^--- PASS: TestE \(`), x("stdout", "contains", "PASS: TestA")}},
+		"an exit nobody has":            {fact.Unknown, []fact.Expect{x("exit", "==", "0"), x("exit", "unknown", "3")}},
+
+		"a test that is not there":       {fact.Fail, []fact.Expect{x("exit", "==", "0"), x("stdout", "regex", `(?m)^--- PASS: TestF \(`)}},
+		"one that only begins like it":   {fact.Fail, []fact.Expect{x("stdout", "contains", "--- PASS: TestAlso")}},
+		"another part beside a refused":  {fact.Fail, []fact.Expect{x("stdout", "regex", `--- PASS: TestC/two \(`)}},
+		"a refused one and another":      {fact.Fail, []fact.Expect{x("stdout", "regex", `--- PASS: (TestA|TestF) `)}},
+		"a line of no test":              {fact.Fail, []fact.Expect{x("lines", "contains", "42 files are the same")}},
+		"a count":                        {fact.Fail, []fact.Expect{x("lines", ">=", "40")}},
+		"a value that is not there":      {fact.Fail, []fact.Expect{x("jsonpath", "==", "3")}},
+		"a word that must not be there":  {fact.Fail, []fact.Expect{x("stdout", "excludes", "--- PASS: TestE")}},
+		"another exit":                   {fact.Fail, []fact.Expect{x("exit", "==", "3")}},
+		"a refused one and another line": {fact.Fail, []fact.Expect{x("stdout", "contains", "PASS: TestA"), x("stdout", "contains", "PASS: TestF")}},
+	} {
+		check := one("1", "ci", "go test -v ./...")
+		check.Expect = c.expect
+		if err := Validate(check); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := decide(check, evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(out)}}, true, nil, false); got.result != c.want {
+			t.Errorf("%s: %v %s, want %v", name, got.result, got.why, c.want)
 		}
 	}
 }
