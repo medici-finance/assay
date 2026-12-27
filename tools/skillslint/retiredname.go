@@ -49,14 +49,19 @@ type retiredNameAllow struct {
 // workflow (tools/changelog/aggregate.py) aggregates the top-level changelog/*.md
 // files other than README.md into CHANGELOG.md and then removes them; README.md,
 // subdirectories and non-.md files stay. Only the allowlist entry with exactly
-// this pattern is not reported stale when it covers no match. Every other entry
-// is, including any other pattern under changelog/.
+// this pattern, and retiredNameBoard, are not reported stale when they cover no
+// match. Every other entry is, including any other pattern under changelog/.
 const retiredNameFragmentGlob = "changelog/*.md"
+
+// retiredNameBoard is the generated board. It is rendered anew on every merge and
+// quotes the records, so whether it names the retired loop changes without a
+// change to this list.
+const retiredNameBoard = "STATUS.md"
 
 // retiredNameTransient reports whether an unused entry with this pattern is
 // expected rather than stale.
 func retiredNameTransient(pattern string) bool {
-	return pattern == retiredNameFragmentGlob
+	return pattern == retiredNameFragmentGlob || pattern == retiredNameBoard
 }
 
 // retiredNameAllowlist is the real allowlist. Keep each reason to one line.
@@ -157,7 +162,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"plugins/assay/PARITY.md", "parity history"},
 	{"plugins/assay/RELEASE-NOTES.md", "release history"},
 	{"plugins/assay/SOURCES.yaml", "provenance notes"},
-	{"STATUS.md", "generated board, rendered from the historical records"},
+	{retiredNameBoard, "generated board, quotes the historical records; may go unused, as each merge renders it anew"},
 }
 
 // retiredNameMatch reports whether rel (slash-separated) matches pattern.
@@ -221,8 +226,8 @@ func retiredNameFiles(root string) ([]string, error) {
 // RetiredNameIssues scans root for the retired review-loop name outside allow.
 // It returns the number of files scanned and one Issue per offending line
 // (Path "file:line") plus one per stale allowlist entry. An unused
-// retiredNameFragmentGlob entry is not stale. A missing or empty root is an error: a
-// scan that read nothing proved nothing.
+// retiredNameFragmentGlob or retiredNameBoard entry is not stale. A missing or
+// empty root is an error: a scan that read nothing proved nothing.
 func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issues []Issue, err error) {
 	info, serr := os.Stat(root)
 	if serr != nil || !info.IsDir() {
