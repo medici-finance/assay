@@ -8,6 +8,9 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 manifest=${1:-$here/MANIFEST.md}
 export KUBECONFIG=/dev/null
+# A row that needs a sandbox of its own fails with the reason where none starts, instead of
+# skipping itself: the runner of the checks knows the reason and answers "could not check".
+export ASSAY_TEST_SANDBOX=required
 rows=$(mktemp "${TMPDIR:-/tmp}/floor-rows.XXXXXX")
 trap 'rm -f "$rows"' EXIT
 awk -F '|' '
@@ -18,28 +21,35 @@ awk -F '|' '
    print pkg " " test
  }' "$manifest" > "$rows"
 test -s "$rows"
-count=0
+# fail ends the run with a failed test of its own name. Beside a row that was refused a sandbox, a
+# bare exit would leave that refusal as the only reason there is to read.
+fail() { printf -- '--- FAIL: check-floor (0.00s)\n    check-floor.sh: %s\n' "$1"; exit 1; }
+count=0 failed=0
 while read -r pkg name; do
   case "$pkg" in
-    *..*) echo "invalid owning package: $pkg" >&2; exit 1 ;;
+    *..*) fail "invalid owning package: $pkg" ;;
     tools/desk/*) module=tools/desk; package="./${pkg#tools/desk/}" ;;
     statusgen/) module=statusgen; package=. ;;
     statusgen/*) module=statusgen; package="./${pkg#statusgen/}" ;;
-    *) echo "invalid owning package: $pkg" >&2; exit 1 ;;
+    *) fail "invalid owning package: $pkg" ;;
   esac
-  test -d "$root/$pkg" || { echo "invalid owning package: $pkg" >&2; exit 1; }
+  test -d "$root/$pkg" || fail "invalid owning package: $pkg"
   # -run is anchored: a renamed/missing test cannot hide behind another match.
   # -v is retained so an empty selection is detected below.
   # -timeout 5m sits above the wrapped shell suites' own 4m budget (shellBudget in
   # shell_test.go), so a hung suite reports that deadline rather than a test-binary panic.
   out=$(mktemp "${TMPDIR:-/tmp}/floor-test.XXXXXX")
   if ! ( cd "$root/$module" && bash "$here/floor-go.sh" test -run "^${name}$" -count=1 -timeout 5m -v "$package" ) > "$out" 2>&1; then
-    cat "$out"; rm -f "$out"; exit 1
+    cat "$out"
+    # Only a refused sandbox lets the other rows still say what they have to say.
+    if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out"; then rm -f "$out"; failed=1; continue; fi
+    rm -f "$out"; fail "$name failed"
   fi
   if ! grep -E -e "^--- PASS: $name [(]" "$out"; then
-    cat "$out"; rm -f "$out"; echo "no top-level PASS for $name" >&2; exit 1
+    cat "$out"; rm -f "$out"; fail "no top-level PASS for $name"
   fi
   rm -f "$out"
   count=$((count + 1))
 done < "$rows"
+test "$failed" -eq 0 || exit 1
 echo "seed passes=$count"
