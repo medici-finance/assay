@@ -155,6 +155,9 @@ checks:
     run: cd statusgen && go build -o "${TMPDIR:-/tmp}/sg" . && "${TMPDIR:-/tmp}/sg" reconcile --backfill --root .. --repo medici-finance/assay --record-ledger "${TMPDIR:-/tmp}/wl.jsonl" --commit-message-file "${TMPDIR:-/tmp}/msg" --ledger-writer "319272446+assay-board-writer[bot]@users.noreply.github.com" --json > /dev/null && head -1 "${TMPDIR:-/tmp}/wl.jsonl" && tail -1 "${TMPDIR:-/tmp}/msg"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '\A[^\n]*"witness-ledger-v1"[^\n]*\n'}
+      - {kind: stdout, op: regex, value: '\A[^\n]*"medici-finance/assay"[^\n]*\n'}
+      - {kind: stdout, op: regex, value: '\A[^\n]*\nLedger-Full-Read: yes\n?\z'}
     text: 'the header names `witness-ledger-v1` and `medici-finance/assay`, and the message''s last line is `Ledger-Full-Read: yes` (a live full read of this repository, GITHUB_TOKEN set)'
   - id: "12"
     class: host

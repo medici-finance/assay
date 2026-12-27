@@ -93,12 +93,14 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldDecision$'' -v . > "${TMPDIR:-/tmp}/sg16-r2.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldDecision'' "${TMPDIR:-/tmp}/sg16-r2.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'every case of Task 8 holds. Mutations, each of which must turn this row red: the declared-human check replaced by "login does not end in `[bot]`" (red on the trusted-desk-identity case, whose login is rendered `app/<slug>`, and on the id-0 case); the after-application comparison dropped (red on the re-application case); "strictly after" relaxed to "at or after" (red on the same-time cases); an incomplete history treated as an empty one (red on the incomplete case); unnamed events skipped (red on the unnamed cases); only labels with a removal iterated (red on the last-event-application case); "any ratifying comment" accepted when no application is recorded (red on the comment-before-removal case)'
   - id: "3"
     class: ci
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldBotRenderings$'' -v . > "${TMPDIR:-/tmp}/sg16-r3.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldBotRenderings'' "${TMPDIR:-/tmp}/sg16-r3.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: the same App rendered as the bare slug, with the `[bot]` suffix and with the `app/` prefix is held in all three forms, and each hold message carries the login as rendered. With the actor classified by login shape, at least one of the three is admitted and the row exits 1
   - id: "4"
     class: ci
@@ -106,6 +108,7 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanLabelHold$'' -v . > "${TMPDIR:-/tmp}/sg16-r4.out" 2>&1 && grep -F -e ''--- PASS: TestScanLabelHold'' "${TMPDIR:-/tmp}/sg16-r4.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'through `planScan`, a held issue gets no create plan on the create path and no `reactivate` close-out on the root and archive paths, with one NOTICE each; a clear issue gets the plan it gets today. Mutation: with the checker call removed from any one of the three paths the row exits 1 on that path'
   - id: "5"
     class: ci
@@ -113,6 +116,7 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanLabelHoldFailsClosed$'' -v . > "${TMPDIR:-/tmp}/sg16-r5.out" 2>&1 && grep -F -e ''--- PASS: TestScanLabelHoldFailsClosed'' "${TMPDIR:-/tmp}/sg16-r5.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'when the checker errors, and when it is nil, no path produces a plan and each reports could-not-check. This is the negative path: the lower layer refuses with nothing above it deciding. Mutation: a nil or erroring checker treated as clear turns the row red'
   - id: "6"
     class: ci
@@ -120,18 +124,21 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanLabelHoldKeepsDone$'' -v . > "${TMPDIR:-/tmp}/sg16-r6.out" 2>&1 && grep -F -e ''--- PASS: TestScanLabelHoldKeepsDone'' "${TMPDIR:-/tmp}/sg16-r6.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'plan, apply and re-parse: the held issue''s placeholder still reads `done` and is not dispatchable, and once the check clears the same sequence leaves it `todo`'
   - id: "7"
     class: ci
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestTranscribeLabelHold$'' -v . > "${TMPDIR:-/tmp}/sg16-r7.out" 2>&1 && grep -F -e ''--- PASS: TestTranscribeLabelHold'' "${TMPDIR:-/tmp}/sg16-r7.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: the second scanner holds, admits and fails closed (error and nil) on the same three paths, and records a `clauseSkip` with the `label-removal-hold` clause for each hold
   - id: "8"
     class: ci
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHistoryUnreadShapes$'' -v . > "${TMPDIR:-/tmp}/sg16-r8.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHistoryUnreadShapes'' "${TMPDIR:-/tmp}/sg16-r8.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: a good envelope decodes with login, id and the completeness flag; a partial envelope, an empty one, one with no completeness field, a failed run and a `deskread` that rejects the kind are each an error, never an empty event list
   - id: "9"
     class: ci
@@ -139,6 +146,7 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldDefaultChecker$'' -v . > "${TMPDIR:-/tmp}/sg16-r9.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldDefaultChecker'' "${TMPDIR:-/tmp}/sg16-r9.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'the default checker holds as could-not-check on an erroring, a partial, an incomplete and a rejected label-history read and on an unreadable comment read, and reads no comment for an issue with no excluded-label event. Mutations, each red: the default checker returns clear on a read error; it treats an error as an empty history; it reads comments before the history'
   - id: "10"
     class: ci
@@ -146,6 +154,7 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanIssuesLabelHoldE2E$'' -v . > "${TMPDIR:-/tmp}/sg16-r10.out" 2>&1 && grep -F -e ''--- PASS: TestScanIssuesLabelHoldE2E'' "${TMPDIR:-/tmp}/sg16-r10.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'through the real entry point on the default wiring: a non-human removal with no ratifying comment writes no placeholder and prints the hold NOTICE; a rostered-human removal writes it; a `deskread` that rejects the kind writes none and prints could-not-check. Mutation: with the default checker''s body replaced by "clear", the first and third cases write a placeholder and the row exits 1'
   - id: "11"
     class: ci
@@ -153,6 +162,7 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestTranscribeLabelHoldE2E$'' -v . > "${TMPDIR:-/tmp}/sg16-r11.out" 2>&1 && grep -F -e ''--- PASS: TestTranscribeLabelHoldE2E'' "${TMPDIR:-/tmp}/sg16-r11.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'through `runTranscribeScan`, armed, with the default checker: a bot-removed label holds and a human-removed one creates; with no `deskread` on PATH nothing is created or reactivated and every skip is the could-not-check clause. A default checker that falls back to "clear" when `deskread` is absent turns the row red'
   - id: "12"
     class: ci
@@ -160,12 +170,21 @@ checks:
     run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestLabelHoldMainWiring$'' -v . > "${TMPDIR:-/tmp}/sg16-r12a.out" 2>&1 && grep -F -e ''--- PASS: TestLabelHoldMainWiring'' "${TMPDIR:-/tmp}/sg16-r12a.out" && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanIssuesMainWiresNativeReads$'' -v . > "${TMPDIR:-/tmp}/sg16-r12b.out" 2>&1 && grep -F -e ''--- PASS: TestScanIssuesMainWiresNativeReads'' "${TMPDIR:-/tmp}/sg16-r12b.out" && grep -l -r -e ''func labelHoldClearAll'' --include=''*_test.go'' . && test -z "$(grep -l -r -e ''func labelHoldClearAll'' --include=''*.go'' --exclude=''*_test.go'' .)"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'both entry-point calls in `statusgen/main.go` pass `defaultScanLabelHoldChecker`, and the clear-everything checker (`labelHoldClearAll`, planned) is defined in a test file and in no non-test file, so a rename or a move into production code fails the row. Mutation: with either call''s checker argument replaced by an inline always-clear function, the matching pin exits 1'
   - id: "13"
     class: ci
-    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestCloseOutReactivateAfterLabelRemoved$'' -v . > "${TMPDIR:-/tmp}/sg16-r13a.out" 2>&1 && grep -F -e ''--- PASS: TestCloseOutReactivateAfterLabelRemoved'' "${TMPDIR:-/tmp}/sg16-r13a.out" && GOWORK=off go test -count=1 -timeout 300s -run ''^TestCloseOutReactivateFromArchive$'' -v . > "${TMPDIR:-/tmp}/sg16-r13b.out" 2>&1 && grep -F -e ''--- PASS: TestCloseOutReactivateFromArchive'' "${TMPDIR:-/tmp}/sg16-r13b.out" && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanTrustGateUnverifiableFailsClosed$'' -v . > "${TMPDIR:-/tmp}/sg16-r13c.out" 2>&1 && grep -F -e ''--- PASS: TestScanTrustGateUnverifiableFailsClosed'' "${TMPDIR:-/tmp}/sg16-r13c.out"'
+    run: |-
+      cd statusgen && T=$(mktemp -d) || exit 1
+      trap 'rm -rf "$T"' 0
+      t() { n=$1; p=$2; x=$3; shift 3; GOWORK=off go test "$@" "$p" -count=1 -timeout 300s -v -run "$x" > "$T/o" 2>&1; echo "$n rc=$?"; grep -E '^--- ' "$T/o" | sed "s/^/$n: /"; }
+      t scan ./intake '^(TestRetireAndReopen|TestTrust|TestUnreadIsNotTrusted)$'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: scan rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^scan: --- PASS: TestRetireAndReopen '}
+      - {kind: stdout, op: regex, value: '(?m)^scan: --- PASS: TestTrust '}
+      - {kind: stdout, op: regex, value: '(?m)^scan: --- PASS: TestUnreadIsNotTrusted '}
     text: 'three tests that exist today still pass: with the check clear, a removed label still reactivates from the root and from the archive, and the trust gate still fails closed on its own. The row cannot see whether their assertions were edited; that is the reviewer''s read of the diff of those three functions, which should show the added argument and nothing else'
   - id: "14"
     class: ci

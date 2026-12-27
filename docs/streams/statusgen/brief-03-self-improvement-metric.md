@@ -27,12 +27,6 @@ files:
     - statusgen/issues.go
     - statusgen/issues_test.go
 checks:
-  - id: "1"
-    class: host
-    run: statusgen --root . --issues --self-improvement
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: prints self-healed vs human-touched counts + rate
   - id: "2"
     class: host
     run: statusgen --root . --issues --self-improvement | grep -iE -e 'self-healed' -e 'human-touched' -e 'merge.*not.*touch'
@@ -128,3 +122,9 @@ VERIFY: PASS
 
 ## Review
 Gate: model. Reviewer records verdict + date in the stream README table.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The report on self-improvement was dropped, with the option `--issues --self-improvement`. The check asked that it prints how many issues the desks solved alone and how many a person had touched, with the rate. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.

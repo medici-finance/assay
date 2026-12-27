@@ -124,12 +124,11 @@ checks:
       No fallback wording left for retired scripts:
       (grep exits 1 when no file matches); every printed per-file count is `0` for each retired script. Expect re-written 2026-10-03 (#1862).
   - id: "7"
-    class: host
+    class: human
     tags: [flow]
-    run: deskboot intake-desk --dry-run
-    expect:
-      - {kind: exit, op: ==, value: "0"}
+    target: '`deskboot intake-desk --dry-run`'
     text: |-
+      What to look at: Pass, all of it, on a native Windows machine with no bash on the PATH: `deskboot intake-desk --dry-run` ends with 0, and it reports the inbound surface as armed.
       **Flow — a desk boots without bash**: on a native Windows host (operator-run; no CI leg exists since #4106, so this is never CI-proven): [command] with bash absent from PATH
       and the inbound surface reported as armed
   - id: "8"

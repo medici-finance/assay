@@ -100,6 +100,7 @@ checks:
     run: '(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestScanHandoffAdmission$'' . > "$o" && grep -q -- ''--- PASS: TestScanHandoffAdmission '' "$o" && GOWORK=off go test -count=1 -v -run ''^TestScanPublishPublicAllowlist$'' . > "$o" && grep -q -- ''--- PASS: TestScanPublishPublicAllowlist '' "$o")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: and both named PASS lines; the existing admission behaviour still holds, and a publishing scan of a public root publishes a fully typed judgment and withholds, naming the field, one that carries free prose in a role, tier, successor or verification-source field, or overlong evidence
   - id: "6"
     class: ci

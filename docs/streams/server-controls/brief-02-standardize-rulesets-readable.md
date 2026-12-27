@@ -63,9 +63,14 @@ checks:
     text: ≥ 1 — confirms `medici-finance/assay` is ruleset-based (the runbook's "readable exemplar" classification is true against live state; a repo returning 0 branch rulesets would be the classic case the runbook migrates)
   - id: "3"
     class: host
-    run: 'test -f docs/streams/server-controls/readable-standardization.md && grep -q ''administration: read'' docs/streams/server-controls/readable-standardization.md && grep -Eq -e ''add ruleset.*verify.*remove'' -e ''read-back'' docs/streams/server-controls/readable-standardization.md'
+    run: |-
+      f=docs/streams/server-controls/readable-standardization.md
+      grep -F -e 'administration: read' "$f" && echo 'the interim grant is there' || exit 1
+      grep -E -e 'add ruleset.*verify.*remove' "$f" && echo 'the safe order is there'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: the interim grant is there}
+      - {kind: lines, op: contains, value: the safe order is there}
     text: the runbook enumerates the interim grant and the safe migration order (presence of both)
   - id: "4"
     class: host

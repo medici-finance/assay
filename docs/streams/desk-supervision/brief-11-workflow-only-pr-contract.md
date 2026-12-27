@@ -69,12 +69,29 @@ checks:
   - id: "4"
     class: host
     tags: [dereference]
-    run: tools/workflowpr --dry-run
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      (cd tools/workflowpr && GOWORK=off go build -o "$T/workflowpr" .) || exit 1
+      git clone -q --shared . "$T/c" && cd "$T/c" || exit 3
+      w=$(git ls-files '.github/workflows/*.yml' | head -n 1)
+      test -n "$w" || exit 3
+      printf '# probe\n' >> "$w" && printf 'probe\n' > changelog/zz-probe.md || exit 3
+      "$T/workflowpr" --dry-run > "$T/out"; rc=$?
+      cat "$T/out"
+      test "$rc" -eq 0 || exit 1
+      sed -n -e 's/^diff --git a\/\(.*\) b\/.*$/\1/p' -e 's/^--- a\///p' -e 's/^+++ b\///p' -e 's/^rename from //p' -e 's/^rename to //p' "$T/out" | sort -u > "$T/paths"
+      grep -q -x -F -e "$w" "$T/paths" || { echo "the diff does not show $w"; exit 1; }
+      if grep -v -E '^(\.github/workflows|changelog)/' "$T/paths"; then echo 'paths outside the two folders'; exit 1; fi
+      echo 'only workflow and changelog paths'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: only workflow and changelog paths}
     text: |-
       LAYER 1 — construct: [command] on a prepared workflow change prints the diff it would open
       every path is under `.github/workflows/` or `changelog/` and none other
+    unmatched:
+      - The brief does not say how the tool is given the prepared change; this check leaves it uncommitted in the checkout.
   - id: "5"
     class: ci
     tags: [mutation]

@@ -82,9 +82,11 @@ checks:
   - id: "4"
     class: ci
     tags: [flow]
-    run: statusgen --root . --consumers --brief tool-refactoring/03 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
+    run: D=128fd2eafec64a4a4ddefbbae8b073c73817fae2 && B=995d1308d7f778d2f71221ced851a6c2c4c6158f && statusgen --root . --consumers --brief tool-refactoring/03 --delivery "$D" --base "$B"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing$'}
     text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 

@@ -118,9 +118,27 @@ checks:
   - id: "8"
     class: host
     tags: [mutation]
-    run: sh tools/desk/scripts/forge-ban.sh
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git clone -q --shared . "$T/c" && cd "$T/c" || exit 3
+      count() { grep -i combined "$1" | grep -F gh/glab | grep -F statusgen | sed -n 's/^[^:]*: *\([0-9][0-9]*\).*$/\1/p'; }
+      ban() { sh tools/desk/scripts/forge-ban.sh > "$T/out"; }
+      plant() { printf 'package %s\n\nimport "os/exec"\n\nvar _ = exec.Command("gh", "pr", "list")\n' "$2" > "$1/zz_ghprobe.go"; }
+      ban; echo "clean: rc=$?"; cat "$T/out"
+      n=$(count "$T/out"); case $n in ''|*[!0-9]*) echo 'no single line with the combined gh/glab count, statusgen included'; exit 1;; esac
+      test "$n" -le 7 && echo 'the count is at most 7'
+      plant tools/desk/cmd/deskpr main
+      ban; rc=$?; m=$(count "$T/out"); echo "planted: count $m"
+      test "$rc" -ne 0 && test "$m" = "$((n + 1))" && echo 'one more launch is refused'
+      rm -f tools/desk/cmd/deskpr/zz_ghprobe.go
+      ban; echo "clean again: rc=$?"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'clean: rc=0'}
+      - {kind: lines, op: contains, value: the count is at most 7}
+      - {kind: lines, op: contains, value: one more launch is refused}
+      - {kind: lines, op: contains, value: 'clean again: rc=0'}
     text: on the clean tree; the combined gh/glab line /75 row 6 added prints a count N of at most 7 over the surface /75's gate settled (built into the ratchet; the script takes no surface input), and the ratchet's recorded ceiling equals N. Planting one launch site (`exec.Command("gh", …)` in a new non-test desk-tools file) raises the count to N + 1, above the ceiling, and makes the script exit non-zero. A recorded ceiling above N fails the row, because that mutation would then pass
   - id: "9"
     class: host

@@ -91,6 +91,7 @@ checks:
     run: 'grep -E -e ''^decision: adopt-candidate — '' -e ''^decision: reject — '' docs/streams/desk-supervision/08-report.md'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "1"}
     text: exactly one line
   - id: "8"
     class: host

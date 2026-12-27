@@ -107,7 +107,12 @@ checks:
     run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg54-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/54 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n|  UNCHECKED [^\n]*: follow-up statusgen/55\b[^\n]*\n)*\z'}
+      - {kind: exit, op: unknown, value: "2"}
     text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the statusgen/55 entry and the two out-of-scope entries stay review judgments'
+    unmatched:
+      - The entry for statusgen/55 and the two out-of-scope entries (reviewer).
   - id: "8"
     class: ci
     tags: [dereference, risk-bearing]

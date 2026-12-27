@@ -46,13 +46,15 @@ checks:
     text: with a valid `.assay/config.yaml` (planned)
   - id: "2"
     class: host
-    run: deskmigrate plan
+    run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskmigrate/ -run '^TestPlanMatchingRecordHasNoOperations$'
     expect:
       - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: contains, value: no operations}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanMatchingRecordHasNoOperations \('}
     text: |-
       on a fixture whose record matches its ledger
       exit 0; prints `no operations`
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: on a fixture whose record matches its ledger, `deskmigrate plan` exits 0 and prints `no operations`'
   - id: "3"
     class: host
     run: cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/deskmigrate/ -run '^TestPlanVersionChangeRebuildsEntry$'

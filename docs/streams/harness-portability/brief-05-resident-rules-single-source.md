@@ -58,6 +58,7 @@ checks:
     run: bash plugins/assay/hooks/inject-resident-rules.sh | jq -er '.systemMessage' > /tmp/hp05r3.out; echo $?; grep -c '^[0-9]\+\.' /tmp/hp05r3.out
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The number of rules is printed and not compared with 10. The hook has handed the rules over in another field since 24 December, and the check has to count them there. That is put right in the next pull request.
     text: |-
       Hook contract intact:
       rule count `10` — valid JSON systemMessage carrying all ten numbered rules

@@ -117,17 +117,8 @@ checks:
     class: ci
     tags: [mutation]
     run: 'cd statusgen && go test . -run ''^TestRulingReaderMappingRefuses$'' -count=1 -v > "${TMPDIR:-/tmp}/b35-r3.out" 2>&1 && grep -F -e ''--- PASS: TestRulingReaderMappingRefuses'' "${TMPDIR:-/tmp}/b35-r3.out" && muhar -spec decisionruling-mutations.json'
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRulingReaderMappingRefuses \('}
-      - {kind: stdout, op: contains, value: positive control CAUGHT}
-      - {kind: stdout, op: regex, value: '(?m)^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
-      - {kind: stdout, op: regex, value: '(?m)^ +CAUGHT +mutation \(c\)'}
-      - {kind: stdout, op: regex, value: '(?m)^ +CAUGHT +mutation \(d\)'}
-    text: '**negative path**: `TestRulingReaderMappingRefuses` (planned) drives `resolveRuling` through a fake reader. Each case in Task 1 and Task 2 gives its refusal: verb failure, bad schema and a `partial` item give `unresolvable-link`; a complete thread without the id gives `deleted-comment`; a change number gives `unresolvable-link`; an empty author login, an empty author type, and an empty or unparseable `createdAt` or `updatedAt` each give `unresolvable-link`; author types `Bot`, `Organization` and `Mannequin` each give `bot-author`; differing times give `edited-comment`; the offline reader gives `unresolvable-link` for every ruling. Every non-`User` case uses a login that IS in the human map, so only the type check can refuse it. No case that refuses at the base passes after the move. The `muhar` leg (the harness built from `tools/desk/cmd/muhar`) reports the baseline green, the control caught, and every manifest entry caught, with none not caught. In the manifest the names of the two added entries begin with `mutation (c)` and `mutation (d)`, as the table of named mutations calls them; an entry of today that already is one of them is renamed'
-    unmatched:
-      - 'Only inside the test, not in its output: each refusal and its reason.'
-      - The muhar binary must be on PATH, built from tools/desk/cmd/muhar.
+    waits: 'Its planned test was never written, and the file that it was planned for is gone. The check needs a command for the tests of the new statusgen, and one more test: a ruling given on a pull request is refused.'
+    text: 'negative path**: `TestRulingReaderMappingRefuses` (planned) drives `resolveRuling` through a fake reader. Each case in Task 1 and Task 2 gives its refusal: verb failure, bad schema and a `partial` item give `unresolvable-link`; a complete thread without the id gives `deleted-comment`; a change number gives `unresolvable-link`; an empty author login, an empty author type, and an empty or unparseable `createdAt` or `updatedAt` each give `unresolvable-link`; author types `Bot`, `Organization` and `Mannequin` each give `bot-author`; differing times give `edited-comment`; the offline reader gives `unresolvable-link` for every ruling. Every non-`User` case uses a login that IS in the human map, so only the type check can refuse it. No case that refuses at the base passes after the move. The `muhar` leg (the harness built from `tools/desk/cmd/muhar`) reports the baseline green, the control caught, and every manifest entry caught, with none not caught'
   - id: "4"
     class: host
     run: cd statusgen && test -d gate && test -d intake && test -d forge && test -d cards && echo "lines=$(grep -rnF -e '"auth", "token"' -e GH_TOKEN -e GITHUB_TOKEN -e os.Getenv -e os.LookupEnv -e '"net/http"' gate intake forge cards --include='*.go' | grep -v -E '^[^:]+_test\.go:' | wc -l | tr -d ' ')"

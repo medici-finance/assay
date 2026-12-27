@@ -31,6 +31,7 @@ checks:
   - id: "1"
     class: host
     run: "true"
+    waits: This brief is only an example for the audit pack; whoever gives it real work has to write a check that can fail.
     text: exit 0
 ---
 

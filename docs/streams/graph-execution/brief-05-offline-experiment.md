@@ -93,9 +93,18 @@ checks:
   - id: "5"
     class: host
     tags: [dereference]
-    run: cd statusgen && go run . experiment --all --markdown > /tmp/ge05-table.md; awk '/<!-- experiment:table:begin -->/,/<!-- experiment:table:end -->/' ../docs/streams/graph-execution/experiment-01-report.md > /tmp/ge05-committed.md; diff /tmp/ge05-table.md /tmp/ge05-committed.md
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      cd statusgen && go build -o "$T/sg" . || exit 1
+      "$T/sg" experiment --all --markdown > "$T/new" || exit 1
+      awk '/<!-- experiment:table:begin -->/,/<!-- experiment:table:end -->/' ../docs/streams/graph-execution/experiment-01-report.md > "$T/old" || exit 1
+      grep -q -F '<!-- experiment:table:begin -->' "$T/old" && grep -q -F '<!-- experiment:table:end -->' "$T/old" || { echo 'the report has no table between the two marks'; exit 1; }
+      test "$(grep -c -F '|' "$T/old")" -ge 8 || { echo 'the table has fewer than eight rows'; exit 1; }
+      diff "$T/new" "$T/old"; echo "rc=$?"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: rc=0}
     text: '`rc=0` — the committed report''s table is byte-identical to what the binary produces now; a report whose table was edited by hand fails here'
   - id: "6"
     class: host

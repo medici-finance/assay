@@ -96,9 +96,30 @@ checks:
   - id: "6"
     class: host
     tags: [mutation]
-    run: sh tools/desk/scripts/forge-ban.sh
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git clone -q --shared . "$T/c" && cd "$T/c" || exit 3
+      count() { grep -i combined "$1" | grep -F gh/glab | grep -F statusgen | sed -n 's/^[^:]*: *\([0-9][0-9]*\).*$/\1/p'; }
+      ban() { sh tools/desk/scripts/forge-ban.sh > "$T/out"; }
+      plant() { printf 'package %s\n\nimport "os/exec"\n\nvar _ = exec.Command("gh", "pr", "list")\n' "$2" > "$1/zz_ghprobe.go"; }
+      ban; echo "clean: rc=$?"; cat "$T/out"
+      n=$(count "$T/out"); case $n in ''|*[!0-9]*) echo 'no single line with the combined gh/glab count, statusgen included'; exit 1;; esac
+      for d in statusgen forgeclient; do
+        test -d "$d" || { echo "no folder $d"; exit 1; }
+        plant "$d" "$(test "$d" = statusgen && echo main || echo "$d")"
+        ban; rc=$?; test "$rc" -ne 0 && echo "planted in $d: refused"
+        test "$d" = forgeclient || echo "planted in $d: one more: $(($(count "$T/out") - n))"
+        rm -f "$d/zz_ghprobe.go"
+      done
+      ban; echo "clean again: rc=$?"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'clean: rc=0'}
+      - {kind: lines, op: contains, value: 'planted in statusgen: refused'}
+      - {kind: lines, op: contains, value: 'planted in statusgen: one more: 1'}
+      - {kind: lines, op: contains, value: 'planted in forgeclient: refused'}
+      - {kind: lines, op: contains, value: 'clean again: rc=0'}
     text: on the clean tree, and the output names the combined gh/glab launch count with statusgen included. A planted `exec.Command("gh", …)` in a new statusgen or library file makes the script exit non-zero
   - id: "7"
     class: ci

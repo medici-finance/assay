@@ -64,9 +64,16 @@ checks:
   - id: "2"
     class: ci
     tags: [dereference]
-    run: cd statusgen && go run . experiment --all --records-dir /tmp/ge06-records > /dev/null && go run . runrecord validate --dir /tmp/ge06-records; echo rc=$?; ls /tmp/ge06-records
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      cd statusgen && go build -o "$T/sg" . || exit 3
+      mkdir "$T/r" && "$T/sg" experiment --all --records-dir "$T/r" > /dev/null && "$T/sg" runrecord validate --dir "$T/r"; echo "rc=$?"
+      echo "json=$(ls "$T/r" | grep -c '\.json$')"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: rc=0}
+      - {kind: lines, op: contains, value: json=8}
     text: '`rc=0` and 8 `.json` files listed — every emitted record validates against the committed schema, not against the writer''s own idea of it'
   - id: "3"
     class: ci
@@ -87,9 +94,20 @@ checks:
   - id: "5"
     class: host
     tags: [dereference]
-    run: cd statusgen && go run . replay --regress --pattern $(basename -s -v2.yaml ../spec/workflow-patterns/*-v2.yaml) --from v1 --to v2 --markdown > /tmp/ge06-table.md; awk '/<!-- replay:table:begin -->/,/<!-- replay:table:end -->/' ../docs/streams/graph-execution/replay-01-report.md > /tmp/ge06-committed.md; diff /tmp/ge06-table.md /tmp/ge06-committed.md
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      cd statusgen && go build -o "$T/sg" . || exit 1
+      set -- ../spec/workflow-patterns/*-v2.yaml
+      test "$#" -eq 1 && test -f "$1" || { echo 'not exactly one second version of a pattern'; exit 1; }
+      "$T/sg" replay --regress --pattern "$(basename "$1" -v2.yaml)" --from v1 --to v2 --markdown > "$T/new" || exit 1
+      awk '/<!-- replay:table:begin -->/,/<!-- replay:table:end -->/' ../docs/streams/graph-execution/replay-01-report.md > "$T/old" || exit 1
+      grep -q -F '<!-- replay:table:begin -->' "$T/old" && grep -q -F '<!-- replay:table:end -->' "$T/old" || { echo 'the report has no table between the two marks'; exit 1; }
+      test "$(grep -c -F '|' "$T/old")" -ge 8 || { echo 'the table has fewer than eight rows'; exit 1; }
+      diff "$T/new" "$T/old"; echo "rc=$?"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: rc=0}
     text: '`rc=0` — the committed regression table is byte-identical to a fresh run; a report claiming a pass the binary does not reproduce fails here (exactly one `*-v2.yaml` exists, per the Ground rules, so the glob resolves to one name)'
   - id: "6"
     class: host
@@ -115,10 +133,23 @@ checks:
   - id: "9"
     class: host
     tags: [flow]
-    run: cd statusgen && go run . experiment --root testdata/graph-execution/replay --records-dir /tmp/ge06-one > /dev/null; go run . replay --record /tmp/ge06-one/*.json --root testdata/graph-execution/replay
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      cd statusgen && go build -o "$T/sg" . || exit 1
+      r=testdata/graph-execution/replay
+      mkdir "$T/r" && "$T/sg" experiment --root "$r" --records-dir "$T/r" > /dev/null; echo "experiment ended with $?"
+      set -- "$T"/r/*.json
+      test "$#" -eq 1 && test -s "$1" || { echo 'not exactly one new record'; exit 1; }
+      "$T/sg" runrecord validate --dir "$T/r"; echo "valid rc=$?"
+      "$T/sg" replay --record "$1" --root "$r"; echo "replay rc=$?"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: valid rc=0}
+      - {kind: lines, op: contains, value: replay rc=0}
     text: '`rc=0` — a record written by one run replays cleanly through the other subcommand: emit → validate → replay is one path, not three'
+    unmatched:
+      - 'The exit code of the experiment is printed and not compared: the example comes from a run that failed, so it may rightly not be 0.'
   - id: "10"
     class: host
     tags: [dereference]

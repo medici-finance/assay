@@ -159,10 +159,20 @@ checks:
     text: and nothing printed — each of the five briefs carries its GitLab and Windows-semantics rows per deliverable 8 (today it prints ten `MISSING` lines and exits 1)
   - id: "11"
     class: host
-    run: statusgen --consumers --root . --brief assay:assay:desktools-v2:12 --delivery cda3dfb283bb8af60b587ce7393fe23e639dd71a --base 6e419774479fb4b7ff45b1bf5184df01a96aa48e
+    run: |-
+      for d in f78a1c5db18ea5990ee31c6ac5023776cfce1c92 cda3dfb283bb8af60b587ce7393fe23e639dd71a; do
+        b=$(git rev-parse --verify -q "$d^1^{commit}") || { echo "COULD-NOT-CHECK: $d is not in this clone"; exit 2; }
+        o=$(statusgen --consumers --root . --brief assay:assay:desktools-v2:12 --delivery "$d" --base "$b"); r=$?
+        printf '%s\n' "$o"
+        test "$r" -eq 0 || exit "$r"
+        echo "$d $(printf '%s\n' "$o" | grep '^summary: ')"
+      done
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'and the summary line reads `summary: 7 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` — no routing claim in this brief is disproved by its delivering change (`cda3dfb2` against its first parent `6e419774`). Report that summary line as printed, all three counts; exit 0 alone does not show corroboration, it only says nothing was disproved. The one UNCHECKED entry (the out-of-scope desktools-v2/13 sibling) is not a pass: the reviewer weighs its stated reason. Missing history or an unreadable delivery exits 2 (could-not-check), never a pass'
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: lines, op: contains, value: 'f78a1c5db18ea5990ee31c6ac5023776cfce1c92 summary: 6 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: lines, op: contains, value: 'cda3dfb283bb8af60b587ce7393fe23e639dd71a summary: 4 corroborated, 0 disproved, 4 unchecked, 0 brief(s) claiming nothing'}
+    text: 'the work came in two parts, `f78a1c5db` and `cda3dfb28`, and each is compared with its own first parent. The first confirms 6 of the 8 entries and leaves 2 unchecked, the second confirms 4 of the same 6 and leaves 4 unchecked; neither disproves one. An unchecked entry is not a pass. Two are left to the reviewer: `tools/desk/internal/forge_gitlab`, a folder that never existed, so its line in `consumers:` is wrong, and the sibling brief desktools-v2/13, which is out of scope. A missing commit or an unreadable delivery exits 2 (could-not-check), never a pass'
   - id: "12"
     class: host
     run: 'd=$(mktemp -d) && cd tools/desk || exit 1; miss=0; go test -run ''^TestCellPathCheck$'' -v ./cmd/cellctl/ > "$d/r12.out" 2>&1 || { echo "FAIL go test"; miss=1; }; grep -q -E -e ''^--- PASS: TestCellPathCheck \('' "$d/r12.out" || { echo "MISSING TestCellPathCheck"; miss=1; }; for t in $(for g in roots launcher; do for c in backslash_unc slash_unc mixed_sep_unc extended_unc extended_drive device_ns; do echo "$g/${c}_refused"; done; done) roots/posix_abs_accepted roots/drive_letter_accepted launcher/posix_exec_accepted; do grep -q -E -e "--- PASS: TestCellPathCheck/$t \(" "$d/r12.out" || { echo "MISSING $t"; miss=1; }; done; test $miss -eq 0'
@@ -178,13 +188,23 @@ checks:
   - id: "14"
     class: host
     tags: [mutation]
-    run: cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/deskkit/platform-env-outbound-mutations.json
+    run: |-
+      cd tools/desk || exit 3
+      s=internal/deskkit/platform-env-outbound-mutations.json
+      n=$(jq -e '.mutations | length' "$s") && test "$n" -gt 0 || exit 3
+      o=$(go run ./cmd/muhar -j 1 -spec "$s"); r=$?
+      printf '%s\n' "$o"
+      test "$r" -eq 0 && test "$(printf '%s\n' "$o" | tail -n 1)" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate."
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: lines, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT.'}
     text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count — the harness first proves the baseline green and its positive control (the unset-home refusal removed) caught, then applies each mutant of the controls this brief adds or changes: the operator-home resolver (Windows precedence, no POSIX fallback, the absolute-and-not-root shape check, no fall-through past a bad value), `cellctl new` resolving the home before its first mkdir, the config home derived outside the resolver, the APPDATA gh default, and the Windows drive-letter and UNC matchers (each disabled, the IsAbsFor confirmation inverted, bare-root tolerance, separator tolerance, URL/mid-path exclusion). Any mutant the row-2/row-14 tests do not catch exits non-zero'
+    unmatched:
+      - Whether the faults the program names are the ones the text lists (reviewer).
   - id: Q1
     class: model
-    target: Does row 11 pass again? It names one delivery, but the six files came in an earlier part (f78a1c5db), so the command now prints 4 corroborated and 4 unchecked where the row asks for 7 and 1. A good answer checks both parts, each against its own first parent, and states today's counts.
+    target: 'Check 11 leaves two entries of `consumers:` unchecked. Do both stand? (a) `tools/desk/internal/forge_gitlab` is a folder that never existed: is the work that the entry promises there, one list of cases that runs against both forges (task T5)? A good answer names the files and the tests. (b) The other entry sends the CI legs, the ban on direct forge calls and the lint half of #1836 to desktools-v2/13: does that brief still own them?'
 ---
 
 # Brief 12 — platform compatibility suite
@@ -609,9 +629,3 @@ RISK-VALUE: NAMED, NOT DERIVED — reWinUNCPath host minimum of 2 characters (`[
 `statusgen verifyrun --check`: 14 pass, 0 fail, 0 could-not-run/missing (of 14 Verify rows); 0 author-added with no acceptance credit.
 
 **VERIFY: PASS** — 14/14 rows at ca6f21abfc90; row 14 credited on `Totals: 30 caught, 0 NOT CAUGHT, 0 could-not-mutate.` against 30 spec mutations.
-
-## For the next verification
-
-This brief was verified before these were asked, and its passes stand. Whoever verifies it again answers them too.
-
-- **Check 14:** run ``cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/deskkit/platform-env-outbound-mutations.json``, exit == ``0``, stdout regex ``(?m)^Totals: (1[4-9]|[2-9][0-9]|[1-9][0-9]{2,}) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$``, stdout contains ``positive control CAUGHT``. The words ask that every planted fault is caught. The program `muhar` ends with 0 also when one was not caught; only its line of totals tells it, and the result did not ask for that line.

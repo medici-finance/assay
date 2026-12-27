@@ -99,13 +99,6 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestVacuousGoTestBesideARealOne \('}
       - {kind: exit, op: unknown, value: "5"}
     text: 'exit 0. A `go test -run` that finds no test is never a pass: the runner''s two tests show that it answers could-not-check, also beside a filter that did find its tests, and that a filter whose tests ran is not touched. The lint of the real tree still passes; without a trust roster it is could-not-check (exit 5).'
-  - id: "8"
-    class: ci
-    tags: [dereference]
-    run: grep -n -F -e 'gotest-run-vacuous' docs/brief-rules.md plugins/assay/skills/author-brief/SKILL.md
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: the tag appears in both, which ties the doc rule and the generated table to the lint's tag
   - id: "9"
     class: host
     run: M=0b4da12e09df39d76134ead6d6cad196e039c0bf && ! git diff --quiet "$M^1" "$M" -- statusgen/verifyrows.go && ! git diff --quiet "$M^1" "$M" -- statusgen/enforcementstatus.go && ! git diff --quiet "$M^1" "$M" -- plugins/assay/skills/author-brief/SKILL.md && ! git diff --quiet "$M^1" "$M" -- docs/brief-rules.md && ! git diff --quiet "$M^1" "$M" -- statusgen/testdata/verifyrows/literal-pipe/docs/streams/literal-pipe/brief-02-green.md
@@ -259,3 +252,9 @@ reverted by reverting the diff. Reviewer confirms: (1) row 2 is a real mutation,
 body carries the red run (Task 8); (2) no `done` or `verified` brief's Verify table was
 edited; (3) the rule stays `StatusAdvisory`; (4) the closed-brief scoping applies to this tag
 only. Record verdict + date in the stream README table.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 8:** The rule's name was dropped from the skill text for authors; it still stands in docs/brief-rules.md. The check asked that the name is in both. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.

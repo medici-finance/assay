@@ -53,9 +53,22 @@ files:
 checks:
   - id: "1"
     class: host
-    run: PR=$(gh pr list --repo medici-finance/assay --state all --author 'assay-verifier-app[bot]' --limit 1 --json number --jq '.[0].number'); B=$(gh pr view "$PR" --repo medici-finance/assay --json headRefName --jq .headRefName); gh run list --repo medici-finance/assay --branch "$B" --json workflowName,event --jq '[.[]|"\(.workflowName)/\(.event)"]|sort|unique'
+    run: |-
+      PR=$(gh pr list --repo medici-finance/assay --state all --author 'assay-verifier-app[bot]' --limit 1 --json number --jq '.[0].number') && test -n "$PR" || exit 3
+      B=$(gh pr view "$PR" --repo medici-finance/assay --json headRefName --jq .headRefName) && test -n "$B" || exit 3
+      r=$(gh run list --repo medici-finance/assay --branch "$B" --limit 200 --json workflowName,event) || exit 3
+      test "$(printf '%s\n' "$r" | jq length)" -lt 200 || { echo 'could-not-check: more runs than were read'; exit 3; }
+      printf '%s\n' "$r" | jq -r '[.[]|"\(.workflowName)/\(.event)"]|sort|unique|.[]' || exit 3
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: lines, op: contains, value: leaksweep-control/pull_request}
+      - {kind: lines, op: contains, value: leaksweep-pattern/pull_request}
+      - {kind: lines, op: contains, value: changelog-check/pull_request}
+      - {kind: lines, op: contains, value: statusgen-board/pull_request}
+      - {kind: lines, op: excludes, value: ci/push}
+      - {kind: lines, op: excludes, value: ci/pull_request}
+      - {kind: lines, op: excludes, value: plugin-drift/pull_request}
     needs: [forge]
     text: 'the list contains `leaksweep-control/pull_request`, `leaksweep-pattern/pull_request`, `changelog-check/pull_request` and `statusgen-board/pull_request`, and contains NEITHER `ci/push` NOR `ci/pull_request` NOR `plugin-drift/pull_request`. **This is the before/after measurement**: the same command against a pre-landing Evidence branch returns all three of those'
   - id: "2"
@@ -103,7 +116,23 @@ checks:
     run: grep -n 'cancel-in-progress' .github/workflows/*.yml
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/assay-statusgen\.yml:[0-9]+: *cancel-in-progress: \$\{\{ github\.event_name == ''pull_request'' \}\}$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/assay-qualgen\.yml:[0-9]+: *cancel-in-progress: \$\{\{ github\.event_name == ''pull_request'' \}\}$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/docker-publish\.yml:[0-9]+: *cancel-in-progress: false$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/evidence-automerge\.yml:[0-9]+: *cancel-in-progress: false$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/verify-gate-close\.yml:[0-9]+: *cancel-in-progress: false$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/verify-gate-open\.yml:[0-9]+: *cancel-in-progress: false$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/release\.yml:[0-9]+: *cancel-in-progress: false$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/changelog-check\.yml:[0-9]+: *cancel-in-progress: true$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/forge-surface-control\.yml:[0-9]+: *cancel-in-progress: true$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/inbound-triage\.yml:[0-9]+: *cancel-in-progress: true$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/leaksweep-control\.yml:[0-9]+: *cancel-in-progress: true$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/leaksweep-pattern\.yml:[0-9]+: *cancel-in-progress: true$'}
+      - {kind: stdout, op: regex, value: '(?m)^\.github/workflows/plugin-drift\.yml:[0-9]+: *cancel-in-progress: true$'}
     text: 'exactly two settings read `${{ github.event_name == ''pull_request'' }}` — `assay-statusgen.yml` and `assay-qualgen.yml`, the two that were `false` before. Every other setting is unchanged: `false` on `docker-publish`, `evidence-automerge`, `verify-gate-close`, `verify-gate-open`, `release`; bare `true` on `changelog-check`, `forge-surface-control`, `inbound-triage`, `leaksweep-control`, `leaksweep-pattern`, `plugin-drift`. **No workflow whose `push` leg runs a job that COMMITS acquires a bare `true`**'
+    unmatched:
+      - 'That exactly two files read the pull-request expression: the ci.yml that this brief stages has it as well, so the number depends on what is installed (reviewer).'
+      - That no workflow whose push run makes a commit gets a bare `true` (reviewer).
   - id: "6"
     class: ci
     run: 'o=$(mktemp) && cd tools/desk && { go test ./cmd/deskboard/ -run TestWouldFire -count=1 -v && go test ./cmd/deskboard/ -run TestZeroCI -count=1 -v; } > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e ''^--- PASS: (TestWouldFire|TestZeroCI_ChecksNeverRan_1652|TestZeroCI_NoChecks_PathFiltered|TestZeroCI_Unverified_RunsExist|TestZeroCI_Unverified_AllSkipped|TestZeroCI_Unverified_CheckRunsReadError|TestZeroCI_Unverified_CombinedStatusExists|TestZeroCI_Unverified_ChangedFilesTruncated|TestZeroCI_NoChecks_NoWorkflowsDir|TestZeroCI_Unverified_UnparseableWorkflow|TestZeroCI_Unverified_AliasWorkflow|TestZeroCI_Unverified_AliasAtOnLevel|TestZeroCI_Unverified_MergeKeyWorkflow|TestZeroCI_Unverified_TabIndentedWorkflow|TestZeroCI_TableRendersTheState|TestZeroCI_NeverRan_OnCILessRepo|TestZeroCI_Unverified_OnCILessRepo) '' "$o" | sort -u -k3,3 | wc -l)" -eq 17'
@@ -133,6 +162,9 @@ checks:
     run: for f in tools/ci-load/activation/*.yml; do python3 -c "import yaml,sys; d=yaml.safe_load(open(sys.argv[1])); print(sys.argv[1], d.get(True) or d.get('on'), d.get('concurrency')); sys.exit(0 if (d.get(True) or d.get('on')) and d.get('jobs') else 1)" "$f" || exit 1; done
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "5"}
+      - {kind: stdout, op: regex, value: '(?m)^tools/ci-load/activation/ci\.yml .*''push'': \{(?:''branches'': \[''main''\], ''paths-ignore'': \[''[^'',]+''(?:, ''[^'',]+''){3}\]|''paths-ignore'': \[''[^'',]+''(?:, ''[^'',]+''){3}\], ''branches'': \[''main''\])\}.*''cancel-in-progress'': \"\$\{\{ github\.event_name == ''pull_request'' \}\}"\}$'}
+      - {kind: stdout, op: regex, value: '(?m)^tools/ci-load/activation/plugin-drift\.yml .*''pull_request'': \{''paths-ignore'': \[[^\]]+\]\}, ''push'': \{''branches'': \[''main''\]\}\} '}
     text: 'five lines. `ci.yml` shows `push` with `branches: [''main'']` and a four-entry `paths-ignore`, and `cancel-in-progress` conditioned on `github.event_name == ''pull_request''`; `plugin-drift.yml` shows `paths-ignore` on `pull_request` and a bare `branches: [''main'']` on `push`'
   - id: "10"
     class: ci

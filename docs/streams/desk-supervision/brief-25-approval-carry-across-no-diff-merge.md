@@ -171,10 +171,9 @@ checks:
   - id: "12"
     class: human
     tags: [mutation, risk-bearing]
-    run: deskpost carry
-    expect:
-      - {kind: exit, op: ==, value: "5"}
+    target: '`deskpost carry`'
     text: |-
+      What to look at: Pass, all of it: on a canary pull request that is ready (or a draft with an auto-merge request), after a qualifying merge of main, `deskpost carry` ends with 5 and names C8, and the reviews of the pull request show no new one.
       Live: on a canary PR that is ready (or a draft with an auto-merge request), after a qualifying merge of main, run [command] on it
       naming C8, and the PR's reviews show no new review: the verb never posts on a ready PR or one with an auto-merge request
   - id: "13"

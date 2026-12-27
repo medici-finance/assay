@@ -152,6 +152,7 @@ checks:
     run: M=6f5597961723dc33c6abf6071010a4c68d6240b5 && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief desk-containers/10 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'summary: 1 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing'}
     text: 'no `consumers:` routing disproved. Pinned to PR #1377''s squash-merge commit M and run inside a detached worktree of M, so the checked-out HEAD is M and the window is exactly `M^1..M`, the implementing change (run from main, `--base "$M^1"` would span `M^1..main` and let later commits corroborate). Non-vacuity: the summary line reads `1 corroborated, 0 disproved, 7 unchecked`, never `no brief files in the diff`'
   - id: "13"
     class: ci

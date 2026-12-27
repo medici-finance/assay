@@ -54,6 +54,7 @@ checks:
     run: 'cd statusgen && go test ./... -run "^TestHistoricalNoticeReport$" -count=1 -v > "${TMPDIR:-/tmp}/notice-28.log" 2>&1 && grep -F -e "--- PASS: TestHistoricalNoticeReport " "${TMPDIR:-/tmp}/notice-28.log"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The test that it names went with the old statusgen. Somebody has to write a new one that asks the same.
     text: 'output contains the named PASS line. Matrix: active, pre-existing done, pre-existing verified, unknown-status and newly closed briefs; every included emitter; text/JSON total agreement; detail mode restores individual historical lines; closure and witness failures retain nonzero exit'
   - id: "2"
     class: ci

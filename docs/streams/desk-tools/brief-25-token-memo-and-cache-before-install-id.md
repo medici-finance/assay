@@ -171,6 +171,7 @@ checks:
     run: cd tools/desk && go run ./cmd/muhar -spec cmd/desktoken/mutations.json && go run ./cmd/muhar -spec internal/deskkit/mutations.json
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The program that plants the faults also ends well when one of them survives; the check has to compare the line with its totals, for each of the two lists, and the number has to come from the list. That is put right in the next pull request.
     text: 'both specs: baseline GREEN, positive control CAUGHT, and every new mutation CAUGHT — the memo keyed on role alone, the memo''s age guard widened past `cacheMaxAge`, failures memoised, the sidecar''s App-name comparison dropped, the probe''s single-match rule relaxed to first-match, the account character-set check removed, and `--fresh` allowed to honour the probe'
   - id: "16"
     class: ci

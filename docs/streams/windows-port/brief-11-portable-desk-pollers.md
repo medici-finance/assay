@@ -99,6 +99,7 @@ checks:
     run: bash plugins/assay/scripts/tick-summary.sh regexp > /tmp/a.txt; desktick regexp > /tmp/b.txt; diff /tmp/a.txt /tmp/b.txt
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Two empty files are equal too; both programs have to end well and to print a grammar before the two are compared. That is put right in the next pull request.
     text: |-
       Tick grammar equality:
       `rc=0`

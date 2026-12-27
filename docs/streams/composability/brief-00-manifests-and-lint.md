@@ -87,6 +87,7 @@ checks:
     run: deskmanifest lint --root /nonexistent
     expect:
       - {kind: exit, op: ==, value: "2"}
+    waits: 'The condition was misread at the conversion and is put right in the next pull request: the last line has to begin with `could-not-check`, beside the exit code.'
     text: last line starts `could-not-check`
   - id: "8"
     class: host

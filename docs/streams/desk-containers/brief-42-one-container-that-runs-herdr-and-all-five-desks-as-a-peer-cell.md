@@ -100,9 +100,18 @@ checks:
     class: host
     tags: [flow]
     env: host
-    run: docker build -f containers/cell/Dockerfile -t desk-cell:verify . && sh containers/scripts/layer-secret-scan.sh desk-cell:verify && docker run --rm --entrypoint herdr desk-cell:verify --version
+    run: |-
+      want=$(sed -n 's/^ARG HERDR_VERSION=v\{0,1\}//p' containers/cell/Dockerfile | head -n 1)
+      test -n "$want" || { echo 'containers/cell/Dockerfile pins no HERDR_VERSION'; exit 1; }
+      docker build -f containers/cell/Dockerfile -t desk-cell:verify . && sh containers/scripts/layer-secret-scan.sh desk-cell:verify || exit 1
+      out=$(docker run --rm --entrypoint herdr desk-cell:verify --version) || exit 1
+      printf '%s\n' "$out"
+      got=$(printf '%s\n' "$out" | grep -o -E '[0-9]+(\.[0-9]+)+[0-9A-Za-z.+-]*' | head -n 1)
+      test "$got" = "$want" && echo 'herdr is the pinned version'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'clean: no key-shaped material found in image ''desk-cell:verify'''}
+      - {kind: lines, op: contains, value: herdr is the pinned version}
     needs: [containers]
     text: the scan reports no key-shaped content in any layer; herdr prints the pinned version.
   - id: "7"

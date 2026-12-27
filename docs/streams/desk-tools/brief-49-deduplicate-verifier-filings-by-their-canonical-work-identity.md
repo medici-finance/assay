@@ -66,9 +66,11 @@ checks:
   - id: "4"
     class: ci
     tags: [mutation, dereference]
-    run: 'cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-49-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-49-consumer-negative.log"'
+    run: cd statusgen && GOWORK=off go test ./cli -run '^(TestConsumers|TestWhichChangeTheConsumersAreAskedOf)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestConsumers \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestWhichChangeTheConsumersAreAskedOf \('}
     text: 'named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0'
 ---
 

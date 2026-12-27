@@ -77,6 +77,8 @@ checks:
     run: statusgen --root . --consumers --brief tool-refactoring/11 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
     text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 

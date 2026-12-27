@@ -56,6 +56,7 @@ checks:
     run: git grep -c 'Spec:' -- tools/toolvalidation/main.go
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command passes on any number of controls from one on; the number has to be 7. That is put right in the next pull request.
     text: 'exactly 7** — the size of the pack''s DECLARED control set (`declaredControls` in `main.go`, one `Spec:` per release-gated refusal gate: the six `muhar-light` sweeps plus `deskmerge`). Pins the set the pack *enumerates in source*, decoupled from the over-broad `git ls-files ''tools/desk/*mutations*.json''` glob (16 on disk now — it sweeps in `internal/**` specs the pack does not declare, so the raw count no longer means the control set). Adding or removing a declared control changes this count and reddens the row, so drift stays detectable; row 8 independently reports declared-vs-on-disk divergence in both directions, so this row pins size/identity without duplicating that check'
   - id: "4"
     class: host
@@ -93,6 +94,7 @@ checks:
     run: cd tools/toolvalidation && go build -o /tmp/tv . && /tmp/tv -root ../.. -reports testdata/complete -tag v0.0.0-test -out /tmp/tv-out
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Nothing looks into the folder; it has to be a new one for each run, and to hold both a .md and a .json afterwards. That is put right in the next pull request.
     text: prints `0`, and `/tmp/tv-out` holds both a `.md` and a `.json` — the two formats are produced in one run from one model
   - id: "10"
     class: host

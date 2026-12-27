@@ -149,6 +149,7 @@ checks:
     run: cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/audittail-mutations.json
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The program that plants the faults also ends well when one of them survives; the check has to compare the line with its totals, and the number has to come from the list. That is put right in the next pull request.
     text: 'baseline GREEN, positive control CAUGHT, and every mutation CAUGHT: the determinacy stop reduced to the time window alone, the fail-closed fallback replaced by returning the partial read, the malformed-line refusal in the bounded path softened to a skip, rotation''s segment-name pattern relaxed to a prefix match (so a sidecar or the lock file could be swept in), `segmentPaths` returning only the live file (the reset this brief exists to avoid), and `desktoken`''s suppression widened to the error path'
   - id: "11"
     class: ci

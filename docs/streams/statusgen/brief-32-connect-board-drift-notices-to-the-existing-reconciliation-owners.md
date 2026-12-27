@@ -46,6 +46,7 @@ checks:
     run: 'cd statusgen && go test ./... -run "^TestNoticeLoopClosure$" -count=1 -v > "${TMPDIR:-/tmp}/notice-32.log" 2>&1 && grep -F -e "--- PASS: TestNoticeLoopClosure " "${TMPDIR:-/tmp}/notice-32.log"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The test that it names went with the old statusgen. Somebody has to write a new one that asks the same.
     text: 'output contains the named PASS line. Matrix: foreign-owned/already-delivered rows cannot dispatch; authoring-only PR does not advance status; absent forge state remains unknown; Verified actor follows accepted run; unique register link repairs once; ambiguous link does not change'
   - id: "2"
     class: ci

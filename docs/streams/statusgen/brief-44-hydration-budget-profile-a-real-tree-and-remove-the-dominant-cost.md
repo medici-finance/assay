@@ -38,6 +38,7 @@ checks:
     run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestHydrateBudget$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateBudget " "$check_output")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The step that this brief made faster is gone, and nobody has set a limit for the new statusgen's reading yet. The check needs that limit and a new measurement.
     text: PASS line printed. On the real-shape corpus the hydrated load is at most 10 times the bare load (best of three), and each countable unit the profile named is done at most once per brief
   - id: "2"
     class: ci
@@ -54,6 +55,7 @@ checks:
     run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && ASSAY_HYDRATE_TREE="$(cd .. && pwd)" GOWORK=off go test -count=1 -v -run "^TestHydrateRealTree$" . > "$check_output" && grep -F -- "--- PASS: TestHydrateRealTree " "$check_output")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The step that this brief made faster is gone, and nobody has set a limit for the new statusgen's reading yet. The check needs that limit and a new measurement.
     text: PASS line printed (a skipped test prints no PASS line and fails the row). The same budget holds on this repository's own tree, and the test logs both wall times
   - id: "4"
     class: ci

@@ -28,6 +28,7 @@ checks:
     run: python3 -c "from pathlib import Path; s=Path('docs/streams/brief-quality/pilot-report.md').read_text(); assert all(x in s for x in ['cohort','coverage','cost','censor','ruling'])"
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The report has to say which command made it and which digest its output has, so that a check can run it again and compare.
     text: report structure exists; rerun the report command recorded in report against retained inputs and compare digest
 ---
 

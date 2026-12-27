@@ -31,12 +31,6 @@ id: 5dafd80b-f7ed-4067-a108-b217df548789
 files:
     - statusgen/
 checks:
-  - id: "1"
-    class: host
-    run: statusgen --root . --issues
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: prints open/closed counts, age buckets, internal/external, by-desk
   - id: "2"
     class: host
     run: statusgen --root . --issues | grep -i 'DIAGNOSTIC'
@@ -157,3 +151,9 @@ Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECO
 
 ## Review
 Gate: model. Reviewer records verdict + date in the stream README table.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The report on issues was dropped, with the option `--issues`. The check asked that it prints how many issues are open and closed, their age, whether they come from inside or outside, and the desk. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.

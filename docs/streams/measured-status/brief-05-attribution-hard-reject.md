@@ -63,6 +63,7 @@ checks:
     run: 'cd statusgen && go test . -run ''^TestAttributionIdentityCrossCheckMultiIdentity$'' -count=1 -v 2>&1 | grep -c -- ''^--- PASS: TestAttributionIdentityCrossCheckMultiIdentity '' && go test . -run ''^TestAttributionIdentitySingleIdentityInconclusive$'' -count=1 -v 2>&1 | grep -c -- ''^--- PASS: TestAttributionIdentitySingleIdentityInconclusive '''
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and comes with the next change. It asks a little less than before, and the owner agreed to that.
     text: prints `1` twice, (the hard-reject test and the inconclusive-NOTICE test each ran and printed its own top-level PASS line; a renamed or missing test prints `0` and exits 1, and a failing one exits non-zero). Two single-pattern runs, so no regex alternation sits inside the table cell. `grep -c` reads the whole stream, so the row holds under `bash -o pipefail -c`, where the earlier `grep -q 'PASS'` closed the pipe early and `go test` took SIGPIPE (exit 141). Re-baselined 2026-11-11
   - id: "3"
     class: host

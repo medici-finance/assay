@@ -47,24 +47,28 @@ checks:
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:loopadmin/runner/request.go
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command passes as soon as the file is there; the output has to show the strict decoder, the separate `ext` field and the refusals that the check names. That is put right in the next pull request.
     text: DecodeRequest separates strict core from ext, and CheckCapabilities refuses unsupported require entries, corroborating the census precedent
   - id: "4"
     class: host
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/cmd/opmetrics/emit.go
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command passes as soon as the file is there; the output has to show the sentence in the comment that allows more fields. That is put right in the next pull request.
     text: SchemaVersion comment explicitly permits additive fields, disproving a blanket claim that all JSON is closed
   - id: "5"
     class: host
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:perfrec/v3.go
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command passes as soon as the file is there; the output has to show the seven members and the rules on roles and queries that the check names. That is put right in the next pull request.
     text: V3Data matches all mapped payload members, including requestDrops and nullable query, with no invented queryCoverage field; validV3 requires tool role none and workflow role equality, and query observations only apply to client/handler kinds
   - id: "6"
     class: host
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/internal/deskkit/perfread.go
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command passes as soon as the file is there; the output has to show that the filter leaves v3 out. That is put right in the next pull request.
     text: FilterPerf explicitly excludes v3 from the legacy desk-role filter, corroborating the retained distinction from workflow assigned-role filtering
 ---
 

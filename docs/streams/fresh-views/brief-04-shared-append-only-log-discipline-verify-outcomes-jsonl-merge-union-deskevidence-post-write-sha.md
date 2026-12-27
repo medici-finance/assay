@@ -52,9 +52,32 @@ checks:
   - id: "2"
     class: host
     tags: [flow]
-    run: git merge
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@example.com GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@example.com
+      f=docs/streams/verify-outcomes.jsonl
+      git init -q "$T/r" && mkdir -p "$T/r/docs/streams" && cp .gitattributes "$T/r/.gitattributes" || exit 3
+      cd "$T/r" || exit 3
+      g() { git -c commit.gpgsign=false "$@"; }
+      printf '%s\n' '{"line":"base"}' > "$f"
+      git add -A && g commit -q -m base && git branch -M a && git checkout -q -b b || exit 3
+      printf '%s\n' '{"line":"from-b"}' >> "$f" && g commit -q -a -m b && git checkout -q a || exit 3
+      printf '%s\n' '{"line":"from-a"}' >> "$f" && g commit -q -a -m a || exit 3
+      g merge --no-edit b; echo "merge rc=$?"
+      echo "parents=$(git rev-list --parents -n 1 HEAD | wc -w | tr -d ' ')"
+      echo "markers=$(grep -c -e '^<<<<<<<' -e '^=======' -e '^>>>>>>>' "$f")"
+      echo "lines=$(wc -l < "$f" | tr -d ' ')"
+      sort "$f"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: merge rc=0}
+      - {kind: lines, op: contains, value: parents=3}
+      - {kind: lines, op: contains, value: markers=0}
+      - {kind: lines, op: contains, value: lines=3}
+      - {kind: lines, op: contains, value: '{"line":"base"}'}
+      - {kind: lines, op: contains, value: '{"line":"from-a"}'}
+      - {kind: lines, op: contains, value: '{"line":"from-b"}'}
     text: |-
       In a scratch repo, branch A and branch B each append one distinct line to the jsonl; [command] B into A
       NO conflict markers; both appended lines present in the merged file

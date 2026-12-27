@@ -111,7 +111,13 @@ checks:
     run: (cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-43" .) && test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && "${TMPDIR:-/tmp}/sg-43" --root . --consumers --brief statusgen/43 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n)*\z'}
+      - {kind: exit, op: unknown, value: "2"}
     text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. The report corroborates each `consumers:` line above with no unchecked obligation; record its exact counts'
+    unmatched:
+      - Whether each out-of-scope reason holds, and whether the consumer list is complete (reviewer).
+      - 'The exact counts: the summary line prints them, and the reviewer records them.'
   - id: "11"
     class: ci
     run: '(cd tools/desk && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestDeskCapsPreflight$" ./cmd/deskboard/ > "$check_output" && grep -F -- "--- PASS: TestDeskCapsPreflight " "$check_output")'

@@ -87,6 +87,7 @@ checks:
     run: cd qualgen && go run . report --out /tmp/x; go run . pr 1 --out /tmp/x; go run . check qualgen/main.go --out /tmp/x
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Only the last of the three commands counts, and nothing asks for the notice. Later briefs have filled these modes, so the check has to run the program as this brief delivered it. That is put right in the next pull request.
     text: each mode is recognized, parses flags, prints a `not yet implemented` NOTICE, and exits 0 (mode scaffolding wired, no behavior)
 ---
 

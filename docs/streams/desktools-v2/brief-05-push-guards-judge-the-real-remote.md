@@ -92,14 +92,22 @@ checks:
     run: cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT.'}
+      - {kind: lines, op: contains, value: 'Totals: 7 caught, 0 NOT CAUGHT, 0 could-not-mutate.'}
     text: 'baseline GREEN, positive control CAUGHT, `Totals: 7 caught, 0 NOT CAUGHT`: putting `origin` back in place of the pushed remote on any one path (the run() default, the foreign-commit base or its empty-name branch, the register-id base, its empty-name branch, its sibling candidates, its liveness probe) reddens rows 3–4''s tests'
+    unmatched:
+      - Whether the faults the program names are the ones the text lists (reviewer).
   - id: "8"
     class: host
     tags: [mutation]
     run: cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT.'}
+      - {kind: lines, op: contains, value: 'Totals: 30 caught, 0 NOT CAUGHT, 0 could-not-mutate.'}
     text: 'baseline GREEN, positive control CAUGHT, `Totals: 30 caught, 0 NOT CAUGHT`: deciding from the configured url, falling back to it when no resolver is wired or it fails, passing a url-less remote git resolves to its bare name, dropping the insteadOf / pushInsteadOf attribution or its longest-prefix and alias rules, a remedy not decided by whether insteadOf rewrites its https target back to SSH, a two-step remedy collapsed to the rule alone, a set-url line that cannot run on a multi-valued pushurl, deskwt reading only the first push url, and either caller wiring no resolver each redden a test'
+    unmatched:
+      - Whether the faults the program names are the ones the text lists (reviewer).
   - id: "9"
     class: host
     run: cd tools/desk && go test ./internal/deskkit/ -run '^TestGitLabPushRewriteRefusesSSH$' -v
@@ -316,10 +324,3 @@ remote; no capability is removed and no credential is touched). The security-rel
 handled by the no-weakening carve-out in Ground rules plus the negative-path rows. Row 3
 dereferences #1201, row 4 is its negative path, row 5 dereferences #884 in both rewrite forms,
 row 6 is the removal check. Reviewer records verdict + date in the stream README table.
-
-## For the next verification
-
-This brief was verified before these were asked, and its passes stand. Whoever verifies it again answers them too.
-
-- **Check 7:** run ``cd tools/desk && go run ./cmd/muhar -spec cmd/deskpushguard/pushedremote-mutations.json``, exit == ``0``, stdout regex ``(?m)^Totals: ([7-9]|[1-9][0-9]+) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$``, stdout contains ``positive control CAUGHT``. The words ask that every planted fault is caught. The program `muhar` ends with 0 also when one was not caught; only its line of totals tells it, and the result did not ask for that line.
-- **Check 8:** run ``cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/pushtransport-mutations.json``, exit == ``0``, stdout regex ``(?m)^Totals: ([3-9][0-9]|[1-9][0-9]{2,}) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$``, stdout contains ``positive control CAUGHT``. The words ask that every planted fault is caught. The program `muhar` ends with 0 also when one was not caught; only its line of totals tells it, and the result did not ask for that line.

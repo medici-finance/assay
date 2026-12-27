@@ -89,6 +89,7 @@ checks:
     run: git grep -n 'tombstone' -- README.md docs/streams/FINDINGS.md
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command passes when one of the two files has the word; the check has to ask for a line from each. That is put right in the next pull request.
     text: both corrected surfaces name the property that IS enforced, not merely the absence of the one that is not
   - id: "8"
     class: host

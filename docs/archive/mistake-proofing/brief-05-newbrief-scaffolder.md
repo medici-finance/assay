@@ -52,6 +52,7 @@ checks:
     run: git grep -n 'known subcommands' -- statusgen/main.go
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Nothing looks at the printed list, and the brief itself puts its command on it; the check has to read the list as it stood before the delivery. That is put right in the next pull request.
     text: 'the printed list names the existing subcommands and **no brief generator** — **DEREFERENCE**: the dispatcher seam is real and the new name genuinely has to be added to it'
   - id: "3"
     class: host

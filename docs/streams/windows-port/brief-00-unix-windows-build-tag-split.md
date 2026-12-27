@@ -84,6 +84,8 @@ checks:
     run: cd statusgen && GOOS=windows GOARCH=amd64 go build -o /tmp/wp00-sg-amd64.exe . && GOOS=windows GOARCH=arm64 go build -o /tmp/wp00-sg-arm64.exe . && file /tmp/wp00-sg-amd64.exe /tmp/wp00-sg-arm64.exe
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^/tmp/wp00-sg-amd64\.exe: .*PE32.*MS Windows'}
+      - {kind: stdout, op: regex, value: '(?m)^/tmp/wp00-sg-arm64\.exe: .*PE32.*MS Windows'}
     text: |-
       **Dereferencing — statusgen cross-compiles for both windows arches** (01's row 5, verbatim):
       each `file` line contains `PE32` and `MS Windows`
@@ -92,6 +94,8 @@ checks:
     run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp00-dt-amd64.exe ./cmd/deskpost && GOOS=windows GOARCH=arm64 go build -o /tmp/wp00-dt-arm64.exe ./cmd/deskpost && file /tmp/wp00-dt-amd64.exe /tmp/wp00-dt-arm64.exe
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^/tmp/wp00-dt-amd64\.exe: .*PE32.*MS Windows'}
+      - {kind: stdout, op: regex, value: '(?m)^/tmp/wp00-dt-arm64\.exe: .*PE32.*MS Windows'}
     text: |-
       **Dereferencing — a representative desk verb cross-compiles for both windows arches** (01's row 6, verbatim + arm64):
       each `file` line contains `PE32` and `MS Windows`

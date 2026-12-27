@@ -199,6 +199,7 @@ checks:
     run: cd tools/desk && go test -timeout 600s ./cmd/deskwt/... ./internal/gitcore/... -count=1
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The package internal/gitcore moved to the module gitcore at the top of the repository. The check needs that path, and a git that knows `git hook list`, which the tests of deskwt call.
     text: every existing test of both touched packages
   - id: "18"
     class: ci

@@ -129,6 +129,8 @@ checks:
     run: grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^changelog/README\.md:'}
+      - {kind: stdout, op: regex, value: '(?m)^tools/changelog/README\.md:'}
     text: at least one matching line from each
   - id: "12"
     class: host

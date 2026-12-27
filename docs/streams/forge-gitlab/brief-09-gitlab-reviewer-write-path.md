@@ -55,6 +55,7 @@ checks:
     run: deskpost review --dry-run
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command names no repository, so it never reaches GitLab; the check has to run the review against a stand-in for one, and to ask for the verdict. That is put right in the next pull request.
     text: |-
       against a GitLab-resolved repo fixture forms an APPROVE verdict through the Forge write path
       output shows a verdict formed via the GitLab backend and does NOT contain `deskpost has no gitlab write backend` (the exit-6 fail-closed is gone)

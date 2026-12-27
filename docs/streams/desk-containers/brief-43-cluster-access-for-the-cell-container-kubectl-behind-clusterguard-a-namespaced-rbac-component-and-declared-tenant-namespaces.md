@@ -68,10 +68,42 @@ checks:
   - id: "1"
     class: host
     env: tree
-    run: sh containers/k8s/components/cell-cluster-access/check.sh
+    run: |-
+      d=containers/k8s/components/cell-cluster-access
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      sh "$d/check.sh" > "$T/out"; rc=$?
+      cat "$T/out"
+      test "$rc" -eq 0 || exit 1
+      kustomize build "$d/example" > "$T/r.yaml" || exit 1
+      awk 'function rule() { if (k == "Role" && v != "") print ns, n, r v; r = v = "" }
+      function role() { rule(); k = n = ns = in_ = "" }
+      /^---/ { role(); next } /^kind: / { k = $2 } /^[^ -]/ { rule(); in_ = $1; next }
+      in_ == "metadata:" && /^  name: / { n = $2 } in_ == "metadata:" && /^  namespace: / { ns = $2 }
+      in_ == "rules:" { if (/^- /) rule(); if (/:$/) { key = $NF; next } gsub(/"/, ""); if (key == "resources:") r = r $NF " "; if (key == "verbs:") v = v $NF " " }
+      END { role() }' "$T/r.yaml" > "$T/rules"
+      test -s "$T/rules" || { echo 'the rendered example has no Role with a rule'; exit 1; }
+      while read -r ns n want; do
+        awk -v me="$ns $n" -v want="$want" 'NR == FNR { role[$1 " " $2] = 1; next }
+        { split("", w); l = $0; gsub(/[^A-Za-z0-9_.\/-]+/, " ", l); c = split(l, p, " "); for (i = 1; i <= c; i++) w[p[i]] = 1
+          for (x in role) { split(x, q, " "); if ((q[1] in w) && (q[2] in w)) at = x }
+          if (at != me) next
+          ok = 1; c = split(want, p, " "); for (i = 1; i <= c; i++) { if (!(p[i] in w)) ok = 0; delete w[p[i]] }
+          c = split("get list watch create update patch delete deletecollection", p, " "); for (i = 1; i <= c; i++) if (p[i] in w) ok = 0
+          if (ok) found = 1 }
+        END { exit !found }' "$T/rules" "$T/out" || { echo "not listed: $want of Role $n in $ns"; exit 1; }
+      done < "$T/rules"
+      grep -i -w secrets "$T/out" > "$T/secrets" || { echo 'no line about secrets'; exit 1; }
+      if grep -v -w get "$T/secrets" || grep -i -w -E 'list|watch|create|update|patch|delete|deletecollection' "$T/secrets"; then echo 'secrets with another right than get'; exit 1; fi
+      echo 'every rule of every Role is listed, and secrets only with get'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'every rule of every Role is listed, and secrets only with get'}
+      - {kind: stdout, op: excludes, value: pods/exec}
+      - {kind: stdout, op: excludes, value: '*'}
     text: on the rendered component; its output lists each Role's rules per namespace, names `secrets` only as `get` in declared namespaces, and names no `pods/exec` or wildcard.
+    unmatched:
+      - 'That the namespaces with a rule on secrets are the declared ones: check.sh itself has to refuse any other, and check 2 plants that.'
   - id: "2"
     class: host
     env: tree
@@ -107,9 +139,18 @@ checks:
     class: host
     tags: [flow]
     env: host
-    run: docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client
+    run: |-
+      want=$(sed -n 's/^ARG KUBECTL_VERSION=v\{0,1\}//p' containers/base/Dockerfile | head -n 1)
+      test -n "$want" || { echo 'containers/base/Dockerfile pins no KUBECTL_VERSION'; exit 1; }
+      docker build -f containers/base/Dockerfile -t desk-base:verify . || exit 1
+      out=$(docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client) || exit 1
+      printf '%s\n' "$out"
+      got=$(printf '%s\n' "$out" | sed -n 's/^Client Version: v\{0,1\}//p')
+      test "$got" = "$want" && echo 'kubectl is the pinned version'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: kubectl is the pinned version}
+    needs: [containers]
     text: prints the pinned client version.
   - id: "7"
     class: human

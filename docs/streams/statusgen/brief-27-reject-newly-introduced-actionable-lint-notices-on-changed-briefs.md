@@ -44,6 +44,7 @@ checks:
     run: 'cd statusgen && go test ./... -run "^TestNoticeRatchet$" -count=1 -v > "${TMPDIR:-/tmp}/notice-27.log" 2>&1 && grep -F -e "--- PASS: TestNoticeRatchet " "${TMPDIR:-/tmp}/notice-27.log"'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The test that it names went with the old statusgen. Somebody has to write a new one that asks the same.
     text: 'output contains the named PASS line. Matrix: unchanged legacy debt passes; an added and an edited brief each introduce a second defect and fail; unrelated-file changes pass; moved absolute roots do not inflate debt; historical summaries and missing siblings remain visible; unavailable base cannot print a clean comparison'
   - id: "2"
     class: ci

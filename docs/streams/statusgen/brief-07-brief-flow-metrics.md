@@ -29,6 +29,7 @@ checks:
     run: cd statusgen && go run . --root .. --throughput --json 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('state'))"
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Nothing compares the printed word; it has to be `ok` or `could-not-check`. That is put right in the next pull request.
     text: prints `ok` or `could-not-check`
   - id: "2"
     class: host
@@ -41,6 +42,7 @@ checks:
     run: cd statusgen && go run . --root .. --review-rework --json 2>/dev/null | head -c1
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The command looks at one character of the output and passes on any; the whole output has to be the report as JSON. That is put right in the next pull request.
     text: (emits JSON)
   - id: "4"
     class: host

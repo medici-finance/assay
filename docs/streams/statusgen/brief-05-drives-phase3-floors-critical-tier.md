@@ -57,11 +57,43 @@ files:
 checks:
   - id: "5"
     class: host
-    run: cd statusgen && go test ./ -run TestDriveCriticalTierNeverBuried -v
+    run: |-
+      d=$(mktemp -d) && cat > "$d/t.go" <<'T' && printf '{"Replace":{"%s":"%s"}}' "$PWD/statusgen/board/own_word_test.go" "$d/t.go" > "$d/o.json" && cd statusgen && GOWORK=off go test ./board ./cli -overlay "$d/o.json" -run '^(TestCriticalWorkComesFirst|TestTheLastPlaceOfADriveGoesToTheCriticalBrief|TestNeitherSurgeNorOwnWord)$' -count=1 -v
+      package board
+
+      import (
+      	"testing"
+
+      	"github.com/medici-finance/assay/statusgen/fact"
+      	"github.com/medici-finance/assay/statusgen/tree"
+      )
+
+      func TestNeitherSurgeNorOwnWord(t *testing.T) {
+      	cure := brief("b/01", fact.Todo, 1)
+      	boast := brief("c/01", fact.Todo, 1, func(b *tree.Brief) { b.Unblocks = []string{"a/02", "a/03", "a/04"} })
+      	top := brief("a/01", fact.Todo, 1, func(b *tree.Brief) { b.Value = "high" })
+      	w := world(stream("a", "P0", top, brief("a/02", fact.Todo, 1), brief("a/03", fact.Todo, 1), brief("a/04", fact.Todo, 1)),
+      		stream("b", "P2", cure), stream("c", "P2", boast))
+      	w.Reg.Drives = []tree.Record{drive("go", map[string]any{"intensity": "surge"}, map[string]any{"brief": "a/01"})}
+      	w.Reg.Findings = []tree.Record{{Fields: map[string]any{"control": "b/brief-01"}}}
+      	b := Build(w, Options{})
+      	if d := b.Decision("b/01"); !d.Critical() || d.Rank != 1 {
+      		t.Errorf("the cure: critical %v, rank %d", d.Critical(), d.Rank)
+      	}
+      	if c := b.Decision("c/01"); c.Critical() {
+      		t.Error("its own unblocks made a brief critical")
+      	}
+      	if a, c := b.Decision("a/01"), b.Decision("b/01"); a.Boost != 2500 || a.Score+a.Boost <= c.Score+4000 {
+      		t.Errorf("the surge is too weak to tell: %d+%d against %d", a.Score, a.Boost, c.Score)
+      	}
+      }
+      T
     expect:
       - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: '>=', value: "3"}
-    text: the lexicographic (criticalTier, score) order ranks main-red / stamped-security / high-unblocks(blockedCount≥3) / reviewer-finding rows above ALL scores; no intensity, surge included, can pass the critical tier; membership is machine-derived / stamped, never self-declared
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCriticalWorkComesFirst \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTheLastPlaceOfADriveGoesToTheCriticalBrief \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNeitherSurgeNorOwnWord \('}
+    text: 'while a drive is in force, a brief that three or more others wait for (both ends name the dependency) and a brief that an open review finding names as its cure come before every other brief, whatever its score; no drive can pass them, surge included. Two waiting briefs or a closed finding are not enough, and a brief can''t make itself critical (never self-declared): its own `unblocks:` alone doesn''t count. Two parts of the first version are no longer asked: a red main, which nothing ever told statusgen, and the stamped security issue, which the driver ended on 25 December 2026'
   - id: "6"
     class: host
     run: (cd statusgen && GOWORK=off go test ./board -run '^(TestADriveFillsWhatNobodyElseNeeds|TestADriveLeavesRoomForOtherWork)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./cli -run '^(TestDriveFloor|TestTheLastPlaceOfADriveGoesToTheCriticalBrief)$' -count=1 -v)

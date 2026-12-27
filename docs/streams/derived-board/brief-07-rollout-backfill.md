@@ -50,6 +50,7 @@ checks:
     run: (cd statusgen && GOWORK=off go run . regen --check-generated --root ..)
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The option --check-generated is gone; the check has to be written for regen --dry-run.
     text: and a positive number of checked stream boards with zero ungenerated or unmarked. A failed or empty scan exits nonzero.
   - id: "3"
     class: ci

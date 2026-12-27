@@ -46,11 +46,29 @@ files:
     - statusgen/
 checks:
   - id: "1"
-    class: ci
+    class: host
     tags: [mutation]
-    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneFlag$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneFlag '' "$out")'
+    run: |-
+      cd statusgen && T=$(mktemp -d) || exit 1
+      trap 'rm -rf "$T"' 0
+      t() { n=$1; p=$2; x=$3; shift 3; GOWORK=off go test "$@" "$p" -count=1 -timeout 300s -v -run "$x" > "$T/o" 2>&1; echo "$n rc=$?"; grep -E '^--- ' "$T/o" | sed "s/^/$n: /"; }
+      cut() { [ "$(grep -cF -- "$2" "$1")" = 1 ] || { echo "COULD-NOT-CHECK: the line to change is not in $1 once"; exit 3; }
+        O=$2 N=$3 awk '{ i = index($0, ENVIRON["O"]); if (i) $0 = substr($0, 1, i-1) ENVIRON["N"] substr($0, i + length(ENVIRON["O"])); print }' "$1" > "$T/cut.go"
+        printf '{"Replace":{"%s":"%s"}}' "$PWD/$1" "$T/cut.go" > "$T/ov.json"; }
+      t statusgen ./cli '^(TestTheTestDatabaseOfAnAdmittedRunStandsInAPod|TestPodRun)$'
+      cut cli/run.go 'r.InPod = []string{"disposable-postgres"}' 'r.InPod = nil'
+      t 'this machine answers' ./cli '^TestTheTestDatabaseOfAnAdmittedRunStandsInAPod$' -overlay "$T/ov.json"
+      cd ../tools/desk || exit 1
+      t witness.sh ./internal/deskkit '^(TestVerifyRunnerServesPostgres)$'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: statusgen rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^statusgen: --- PASS: TestTheTestDatabaseOfAnAdmittedRunStandsInAPod '}
+      - {kind: stdout, op: regex, value: '(?m)^statusgen: --- PASS: TestPodRun '}
+      - {kind: lines, op: contains, value: this machine answers rc=1}
+      - {kind: stdout, op: regex, value: '(?m)^this machine answers: --- FAIL: TestTheTestDatabaseOfAnAdmittedRunStandsInAPod '}
+      - {kind: lines, op: contains, value: witness.sh rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^witness\.sh: --- PASS: TestVerifyRunnerServesPostgres '}
     text: 'and named PASS; fail-first: absent at the base. `--service-lane witness-job` without `--sandbox container-netns`, without an admission receipt, or with another value exits before any row runs; a row the lane ran carries `service-lane=witness-job` in its Result cell; mutations: accept the flag alone; drop the witness cell; each must fail the named test'
   - id: "2"
     class: ci
@@ -58,6 +76,7 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneFailsClosed$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneFailsClosed '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. No binaries, a failed `initdb`, a failed start, a readiness timeout, the plain host lane, container-netns without `--service-lane witness-job` even when the nested `unshare` succeeds, and a refused nested `unshare` each give could-not-check; mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test'
   - id: "3"
     class: ci
@@ -65,6 +84,7 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneInjectsTaggedOnly$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneInjectsTaggedOnly '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. A tagged row receives a generated DSN in the `pgtest.Parse` shape; an untagged row in the same run receives none; a bare `service:disposable-postgres` row gets no server; on a tagged row the generated DSN replaces an inherited one and its origin is `generated`; mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test'
   - id: "4"
     class: ci
@@ -72,6 +92,7 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneTeardown$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneTeardown '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. Teardown leaves no server process and no data directory after a passing, a failing and a timed-out row; a surviving server process makes the row could-not-check and withdraws a passing verdict; mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test'
   - id: "5"
     class: ci
@@ -79,6 +100,7 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneSerializes$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneSerializes '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. While a tagged row''s server is up no other row starts; the next row starts only after teardown is confirmed; mutation: start the next row before teardown completes, and the named test must fail'
   - id: "6"
     class: ci
@@ -86,6 +108,7 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneRedactsCredentials$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneRedactsCredentials '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. A row that echoes its DSN and both passwords leaves none of them in the captured output, the output-hash input, the witness or stderr; the fixture role is created `NOSUPERUSER`; mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test'
   - id: "7"
     class: ci
@@ -93,32 +116,69 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneAfterHelper$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneAfterHelper '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. `netnsWrapperArgv` stays the only network-namespace argv builder, and the server starts only after the helper has approved; `witness.sh` passes `--service-lane witness-job` on its brief-run command and nowhere else; mutation: start the server before the helper, and the named test must fail'
   - id: "8"
-    class: host
+    class: service
     tags: [flow, mutation]
-    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneRealServer$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneRealServer '' "$out")'
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: |-
+      PATH=$PATH:/usr/lib/postgresql/15/bin; u=$ASSAY_TEST_POSTGRES_DSN
+      [ -n "$u" ] && command -v psql > /dev/null || { echo 'could not check: no address or no psql'; exit 6; }
+      export PGCONNECT_TIMEOUT=5 LC_ALL=C; r=${u#*://}; r=${r%%:*}; p=${u##*127.0.0.1:}; p=${p%%/*}
+      psql -X -w -tA "$u" -c "SELECT 'role ' || current_user || ', superuser ' || (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) || ', listens on ' || current_setting('listen_addresses')" || exit 1
+      open() { timeout 5 bash -c "exec 3<>/dev/tcp/$1/$p" 2> /dev/null; }
+      open 127.0.0.1 || { echo 'could not check: its own address does not answer this way'; exit 6; }
+      n=0; for a in 127.0.0.2 $(awk '/32 host LOCAL/ { print a } { a = $2 }' /proc/net/fib_trie | sort -u | grep -v '^127\.0\.0\.1$'); do
+        if open "$a"; then echo "it answers on $a"; exit 1; fi; n=$((n+1)); done
+      [ "$n" -ge 1 ] && echo 'no other address answers'
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "6"}
+      - {kind: lines, op: contains, value: 'role check_run, superuser false, listens on 127.0.0.1'}
+      - {kind: lines, op: contains, value: no other address answers}
+    needs: [database]
     text: 'and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. A tagged row''s DSN connects as the fixture role; from the runner''s own namespace the server''s port is refused while the row runs; after teardown no `postgres` process and no data directory remain; mutation: listen on a non-loopback address, and the named test must fail'
   - id: "9"
-    class: host
+    class: service
     tags: [flow, mutation]
-    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestServiceLaneRequiresPassword$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestServiceLaneRequiresPassword '' "$out")'
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: |-
+      PATH=$PATH:/usr/lib/postgresql/15/bin; u=$ASSAY_TEST_POSTGRES_DSN
+      [ -n "$u" ] && command -v psql > /dev/null || { echo 'could not check: no address or no psql'; exit 6; }
+      export PGCONNECT_TIMEOUT=5 LC_ALL=C; r=${u#*://}; r=${r%%:*}; p=${u##*127.0.0.1:}; p=${p%%/*}
+      s=$(awk '$NF ~ /\/\.s\.PGSQL\.'"$p"'$/ { print $NF; exit }' /proc/net/unix); s=${s%/*}
+      [ -n "$s" ] || { echo 'could not check: the socket of the server is not seen'; exit 6; }
+      for h in "$s" 127.0.0.1; do for w in "$r" vr_probe; do for k in wrong none; do
+        if [ $k = wrong ]; then e=$(PGPASSWORD=wrong-password-0123456789 psql -X -w -h "$h" -p "$p" -U "$w" -d postgres -c 'SELECT 1' 2>&1); else e=$(env -u PGPASSWORD PGPASSFILE=/dev/null psql -X -w -h "$h" -p "$p" -U "$w" -d postgres -c 'SELECT 1' 2>&1); fi
+        [ $? = 0 ] && { echo "$w came in over $h, password $k"; exit 1; }
+        case "$k $e" in "wrong "*'password authentication failed'*|"none "*'no password supplied'*) echo "refused: $w, password $k" ;; *) echo "could not check: $w, $k: $e"; exit 6 ;; esac
+      done; done; done | sort | uniq -c | sed 's/^ *//'
+      [ "${PIPESTATUS[0]}" = 0 ] || exit "${PIPESTATUS[0]}"
+      [ ! -e "$s/pw" ] && psql -X -w -tA "$u" -c "SELECT 'its own address comes in'"
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "6"}
+      - {kind: lines, op: contains, value: '2 refused: check_run, password wrong'}
+      - {kind: lines, op: contains, value: '2 refused: check_run, password none'}
+      - {kind: lines, op: contains, value: '2 refused: vr_probe, password wrong'}
+      - {kind: lines, op: contains, value: '2 refused: vr_probe, password none'}
+      - {kind: lines, op: contains, value: its own address comes in}
+    needs: [database]
     text: 'and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. While a tagged row''s server is up, a connection as the fixture role or the bootstrap superuser with a wrong password, and one with no password, are each refused, over the Unix socket and over loopback; the row''s own DSN still connects; mutation: create the cluster with `initdb`''s default client authentication, and the named test must fail'
   - id: "10"
     class: ci
     run: '(cd statusgen && grep -q ''^func TestServiceLaneFlag('' servicelane_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && for t in TestNetnsWrapperArgvShape TestNetnsIsolationProblem TestNetnsRefusalIsCouldNotRun TestSandboxPrecheckLoopback TestSandboxWitnessRecordsMode TestSandboxFlagRefusals TestContainerNetnsReceipt TestAdmittedScrubbedInputCouldNotRun; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: each existing test is run alone and prints its own named PASS; the namespace proof, the sandbox modes, the receipt and the untagged-row scrub are unchanged
   - id: "11"
     class: ci
     run: '(grep -q ''^func TestServiceLaneFlag('' statusgen/servicelane_test.go && f=docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md && m=524d6f3939b635e0ee49faf1c012e3ce923d3157 && git merge-base --is-ancestor "$m" HEAD && b=f7abbd14bedf5a12d31aa4f4dac7671a0f6a026a && d=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m" && cp "$f" "$d/src/$f" && git -C "$d/src" add -- "$f" && t=$(git -C "$d/src" write-tree) && c=$(git -C "$d/src" -c user.name=replay -c user.email=replay@example.invalid commit-tree "$t" -p "$b" -m replay) && git -C "$d/src" checkout --quiet --detach "$c" && statusgen --root "$d/src" --consumers --brief verifyrun-services/03 --delivery "$c" --base "$b" > "$d/log" && grep -F ''summary: 4 corroborated, 0 disproved, 3 unchecked,'' "$d/log")'
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: and the printed summary `4 corroborated, 0 disproved, 3 unchecked`; fixed-here sites and follow-up references corroborate; the three out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
   - id: "12"
     class: host

@@ -59,6 +59,7 @@ checks:
     run: 'printf ''Brief: derived-board/02\nBrief: derived-board/03\n'' > /tmp/b.md; cd tools/desk && go run ./cmd/deskpr create --title t --body-file /tmp/b.md --root ../..'
     expect:
       - {kind: exit, op: ==, value: "5"}
+    waits: Nothing asks that the output names the duplicate, and `go run` never gives the program's own exit code; the check has to build the program and to ask for both. That is put right in the next pull request.
     text: '`rc=5`; stderr mentions duplicate'
   - id: "6"
     class: host

@@ -39,12 +39,6 @@ checks:
     run: cd statusgen && GOWORK=off go test . && go vet .
     expect:
       - {kind: exit, op: ==, value: "0"}
-  - id: "3"
-    class: host
-    run: statusgen --root . --lint-audit
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: prints a `rule \| firings \| gates-a-test?` table sorted ascending
   - id: "4"
     class: host
     run: statusgen --root . --lint
@@ -116,3 +110,9 @@ Runner ≠ implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBEC
 ## Review
 Gate: model (all four risk answers no — repo-internal Go tooling; a read-only advisory audit,
 no rule is retired by this brief). Reviewer records verdict + date in the stream README table.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 3:** The report on which lint rules never fire was dropped, with the option `--lint-audit`. The check asked that it prints a table of the rules, sorted by how often each had fired. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.

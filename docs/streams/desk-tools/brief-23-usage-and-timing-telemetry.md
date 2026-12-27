@@ -148,9 +148,17 @@ checks:
     text: 'no network path anywhere in the added files: local-only holds by absence, not by promise'
   - id: "11"
     class: ci
-    run: cd tools/desk && go test -bench '^BenchmarkPerfAppend$' -benchtime 2000x -run '^$' ./internal/deskkit/ > /tmp/dt23-bench.out; grep -q 'BenchmarkPerfAppend' /tmp/dt23-bench.out && go test ./internal/deskkit/ -run '^TestPerfAppendMedianUnderOneMillisecond$' -count=1
+    run: |-
+      cd tools/desk || exit 3
+      o=$(mktemp) || exit 3
+      trap 'rm -f "$o"' 0
+      go test -bench '^BenchmarkPerfAppend$' -benchtime 2000x -run '^$' ./internal/deskkit/ > "$o"; r=$?
+      grep -E '^(Benchmark|FAIL|---)' "$o"
+      test "$r" -eq 0 && go test ./internal/deskkit/ -run '^TestPerfAppendMedianUnderOneMillisecond$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^BenchmarkPerfAppend(?:-[0-9]+)?\s+2000\s+[0-9.]+ ns/op'}
+      - {kind: stdout, op: contains, value: '--- PASS: TestPerfAppendMedianUnderOneMillisecond '}
     text: the benchmark runs, and the companion test writes 1000 records to a temp dir and GATES on the measured median being under 1 ms
   - id: "12"
     class: ci
@@ -161,10 +169,20 @@ checks:
   - id: "13"
     class: host
     tags: [mutation]
-    run: cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/perf-mutations.json
+    run: |-
+      cd tools/desk || exit 3
+      s=internal/deskkit/perf-mutations.json
+      n=$(jq -e '.mutations | length' "$s") && test "$n" -ge 6 || exit 3
+      o=$(go run ./cmd/muhar -j 1 -spec "$s"); r=$?
+      printf '%s\n' "$o"
+      test "$r" -eq 0 && test "$(printf '%s\n' "$o" | tail -n 1)" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate."
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: lines, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT.'}
     text: 'baseline GREEN, positive control CAUGHT, and every mutation CAUGHT: the env check loosened from exact `"1"` to a truthiness test, the field allowlist widened by one planted value, the pruner''s exact-name match relaxed to a prefix match, the retention window widened past 7 days, `resultForExit` made to return its input, and the perf write made to propagate its error into the verb''s exit code'
+    unmatched:
+      - Whether the faults the program names are the ones the text lists (reviewer).
   - id: "14"
     class: ci
     run: cd tools/desk && go test -timeout 300s ./internal/deskkit/... ./cmd/deskperf/... ./cmd/deskboot/... ./cmd/deskpr/... -count=1
@@ -703,9 +721,3 @@ excluded-field list in the Context is complete against the struct as implemented
 so one opt-in cannot mean two things; (3) that no perf code path opens, reads or writes
 `audit.jsonl`, and that the pruner cannot name it; and (4) that the empty-history path is a real
 reason-named refusal rather than a quiet zero report.
-
-## For the next verification
-
-This brief was verified before these were asked, and its passes stand. Whoever verifies it again answers them too.
-
-- **Check 13:** run ``cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/perf-mutations.json``, exit == ``0``, stdout regex ``(?m)^Totals: ([6-9]|[1-9][0-9]+) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$``, stdout contains ``positive control CAUGHT``. The words ask that every planted fault is caught. The program `muhar` ends with 0 also when one was not caught; only its line of totals tells it, and the result did not ask for that line.

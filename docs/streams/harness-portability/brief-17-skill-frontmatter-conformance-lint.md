@@ -119,6 +119,8 @@ checks:
     run: M=aa1cc0e3677570d1ec38e36d754a3cfe132bfc8d && D=$(mktemp -d) && git worktree add --detach "$D" "$M" >/dev/null && (cd "$D" && statusgen --consumers --root . --brief harness-portability/17 --base "$M^1"); rc=$?; git worktree remove --force "$D"; test $rc -eq 0
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'summary: 3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n)*\z'}
     text: 'no routing claim disproved (the implementation flips its own `follow-up` entries to `fixed-here`). Pinned to PR #1663''s squash-merge commit M and run inside a detached worktree of M, so the window is exactly `M^1..M`, the implementing change; `merge-base origin/main HEAD` is HEAD on merged main and the run there exits 2 (`COULD-NOT-CHECK`). Non-vacuity: the summary line reads `3 corroborated, 0 disproved, 2 unchecked`'
   - id: "13"
     class: host

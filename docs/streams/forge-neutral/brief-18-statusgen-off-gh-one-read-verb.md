@@ -221,6 +221,7 @@ checks:
     run: cd statusgen && go test ./... -run TestActingIdentityUnchanged -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
+    waits: The old test is gone, and the rule about who ran a check has changed since, so the check has to be written anew.
     text: '`forge-neutral/07`''s Evidence-actor and witness behaviour is byte-identical before and after. The reads moved; who is recorded as having acted did not'
   - id: "15"
     class: ci

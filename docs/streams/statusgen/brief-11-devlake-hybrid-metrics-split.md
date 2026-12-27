@@ -57,6 +57,7 @@ checks:
     run: ls statusgen/dora.go statusgen/codeefficiency.go statusgen/trend.go 2>&1
     expect:
       - {kind: exit, op: '>=', value: "1"}
+    waits: The check passes as soon as one of the three files is missing, and it says nothing about the two files that were to stay; these have been replaced since. It has to test each file, in the place where it is now. That is put right in the next pull request.
     text: non-zero — `dora.go` (standalone commodity surface removed, core rehomed to `roadmapdora.go`), `codeefficiency.go`, `trend.go` are gone (tests too). **`roadmap.go` + `roadmap_streampage.go` are RETAINED** (`ls` them → exit 0).
   - id: 2b
     class: host

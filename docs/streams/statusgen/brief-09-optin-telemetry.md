@@ -50,14 +50,9 @@ checks:
       - The board's own lint problems do not count here; the text asks only for no telemetry output.
   - id: "3"
     class: host
-    run: 'cd statusgen && d=$(mktemp -d) && ASSAY_TELEMETRY=1 go run . --root .. --telemetry --telemetry-dry-run > "$d/p" && sed 1d "$d/p" | jq -e ''.brief_count > 0'' && { for f in ../docs/streams/*/brief-*.md; do basename "$f" .md; sed -n ''s/^title: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'' "$f" | head -1; done | awk ''length($0) >= 12'' | sort -u > "$d/s"; } && test -s "$d/s" && ! grep -F -f "$d/s" "$d/p" && ! grep -e ''docs/'' -e ''\.md'' -e "$(cd .. && pwd)" "$d/p" && head -1 "$d/p" && echo "strings-checked=$(wc -l < "$d/s" | tr -d '' '')"'
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: regex, value: '(?m)^telemetry: payload \(schema '}
-      - {kind: stdout, op: regex, value: '(?m)^strings-checked=[1-9][0-9]*$'}
+    run: cd statusgen && ASSAY_TELEMETRY=1 go run . --root .. --telemetry --telemetry-dry-run
+    waits: The new statusgen sends no usage data, so the printed payload that this check reads is gone. The owner has to decide whether the check goes too.
     text: prints payload; payload contains no path/title strings
-    unmatched:
-      - Titles shorter than 12 characters are not compared.
   - id: "4"
     class: host
     run: grep -i "off by default" docs/telemetry.md
