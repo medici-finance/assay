@@ -80,6 +80,30 @@ func TestWorkerPodHasNoPrivileges(t *testing.T) {
 	}
 }
 
+// Where and how a worker is isolated is the cluster owner's choice. What is not set is left to the cluster.
+func TestWorkerPlacement(t *testing.T) {
+	var raw string
+	c := cluster(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		raw = string(b)
+		w.WriteHeader(http.StatusCreated)
+	}, own)
+	set := []string{`"runtimeClassName":"sandboxed"`, `"nodeSelector":{"pool":"jobs"}`, `"cpu":"2"`}
+	for _, s := range []PodSpec{{Name: "a"}, {Name: "a", RuntimeClass: "sandboxed", NodeSelector: map[string]string{"pool": "jobs"}, CPULimit: "2"}} {
+		if err := c.Create(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range set {
+			if strings.Contains(raw, want) != (s.CPULimit != "") {
+				t.Errorf("%+v: wrong for %s: %s", s, want, raw)
+			}
+		}
+		if s.CPULimit == "" && (strings.Contains(raw, "runtimeClassName") || strings.Contains(raw, "nodeSelector")) {
+			t.Errorf("set although not asked: %s", raw)
+		}
+	}
+}
+
 // Creating what is there and deleting what is gone succeed; any other refusal is an error. Only the fleet's pods are touched.
 func TestPodCallsSortTheAnswers(t *testing.T) {
 	code, body := 0, ""

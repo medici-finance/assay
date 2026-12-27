@@ -62,7 +62,7 @@ fi
 
 if [ -n "$k3s" ]; then
   # A digest reference is looked up by name@digest, which an import does not create, so tag it.
-  pg=$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' "$here/base/postgres.yaml")
+  pg=$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' "$here/components/bundled-database/postgres.yaml")
   if ! k3s ctr images ls -q | grep -qxF "docker.io/library/postgres@${pg#*@}"; then
     docker pull -q "$pg" >/dev/null
     docker tag "$pg" "${pg%@*}"

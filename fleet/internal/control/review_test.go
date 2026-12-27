@@ -211,7 +211,7 @@ func TestWaitingJobSaysWhy(t *testing.T) {
 	c, done := r.controller(t)
 	defer done()
 	set(t, c, "auto", 10, 1000)
-	if _, err := c.Submit(context.Background(), "test", []NewJob{{Key: "a", Title: "a", Brief: "x", Gate: "model", MaxTries: 1, DataClass: "fake", Checks: []api.Check{{ID: "1", Command: "look"}}, Depends: []string{"gone"}}}); err != nil {
+	if _, err := c.Submit(context.Background(), "test", []NewJob{{Key: "a", Title: "a", Brief: "x", Gate: "model", MaxTries: 1, DataClass: "fake", Checks: []api.Check{ck("1", "look")}, Depends: []string{"gone"}}}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "a reason", func() bool {
@@ -224,7 +224,7 @@ func TestLongestChainStartsFirst(t *testing.T) {
 	c, done := r.controller(t)
 	done()
 	job := func(k string, deps ...string) NewJob {
-		return NewJob{Key: k, Title: k, Brief: "x", Gate: "model", MaxTries: 1, DataClass: "fake", Checks: []api.Check{{ID: "1", Command: "look"}}, Depends: deps}
+		return NewJob{Key: k, Title: k, Brief: "x", Gate: "model", MaxTries: 1, DataClass: "fake", Checks: []api.Check{ck("1", "look")}, Depends: deps}
 	}
 	if _, err := c.Submit(context.Background(), "t", []NewJob{job("alone"), job("a"), job("b", "a"), job("c", "b"), job("x", "y"), job("y", "x")}); err != nil {
 		t.Fatal(err)

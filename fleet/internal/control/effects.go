@@ -28,13 +28,8 @@ type effect struct {
 
 // want is an effect's payload.
 type want struct {
-	SHA     string   `json:"sha,omitempty"`
-	Parent  string   `json:"parent,omitempty"`
-	Branch  string   `json:"branch,omitempty"`  // evidence only, as are the two below
-	Head    string   `json:"head,omitempty"`    // the batch that SHA merges into Parent
-	At      int64    `json:"at,omitempty"`      // commit time
-	Records []int64  `json:"records,omitempty"` // what the batch holds
-	Moves   []string `json:"moves,omitempty"`   // the briefs whose board row it moves
+	SHA    string `json:"sha,omitempty"`
+	Parent string `json:"parent,omitempty"`
 }
 
 // startEffects runs due forge writes, oldest first per job, a few at a time.
@@ -47,11 +42,11 @@ func (c *Controller) startEffects(ctx context.Context, wg *sync.WaitGroup) error
 	if free <= 0 || paused {
 		return nil
 	}
-	rows, err := c.DB.Query(ctx, `SELECT e.id, coalesce(e.job_id,0), e.lane, e.kind, e.runs, e.payload, coalesce(j.uid,''), coalesce(j.key,''), coalesce(j.title,''), coalesce(j.pr,0)
-		FROM effects e LEFT JOIN jobs j ON j.id=e.job_id
+	rows, err := c.DB.Query(ctx, `SELECT e.id, e.job_id, e.lane, e.kind, e.runs, e.payload, j.uid, j.key, j.title, j.pr
+		FROM effects e JOIN jobs j ON j.id=e.job_id
 		WHERE e.state='wanted' AND e.not_before<=now() AND NOT EXISTS (SELECT 1 FROM effects o WHERE o.lane=e.lane AND o.state='wanted' AND o.id<e.id)
-		AND ($1 OR e.kind<>'approve_pr') AND ($2 OR e.lane<>'evidence')
-		ORDER BY (e.kind='land') DESC, e.id LIMIT 64`, c.Reviewer != nil, c.Verifier != nil)
+		AND ($1 OR e.kind<>'approve_pr')
+		ORDER BY (e.kind='land') DESC, e.id LIMIT 64`, c.Reviewer != nil)
 	if err != nil {
 		return err
 	}
@@ -99,12 +94,7 @@ func branchOf(uid, key string) string {
 	return fmt.Sprintf("fleet/%s-%s", uid[:12], strings.Trim(slugRE.ReplaceAllString(strings.ToLower(key), "-"), "-"))
 }
 
-func (e effect) branch() string {
-	if e.ofJob() {
-		return branchOf(e.uid, e.key)
-	}
-	return e.want.Branch
-}
+func (e effect) branch() string { return branchOf(e.uid, e.key) }
 
 var errHeldBack = errors.New("not now")
 
@@ -130,10 +120,8 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 		c.pauseTo = time.Now().Add(rl.After)
 		c.effectMu.Unlock()
 		return c.later(ctx, e, rl.After, err)
-	case errors.Is(err, forge.ErrMoved) && (e.kind == "land" || e.kind == "evidence_land"): // for a branch it means a second writer got in the way: look again
+	case errors.Is(err, forge.ErrMoved) && e.kind == "land": // for a branch it means a second writer got in the way: look again
 		return c.moved(ctx, e, err)
-	case errors.Is(err, errRebuild) && e.lane == "evidence":
-		return c.refused(ctx, e, err)
 	case errors.Is(err, errRebuild) && e.kind == "push":
 		return c.redo(ctx, e, err)
 	case errors.Is(err, errClaimed), errors.Is(err, forge.ErrRefused) && (e.kind == "claim" || e.kind == "unclaim"):
@@ -168,13 +156,7 @@ func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any,
 	case "approve_pr":
 		ok, err := c.Reviewer.Forge.Approved(ctx, c.Cfg.Repo, e.pr, e.want.SHA, c.Reviewer.Login)
 		return ok, nil, err
-	case "evidence_push":
-		sha, err := c.Verifier.Forge.Ref(ctx, c.Cfg.Repo, b)
-		return sha == e.want.SHA, nil, err
-	case "evidence_pr":
-		n, err := c.Verifier.Forge.FindPR(ctx, c.Cfg.Repo, b)
-		return n != 0, map[string]any{"pr": n}, err
-	case "land", "evidence_land":
+	case "land":
 		main, err := c.mainWithin(ctx, 0)
 		if err != nil {
 			return false, nil, err
@@ -186,11 +168,7 @@ func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any,
 			if main != e.want.Parent {
 				return false, nil, forge.ErrMoved
 			}
-			need := c.needCandidate
-			if e.kind == "evidence_land" {
-				need = func(ctx context.Context, _ string) error { return c.needMerge(ctx, e.want) }
-			}
-			if err := need(ctx, e.want.SHA); errors.Is(err, errRebuild) {
+			if err := c.needCandidate(ctx, e.want.SHA); errors.Is(err, errRebuild) {
 				return false, nil, forge.ErrMoved
 			} else if err != nil {
 				return false, nil, err
@@ -218,9 +196,6 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 		}
 		if stopped {
 			return errHeldBack
-		}
-		if e.kind == "evidence_land" && mode != "auto" {
-			return errRebuild // the owner took back the permission; a person merges it now
 		}
 		if e.kind == "land" { // asked when it was wanted, and again now: it may have waited a long time
 			var may bool
@@ -277,34 +252,25 @@ func (c *Controller) write(ctx context.Context, e effect) (map[string]any, error
 	case "approve_pr":
 		return nil, c.Reviewer.Forge.Approve(ctx, c.Cfg.Repo, e.pr, e.want.SHA,
 			"The Assay fleet reviewed commit "+e.want.SHA+" and found nothing that must change. The reviewing worker was not the one that made the change."+c.onBehalf())
-	case "evidence_push":
-		c.git.Lock()
-		err := c.needBatch(ctx, e.want)
-		c.git.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		return nil, c.Verifier.Forge.Push(ctx, string(c.Mirror), c.Cfg.Repo, b, e.want.SHA, nil)
-	case "evidence_pr":
-		n, err := c.Verifier.Forge.OpenPR(ctx, c.Cfg.Repo, b, "Evidence of the fleet's check runs",
-			"What the Assay fleet's checks found on commits of main, for the briefs' Evidence sections and the board. No code is changed."+c.onBehalf())
-		return map[string]any{"pr": n}, err
-	case "land", "evidence_land":
+	case "land":
 		return nil, c.Forge.Push(ctx, string(c.Mirror), c.Cfg.Repo, "main", e.want.SHA, &e.want.Parent)
 	}
 	return nil, fmt.Errorf("unknown effect %q", e.kind)
 }
 
-// ofJob: the effect decides how its job goes on. Approvals and evidence do not.
+// onBehalf ends every text written as the reviewer (docs/on-behalf-of.md).
+func (c *Controller) onBehalf() string {
+	return "\n\nOn-behalf-of: human:" + c.Cfg.Principal + " mode:unattended\n"
+}
+
+// ofJob: the effect decides how its job goes on. Approvals do not.
 func (e effect) ofJob() bool { return strings.HasPrefix(e.lane, "job:") }
 
 func (c *Controller) finish(ctx context.Context, e effect, result map[string]any) error {
-	if e.kind == "land" || e.kind == "evidence_land" {
+	if e.kind == "land" {
 		c.mainMu.Lock()
 		c.mainAt = time.Time{} // main has moved
 		c.mainMu.Unlock()
-	}
-	if e.kind == "land" {
 		return c.finishLanding(ctx, e.job, e.want.SHA)
 	}
 	if e.kind == "claim" || e.kind == "unclaim" {
@@ -350,9 +316,6 @@ func (c *Controller) moved(ctx context.Context, e effect, err error) error {
 	why := "main moved"
 	if errors.Is(err, errNoLeave) {
 		why = "the owner's approval is needed now"
-	}
-	if !e.ofJob() {
-		return c.refused(ctx, e, errors.New("main moved")) // the next look makes a new merge
 	}
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var state string

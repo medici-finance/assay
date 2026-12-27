@@ -262,6 +262,32 @@ func (g *github) OpenPRs(ctx context.Context, repo string) (all []PR, err error)
 	return nil, errors.New("more than 5000 open pull requests")
 }
 
+func (g *github) Branches(ctx context.Context, repo string) ([]string, error) {
+	if err := checkNames(repo, "main"); err != nil {
+		return nil, err
+	}
+	tok, err := g.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stdout, stderr, err := g.git(ctx, "", tok, "ls-remote", "--heads", g.gitURL+"/"+repo+".git")
+	if err != nil {
+		return nil, gitError("list branches", stdout, stderr, err)
+	}
+	return BranchNames(stdout), nil
+}
+
+// BranchNames reads the output of git ls-remote --heads.
+func BranchNames(out string) []string {
+	names := []string{}
+	for l := range strings.Lines(out) {
+		if _, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func checkRef(repo, ref string) error {
 	name, ok := strings.CutPrefix(ref, "refs/")
 	if err := checkNames(repo, name); err != nil || !ok || strings.HasPrefix(name, "heads/") || strings.HasSuffix(name, ".lock") {

@@ -83,7 +83,6 @@ func TestDatabaseRefusesNonsense(t *testing.T) {
 	db.must(t, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass) VALUES (1,1,'s','check','1',false)`)
 	db.must(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,'c','p','h')`)
 	db.must(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('k',1,'push','{}')`)
-	db.must(t, `INSERT INTO records (job_id,attempt_id,outcome) VALUES (1,1,'verified')`)
 	db.must(t, `INSERT INTO bundles (job_id,kind,sha,data) VALUES (1,'head','s','')`)
 	db.must(t, `INSERT INTO events (kind,actor) VALUES ('x','y')`)
 	for _, q := range []string{
@@ -97,16 +96,41 @@ func TestDatabaseRefusesNonsense(t *testing.T) {
 		`INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass) VALUES (1,1,'s','x','2',true)`,
 		`INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,'c','p','h')`, `UPDATE candidates SET verdict='maybe'`,
 		`INSERT INTO effects (key,job_id,kind,payload) VALUES ('k',2,'push','{}')`, `UPDATE effects SET state='x'`, `UPDATE effects SET kind='x'`,
-		`INSERT INTO records (job_id,attempt_id,outcome) VALUES (1,1,'verified')`, `UPDATE records SET outcome='x'`, `UPDATE records SET state='x'`, `UPDATE bundles SET kind='x'`,
+		`INSERT INTO effects (key,job_id,kind,payload) VALUES ('n',NULL,'push','{}')`, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('e',1,'evidence_push','{}')`,
+		`INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass,unknown) VALUES (1,1,'s','check','3',true,true)`, `UPDATE bundles SET kind='x'`,
 		`DELETE FROM events`, `TRUNCATE events`, `TRUNCATE evidence CASCADE`,
 	} {
 		if _, err := db.Exec(t.Context(), q); err == nil {
 			t.Error("took:", q)
 		}
 	}
-	db.must(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('a',1,'approve_pr','{}'), ('e',NULL,'evidence_push','{}')`)
-	if got := db.text(t, `SELECT string_agg(lane,' ' ORDER BY id) FROM effects`); got != "job:1 approve:1 evidence" {
+	db.must(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('a',1,'approve_pr','{}')`)
+	if got := db.text(t, `SELECT string_agg(lane,' ' ORDER BY id) FROM effects`); got != "job:1 approve:1" {
 		t.Error("lanes:", got)
+	}
+}
+
+// A database from before the checks were typed: what was owed to the briefs is given up, and a check whose expectation is only in words
+// has no form that a run could pass.
+func TestOlderDatabaseIsBroughtForward(t *testing.T) {
+	db := open(t)
+	db.must(t, `ALTER TABLE evidence DROP COLUMN unknown; ALTER TABLE effects ALTER COLUMN job_id DROP NOT NULL, DROP CONSTRAINT effects_kind_check;
+		ALTER TABLE effects ADD CONSTRAINT effects_kind_check CHECK (kind IN ('push','open_pr','land','close_pr','approve_pr','evidence_push','evidence_pr','evidence_land','claim','unclaim'));
+		CREATE TABLE records (id bigint)`)
+	db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha) VALUES (1,'r','a','','','[{"id":"1","class":"check:ci","command":"make","expect":"exit 0"},{"id":"2","class":"gate:human","command":"look","expect":"fine"}]','x'), (2,'r','b','','','[]','y')`)
+	db.must(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('a',1,'push','{}'), ('e',NULL,'evidence_push','{}')`)
+	for range 2 {
+		again, err := Open(t.Context(), db.Config().ConnString(), 30*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.Close()
+	}
+	if got := db.text(t, `SELECT string_agg(checks::text,' ' ORDER BY id) FROM jobs`); got != `[{"id": "1", "run": "make", "text": "exit 0", "class": ""}, {"id": "2", "run": "look", "text": "fine", "class": ""}] []` {
+		t.Error(got)
+	}
+	if got := db.text(t, `SELECT string_agg(kind,' ')||' '||(to_regclass('records') IS NULL)||' '||(SELECT count(unknown) FROM evidence) FROM effects`); got != "push true 0" {
+		t.Error(got)
 	}
 }
 

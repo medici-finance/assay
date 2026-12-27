@@ -38,6 +38,159 @@ why: >-
   can report which `desk-tools/vX.Y.Z` it is.
 version: 1
 id: cc19398b-3c5a-40c2-b66c-8a2cfdc3f85d
+files:
+    - docs/distribution.md
+    - tools/desk/internal/deskkit/roots.go
+    - tools/desk/cmd/deskboard/nextup.go
+    - tools/desk/README.md
+    - .github/workflows/release.yml
+holds:
+    - id: Q1
+      ask: A pin file fixes tool versions and their checksums. Do you confirm the published page on it as the format adopters will build on, although it lacks details the brief asks for, such as comment rules?
+      why: |-
+        **Task 1 is thinner than the brief specifies.** The pin-file section of docs/distribution.md is
+          45 lines. It carries no worked example taken from a live consumer file, does not name the
+          `daily-harvest` lines, gives no grammar for whole-line `#` comments, does not say why the trailing
+          space matters beyond one example, and does not spell out the three read states (read / malformed /
+          absent). It says only that a missing or malformed pin is fail-closed. Row 1 counts matches across
+          the whole file, so it passes either way. The human who confirms "the published grammar" is
+          confirming this text.
+      state: open
+      on-card: true
+    - id: Q2
+      ask: The checker passes a pin file that uses tabs, but the desk then refuses that file. Do you accept this mismatch?
+      why: |-
+        **The validator and the reader disagree on separators.** Probe: a tab-separated line
+          (`statusgen<TAB>v0.1.0<TAB><64-hex>`) is `checked-clean` under CheckPins, while StatusgenPin on
+          the same file returns "no statusgen pin". The reader selects on artifact name plus a literal
+          space, and the validator splits on any whitespace. The disagreement fails closed, so it is safe,
+          but deskpins passes a file that the desk then refuses.
+      state: open
+      on-card: true
+    - id: Q3
+      ask: The brief asked for one set folder for the pin file. May the tool instead use the first configured folder that has one?
+      why: |-
+        **Task 3 landed as discovery, not configuration.** deskboard reads the pin from the first
+          configured root (in sorted repo order) that carries a pin file, and a present-but-bad pin fails
+          closed. The brief asked for a configured root that defaults to the previous repo. Behaviour for the
+          previous single-consumer setup is unchanged (row 5).
+      state: open
+      on-card: true
+    - id: Q4
+      ask: May a pin carry another tool's version tag? The check accepts that now, and the specification does not say.
+      why: the spec does not say whether pre-release tags are excluded or whether the tag prefix must match the artifact. A probe shows that statusgen with a daily-harvest/v0.1.0 tag still checks clean.
+      state: open
+      on-card: true
+    - id: Q6
+      ask: The check refuses pre-release version tags, although the specification does not say so. Do you accept that?
+      why: artifactTagPattern = ^([a-z][a-z0-9-]*/)?v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ @ tools/desk/internal/deskkit/pins.go:70 — the spec does not say whether pre-release tags are excluded
+      state: open
+      on-card: true
+    - id: Q5
+      ask: 'Do you accept these exit codes: 0 clean, 1 failed, 2 could not check, 3 malformed, 5 refused command? The spec names none.'
+      why: deskpins exits 0 checked-clean, 1 checked-failed, 2 could-not-check, 3 malformed (5 for a refused command line) @ tools/desk/cmd/deskpins/main.go:49 — docs/distribution.md lines 107 and 108 make a missing or malformed pin file fail-closed (could-not-check), but the spec gives no exit codes and no named "read" state, so the individual codes cannot be checked against it.
+      state: open
+      on-card: true
+checks:
+  - id: "0"
+    class: host
+    run: n=$( { grep -rl 'assay-versions. pin file' docs/ README.md tools/desk/README.md 2>/dev/null; } | while IFS= read -r f; do grep -q -e '^#\{1,3\} .*pin file' "$f" && echo "$f"; done | sort -u | wc -l | tr -d ' '); echo "spec-homes=$n"; [ "$n" -eq 1 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      single-spec:
+      `spec-homes=1` — one file carries the spec heading; every other mention links to it
+  - id: "1"
+    class: host
+    run: SPEC=docs/distribution.md; BT=$(printf '\140'); test -f "$SPEC" && grep -q "^## The ${BT}.assay-versions${BT} pin file" "$SPEC" && n=$(grep -c -e statusgen -e desk-tools -e daily-harvest -e sha256 -e could-not-check "$SPEC"); echo "n=$n"; [ "$n" -ge 5 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "5"}
+    text: '`n` ≥ 5 — the spec section exists and names every artifact line and the three states'
+  - id: "2"
+    class: host
+    run: cd tools/desk && export PYTHONDONTWRITEBYTECODE=1 && D=$(mktemp -d) && go test -count=1 -timeout 4m -v -run '^(TestArtifactPin_TrailingSpaceSemantics|TestStatusgenPinIsThinWrapper|TestUmbrellaPin_ThreeStates|TestCheckPins_LiveGoldenIsClean|TestCheckPins_NotADuplicate|TestCheckPins_PlainTagRelease|TestCheckPins_States|TestCheckPins_AbsentIsCouldNotCheck|TestPinTagGrammar|TestVersionUnpinned|TestVersionPinned|TestReleaseTagOrDev|TestVersionStampedFromReleaseWorkflow|TestReleaseTagStampMissingIsCaught)$' ./internal/deskkit > "$D/k.txt" 2>&1 && go test -count=1 -timeout 6m ./cmd/deskboard && go test -count=1 -timeout 3m ./cmd/deskpins && go vet ./... && p=$(grep -c '^--- PASS' "$D/k.txt"); echo "pass=$p"; [ "$p" -ge 14 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "14"}
+    text: '`pass` ≥ 14 — every named pin-reader, validator and release-stamp test in `internal/deskkit` ran and passed, and the deskboard and deskpins packages pass in full'
+  - id: "3"
+    class: host
+    tags: [risk-bearing]
+    run: D=$(mktemp -d) && (cd tools/desk && go build -o "$D/deskpins" ./cmd/deskpins) && mkdir -p "$D/av" && cp tools/desk/internal/deskkit/testdata/assay-versions-live.golden "$D/av/.assay-versions" && "$D/deskpins" --check --root "$D/av"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      backward-compat against the golden fixture:
+      checked-clean; the per-platform lines and comment lines parse; no bare `desk-tools` line is required
+  - id: 3a
+    class: host
+    tags: [risk-bearing]
+    run: D=$(mktemp -d) && (cd tools/desk && go build -o "$D/deskpins" ./cmd/deskpins) && mkdir -p "$D/avd" && cp tools/desk/internal/deskkit/testdata/assay-versions-live.golden "$D/avd/.assay-versions" && grep -m1 '^statusgen ' "$D/avd/.assay-versions" > "$D/dupline" && cat "$D/dupline" >> "$D/avd/.assay-versions" || exit 1; "$D/deskpins" --check --root "$D/avd"; rc=$?; echo "dup-rc=$rc"; [ "$rc" -ne 0 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      not-a-duplicate:
+      non-zero `dup-rc` — the identical-tag/sha `statusgen`+`statusgen-linux-amd64` pair stays clean; a real second `statusgen ` line is rejected
+  - id: "4"
+    class: host
+    run: |-
+      D=$(mktemp -d) && (cd tools/desk && go build -o "$D/deskpins" ./cmd/deskpins) && mkdir -p "$D/av" || exit 3
+      "$D/deskpins" --check --root "$D/av" 2> "$D/err"; a=$?; cat "$D/err"
+      grep -Fq -- "$D/av/.assay-versions" "$D/err" && echo 'absent: named'
+      printf 'statusgen only-a-tag\n' > "$D/av/.assay-versions"; "$D/deskpins" --check --root "$D/av"; b=$?
+      echo "absent=$a malformed=$b"; [ "$a" -ne 0 ] && [ "$b" -ne 0 ] && [ "$a" -ne "$b" ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'absent: named'}
+    text: 'fail-closed: a missing pin file and a malformed one both end with an error, and with different ones, never with a default. For the missing file the message names it.'
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskboard/... -run TestNextup_PinFlowFromConfiguredRoot -v > /tmp/f.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/f.txt); f=$(grep -c '^--- FAIL' /tmp/f.txt); echo "fail=$f rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: |-
+      flow:
+      `pass` ≥ 1, `fail=0` — reading the pin, resolving the binary, and rendering the board still work as one chain
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskboard/... -run TestStatusgenPin -v > /tmp/n.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/n.txt); f=$(grep -c '^--- FAIL' /tmp/n.txt); echo "fail=$f rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: |-
+      neighbour:
+      `pass` ≥ 1, `fail=0` — the pre-existing pin reader still parses a good pin and refuses every unreadable one
+  - id: "7"
+    class: host
+    run: grep -q -e 'deskkit.ReleaseTag' -e 'deskkit.Tag' .github/workflows/release.yml && grep -q 'RELEASE_TAG' .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the computed tag is stamped, not assigned and discarded
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/... -run TestVersionStampedFromReleaseWorkflow -v > /tmp/v.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/v.txt); echo "rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$rc" -eq 0 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: '`pass` ≥ 1 — the new workflow-assertion test exists and passes'
+  - id: "9"
+    class: host
+    run: |-
+      (T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd tools/desk || exit 3
+      try() { go test -count=1 -v "$@" -run '^TestNextup_PinFlowFromConfiguredRoot$' ./cmd/deskboard > "$T/out" 2>&1; }
+      try && grep -q '^--- PASS: TestNextup_PinFlowFromConfiguredRoot ' "$T/out" && echo 'pin of any configured repository: pass' || { cat "$T/out"; exit 1; }
+      f=$PWD/cmd/deskboard/nextup.go
+      awk '{print} /^func resolveStatusgenPin\(/ {in_it=1} in_it && /^\tfor _, r := range resolved \{$/ {print "\t\tif r.Repo != \"medici-finance/assay\" {\n\t\t\tcontinue\n\t\t}"; in_it=0; n++} END {exit n != 1}' "$f" > "$T/nextup.go" || { echo 'the fault does not fit the source any more'; exit 3; }
+      printf '{"Replace": {"%s": "%s"}}\n' "$f" "$T/nextup.go" > "$T/o.json"
+      if try -overlay "$T/o.json"; then echo 'one fixed repository: not caught'; exit 1; fi
+      grep -q '^--- FAIL: TestNextup_PinFlowFromConfiguredRoot ' "$T/out" && echo 'one fixed repository: caught' || { cat "$T/out"; exit 3; })
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'pin of any configured repository: pass'}
+      - {kind: lines, op: contains, value: 'one fixed repository: caught'}
+    text: The board takes the statusgen pin from whichever configured repository carries the pin file, and not from one fixed repository. A copy of the reader that only accepts one fixed repository is planted beside the source, and the same test has to fail on it.
 ---
 
 # Brief 01 — Binary channel sealed: the `.assay-versions` contract, published and validated
@@ -160,19 +313,6 @@ extended. The row asserts `pass` ≥ 14, so a filter that matched no test cannot
 **Build step**: none. Rows 3, 3a and 4 build `deskpins` themselves, outside the tree. Do not run
 `make desk-build` for this table: it writes into `tools/desk/dist/`.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 0 | single-spec: `n=$( { grep -rl 'assay-versions. pin file' docs/ README.md tools/desk/README.md 2>/dev/null; } \| xargs -r grep -l -e '^#\{1,3\} .*pin file' \| sort -u \| wc -l \| tr -d ' '); echo "spec-homes=$n"; [ "$n" -eq 1 ]` | exit 0, `spec-homes=1` — one file carries the spec heading; every other mention links to it |
-| 1 | `SPEC=docs/distribution.md; BT=$(printf '\140'); test -f "$SPEC" && grep -q "^## The ${BT}.assay-versions${BT} pin file" "$SPEC" && n=$(grep -c -e statusgen -e desk-tools -e daily-harvest -e sha256 -e could-not-check "$SPEC"); echo "n=$n"; [ "$n" -ge 5 ]` | exit 0, `n` ≥ 5 — the spec section exists and names every artifact line and the three states |
-| 2 | `cd tools/desk && export PYTHONDONTWRITEBYTECODE=1 && D=$(mktemp -d) && go test -count=1 -timeout 4m -v -run '^(TestArtifactPin_TrailingSpaceSemantics\|TestStatusgenPinIsThinWrapper\|TestUmbrellaPin_ThreeStates\|TestCheckPins_LiveGoldenIsClean\|TestCheckPins_NotADuplicate\|TestCheckPins_PlainTagRelease\|TestCheckPins_States\|TestCheckPins_AbsentIsCouldNotCheck\|TestPinTagGrammar\|TestVersionUnpinned\|TestVersionPinned\|TestReleaseTagOrDev\|TestVersionStampedFromReleaseWorkflow\|TestReleaseTagStampMissingIsCaught)$' ./internal/deskkit > "$D/k.txt" 2>&1 && go test -count=1 -timeout 6m ./cmd/deskboard && go test -count=1 -timeout 3m ./cmd/deskpins && go vet ./... && p=$(grep -c '^--- PASS' "$D/k.txt"); echo "pass=$p"; [ "$p" -ge 14 ]` | exit 0, `pass` ≥ 14 — every named pin-reader, validator and release-stamp test in `internal/deskkit` ran and passed, and the deskboard and deskpins packages pass in full |
-| 3 | backward-compat against the golden fixture: `D=$(mktemp -d) && (cd tools/desk && go build -o "$D/deskpins" ./cmd/deskpins) && mkdir -p "$D/av" && cp tools/desk/internal/deskkit/testdata/assay-versions-live.golden "$D/av/.assay-versions" && "$D/deskpins" --check --root "$D/av"` | exit 0; checked-clean; the per-platform lines and comment lines parse; no bare `desk-tools` line is required |
-| 3a | not-a-duplicate: `D=$(mktemp -d) && (cd tools/desk && go build -o "$D/deskpins" ./cmd/deskpins) && mkdir -p "$D/avd" && cp tools/desk/internal/deskkit/testdata/assay-versions-live.golden "$D/avd/.assay-versions" && grep -m1 '^statusgen ' "$D/avd/.assay-versions" > "$D/dupline" && cat "$D/dupline" >> "$D/avd/.assay-versions" \|\| exit 1; "$D/deskpins" --check --root "$D/avd"; rc=$?; echo "dup-rc=$rc"; [ "$rc" -ne 0 ]` | exit 0, non-zero `dup-rc` — the identical-tag/sha `statusgen`+`statusgen-linux-amd64` pair stays clean; a real second `statusgen ` line is rejected |
-| 4 | fail-closed: `D=$(mktemp -d) && (cd tools/desk && go build -o "$D/deskpins" ./cmd/deskpins) && mkdir -p "$D/av" \|\| exit 1; "$D/deskpins" --check --root "$D/av"; a=$?; printf 'statusgen only-a-tag\n' > "$D/av/.assay-versions"; "$D/deskpins" --check --root "$D/av"; b=$?; echo "absent=$a malformed=$b"; [ "$a" -ne 0 ] && [ "$b" -ne 0 ] && [ "$a" -ne "$b" ]` | exit 0 — absent and malformed both non-zero and distinct from each other; never a default |
-| 5 | flow: `cd tools/desk && go test ./cmd/deskboard/... -run TestNextup_PinFlowFromConfiguredRoot -v > /tmp/f.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/f.txt); f=$(grep -c '^--- FAIL' /tmp/f.txt); echo "fail=$f rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]` | exit 0, `pass` ≥ 1, `fail=0` — reading the pin, resolving the binary, and rendering the board still work as one chain |
-| 6 | neighbour: `cd tools/desk && go test ./cmd/deskboard/... -run TestStatusgenPin -v > /tmp/n.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/n.txt); f=$(grep -c '^--- FAIL' /tmp/n.txt); echo "fail=$f rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]` | exit 0, `pass` ≥ 1, `fail=0` — the pre-existing pin reader still parses a good pin and refuses every unreadable one |
-| 7 | `grep -q -e 'deskkit.ReleaseTag' -e 'deskkit.Tag' .github/workflows/release.yml && grep -q 'RELEASE_TAG' .github/workflows/release.yml` | exit 0 — the computed tag is stamped, not assigned and discarded |
-| 8 | `cd tools/desk && go test ./internal/deskkit/... -run TestVersionStampedFromReleaseWorkflow -v > /tmp/v.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/v.txt); echo "rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$rc" -eq 0 ]` | exit 0, `pass` ≥ 1 — the new workflow-assertion test exists and passes |
-| 9 | `n=$(grep -rn 'ConsumerRepo' tools/desk/cmd/deskboard/*.go \| grep -v _test \| grep -c 'hardcoded' \| tr -d ' '); echo "hardcoded=$n"; [ "$n" -eq 0 ]` | exit 0, `hardcoded=0` — the single-consumer hardcoding is gone from non-test source |
 
 **On `deskpins`**: the chosen name for the Task 4 validator (`tools/desk/cmd/deskpins`). Rows 3,
 3a and 4 build it outside the tree for each run. An implementer may pick a different name or a
@@ -194,30 +334,10 @@ verifiers running concurrently). Gate is human: this block is Evidence only and 
 **Execution witness** — `statusgen verifyrun --brief <this brief> --root . --dry-run`, rows verbatim
 (exit 2 overall: 6 pass, 4 fail, 1 could-not-run):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 0 | `n=$( { grep -rl 'assay-versions. pin file' docs/ README.md tools/desk/README.md 2>/dev/null; } \| xargs -r grep -l -e '^#\{1,3\} .*pin file' \| sort -u \| wc -l \| tr -d ' '); echo "spec-homes=$n"; [ "$n" -eq 1 ]` | pass exit=0 | sha256:475548b2fa90 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 1 | `SPEC=docs/distribution.md; test -f "$SPEC" && grep -q '^## The` | fail exit=2 | sha256:80dd39947a6e | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./... && go vet ./...` | could-not-run exit=- — timed out after 10m0s — no verdict was produced | sha256:a49dd834fd5c | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `mkdir -p /tmp/av && cp tools/desk/internal/deskkit/testdata/assay-versions-live.golden /tmp/av/.assay-versions && tools/desk/dist/deskpins --check --root /tmp/av` | pass exit=0 | sha256:1442e5a18b7d | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 3a | `mkdir -p /tmp/avd && cp /tmp/av/.assay-versions /tmp/avd/.assay-versions && grep -m1 '^statusgen ' /tmp/avd/.assay-versions > /tmp/dupline && cat /tmp/dupline >> /tmp/avd/.assay-versions && tools/desk/dist/deskpins --check --root /tmp/avd; rc=$?; echo "dup-rc=$rc"; [ "$rc" -ne 0 ]` | pass exit=0 | sha256:2da5a8d1ef91 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `mkdir -p /tmp/av && rm -f /tmp/av/.assay-versions; tools/desk/dist/deskpins --check --root /tmp/av; a=$?; printf 'statusgen only-a-tag\n' > /tmp/av/.assay-versions; tools/desk/dist/deskpins --check --root /tmp/av; b=$?; echo "absent=$a malformed=$b"; [ "$a" -ne 0 ] && [ "$b" -ne 0 ] && [ "$a" -ne "$b" ]` | pass exit=0 | sha256:1b9a88a1423a | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./cmd/deskboard/... -run TestNextup_PinFlowFromConfiguredRoot -v > /tmp/f.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/f.txt); f=$(grep -c '^--- FAIL' /tmp/f.txt); echo "pass=$p fail=$f rc=$rc"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]` | fail exit=0 | sha256:f87fed0a6e3a | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./cmd/deskboard/... -run TestStatusgenPin -v > /tmp/n.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/n.txt); f=$(grep -c '^--- FAIL' /tmp/n.txt); echo "pass=$p fail=$f rc=$rc"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]` | fail exit=0 | sha256:f87fed0a6e3a | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -q -e 'deskkit.ReleaseTag' -e 'deskkit.Tag' .github/workflows/release.yml && grep -q 'RELEASE_TAG' .github/workflows/release.yml` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./internal/deskkit/... -run TestVersionStampedFromReleaseWorkflow -v > /tmp/v.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/v.txt); echo "pass=$p rc=$rc"; [ "$p" -ge 1 ] && [ "$rc" -eq 0 ]` | fail exit=1 | sha256:fe2a93fcf546 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `n=$(grep -rn 'ConsumerRepo' tools/desk/cmd/deskboard/*.go \| grep -v _test \| grep -c 'hardcoded' \| tr -d ' '); echo "hardcoded=$n"; [ "$n" -eq 0 ]` | pass exit=0 | sha256:5ededa9fefc0 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
 
 **Hand-written rows** — every row where the witness verdict is not the row's verdict, re-run
 directly (non-hermetic, same tree, same built binaries):
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | the row 1 command exactly as the Verify table writes it, run under bash | exit 0, n ≥ 5 | exit 0, `n=15`. PASS. The witness ran a truncated command: the row's command holds an inline code span whose own backticks (around the pin-file name) cut the witness's cell parse at the first inner backtick, so it executed only up to `grep -q '^## The` (an unterminated quote, exit 2). Witness-tool defect, not implementation. | 2026-09-25 assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./... -count=1` then `go vet ./...` | exit 0 | go vet exit 0. go test exit 1: 83 packages ok, 2 FAIL: loopengine `TestDrain` ("max concurrency observed 1; the pool never sustained >1 in flight") and commsloop `TestRunDoesNotBusySpinOnEmptyQueue` ("loopengine.Run did not stop within deadline (possible wedge)"). Isolated re-run of those two, count=3: commsloop 3/3 PASS, TestDrain 1/3 PASS. This matches the open load-induced loopengine timing flake (#612) at load average ~104. Every package this brief touches (internal/deskkit, cmd/deskboard, cmd/deskinstall, cmd/deskversion) is ok. FAIL observed, attributed to host load (#612), not to this brief's code. The witness's own run of this row hit its 10m limit. | 2026-09-25 assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | the row 5 command as written | exit 0, pass ≥ 1, fail=0 | exit 0, `pass=1 fail=0 rc=0`, `--- PASS: TestNextup_PinFlowFromConfiguredRoot`. PASS. The witness's output hash f87fed0a6e3a is the sha256 of exactly that line; its count reader takes the LAST integer on the line (the `rc=0`), not the `pass` count. Witness-tool defect. | 2026-09-25 assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | the row 6 command as written | exit 0, pass ≥ 1, fail=0 | exit 0, `pass=1 fail=0 rc=0`, `--- PASS: TestStatusgenPin`. PASS. Same witness count-reader defect as row 5 (same output hash). | 2026-09-25 assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | the row 8 command as written | exit 0, pass ≥ 1 | exit 1, `pass=0 rc=0`. The test SKIPs: "fixture ../../../../.github/workflows/release-desk.yml not present in this tree". FAIL, real. The test reads a release-desk.yml workflow that does not exist in this repository; the desk-tools stamp lives in release.yml (row 7 green; the ReleaseTag ldflag is at release.yml line 1137). The guard therefore cannot fail if the stamp is removed: release.yml's comment that this test "reddens if this stamp is dropped from release.yml" is false, and the CI-trigger registry in internal/deskkit citrigger_test.go also lists release-desk.yml as the file it reads. Implementation defect (Task 5). | 2026-09-25 assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Row totals with the hand-written re-runs: 9 of 11 pass (0, 1, 3, 3a, 4, 5, 6, 7, 9); row 8 fails on
 the implementation; row 2 fails on host load (#612).
@@ -291,19 +411,6 @@ explicitly. The grep on PATH was BSD grep 2.6.0. Host: darwin arm64, go1.27.2, g
 average 7 to 49 during the run. Gate is human: this block is Evidence only and the row stays where it is.
 No statusgen verifyrun witness was run; every row below is hand-run.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 0 | the row 0 command exactly as the Verify table writes it | exit 0, spec-homes=1 | exit 0, `spec-homes=1` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 1 | the row 1 command exactly as the Verify table writes it | exit 0, n ≥ 5 | exit 0, `n=16` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 2 | `cd tools/desk && go test ./... && go vet ./...` | exit 0 | exit 0 on the third run (go test 112 ok, 0 FAIL, then go vet exit 0). The first two runs failed, and each failure is classified here. Run 1, in the environment named above: exit 1, 3 packages FAIL (cmd/deskwt, cmd/deskpushguard, internal/deskkit), 404 FAIL lines, every one a git call refused with "update aborted by the reference-transaction hook". Cause, ENVIRONMENT: deskwt's TestMaintenanceHookPolicy (global-path and configured-global subtests) runs `git config --global`. Its fixture swaps HOME but not GIT_CONFIG_GLOBAL, so with GIT_CONFIG_GLOBAL pointing at a file, the test wrote core.hooksPath plus a reference-transaction hook into that one shared file. Every git call in packages running at the same time then ran a hook from a deleted temp dir. Reproduced alone: that one test turns an empty GIT_CONFIG_GLOBAL file into 280 bytes of hook config. With GIT_CONFIG_GLOBAL unset under a throwaway HOME, the same test passes and leaves no global config. That deskwt test is outside this brief. Runs 2 and 3 used GIT_CONFIG_GLOBAL unset with a fresh throwaway HOME and TMPDIR. Run 2: exit 1, 111 ok, 1 FAIL, internal/regression TestEvidenceAutomergeRefusal case G1 ("class guard on the real tree", an UNREDUCED flag on the evidence-automerge poll test). Cause, CODE, outside this brief: that file does call latest_run_per_check at its line 439, and the guard script runs under `set -o pipefail` with a `grep -v … \| grep -q` pipeline, which can return a SIGPIPE status when the reader exits early. Not reproduced in 3 direct reruns of the suite (25/25 each) or 500 isolated pipeline iterations at load ~12; run 2 started at load ~49. Run 3: exit 0, with 111 of the 112 ok packages served from the go test cache filled by run 2 in the same environment and internal/regression re-executed. Every package this brief touches (internal/deskkit, cmd/deskboard, cmd/deskpins with no test files) is ok in runs 2 and 3. | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 3 | the row 3 command exactly as the Verify table writes it | exit 0, checked-clean | exit 0, `checked-clean: 12 artifact line(s), 80 comment line(s)`. The golden fixture has the statusgen, daily-harvest and desk-tools per-platform lines, a desk-tools-source line, and no bare desk-tools line | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 3a | the row 3a command exactly as the Verify table writes it | exit 0, non-zero dup-rc | exit 0, `dup-rc=1`, `line 99: duplicate artifact "statusgen" (first seen line 46)`. The identical-tag/sha statusgen and statusgen-linux-amd64 pair stays clean in row 3 | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 4 | the row 4 command exactly as the Verify table writes it | exit 0, absent and malformed non-zero and distinct | exit 0, `absent=2 malformed=3`; the malformed line reports `"statusgen" has 2 field(s) … (missing sha256)` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 5 | the row 5 command exactly as the Verify table writes it | exit 0, pass ≥ 1, fail=0 | exit 0, `fail=0 rc=0 pass=1`, `--- PASS: TestNextup_PinFlowFromConfiguredRoot` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 6 | the row 6 command exactly as the Verify table writes it | exit 0, pass ≥ 1, fail=0 | exit 0, `fail=0 rc=0 pass=1`, `--- PASS: TestStatusgenPin` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 7 | the row 7 command exactly as the Verify table writes it | exit 0 | exit 0. The release workflow's desk-tools build step carries the deskkit.ReleaseTag=${RELEASE_TAG} ldflag at release.yml line 1209 | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 8 | the row 8 command exactly as the Verify table writes it | exit 0, pass ≥ 1 | exit 0, `rc=0 pass=1`, `--- PASS: TestVersionStampedFromReleaseWorkflow`, with no skip. Independent mutation check: in a git-archive copy of this commit outside the home, with the ReleaseTag ldflag deleted from the copy's release.yml, the same test FAILs ("the desk-tools build step's LDFLAGS assignment does not carry -X …deskkit.ReleaseTag=${RELEASE_TAG}"), so the guard now depends on the stamp | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 9 | the row 9 command exactly as the Verify table writes it | exit 0, hardcoded=0 | exit 0, `hardcoded=0` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
 
 Row totals: 11 of 11 pass. Row 8, the 2026-09-25 implementation failure, now passes and depends on
 the stamp. Rows 1, 5 and 6 pass as re-shaped.
@@ -352,34 +459,10 @@ class guard, both outside this brief. Gate human: the human sign-off on the publ
 
 Machine witness, statusgen verifyrun with --fail-first, delivering commit 320a8b744ee8, base 43420f7ecd74. Rows selected with --rows 0,1,2,5,6,7,8,9; rows 3, 3a and 4 were excluded by that --rows filter (see below). Witness bytes as emitted:
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 0 | `n=$( { grep -rl 'assay-versions. pin file' docs/ README.md tools/desk/README.md 2>/dev/null; } \| xargs -r grep -l -e '^#\{1,3\} .*pin file' \| sort -u \| wc -l \| tr -d ' '); echo "spec-homes=$n"; [ "$n" -eq 1 ]` | pass exit=0 | sha256:475548b2fa90 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 green rc=0 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:475548b2fa9078528c967be6d115fbf5092446b8abca0aebedc91e692a97acb1 log=row-000001.log |
-| 1 | `SPEC=docs/distribution.md; BT=$(printf '\140'); test -f "$SPEC" && grep -q "^## The ${BT}.assay-versions${BT} pin file" "$SPEC" && n=$(grep -c -e statusgen -e desk-tools -e daily-harvest -e sha256 -e could-not-check "$SPEC"); echo "n=$n"; [ "$n" -ge 5 ]` | pass exit=0 | sha256:180c600340fc | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 green rc=0 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:81acd2eb27b6b69f9a6a5a8c9508335e5e032ac98cc8ccb56cf1ab5469d7591a log=row-000002.log |
-| 2 | `cd tools/desk && go test ./... && go vet ./...` | fail exit=1 | sha256:8c642281b817 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 red rc=1 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:7b67d87008f170d43e80d2402d9e798f2dbb603321248c36eb01c0ff2eb02532 log=row-000003.log |
-| 5 | `cd tools/desk && go test ./cmd/deskboard/... -run TestNextup_PinFlowFromConfiguredRoot -v > /tmp/f.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/f.txt); f=$(grep -c '^--- FAIL' /tmp/f.txt); echo "fail=$f rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]` | pass exit=0 | sha256:2199037f7365 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 green rc=0 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:2199037f7365e87480888563bb61fe074341b3638b96c745a07d99cd67304da5 log=row-000004.log |
-| 6 | `cd tools/desk && go test ./cmd/deskboard/... -run TestStatusgenPin -v > /tmp/n.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/n.txt); f=$(grep -c '^--- FAIL' /tmp/n.txt); echo "fail=$f rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$f" -eq 0 ] && [ "$rc" -eq 0 ]` | pass exit=0 | sha256:2199037f7365 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 green rc=0 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:2199037f7365e87480888563bb61fe074341b3638b96c745a07d99cd67304da5 log=row-000005.log |
-| 7 | `grep -q -e 'deskkit.ReleaseTag' -e 'deskkit.Tag' .github/workflows/release.yml && grep -q 'RELEASE_TAG' .github/workflows/release.yml` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 green rc=0 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000006.log |
-| 8 | `cd tools/desk && go test ./internal/deskkit/... -run TestVersionStampedFromReleaseWorkflow -v > /tmp/v.txt 2>&1; rc=$?; p=$(grep -c '^--- PASS' /tmp/v.txt); echo "rc=$rc pass=$p"; [ "$p" -ge 1 ] && [ "$rc" -eq 0 ]` | pass exit=0 | sha256:70d9c12f19f5 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 red rc=1 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:bcc290f4a347f87314529b063fb6e7454c9cb0e25238a01df2f2e11b76bcae82 log=row-000007.log |
-| 9 | `n=$(grep -rn 'ConsumerRepo' tools/desk/cmd/deskboard/*.go \| grep -v _test \| grep -c 'hardcoded' \| tr -d ' '); echo "hardcoded=$n"; [ "$n" -eq 0 ]` | pass exit=0 | sha256:5ededa9fefc0 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=43420f7ecd74 green rc=0 · head=52f341a6e0dc · delivering=320a8b744ee8 output=sha256:5ededa9fefc00ec36d275c7b42c3c68e9655d7c3d8b3accc94d90fc8d6b917e5 log=row-000008.log |
 Verification-Attestation: medici-finance/assay#7502 run=54e407a4b6862de00660c15d668747be37e0fc2116436cfe0f16717e0e01cda1 source=52f341a6e0dc25f7cdc915377f3e9ce6728df746 brief=docs/streams/desk-tools/brief-01-binary-channel-and-pin-contract.md model=claude-opus-5-5 tier=strong
 
 Hand rows (each row run by hand under the verifier Git environment, offline, KUBECONFIG pointed at /dev/null):
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 0 | the row 0 command exactly as the Verify table writes it | spec-homes=1, exit 0 | exit 0, spec-homes=1; agrees with the witness | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 1 | the row 1 command exactly as the Verify table writes it | n of 5 or more, exit 0 | exit 0, n=25; agrees with the witness | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | the row 2 command exactly as the Verify table writes it | go test and go vet green | exit 1 at load average 75 to 83: 116 packages ok, 13 FAIL. Eleven are 10m0s test-binary timeouts (cellctl, deskdispatch, deskevidence, deskpushguard, deskwt, muhar, cellcache, clicontract, deskkit, regression, reviewtest); the other two are timing assertions (writeguard subtest hit its own 45s timeout, cellscratch maintenance-quiet waited 3.08s). go vet did not execute because go test exited first. The brief's own packages cmd/deskboard and cmd/deskpins are ok; internal/deskkit timed out. A failing package set that differs between runs, and is red at base too, reads as host load, not a deliverable defect. Agrees with the witness result (fail exit=1) | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 (supplemental, no acceptance credit) | go test of the internal/deskkit package tree alone | ok | exit 1, 10m0s timeout at load average 113, the running test at the alarm was a performance test (TestNewDeskCommandsAppendPerformance); no assertion failure reported before the timeout | 2026-11-24 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | the row 3 command exactly as the Verify table writes it, with deskpins from make desk-build | exit 0, checked-clean | exit 0, checked-clean: 12 artifact line(s), 80 comment line(s). The fixture has 4 per-platform desk-tools lines, 4 statusgen lines, 4 daily-harvest lines and no bare desk-tools line | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3a | the row 3a command exactly as the Verify table writes it, same binary | exit 0, non-zero dup-rc | exit 0, dup-rc=1; line 99: duplicate artifact statusgen (first seen line 46) | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | the row 4 command exactly as the Verify table writes it, same binary | exit 0; absent and malformed non-zero and distinct | exit 0, absent=2 malformed=3; the malformed line reports statusgen has 2 field(s), missing sha256 | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | the row 5 command exactly as the Verify table writes it | rc 0, one or more PASS, no FAIL | witness reports pass exit=0; the go test of the brief's cmd/deskboard package passed in the row 2 hand run too | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | the row 6 command exactly as the Verify table writes it | rc 0, one or more PASS, no FAIL | witness reports pass exit=0; cmd/deskboard ok in the row 2 hand run | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | the row 7 command exactly as the Verify table writes it | exit 0 | exit 0; agrees with the witness | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 8 | the row 8 command exactly as the Verify table writes it | rc 0, one or more PASS | witness reports pass exit=0 at head and red rc=1 at base | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 9 | the row 9 command exactly as the Verify table writes it | hardcoded=0, exit 0 | exit 0, hardcoded=0; agrees with the witness | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Row accounting: 11 Verify rows (0, 1, 2, 3, 3a, 4, 5, 6, 7, 8, 9). Machine witness: 8 rows, 7 pass and 1 fail (row 2). Rows 3, 3a and 4 have hand evidence only; the --rows filter left them out of the witness because the admitted run cannot hold their build output (attempt 1 below).
 

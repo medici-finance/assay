@@ -1,5 +1,10 @@
 # Fleet's check run against `statusgen verifyrun`
 
+> This was measured before main moved the checks from the Verify tables into the frontmatter of the briefs, and before fleet took its
+> verdicts from `statusgen/runner`. "Row", "Expect" and "old tool" mean the tables and the program of that time. The numbers were not taken
+> again. The two can no longer judge the same result differently; they still run it in different places. What may start is compared by
+> `fleet/tools/agree/start.py`.
+
 **`verifyrun` cannot be deleted on this evidence.** Of 146 landed briefs that await verification, 32 were compared: 245 of 1,392 rows.
 Both tools gave the same verdict on 241 rows: 202 pass, 37 fail, 2 without a verdict. They disagreed on 4. In three the old tool is
 wrong, and in one fleet ran out of time. Where they disagreed, fleet passed nothing that fails on its own.
@@ -103,4 +108,5 @@ Made up for this test:
 Twenty briefs ran on a fleet build from before the rule that `no tests to run` is no pass. None of their recorded output has that text.
 Expired limits, wrong rows and missing tools were not worked around, and no check was loosened.
 
-To repeat it, see the top of `fleet/tools/agree/agree.py`. A finished brief is skipped, so the rest can be added to this result.
+To repeat it, see the top of `fleet/tools/agree/agree.py`, at a commit from before the change: its `old` step reads what `verifyrun` printed
+then. A finished brief is skipped, so the rest can be added to this result.

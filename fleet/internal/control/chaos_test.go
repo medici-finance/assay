@@ -106,6 +106,13 @@ func (f *localForge) Ref(_ context.Context, _, b string) (string, error) {
 	}
 	return out, nil
 }
+func (f *localForge) Branches(context.Context, string) ([]string, error) {
+	if err := f.lose(); err != nil {
+		return nil, err
+	}
+	out, err := f.run("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
+	return strings.Fields(out), err
+}
 func (f *localForge) FindPR(_ context.Context, _, b string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -395,9 +402,9 @@ func simWorker(t *testing.T, scratch string, noTool bool) func(context.Context, 
 				r.Outcome = "wrong"
 			}
 			for i, k := range s.Checks { // the first one decides
-				row := api.RowResult{ID: k.ID, Command: k.Command, Pass: pass || i > 0, Output: got, OutputSHA: strings.Repeat("ab", 32)}
+				row := api.RowResult{ID: k.ID, Command: k.Run, Pass: pass || i > 0, Output: got, OutputSHA: strings.Repeat("ab", 32)}
 				if !row.Pass {
-					row.ExitCode = map[bool]int{false: 1, true: 127}[noTool]
+					row.ExitCode, row.Unknown = map[bool]int{false: 1, true: 127}[noTool], noTool
 				}
 				r.Rows = append(r.Rows, row)
 			}
@@ -432,8 +439,8 @@ type rig struct {
 	mu    sync.Mutex
 	cur   *Controller
 
-	verifier, reviewer *Identity
-	noTool             bool // checks end with "command not found"
+	reviewer *Identity
+	noTool   bool // checks end with "command not found"
 }
 
 func newRig(t *testing.T) *rig {
@@ -474,7 +481,7 @@ func (r *rig) still(t *testing.T) *Controller {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Verifier: r.verifier, Reviewer: r.reviewer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Reviewer: r.reviewer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Cfg: Config{Repo: "o/r", Claim: r.claim, DataClass: "fake", AttemptSecret: []byte("s"), Lease: 3 * time.Second, BuildLimit: time.Hour, CheckLimit: time.Hour, StartLimit: time.Minute,
 			MaxLosses: 1000, TrainDepth: 8, ForgeParallel: 4, Principal: "kim", Protected: func([]string, string) string { return "" },
 			Scope: func(text string, changed, existing []string) string {
@@ -503,7 +510,7 @@ func (r *rig) controller(t *testing.T) (*Controller, func()) {
 func (r *rig) submit(t *testing.T, c *Controller, n int) {
 	var jobs []NewJob
 	for i := range n {
-		j := NewJob{Key: fmt.Sprintf("s/%d", i), Title: fmt.Sprint(i), Brief: "x", Gate: "model", MaxTries: 3, DataClass: "fake", Checks: []api.Check{{ID: "1", Command: "look"}}}
+		j := NewJob{Key: fmt.Sprintf("s/%d", i), Title: fmt.Sprint(i), Brief: "x", Gate: "model", MaxTries: 3, DataClass: "fake", Checks: []api.Check{ck("1", "look")}}
 		if i%7 == 6 {
 			j.Depends = []string{fmt.Sprintf("s/%d", i-1)}
 		}

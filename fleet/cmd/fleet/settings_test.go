@@ -14,9 +14,9 @@ import (
 func given(t *testing.T, change map[string]string) {
 	t.Helper()
 	m := map[string]string{"DATABASE_URL": "d", "OPERATOR_TOKEN": "o", "ATTEMPT_SECRET": strings.Repeat("s", 32), "FLEET_REPO": "own/repo", "WORKER_IMAGE": "i", "FORGE_URL": "http://f.invalid/", "MODEL_URL": "u", "FLEET_URL": "http://c",
-		"FORGE_TOKEN": "t", "FORGE_APP_ID": "", "VERIFIER": "", "REVIEWER": "", "POD_IP": "10.0.0.1"}
+		"FORGE_TOKEN": "t", "FORGE_APP_ID": "", "REVIEWER": "", "POD_IP": "10.0.0.1"}
 	for _, k := range strings.Fields("FLEET_CONTROLLER_SERVICE_HOST FORGE_GIT_URL WORKER_CPU WORKER_MEMORY WORKER_MEMORY_LIMIT WORKER_DISK MODEL LEASE_SECONDS BUILD_LIMIT_SECONDS CHECK_LIMIT_SECONDS START_LIMIT_SECONDS MAX_STARTING MAX_LOSSES TRAIN_DEPTH " +
-		"FORGE_PARALLEL DATA_CLASS FLEET_ON_BEHALF_OF EVIDENCE_EVERY_SECONDS SHARED_CLAIM CLAIM_NAME WORKER_ENV_FLEET_AGENT_CMD WORKER_ENV_GOPROXY WORKER_ENV_GOFLAGS MODEL_KEY MODEL_USD_IN MODEL_USD_OUT MODEL_PRICES MODEL_BETAS LISTEN") {
+		"FORGE_PARALLEL DATA_CLASS FLEET_ON_BEHALF_OF SHARED_CLAIM CLAIM_NAME WORKER_ENV_FLEET_AGENT_CMD WORKER_ENV_GOPROXY WORKER_ENV_GOFLAGS MODEL_KEY MODEL_USD_IN MODEL_USD_OUT MODEL_PRICES MODEL_BETAS LISTEN") {
 		m[k] = ""
 	}
 	for k, v := range change {
@@ -30,9 +30,9 @@ func given(t *testing.T, change map[string]string) {
 // A setting that is missing or wrong keeps the controller from starting, and is named.
 func TestWrongSettingsAreRefused(t *testing.T) {
 	for _, c := range [][2]string{{"DATABASE_URL", ""}, {"OPERATOR_TOKEN", ""}, {"ATTEMPT_SECRET", ""}, {"ATTEMPT_SECRET", strings.Repeat("s", 31)}, {"FLEET_REPO", ""}, {"WORKER_IMAGE", ""}, {"FORGE_URL", ""}, {"MODEL_URL", ""}, {"FLEET_URL", ""},
-		{"LEASE_SECONDS", "0"}, {"LEASE_SECONDS", "-1"}, {"BUILD_LIMIT_SECONDS", "2h"}, {"CHECK_LIMIT_SECONDS", "x"}, {"START_LIMIT_SECONDS", "0"}, {"EVIDENCE_EVERY_SECONDS", "0"},
+		{"LEASE_SECONDS", "0"}, {"LEASE_SECONDS", "-1"}, {"BUILD_LIMIT_SECONDS", "2h"}, {"CHECK_LIMIT_SECONDS", "x"}, {"START_LIMIT_SECONDS", "0"},
 		{"MAX_STARTING", "many"}, {"MAX_STARTING", "-1"}, {"MAX_LOSSES", "0"}, {"TRAIN_DEPTH", "0"}, {"FORGE_PARALLEL", "0"}, {"MODEL_USD_IN", "NaN"}, {"MODEL_USD_OUT", "-3"}, {"MODEL_USD_OUT", "Inf"},
-		{"SHARED_CLAIM", "yes"}, {"MODEL", "unknown"}, {"MODEL_PRICES", "{"}, {"FORGE_TOKEN", ""}, {"LISTEN", "8080"}, {"VERIFIER", "x"}} {
+		{"SHARED_CLAIM", "yes"}, {"MODEL", "unknown"}, {"MODEL_PRICES", "{"}, {"FORGE_TOKEN", ""}, {"LISTEN", "8080"}, {"REVIEWER", "x"}} {
 		given(t, map[string]string{c[0]: c[1]})
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond) // it would wait for its database
 		err := controller(ctx)
@@ -57,7 +57,7 @@ func TestSettingsLeftOut(t *testing.T) {
 	if c.Settle < 2*time.Second || c.Claim != "repo" || c.DataClass != "real" || c.URL != "http://[fd00::1]:8080" || c.Origin != "http://f.invalid/own/repo.git" {
 		t.Errorf("%+v", c)
 	}
-	if c.Lease != 12*time.Second || c.BuildLimit != 2*time.Hour || c.CheckLimit != time.Hour || c.StartLimit != 10*time.Minute || c.EvidenceEvery != 10*time.Minute || c.MaxStarting != 20 || c.MaxLosses != 20 || c.TrainDepth != 8 || c.ForgeParallel != 6 {
+	if c.Lease != 12*time.Second || c.BuildLimit != 2*time.Hour || c.CheckLimit != time.Hour || c.StartLimit != 10*time.Minute || c.MaxStarting != 20 || c.MaxLosses != 20 || c.TrainDepth != 8 || c.ForgeParallel != 6 {
 		t.Errorf("limits: %+v", c)
 	}
 	if c.Self != "10.0.0.1:8080" {

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   title        text NOT NULL,
   brief_path   text NOT NULL DEFAULT '',
   brief        text NOT NULL,                          -- text on main when queued: what the worker is told
-  checks       jsonb NOT NULL,                         -- frozen Verify rows [{id,class,command,expect}]
+  checks       jsonb NOT NULL,                         -- frozen checks, as statusgen reads them from the brief
   checks_sha   text NOT NULL,                          -- sha256 of checks
   gate         text NOT NULL DEFAULT 'model' CHECK (gate IN ('model','human')),
   depends      text[] NOT NULL DEFAULT '{}',
@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS evidence (                  -- append-only: who ran w
   output     text NOT NULL DEFAULT '',                 -- redacted tail
   output_sha text NOT NULL DEFAULT '',
   at         timestamptz NOT NULL DEFAULT now(),
+  unknown    boolean NOT NULL DEFAULT false,           -- it did not run or its result says nothing: not a pass, and not a failure of the work
+  CHECK (NOT (pass AND unknown)),
   UNIQUE (attempt_id, row_id)
 );
 
@@ -114,8 +116,8 @@ CREATE TABLE IF NOT EXISTS bundles (                   -- git objects a restarte
 CREATE TABLE IF NOT EXISTS effects (                   -- every forge write, wanted in the same transaction as its cause
   id         bigserial PRIMARY KEY,
   key        text NOT NULL UNIQUE,
-  job_id     bigint REFERENCES jobs(id),               -- NULL: evidence for several jobs at once
-  kind       text NOT NULL CHECK (kind IN ('push','open_pr','land','close_pr','approve_pr','evidence_push','evidence_pr','evidence_land','claim','unclaim')),
+  job_id     bigint NOT NULL REFERENCES jobs(id),
+  kind       text NOT NULL CHECK (kind IN ('push','open_pr','land','close_pr','approve_pr','claim','unclaim')),
   payload    jsonb NOT NULL,
   state      text NOT NULL DEFAULT 'wanted' CHECK (state IN ('wanted','done','dropped')),
   result     jsonb NOT NULL DEFAULT '{}',
@@ -126,26 +128,24 @@ CREATE TABLE IF NOT EXISTS effects (                   -- every forge write, wan
   done_at    timestamptz
 );
 CREATE INDEX IF NOT EXISTS effects_open ON effects (not_before) WHERE state = 'wanted';
-DO $$ BEGIN                                            -- databases made before evidence and claims
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='effects_kind_check' AND pg_get_constraintdef(oid) LIKE '%evidence_land%unclaim%') THEN
-    ALTER TABLE effects ALTER COLUMN job_id DROP NOT NULL, DROP CONSTRAINT IF EXISTS effects_kind_check, ADD CONSTRAINT effects_kind_check
-      CHECK (kind IN ('push','open_pr','land','close_pr','approve_pr','evidence_push','evidence_pr','evidence_land','claim','unclaim'));
+DO $$ BEGIN                                            -- databases made before claims, or while the fleet wrote evidence into the repository
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='effects_kind_check' AND conrelid='effects'::regclass
+      AND pg_get_constraintdef(oid) LIKE '%unclaim%' AND pg_get_constraintdef(oid) NOT LIKE '%evidence_%') THEN
+    DELETE FROM effects WHERE kind LIKE 'evidence\_%';
+    ALTER TABLE effects ALTER COLUMN job_id SET NOT NULL, DROP CONSTRAINT IF EXISTS effects_kind_check, ADD CONSTRAINT effects_kind_check
+      CHECK (kind IN ('push','open_pr','land','close_pr','approve_pr','claim','unclaim'));
+    DROP TABLE IF EXISTS records;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='evidence' AND column_name='unknown') THEN
+    ALTER TABLE evidence ADD COLUMN unknown boolean NOT NULL DEFAULT false, ADD CHECK (NOT (pass AND unknown));
+    -- Checks were {id,class,command,expect} then, with an expectation in words. Without a typed one no worker runs them, so they pass nothing.
+    UPDATE jobs SET checks=(SELECT coalesce(jsonb_agg(jsonb_build_object('id',k->'id','class','','run',k->'command','text',k->'expect') ORDER BY n),'[]')
+      FROM jsonb_array_elements(jobs.checks) WITH ORDINALITY AS x(k,n)) WHERE jsonb_path_exists(checks,'$[*].command');
   END IF;
 END $$;
--- Writes of one lane happen one after another. An approval or evidence that must wait does not hold up its job.
+-- Writes of one lane happen one after another. An approval that must wait does not hold up its job.
 ALTER TABLE effects ADD COLUMN IF NOT EXISTS lane text GENERATED ALWAYS AS (
-  CASE WHEN job_id IS NULL THEN 'evidence' WHEN kind='approve_pr' THEN 'approve:'||job_id ELSE 'job:'||job_id END) STORED;
-
-CREATE TABLE IF NOT EXISTS records (                   -- check runs of work on main that the repository must be told about
-  id         bigserial PRIMARY KEY,
-  job_id     bigint NOT NULL REFERENCES jobs(id),
-  attempt_id bigint NOT NULL UNIQUE REFERENCES attempts(id),
-  outcome    text NOT NULL CHECK (outcome IN ('verified','verify-fail','blocked')),
-  state      text NOT NULL DEFAULT 'owed' CHECK (state IN ('owed','written','settled')), -- written: on main, but the brief's board row may still move
-  note       text NOT NULL DEFAULT '',                 -- why it was settled without being written
-  at         timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS records_open ON records (id) WHERE state <> 'settled';
+  CASE WHEN kind='approve_pr' THEN 'approve:'||job_id ELSE 'job:'||job_id END) STORED;
 
 CREATE TABLE IF NOT EXISTS writes (at timestamptz NOT NULL DEFAULT now(), effect_id bigint NOT NULL);  -- hourly cap
 CREATE INDEX IF NOT EXISTS writes_at ON writes (at);

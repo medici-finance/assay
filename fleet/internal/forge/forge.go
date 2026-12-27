@@ -46,6 +46,8 @@ type Forge interface {
 	Push(ctx context.Context, dir, repo, branch, sha string, old *string) error
 	// OpenPRs lists the open pull requests.
 	OpenPRs(ctx context.Context, repo string) ([]PR, error)
+	// Branches lists the names under refs/heads. The old tools read a branch named after a brief as somebody's claim on it.
+	Branches(ctx context.Context, repo string) ([]string, error)
 	// FetchRef brings the object at a ref outside refs/heads into dir and returns its id, "" when the ref is absent.
 	FetchRef(ctx context.Context, dir, repo, ref string) (string, error)
 	// SwapRef moves a ref outside refs/heads from the object old to the object id, by compare-and-swap. "" means absent.

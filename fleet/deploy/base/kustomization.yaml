@@ -1,3 +1,4 @@
+# Without a database: install.sh and overlays/test add components/bundled-database, overlays/gitops brings its own.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -5,7 +6,6 @@ resources:
   - rbac.yaml
   - limits.yaml
   - network.yaml
-  - postgres.yaml
   - controller.yaml
 configMapGenerator:
   - name: fleet-config

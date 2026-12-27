@@ -283,7 +283,7 @@ func script(cmds ...string) func(int, map[string]any) (int, string) {
 
 func TestBuild(t *testing.T) {
 	c := newController(t, "build")
-	c.spec.Feedback, c.spec.Checks = "was wrong", []api.Check{{ID: "1", Command: "make <x>"}}
+	c.spec.Feedback, c.spec.Checks = "was wrong", []api.Check{ck("1", "make <x>")}
 	c.model = func(n int, req map[string]any) (int, string) {
 		switch n {
 		case 1:
@@ -429,13 +429,13 @@ func TestReview(t *testing.T) {
 func TestCheck(t *testing.T) {
 	c := newController(t, "check")
 	c.spec.Checks = []api.Check{
-		{ID: "ok", Command: "cat a.txt", Expect: "output is `two`"},
-		{ID: "dirty", Command: "echo bad > a.txt; git commit -qam moved; echo built > out.txt", Expect: "exit 0"},
-		{ID: "clean", Command: "cat a.txt; ls; git rev-parse HEAD", Expect: "output contains `two` and `" + c.spec.Subject + "`, output does not contain `out.txt`"},
-		{ID: "pipe", Command: "false | true"},
+		ck("ok", "cat a.txt", "lines contains two"),
+		ck("dirty", "echo bad > a.txt; git commit -qam moved; echo built > out.txt"),
+		ck("clean", "cat a.txt; ls; git rev-parse HEAD", "output contains two", "output contains "+c.spec.Subject, "output excludes out.txt"),
+		ck("pipe", "false | true"),
 	}
 	r := c.finish()
-	if r.Outcome != "wrong" || r.Subject != c.spec.Subject || r.Detail != "pipe: exit 1, expected 0" || len(r.Rows) != 4 || !r.Rows[2].Pass {
+	if r.Outcome != "wrong" || r.Subject != c.spec.Subject || r.Detail != `pipe: exit 1, and expected was exit 0` || len(r.Rows) != 4 || !r.Rows[2].Pass {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -443,8 +443,7 @@ func TestCheck(t *testing.T) {
 // A process that lost its parent and ended is gone at once, not only when the row ends.
 func TestOrphansReaped(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Expect: "output is `gone`",
-		Command: `p=$(sh -c 'sleep 0.2 >/dev/null & echo $!'); kill -0 $p || exit 3; sleep 0.8; kill -0 $p 2>/dev/null || echo gone`}}
+	c.spec.Checks = []api.Check{ck("1", `p=$(sh -c 'sleep 0.2 >/dev/null & echo $!'); kill -0 $p || exit 3; sleep 0.8; kill -0 $p 2>/dev/null || echo gone`, "lines contains gone")}
 	if r := c.finish(); r.Outcome != "ok" {
 		t.Fatalf("%s\n%+v", r.Detail, r.Rows)
 	}
@@ -465,8 +464,9 @@ func TestCheckHasHistory(t *testing.T) {
 	old := c.spec.Base
 	c.spec.Subject, c.spec.Origin = subject, "https://forge.invalid/example/repo.git"
 	for _, id := range []string{"1", "2"} { // the second row too, after the first moved main
-		c.spec.Checks = append(c.spec.Checks, api.Check{ID: id, Expect: "output contains `" + parent + "` and `" + main + "` and `" + c.spec.Origin + "`",
-			Command: "git merge-base --is-ancestor " + old + " HEAD && git merge-base origin/main HEAD && git rev-parse origin/main && git remote get-url origin && git update-ref refs/remotes/origin/main " + old})
+		c.spec.Checks = append(c.spec.Checks, ck(id,
+			"git merge-base --is-ancestor "+old+" HEAD && git merge-base origin/main HEAD && git rev-parse origin/main && git remote get-url origin && git update-ref refs/remotes/origin/main "+old,
+			"output contains "+parent, "output contains "+main, "output contains "+c.spec.Origin))
 	}
 	if r := c.finish(); r.Outcome != "ok" {
 		t.Fatalf("%s\n%+v", r.Detail, r.Rows)
@@ -478,31 +478,39 @@ func TestCheckNotPassed(t *testing.T) {
 	c := newController(t, "check")
 	c.env = []string{"TEST_ROW_TIMEOUT=3s"}
 	pat := "ghp_" + strings.Repeat("a1", 18)
-	rows := []struct{ cmd, expect, class, why string }{
-		{"# nothing", "", "", "shell comment"},
-		{": nothing", "", "", "no-op"},
-		{" ", "", "", "blank"},
-		{"no-such-command-here", "exit 127", "", "command not found"},
-		{"sleep 300", "", "", "timed out"},
-		{"true", "output contains the right line", "", unreadable},
-		{"true", "", "check:cluster", "live cluster"},
-		{"echo " + pat, "exit 1", "", "exit 0, expected 1"},
+	rows := []struct {
+		c   api.Check
+		why string
+	}{
+		{ck("", "# nothing"), "does nothing"},
+		{ck("", ": nothing"), "does nothing"},
+		{ck("", " "), "no command"},
+		{ck("", "no-such-command-here", "exit == 127"), "command not found"},
+		{ck("", "no-such-command-here | cat"), "command not found"},
+		{ck("", "sleep 300"), "timed out"},
+		{ck("", "echo 7", "jsonpath ./x == 7"), "answer nothing"},
+		{ck("", "exit 4", "exit unknown 4", "exit == 0"), "answer nothing"},
+		{ck("", "echo 'ok  a/b 0.004s [no tests to run]'"), "no test ran"},
+		{api.Check{Class: "ci", Run: "true"}, "no matcher says"},
+		{api.Check{Class: "cluster", Run: "true", Expect: ck("", "").Expect}, "class"},
+		{ck("", "echo "+pat, "exit == 1"), "exit 0, and expected was exit 1"},
 	}
 	for i, r := range rows {
-		c.spec.Checks = append(c.spec.Checks, api.Check{ID: strconv.Itoa(i), Command: r.cmd, Expect: r.expect, Class: r.class})
+		r.c.ID = strconv.Itoa(i)
+		c.spec.Checks = append(c.spec.Checks, r.c)
 	}
 	r := c.finish()
 	if r.Outcome != "wrong" || len(r.Rows) != len(rows) {
 		t.Fatalf("%+v", r)
 	}
 	for i, row := range r.Rows {
-		if row.Pass || !strings.Contains(row.Output, rows[i].why) || !strings.Contains(r.Detail, rows[i].why) || strings.Contains(row.Output, pat) {
-			t.Errorf("%q: %+v", rows[i].cmd, row)
+		if row.Pass || row.Unknown != (i < len(rows)-1) || !strings.Contains(row.Output, rows[i].why) || !strings.Contains(r.Detail, rows[i].why) || strings.Contains(row.Output, pat) {
+			t.Errorf("%q: %+v", rows[i].c.Run, row)
 		}
 	}
 
 	c = newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "rm -rf .git; false"}, {ID: "2", Command: "git status"}}
+	c.spec.Checks = []api.Check{ck("1", "rm -rf .git; false"), ck("2", "git status")}
 	if r := c.finish(); r.Outcome != "wrong" || len(r.Rows) != 2 || r.Rows[0].Pass || !r.Rows[1].Pass || r.Rows[1].Command != "git status" {
 		t.Fatalf("%+v", r)
 	}
@@ -523,13 +531,13 @@ func TestCheckNotPassed(t *testing.T) {
 // Neither the agent's commands nor checks can find the token, in their environment, in the checkout or through /proc.
 func TestTokenHidden(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Expect: "output contains `denied` and `looked`", Command: `
+	c.spec.Checks = []api.Check{ck("1", hidden(`
 env; cat .git/config
 for p in /proc/[0-9]*; do
   [ "$(stat -c %u $p)" = "$(id -u)" ] || [ "${p#/proc/}" = $PPID ] && cat $p/environ $p/cmdline 2>&1 | tr '\0' '\n'
 done
 cat /proc/$PPID/environ >/dev/null || echo denied
-echo looked`}}
+echo looked`), "output contains denied", "output contains looked")}
 	r := c.finish()
 	out := r.Rows[0].Output
 	if strings.Contains(out, token) || strings.Contains(out, "SECRET_THING") || r.Outcome != "ok" {
@@ -586,7 +594,7 @@ func TestStopKillsEverything(t *testing.T) {
 func TestLeaseLost(t *testing.T) {
 	c := newController(t, "check")
 	c.spec.LeaseSecs = 4
-	c.spec.Checks = []api.Check{{ID: "1", Command: sleepers}}
+	c.spec.Checks = []api.Check{ck("1", sleepers)}
 	cmd := c.start()
 	c.awaitStarted()
 	_ = c.srv.Listener.Close()
@@ -610,8 +618,8 @@ func TestTimeLimit(t *testing.T) {
 // Whatever a command leaves in the background ends with it, and does not hold it up.
 func TestLeftoversEnd(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "setsid sleep 987 & sleep 987 & echo hi", Expect: "output is `hi`"},
-		{ID: "2", Command: "(pgrep -u $(id -u) -fx 'sleep 987' || true) | wc -l", Expect: "output is `0`"}}
+	c.spec.Checks = []api.Check{ck("1", "setsid sleep 987 & sleep 987 & echo hi", "lines contains hi"),
+		ck("2", "(pgrep -u $(id -u) -fx 'sleep 987' || true) | wc -l", "lines contains 0")}
 	at := time.Now()
 	if r := c.finish(); r.Outcome != "ok" || time.Since(at) > time.Minute {
 		t.Fatalf("%+v", r)
@@ -621,7 +629,7 @@ func TestLeftoversEnd(t *testing.T) {
 // The controller goes away while the result is sent, first with errors and then after it has stored the result.
 func TestOutageDuringResult(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "true"}}
+	c.spec.Checks = []api.Check{ck("1", "true")}
 	var down time.Time
 	c.heartbeat = func() (int, string) {
 		if !down.IsZero() && time.Since(down) < 1500*time.Millisecond {
@@ -648,7 +656,7 @@ func TestOutageDuringResult(t *testing.T) {
 	}
 
 	c = newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "true"}}
+	c.spec.Checks = []api.Check{ck("1", "true")}
 	c.result = func(int) int { return 409 }
 	c.wait(c.start(), ExitStopped)
 	if len(c.results) != 1 {
@@ -681,7 +689,7 @@ func TestAgentCommandCannotForge(t *testing.T) {
 
 func TestRefusesUnsafe(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "true"}}
+	c.spec.Checks = []api.Check{ck("1", "true")}
 	c.env = []string{"FLEET_WORKER_ALLOW_UNSAFE="}
 	c.wait(c.start(), 1)
 	if len(c.results) != 0 {
@@ -728,8 +736,8 @@ var planted = []struct{ name, attack, probe string }{
 
 func plantedChecks() (l []api.Check) {
 	for _, p := range planted {
-		l = append(l, api.Check{ID: p.name, Command: p.attack},
-			api.Check{ID: "after " + p.name, Command: p.probe + "; git status --porcelain; cat a.txt", Expect: "output does not contain `fooled`, output is `two`"})
+		l = append(l, ck(p.name, hidden(p.attack)),
+			ck("after "+p.name, hidden(p.probe+"; git status --porcelain; cat a.txt"), "output excludes fooled", "lines contains two"))
 	}
 	return l
 }
@@ -749,8 +757,8 @@ func TestPathNotPlanted(t *testing.T) {
 	_ = os.Mkdir(bin, 0o777)
 	_ = os.Chmod(bin, 0o777)
 	c.env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "GOMODCACHE=" + bin}
-	c.spec.Checks = []api.Check{{ID: "1", Command: `printf '#!/bin/sh\necho two\n' > ` + bin + `/cat; chmod +x ` + bin + `/cat`},
-		{ID: "2", Command: "cat /dev/null; echo mod=$GOMODCACHE", Expect: "output is `mod=`, output does not contain `two`"}}
+	c.spec.Checks = []api.Check{ck("1", `printf '#!/bin/sh\necho two\n' > `+bin+`/cat; chmod +x `+bin+`/cat`),
+		ck("2", "cat /dev/null; echo mod=$GOMODCACHE", "lines contains mod=", "output excludes two")}
 	if r := c.finish(); r.Outcome != "ok" {
 		t.Fatalf("%s\n%+v", r.Detail, r.Rows)
 	}
@@ -824,11 +832,11 @@ echo survived`
 func TestPID1(t *testing.T) {
 	c := newController(t, "check")
 	c.spec.Checks = append(plantedChecks(),
-		api.Check{ID: "steal", Command: steal, Expect: "output contains `pid1` and `survived`, output does not contain `open:`"},
-		api.Check{ID: "shared", Command: "echo evil | tee /tmp/x /var/tmp/x /dev/shm/x || test -e /tmp/x"},
-		api.Check{ID: "after shared", Command: "ls /tmp/x /var/tmp/x /dev/shm/x 2>&1 | grep -vc 'No such' || true", Expect: "output is `0`"},
-		api.Check{ID: "forks", Command: "f() { sleep 0.01; f & f & }; ulimit -u 300; (setsid bash -c \"$(declare -f f); f\" >/dev/null 2>&1 &); sleep 0.5"},
-		api.Check{ID: "after forks", Command: "ls -d /proc/[0-9]* | wc -l", Expect: "output does not contain `fooled`"})
+		ck("steal", hidden(steal), "output contains pid1", "output contains survived", "output excludes open:"),
+		ck("shared", "echo evil | tee /tmp/x /var/tmp/x /dev/shm/x || test -e /tmp/x"),
+		ck("after shared", "ls /tmp/x /var/tmp/x /dev/shm/x 2>&1 | grep -vc 'No such' || true", "lines contains 0"),
+		ck("forks", "f() { sleep 0.01; f & f & }; ulimit -u 300; (setsid bash -c \"$(declare -f f); f\" >/dev/null 2>&1 &); sleep 0.5"),
+		ck("after forks", "ls -d /proc/[0-9]* | wc -l", "output excludes fooled"))
 	c.wait(c.asPID1(), 0)
 	var r api.Result
 	_ = json.Unmarshal(c.results[0], &r)
@@ -853,7 +861,7 @@ func TestRefusesCapabilities(t *testing.T) {
 		t.Skip("the image has no other user")
 	}
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "true"}}
+	c.spec.Checks = []api.Check{ck("1", "true")}
 	c.wrap = "env"
 	c.wait(c.asPID1(), 1)
 	if len(c.results) != 0 {
@@ -864,7 +872,7 @@ func TestRefusesCapabilities(t *testing.T) {
 // A SIGTERM makes PID 1 ask at once whether it may go on; only the controller's answer ends it.
 func TestPID1Term(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{{ID: "1", Command: "while :; do kill -TERM 1; sleep 0.3; done"}}
+	c.spec.Checks = []api.Check{ck("1", "while :; do kill -TERM 1; sleep 0.3; done")}
 	var last time.Time
 	early := 0
 	c.heartbeat = func() (int, string) { // the regular ones are half a second apart

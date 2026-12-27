@@ -44,7 +44,8 @@ func TestLandingForgetsTheOldMain(t *testing.T) {
 	r := newBoardRig(t, map[string]string{"01": "implemented"})
 	c := r.still(t)
 	c.mainAt = time.Now()
-	ok(t, c.finish(context.Background(), effect{id: 1, lane: "evidence", kind: "evidence_land"}, nil))
+	r.submitBriefs(t, c, []string{"01"}, false)
+	ok(t, c.finish(context.Background(), effect{id: 1, job: 1, lane: "job:1", kind: "land", want: want{SHA: "x"}}, nil))
 	if !c.mainAt.IsZero() {
 		t.Error("main is taken from memory after a landing")
 	}
@@ -54,22 +55,20 @@ func TestLandingForgetsTheOldMain(t *testing.T) {
 func TestMissingCandidateHasNotLanded(t *testing.T) {
 	r, c := trainRig(t)
 	gone := "0123456789012345678901234567890123456789"
-	for _, kind := range []string{"land", "evidence_land"} {
-		if done, _, err := c.look(context.Background(), &effect{kind: kind, lane: "x", want: want{SHA: gone, Parent: gone}}); done || err == nil {
-			t.Errorf("%s: landed %v, %v", kind, done, err)
-		}
+	if done, _, err := c.look(context.Background(), &effect{kind: "land", lane: "job:1", uid: "0123456789abcdef", want: want{SHA: gone, Parent: gone}}); done || err == nil {
+		t.Errorf("landed %v, %v", done, err)
 	}
 	_ = r
 }
 
-// Without an identity for it, evidence waits.
-func TestEvidenceNeedsItsIdentity(t *testing.T) {
+// Without an identity for it, an approval waits.
+func TestApprovalNeedsItsIdentity(t *testing.T) {
 	r, c, _ := allWrites(t)
-	c.Verifier, c.Reviewer, c.Cfg.ForgeParallel = nil, nil, 20
+	c.Reviewer, c.Cfg.ForgeParallel = nil, 20
 	for range 3 {
 		r.act(t, c)
 	}
-	r.expect(t, "waiting", "approve_pr evidence_land evidence_pr evidence_push", `SELECT string_agg(kind,' ' ORDER BY kind) FROM effects WHERE state='wanted' AND runs=0 AND (lane='evidence' OR kind='approve_pr')`)
+	r.expect(t, "waiting", "approve_pr", `SELECT string_agg(kind,' ' ORDER BY kind) FROM effects WHERE state='wanted' AND runs=0 AND kind='approve_pr'`)
 }
 
 // With one place for a write, a landing goes before what was asked for earlier.

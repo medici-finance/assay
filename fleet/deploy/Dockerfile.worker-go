@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # Example worker image for repositories that need Go. Copy it and change the packages for other toolchains:
-# all a worker image needs is the fleet binary, git, bash and what your Verify rows run.
+# all a worker image needs is the fleet binary, git, bash and what your checks run.
 # `fleet worker` must be PID 1: no init, shell or script may start it. Nothing that user 65532 can write is
-# shared between Verify rows, so keep modules and tools owned by root.
+# shared between checks, so keep modules and tools owned by root.
 #   fleet/deploy/build.sh --worker-go [--modules REPO]   then set WORKER_IMAGE=fleet-worker-go:dev
 #
 # Workers have no internet, so dependencies must be in the image (or vendored). --modules REPO downloads them for
@@ -32,7 +32,7 @@ RUN --mount=type=secret,id=ca set -eu; \
     done < /usr/local/share/verify-runner/go-module-roots.txt; \
     rm -rf /tmp/modsrc /root/.cache; \
     chmod -R a+rX,go-w /go
-# Each Verify row starts with its own copy of this build cache, so that it need not compile the standard library.
+# Each check starts with its own copy of this build cache, so that it need not compile the standard library.
 RUN export GOTOOLCHAIN=local GOCACHE=/go/build-cache; go build std; \
     chmod -R a+rX,go-w /go/build-cache && test -s /go/build-cache/README
 COPY --from=fleet /usr/local/bin/fleet /usr/local/bin/fleet

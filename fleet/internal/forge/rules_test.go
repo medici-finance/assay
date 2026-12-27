@@ -79,7 +79,7 @@ func TestTokenIsRefreshedOnce(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		return 201, fmt.Sprintf(`{"token":"t%d","expires_at":%q}`, made.Add(1), time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
 	})
-	src, err := forge.NewAppToken(s.URL, "7", "42", keyFile(t))
+	src, err := forge.NewAppToken(s.URL, "7", "42", keyFile(t), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestAppKeyIsCheckedAtTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, file := range map[string]string{"absent": plain + "y", "no PEM": plain, "not RSA": pemFile(t, "PRIVATE KEY", der), "garbage": pemFile(t, "PRIVATE KEY", []byte("x"))} {
-		if _, err := forge.NewAppToken("http://x", "7", "42", file); err == nil {
+		if _, err := forge.NewAppToken("http://x", "7", "42", file, "o/r"); err == nil {
 			t.Error("accepted a key file that is", what)
 		}
 	}
@@ -120,7 +120,7 @@ func TestAppKeyIsCheckedAtTheStart(t *testing.T) {
 			t.Setenv(k, map[string]string{"FORGE_APP_ID": "7", "FORGE_INSTALLATION_ID": "42", "FORGE_APP_KEY_FILE": keyFile(t)}[k])
 		}
 		t.Setenv(missing, "")
-		if _, err := forge.TokenFromEnv("http://x"); err == nil {
+		if _, err := forge.TokenFromEnv("http://x", "o/r"); err == nil {
 			t.Error("started without", missing)
 		}
 	}
@@ -143,7 +143,7 @@ func TestAppTokenRefresh(t *testing.T) {
 	for k, v := range map[string]string{"FORGE_TOKEN": "landing", "X_FORGE_TOKEN": "", "X_FORGE_APP_ID": "7", "X_FORGE_INSTALLATION_ID": "42", "X_FORGE_APP_KEY_FILE": file} {
 		t.Setenv(k, v)
 	}
-	src, err := forge.TokenFor("X_", s.URL)
+	src, err := forge.TokenFor("X_", s.URL, "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,8 @@ func TestNoCredentialNoRequest(t *testing.T) {
 		_, find := f.FindPR(ctx, repo, "a")
 		_, fetch := f.Fetch(ctx, b.local, repo)
 		_, ref := f.FetchRef(ctx, b.local, repo, "refs/dispatch/a")
-		for what, err := range map[string]error{"find": find, "fetch": fetch, "fetch a ref": ref, "push": f.Push(ctx, b.local, repo, "a", b.origin, &none),
+		_, heads := f.Branches(ctx, repo)
+		for what, err := range map[string]error{"find": find, "branches": heads, "fetch": fetch, "fetch a ref": ref, "push": f.Push(ctx, b.local, repo, "a", b.origin, &none),
 			"swap": f.SwapRef(ctx, b.local, repo, "refs/dispatch/a", b.origin, "")} {
 			want(t, what, err, c.want)
 		}

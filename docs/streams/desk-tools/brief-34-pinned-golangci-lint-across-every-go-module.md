@@ -35,6 +35,87 @@ consumers:
   - "docs/go-analysis.md: fixed-here (implementation; workflow applied by a human after the implementation merges)"
   - "docs/runsheets/go-analysis-ci-hunk.md: fixed-here (implementation; workflow applied by a human after the implementation merges)"
   - ".github/workflows/ci.yml: follow-up desk-tools/34 (implementation; workflow applied by a human after the implementation merges)"
+files:
+    - tools/go-analysis/baseline.json
+    - docs/go-analysis-report-v1.md
+    - scripts/go-analysis.sh
+    - scripts/tests/go-analysis.sh
+    - scripts/tests/testdata/go-analysis/
+    - tools/go-analysis/pins.env
+    - docs/go-analysis.md
+    - docs/runsheets/go-analysis-ci-hunk.md
+    - changelog/go-analysis-lint.md
+    - .github/workflows/ci.yml
+    - .golangci.yml
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: bash scripts/go-analysis.sh acquire --allow-downloads
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact admitted version/toolchain and checksum evidence, no unverified fallback.
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: bash scripts/tests/go-analysis.sh lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only after every discovery, checksum and failure-propagation control and real analyzer red/green pair ran; print individual cases and nonzero case count. Also prove accepted legacy debt passes; new/worsened/reintroduced findings fail; fixing one cannot hide another; line shifts preserve identity; baseline expansion, malformed reports and incomplete scans fail; a resolved item cannot retain its allowance.
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: bash scripts/go-analysis.sh lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all discovered modules and declared configurations complete, counts reconcile with tracked manifests; existing debt remains visible and only new/worsened findings or scan/ratchet failures block. JSON totals and dispositions match the gate.
+  - id: "4"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go vet ./... && GOOS=darwin GOARCH=arm64 go vet ./... && go test -count=1 -timeout 300s ./internal/deskkit/ ./cmd/deskdispatch/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing vet and representative suites remain green.
+  - id: "5"
+    class: host
+    run: h=$(mktemp -d) && mkdir -p -m 700 "$h/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$h/.config/assay/roster.env" && chmod 600 "$h/.config/assay/roster.env" && HOME="$h" statusgen --root . --lint && statusgen --root . --consumers --brief desk-tools/34 --delivery 7efb00ce3faddc7d0fe871a67204a88dded01ca0 --base 2dc4ad0446b0aca5265b7bc8bebb97b09b7a5d46
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: the scan of the whole board finds no problem, and routes match the implementation diff; update this brief's own future routes as sites land.
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: 'git diff --check && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" HEAD || exit 1; l=$(git log --format=''%H %an %ae'' "$ASSAY_DELIVERY_SHA..HEAD" -- .github/workflows/ci.yml) && { test -n "$l" || { echo "could-not-check: no workflow commit since the delivery"; exit 3; }; } && printf ''%s\n'' "$l" && runs=$(gh run list --repo medici-finance/assay --workflow ci.yml --event pull_request --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion) || exit 3; { test "$runs" != "[]" || { echo "could-not-check: no pull request run at this head"; exit 3; }; } && printf ''%s\n'' "$runs" && r=$(gh run list --repo medici-finance/assay --workflow ci.yml --event pull_request --commit "$(git rev-parse HEAD)" --json databaseId --jq ''max_by(.databaseId).databaseId'') && c=$(gh run view "$r" --repo medici-finance/assay --json jobs --jq ''.jobs[] | select(.name == "go-lint") | "\(.status)/\(.conclusion)"'') || exit 3; case "$c" in completed/*) echo "go-lint=${c#*/}" ;; *) echo "could-not-check: go-lint has not finished at this head"; exit 3 ;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9a-f]{40} \S'}
+      - {kind: stdout, op: regex, value: '"databaseId": ?[0-9]+'}
+      - {kind: stdout, op: regex, value: '"event": ?"pull_request"'}
+      - {kind: lines, op: contains, value: go-lint=success}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [forge]
+    text: 'Run at the head of the first pull request after the implementation merged whose CI runs the go-lint job, with main''s baseline the re-measured one. The listed commits identify the human-applied workflow commit(s), their authors and patches; no worker-authored workflow changes. Confirm forge attribution, then record the pull_request run ID at this exact head and inspect its go-lint steps/logs: the candidate is compared with main''s trusted baseline and admitted, with no migration refusal. The implementation''s own pre-merge branch run is expected to refuse and cannot satisfy this row. Missing run is could-not-check, not pass.'
+    unmatched:
+      - Who applied each workflow commit, and that none is worker-authored (forge attribution).
+      - 'The step log of that go-lint job: that the candidate was compared with main''s trusted baseline, with no migration refusal.'
+      - That this head is the first pull request after the merge whose CI runs the go-lint job.
+  - id: "7"
+    class: model
+    tags: [flow]
+    run: gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '"databaseId":[0-9]+'}
+    needs: [forge]
+    text: |-
+      What to look at: Open the run on merged main. Pass: the go-lint job succeeded, and its logs show the pin acquisition and every module and configuration; the job's commands match rows 1 to 3. A different job or head is not enough.
+      On merged main, record actual run ID, successful go-lint job, pin acquisition and per-module/configuration logs. Match job commands to rows 1–3; a different job or head is insufficient.
+    unmatched:
+      - The reading in `look`, with the run id recorded.
+  - id: Q1
+    class: model
+    target: 'Does the lint job really go red on a planted fault? No record names such a run. What settles it: one pull request with one fault for each pinned analyzer, in two modules, and the id of its red run. That the list of exceptions only shrinks was answered with yes.'
 ---
 
 # Brief 34 — Pinned golangci-lint across every Go module
@@ -193,15 +274,6 @@ commit's workflow patch and verify its forge attribution; author metadata alone 
 of the authenticated pusher. Empty history or unverifiable attribution is could-not-check,
 not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `bash scripts/go-analysis.sh acquire --allow-downloads` | exit 0; exact admitted version/toolchain and checksum evidence, no unverified fallback. |
-| 2 | check +mutation | `bash scripts/tests/go-analysis.sh lint` | exit 0 only after every discovery, checksum and failure-propagation control and real analyzer red/green pair ran; print individual cases and nonzero case count. Also prove accepted legacy debt passes; new/worsened/reintroduced findings fail; fixing one cannot hide another; line shifts preserve identity; baseline expansion, malformed reports and incomplete scans fail; a resolved item cannot retain its allowance. |
-| 3 | check +flow | `bash scripts/go-analysis.sh lint` | exit 0; all discovered modules and declared configurations complete, counts reconcile with tracked manifests; existing debt remains visible and only new/worsened findings or scan/ratchet failures block. JSON totals and dispositions match the gate. |
-| 4 | check +neighbour | `cd tools/desk && GOOS=windows GOARCH=amd64 go vet ./... && GOOS=darwin GOARCH=arm64 go vet ./... && go test -count=1 -timeout 300s ./internal/deskkit/ ./cmd/deskdispatch/` | exit 0; existing vet and representative suites remain green. |
-| 5 | check | `statusgen --root . --lint && statusgen --root . --consumers --brief desk-tools/34` | exit 0; routes match the implementation diff; update this brief's own future routes as sites land. |
-| 6 | check +dereference | `git diff --check && test -n "${VERIFY_BASE:?set to the implementation merge commit on main}" && git merge-base --is-ancestor "$VERIFY_BASE" HEAD && git log --format='%H %an %ae' "$VERIFY_BASE..HEAD" -- .github/workflows/ci.yml && gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion` | Run at the head of the first pull request after the implementation merged whose CI runs the go-lint job, with main's baseline the re-measured one. The listed commits identify the human-applied workflow commit(s), their authors and patches; no worker-authored workflow changes. Confirm forge attribution, then record the pull_request run ID at this exact head and inspect its go-lint steps/logs: the candidate is compared with main's trusted baseline and admitted, with no migration refusal. The implementation's own pre-merge branch run is expected to refuse and cannot satisfy this row. Missing run is could-not-check, not pass. |
-| 7 | gate:model +flow | `gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion` | On merged main, record actual run ID, successful go-lint job, pin acquisition and per-module/configuration logs. Match job commands to rows 1–3; a different job or head is insufficient. |
 
 ## Pre-mortem
 
@@ -211,18 +283,7 @@ code defects → row 3 plus review of each exception. Adequacy of exceptions sta
 
 ## Evidence
 
-| # | Command | Result | Output | Date | Runner |
-|---|---|---|---|---|---|
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `bash scripts/go-analysis.sh acquire --allow-downloads` | pass exit=0 | sha256:f90e4ff50d3a | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `bash scripts/tests/go-analysis.sh lint` | pass exit=0 | sha256:5629ea880c1e | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `bash scripts/go-analysis.sh lint` | fail exit=2 | sha256:5cc2367fa141 | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOOS=windows GOARCH=amd64 go vet ./... && GOOS=darwin GOARCH=arm64 go vet ./... && go test -count=1 -timeout 300s ./internal/deskkit/ ./cmd/deskdispatch/` | fail exit=1 | sha256:cac1dc5babfb | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --lint && statusgen --root . --consumers --brief desk-tools/34` | fail exit=1 | sha256:9da9eb4d53e8 | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `git diff --check && test -n "${VERIFY_BASE:?set to the implementation merge commit on main}" && git merge-base --is-ancestor "$VERIFY_BASE" HEAD && git log --format='%H %an %ae' "$VERIFY_BASE..HEAD" -- .github/workflows/ci.yml && gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion` | could-not-run exit=- — the row reads VERIFY_BASE, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (on-behalf-of human:ian) (forge-identity) |
-| 7 | `gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion` | fail exit=4 | sha256:69f5519080ea | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7648 run=9b61b6cf267d6c668bc0a0994b315b9ea93ac7d079d489263a602f9219b0d2ac source=b03d8dace34d491cf14b46e9d9d96243a7a3b752 brief=docs/streams/desk-tools/brief-34-pinned-golangci-lint-across-every-go-module.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: FAIL** — row 4: run after row 1 in table order, the tools/desk deskkit suite exits 1. Each of the six failing repo-walk tests names paths under the in-checkout .go-analysis cache that row 1 created, and row 1 also rewrote tracked deskd/go.sum.

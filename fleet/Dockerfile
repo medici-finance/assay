@@ -1,12 +1,19 @@
 # syntax=docker/dockerfile:1
 # Context: the fleet/ directory. Targets: fleet (default), fleet-fakes.
-#   docker build -t fleet:dev fleet                      compiles in the image
+#   docker build -t fleet:dev --build-context repo=. fleet    compiles in the image, from the root of the repository
 #   fleet/deploy/build.sh [--k3s]                        compiles on the host (SRC=prebuilt), faster
 ARG SRC=source
 ARG BASE=alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 
 FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS bin-source
+# The modules of this repository that fleet/go.mod takes from the directories beside it.
 WORKDIR /src
+COPY --from=repo statusgen statusgen
+COPY --from=repo deskcore deskcore
+COPY --from=repo forgeread forgeread
+COPY --from=repo gitcore gitcore
+COPY --from=repo gitquiet gitquiet
+WORKDIR /src/fleet
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .

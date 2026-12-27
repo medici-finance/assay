@@ -130,9 +130,10 @@ func TestWhatIntakeTakesForDone(t *testing.T) {
 	r.push(t, "ten\n\nBrief: s/10\nFleet-Job: "+strings.Repeat("b", 32), "", map[string]string{"ten": "x"})
 	r.push(t, "seven, by hand\n\nBrief: s/07", "", map[string]string{"seven": "x"})
 	r.sql(t, `INSERT INTO jobs (repo,key,title,brief_path,brief,checks,checks_sha,gate,depends,data_class,state,landed_sha,done_at,ready_at) VALUES ('o/r','s/09','9','x','x','[]','x','model','{}','fake','done','x',now(),now())`)
-	if got := r.takes(t, c); got != "s/01 done, s/02 done, s/03 done, s/04 queued, s/06 queued, s/07 queued, s/09 done" { // what somebody else landed is no landing of the fleet
+	if got := r.takes(t, c); got != "s/01 done, s/02 done, s/03 done, s/04 queued, s/06 queued, s/09 done" { // what somebody else landed is no landing of the fleet: 07 is held, neither done nor built again
 		t.Error(got)
 	}
+	r.expect(t, "the note", "2 submitted, 0 changed, 0 cancelled. Not submitted: 2 wait for other briefs, 2 need the owner or are held by the old tools.", `SELECT intake_note FROM control`)
 	r.expect(t, "recorded, not built", "true", `SELECT (landed_sha<>'')::text FROM jobs WHERE key='s/03'`)
 }
 
@@ -155,11 +156,11 @@ func TestOpenPullRequestHoldsItsBrief(t *testing.T) {
 func TestJobFollowsItsBrief(t *testing.T) {
 	r, c := intakeRig(t)
 	at := map[string]testBrief{"00": {status: "verified"}, "01": {status: "todo"}}
-	r.board(t, "active", at)
+	r.stream(t, oldStream("s", "active", at))
 	r.takes(t, c)
 	row := func(what, want string) {
 		t.Helper()
-		r.expect(t, what, want, `SELECT state||' '||gate||' '||array_to_string(depends,',')||' '||built||' '||(checks->0->>'expect')||' '||head_sha||approved_sha||(SELECT count(*) FROM candidates WHERE verdict<>'stale') FROM jobs WHERE key='s/01'`)
+		r.expect(t, what, want, `SELECT state||' '||gate||' '||array_to_string(depends,',')||' '||built||' '||'exit '||(checks->0->'expect'->0->>'value')||' '||head_sha||approved_sha||(SELECT count(*) FROM candidates WHERE verdict<>'stale') FROM jobs WHERE key='s/01'`)
 	}
 	row("first", "queued model  false exit 0 0")
 	for _, s := range []struct {
@@ -169,19 +170,19 @@ func TestJobFollowsItsBrief(t *testing.T) {
 	}{
 		{"gate", testBrief{status: "todo", gate: "human"}, "queued human  false exit 0 0"},
 		{"dependencies", testBrief{status: "todo", depends: "s/00"}, "queued model s/00 false exit 0 0"},
-		{"checks", testBrief{status: "todo", expect: "exit 1"}, "queued model  false exit 1 0"},
+		{"checks", testBrief{status: "todo", exit: "1"}, "queued model  false exit 1 0"},
 		{"built elsewhere", testBrief{status: "implemented"}, "ready model  true exit 0 0"},
 	} {
 		at["01"] = s.b
 		r.sql(t, `UPDATE jobs SET head_sha='h', approved_sha='h' WHERE key='s/01'`)
 		r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha,verdict) SELECT id, $1, 'p', 'h', 'pass' FROM jobs WHERE key='s/01'`, s.what)
-		r.board(t, "active", at)
+		r.stream(t, oldStream("s", "active", at))
 		r.takes(t, c)
 		row(s.what, s.want)
 	}
 	// The brief is the word, also where the database came to hold something else.
 	at["01"] = testBrief{status: "todo", gate: "human"}
-	r.board(t, "active", at)
+	r.stream(t, oldStream("s", "active", at))
 	r.takes(t, c)
 	for _, wrong := range []string{"gate='model'", "depends='{s/00}'", "built=true", "checks_sha='x', checks='[]'"} {
 		r.sql(t, `UPDATE jobs SET `+wrong+` WHERE key='s/01'`)
@@ -190,18 +191,18 @@ func TestJobFollowsItsBrief(t *testing.T) {
 		row(wrong, "queued human  false exit 0 0")
 	}
 	at["01"] = testBrief{status: "implemented"}
-	r.board(t, "active", at)
+	r.stream(t, oldStream("s", "active", at))
 	r.takes(t, c)
 	// Only the title changed.
 	b := `UPDATE jobs SET title='old', gate='model' WHERE key='s/01'`
 	r.sql(t, b)
 	r.takes(t, c)
 	at["04"] = testBrief{status: "todo"}
-	r.board(t, "active", at)
+	r.stream(t, oldStream("s", "active", at))
 	r.takes(t, c)
 	r.expect(t, "the title", "1", `SELECT title FROM jobs WHERE key='s/01'`)
 	at["01"] = testBrief{status: "verified"}
-	r.board(t, "active", at)
+	r.stream(t, oldStream("s", "active", at))
 	r.takes(t, c)
 	r.expect(t, "finished elsewhere", "done "+r.head(t), `SELECT state||' '||landed_sha FROM jobs WHERE key='s/01'`)
 }

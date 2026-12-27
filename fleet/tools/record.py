@@ -35,7 +35,7 @@ import urllib.request
 COLS = {
     "attempts": ["id", "kind", "n", "subject", "outcome", "detail", "pod", "started_at", "running_at", "ended_at"],
     "events": ["at", "kind", "from_state", "to_state", "actor", "detail"],
-    "evidence": ["attempt_id", "commit_sha", "kind", "row_id", "command", "exit_code", "pass", "output", "at"],
+    "evidence": ["attempt_id", "commit_sha", "kind", "row_id", "command", "exit_code", "pass", "unknown", "output", "at"],
     "candidates": ["sha", "parent_sha", "head_sha", "verdict", "created_at"],
     "writes": ["kind", "state", "runs", "error", "done_at"],
 }

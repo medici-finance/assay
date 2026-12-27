@@ -53,8 +53,8 @@ func (j NewJob) initial() (state, reason string) {
 		return "done", ""
 	case j.Hold != "":
 		return "held", j.Hold
-	case len(j.Checks) == 0:
-		return "held", "the brief has no checks that can run"
+	case len(brief.Runs(j.Checks)) == 0:
+		return "held", "the brief has no checks that the fleet can run"
 	case j.Built:
 		return "ready", ""
 	}

@@ -8,8 +8,7 @@
     "cellctl": "versionString prints the stamped tag as-is, so a hotfix build reports its hotfix tag (never dev-<sha>); cellctl itself is never a hotfix target",
     "deskinstall": "resolvePin's pin-tag grammar (anchored): only a bare vX.Y.Z is installable, so a hotfix tag can never reach a sha256-pinned download",
     "deskversion": "umbrella inference from per-artifact pins (bareUmbrellaTag): only bare vX.Y.Z tags infer an umbrella; a hotfix tag is refused",
-    "upgrade-assay": "bareUmbrella target grammar: only bare vX.Y.Z is a resolvable upgrade target; a hotfix tag is refused",
-    "statusgen": "gateParseVersion accepts `+<build>` metadata and gates on the base, so a hotfix is gated exactly as its pin; `dev` and non-`v` tags stay latest (unchanged)"
+    "upgrade-assay": "bareUmbrella target grammar: only bare vX.Y.Z is a resolvable upgrade target; a hotfix tag is refused"
   },
   "cases": [
     {
@@ -21,8 +20,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "gate:v1.0.41"
+        "upgrade-assay": "refuse"
       }
     },
     {
@@ -34,8 +32,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "accept",
         "deskversion": "accept",
-        "upgrade-assay": "accept",
-        "statusgen": "gate:v1.0.41"
+        "upgrade-assay": "accept"
       }
     },
     {
@@ -47,8 +44,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "latest"
+        "upgrade-assay": "refuse"
       }
     },
     {
@@ -60,8 +56,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "gate:v1.0.41"
+        "upgrade-assay": "refuse"
       }
     },
     {
@@ -73,8 +68,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "gate:v1.0.41"
+        "upgrade-assay": "refuse"
       }
     },
     {
@@ -86,8 +80,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "gate:v1.0.41"
+        "upgrade-assay": "refuse"
       }
     },
     {
@@ -99,8 +92,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "gate:v1.0.41"
+        "upgrade-assay": "refuse"
       }
     },
     {
@@ -112,8 +104,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "latest"
+        "upgrade-assay": "refuse"
       }
     },
     {
@@ -125,8 +116,7 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse",
-        "statusgen": "gate:v1.0.42"
+        "upgrade-assay": "refuse"
       }
     }
   ]

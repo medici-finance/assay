@@ -566,14 +566,6 @@ new ResizeObserver(() => { if (state) drawWeeks(state); }).observe($('weeks-real
 
 // ----- numbers -----
 
-function owedNote(o) {
-  const out = [];
-  if (!o.verifier) out.push(o.runs ? 'Owed to the briefs and kept here: no verifier account is set up to write it.' : 'No verifier account is set up, so none will be written.');
-  else out.push(o.runs ? (o.pr ? 'Offered in pull request ' + o.pr + ', or in the next batch.' : 'In the next batch.') : 'Every check run is written down in its brief.');
-  if (!o.reviewer && o.approvals) out.push(plural(o.approvals, 'approval') + ' not posted: no reviewer account is set up.');
-  if (o.runs && o.error) out.push('Last trouble: ' + o.error);
-  return out.join(' ');
-}
 function drawNumbers(st) {
   const c = st.control, sum = (cls, f) => st.weeks.filter(w => cls(w.data_class)).reduce((n, w) => n + w[f], 0);
   const anyReal = sum(x => x === 'real', 'done') > 0, cls = x => anyReal ? x === 'real' : true;
@@ -585,7 +577,7 @@ function drawNumbers(st) {
     {k: 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney},
     {k: 'GitHub writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
     ...(c.intake ? [{k: 'Taking in briefs', v: c.intake === 'on' ? 'On' : 'Off', n: c.intake !== 'on' ? 'Briefs on main become jobs only when someone submits them. To change it: fleet set intake=on' : (c.intake_note || 'Not read yet.') + (c.intake_at ? ' Last read ' + ago(c.intake_at, st.now) + '.' : '')}] : []),
-    ...(st.owed ? [{k: 'Evidence not on main yet', v: String(st.owed.runs), n: owedNote(st.owed)}] : []),
+    ...(st.owed && st.owed.approvals ? [{k: 'Approvals not posted yet', v: String(st.owed.approvals), n: st.owed.reviewer ? 'They are on their way.' : 'No reviewer account is set up, so they stay here.'}] : []),
     {k: 'Workers lost', v: String(st.worker_losses), n: 'Crashed or killed, since the start. Each is replaced, and it does not use up a try.'},
   ];
   keyed($('nums'), rows, r => r.k, r => h('div', {}, h('dt', {}, r.k), h('dd', {class: 'v'}), h('dd', {class: 'meter', 'aria-hidden': 'true'}, h('i')), h('dd', {class: 'note'})), (e, r) => {
@@ -679,7 +671,7 @@ function drawDetail() {
   if (!d) out.push(h('p', {class: 'note'}, detailErr || (source.live ? 'Loading the history…' : 'The recording has no history for this job.')));
   else {
     if (detailErr) out.push(h('p', {class: 'error'}, detailErr + ' This history may be out of date.'));
-    out.push(h('h3', {}, 'What happened'), timeline(d.events, st.now, stage), h('h3', {}, 'Workers used'), workersUsed(d.attempts, st.now), h('h3', {}, 'Reviews and checks'), ...evidence(d, fold), h('h3', {}, 'Written to GitHub'), writes(d.writes, st.now), ...(d.records || []).map(r => h('p', {class: 'note'}, 'Check run in the brief: ' + (r.note ? 'not written, ' + r.note : r.state === 'owed' ? 'still owed' : 'on main') + '.')));
+    out.push(h('h3', {}, 'What happened'), timeline(d.events, st.now, stage), h('h3', {}, 'Workers used'), workersUsed(d.attempts, st.now), h('h3', {}, 'Reviews and checks'), ...evidence(d, fold), h('h3', {}, 'Written to GitHub'), writes(d.writes, st.now));
     if (d.job && d.job.brief) out.push(fold('brief', 'The instructions the worker was given', h('pre', {tabindex: 0}, d.job.brief)));
   }
   body.replaceChildren(...out.filter(Boolean));
@@ -715,10 +707,11 @@ function evidence(d, fold) {
   for (const e of d.evidence) { const k = e.attempt_id; if (!runs.has(k)) runs.set(k, []); runs.get(k).push(e); }
   return [...runs.values()].map(rows => {
     const e = rows[0], bad = rows.filter(r => !r.pass).length, c = e.kind === 'check' && d.candidates.find(x => x.sha === e.commit_sha), later = c && d.candidates.some(x => x.created_at > c.created_at);
-    return h('div', {class: 'run'}, h('p', {}, h('b', {}, e.kind === 'review' ? 'Review' : 'Checks'), ' ', bad ? (e.kind === 'review' ? 'sent it back' : bad + ' of ' + rows.length + ' failed') : e.kind === 'review' ? 'passed' : 'all ' + rows.length + ' passed', ' on commit'), h('p', {class: 'mono sha'}, e.commit_sha),
+    const left = e.kind === 'check' && d.job && d.job.checks ? d.job.checks.length - rows.length : 0; // those that no worker can run
+    return h('div', {class: 'run'}, h('p', {}, h('b', {}, e.kind === 'review' ? 'Review' : 'Checks'), ' ', bad ? (e.kind === 'review' ? 'sent it back' : bad + ' of ' + rows.length + ' did not pass') : e.kind === 'review' ? 'passed' : 'all ' + rows.length + ' passed', left > 0 ? ', ' + left + ' more left to the owner,' : '', ' on commit'), h('p', {class: 'mono sha'}, e.commit_sha),
       c ? h('p', {class: 'note'}, 'This is the job’s work already joined with main at ' + short(c.parent_sha) + '.' + (later ? ' Main moved on afterwards, so it was joined and checked again.' : '')) : null,
       ...rows.map(r => {
-        const head = [h('span', {class: 'mark ' + (r.pass ? 'ok' : 'bad')}, r.pass ? 'Passed' : 'Failed'), ' ', h('b', {}, r.row_id), ' ', e.kind === 'check' ? 'exit code ' + r.exit_code : ''];
+        const head = [h('span', {class: 'mark ' + (r.pass ? 'ok' : 'bad')}, r.pass ? 'Passed' : r.unknown ? 'No answer' : 'Failed'), ' ', h('b', {}, r.row_id), ' ', e.kind === 'check' ? 'exit code ' + r.exit_code : ''];
         return fold(r.attempt_id + ':' + r.row_id, h('span', {}, ...head), r.command ? h('pre', {tabindex: 0}, '$ ' + r.command) : null, h('pre', {tabindex: 0}, r.output || '(no output)'), !source.live ? h('p', {class: 'note'}, 'The recording keeps only the end of long output.') : null);
       }));
   });

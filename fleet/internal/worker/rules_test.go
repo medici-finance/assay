@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 // inside is a worker of this very process, for one step at a time, with its directories made and a controller to talk to.
@@ -56,27 +57,16 @@ func soon(t *testing.T, what string, f func() bool) {
 	}
 }
 
-// Text of an expectation that says something else than it seems to is no pass.
-func TestExpectationsThatAreNoPass(t *testing.T) {
-	for _, e := range []string{"output contains `a`/`b`", "its output contains `a`", "the tool's output contains `a`", "if it exits early, output contains `a`", "output contains it", "output contains nothing",
-		"nothing in the output contains `a`", "output contains ``"} {
-		if got := parseExpect(e).judge(0, []byte("a b it nothing 1"), true); got != unreadable {
-			t.Errorf("%s: %q", e, got)
+// Only a part of the output was kept, so nothing about the output is judged from it, whichever way it would go.
+func TestPartOfTheOutputIsNoPass(t *testing.T) {
+	r := ran{stdout: []byte("a"), output: []byte("a")}
+	for _, want := range []string{"lines contains a", "output contains a", "stdout excludes b", "stdout == a", "lines >= 1"} {
+		if got := judge(ck("1", "x", want), r, ""); got.result != fact.Unknown || !strings.Contains(got.why, "too large") || got.tells() {
+			t.Errorf("%s: %+v", want, got)
 		}
 	}
-	for _, c := range []struct {
-		expect, out string
-		pass        bool
-	}{
-		{"output contains `--- PASS: TestX/sub`", "    --- PASS: TestX/sub (0.00s)", true}, {"output contains `--- PASS: TestX`", "    --- PASS: TestX (0.00s)", false}, {"output contains `--- PASS: TestX`", "a --- PASS: TestX (0.00s)", false},
-		{"output contains `no tests to run`", "no tests to run", true}, {"exit 1", "", false}, {"at least 2", "2", true}, {"at least 2", "1", false}, {"at least 2", "9 files\nnone", false}, {"output is `a`, exit 0", "a b", false},
-	} {
-		if got := parseExpect(c.expect).judge(0, []byte(c.out), true); (got == "") != c.pass {
-			t.Errorf("%s on %q: %q", c.expect, c.out, got)
-		}
-	}
-	if parseExpect("output is `a`").judge(0, []byte("a"), false) == "" || parseExpect("output contains `a`").judge(0, []byte("a"), false) == "" {
-		t.Error("a part of the output was judged")
+	if got := judge(ck("1", "x"), r, ""); got.result != fact.Pass {
+		t.Errorf("the exit alone is asked for, and it is known: %+v", got)
 	}
 }
 
@@ -323,7 +313,7 @@ func TestNoWorkWithoutALease(t *testing.T) {
 	}
 	c := newController(t, "check")
 	c.spec.LeaseSecs = 0
-	c.spec.Checks = []api.Check{{ID: "1", Command: "true"}}
+	c.spec.Checks = []api.Check{ck("1", "true")}
 	c.wait(c.start(), 1)
 	d := newController(t, "check")
 	d.spec.RepoPath, d.spec.LimitSecs = "/git/other", 2
@@ -436,7 +426,7 @@ func TestLookIsShort(t *testing.T) {
 	}
 	log := filepath.Join(t.TempDir(), "log")
 	row := func(id string) api.Check {
-		return api.Check{ID: id, Command: "echo " + id + " >> " + log + "; grep two a.txt"}
+		return ck(id, "echo "+id+" >> "+log+"; grep two a.txt")
 	}
 	w.spec.Checks, w.spec.Old = []api.Check{row("slow"), row("quick"), row("middle")}, &api.Old{Parent: c.spec.Base}
 	if why := w.look(t.Context(), map[string]time.Duration{"slow": time.Hour, "middle": time.Minute, "quick": time.Second}, time.Hour); why != "" {
@@ -448,12 +438,12 @@ func TestLookIsShort(t *testing.T) {
 	for name, turns := range map[string]string{"passes, then fails with it": "1", "fails, then passes without it": "4"} { // the runs that fail
 		n := filepath.Join(t.TempDir(), "n")
 		fails := map[string]string{"1": "[ $i = 1 ] || [ $i = 2 ]", "4": "[ $i = 1 ]"}[turns]
-		w.spec.Checks = []api.Check{{ID: "1", Command: "echo x >> " + n + "; i=$(wc -l < " + n + "); if " + fails + "; then exit 1; fi"}}
+		w.spec.Checks = []api.Check{ck("1", "echo x >> "+n+"; i=$(wc -l < "+n+"); if "+fails+"; then exit 1; fi")}
 		if why := w.look(t.Context(), nil, time.Hour); !strings.Contains(why, "same result each time") {
 			t.Errorf("%s: %q", name, why)
 		}
 	}
-	w.spec.Checks = []api.Check{{ID: "1", Command: "sleep 300"}}
+	w.spec.Checks = []api.Check{ck("1", "sleep 300")}
 	at := time.Now()
 	if why := w.look(t.Context(), nil, 2*time.Second); !strings.Contains(why, "no time") || time.Since(at) > time.Minute {
 		t.Errorf("%q after %s", why, time.Since(at))
@@ -469,12 +459,12 @@ func TestTimeoutTellsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.cfg.RowTimeout = 3 * time.Second
-	w.spec.Checks, w.spec.Old = []api.Check{{ID: "1", Command: "sleep 300"}}, &api.Old{Parent: c.spec.Base}
+	w.spec.Checks, w.spec.Old = []api.Check{ck("1", "sleep 300")}, &api.Old{Parent: c.spec.Base}
 	if why := w.look(t.Context(), nil, time.Hour); !strings.Contains(why, "passes without this change too") {
 		t.Error(why)
 	}
-	if row, why, err := w.row(t.Context(), w.spec.Checks[0], nil); err != nil || row.ExitCode != -1 || !strings.Contains(why, "timed out") {
-		t.Errorf("%+v %q %v", row, why, err)
+	if row, o, err := w.row(t.Context(), w.spec.Checks[0], nil); err != nil || row.ExitCode != -1 || o.result != fact.Unknown || !strings.Contains(o.why, "timed out") {
+		t.Errorf("%+v %+v %v", row, o, err)
 	}
 	if lookTime(time.Hour, 10*time.Minute) != 35*time.Minute {
 		t.Error("no time is kept for sending the result")
@@ -510,7 +500,7 @@ func TestLookWithTheOldScripts(t *testing.T) {
 	for cmd, want := range map[string]string{
 		"grep new tnew && grep new tmod": "", "grep new 't*'": "passes only because", "grep new added": "passes only because", "[ -e added ] && exit; [ -e tnew ] && sleep 300; exit 1": "no time to run the checks without that",
 	} {
-		w.spec.Checks = []api.Check{{ID: "1", Command: cmd}}
+		w.spec.Checks = []api.Check{ck("1", cmd)}
 		limit := time.Minute
 		if strings.Contains(cmd, "sleep") {
 			limit = 8 * time.Second
@@ -525,7 +515,7 @@ func TestLookWithTheOldScripts(t *testing.T) {
 func TestLookNeverCostsThePass(t *testing.T) {
 	c := newController(t, "check")
 	run(t, c.repo, "git", "update-ref", "refs/heads/main", c.spec.Base)
-	slow := api.Check{ID: "1", Command: "[ $(git rev-list --count HEAD) = 1 ] && touch ../../asked && sleep 300; sleep 4"}
+	slow := ck("1", "[ $(git rev-list --count HEAD) = 1 ] && touch ../../asked && sleep 300; sleep 4")
 	w := inside(t, c)
 	if err := w.checkout(t.Context()); err != nil {
 		t.Fatal(err)
@@ -557,8 +547,8 @@ func TestLookNeverCostsThePass(t *testing.T) {
 func TestRowOfAResult(t *testing.T) {
 	c := newController(t, "check")
 	pat := "ghp_" + strings.Repeat("a1", 18)
-	c.spec.Checks = []api.Check{{ID: "long", Command: "seq 9000"}, {ID: "126", Command: "/etc/passwd", Expect: "exit 126"}, {ID: "127", Command: "nothing-here", Expect: "exit 127"},
-		{ID: "huge", Command: "head -c 9000000 /dev/zero", Expect: "output does not contain `x`"}, {ID: "secret", Command: "echo " + pat}, {ID: "pipe", Command: "false | true", Expect: "exit 1"}}
+	c.spec.Checks = []api.Check{ck("long", "seq 9000"), ck("126", "/etc/passwd", "exit == 126"), ck("127", "nothing-here", "exit == 127"),
+		ck("huge", "head -c 9000000 /dev/zero", "output excludes x"), ck("secret", "echo "+pat), ck("pipe", "false | true", "exit == 1")}
 	r := c.finish()
 	var all strings.Builder
 	for i := range 9000 {
@@ -744,7 +734,7 @@ func TestBuildCacheOfTheImage(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.env = []string{"GOCACHE=" + top}
-		c.spec.Checks = []api.Check{{ID: "1", Command: `[ -e "$GOCACHE/seed" ] && echo yes || echo no`, Expect: "output is `" + want + "`"}}
+		c.spec.Checks = []api.Check{ck("1", `[ -e "$GOCACHE/seed" ] && echo yes || echo no`, "lines contains "+want)}
 		if r := c.finish(); r.Outcome != "ok" {
 			t.Errorf("mode %o: %+v", mode, r.Rows)
 		}

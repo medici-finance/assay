@@ -20,9 +20,9 @@ Inside a worker pod, code under test is kept from the token and from later check
 
 * `fleet worker` is PID 1, without capabilities and closed to ptrace and `/proc` reads; it refuses to start otherwise
   (`FLEET_WORKER_ALLOW_UNSAFE=1` is for tests). No init or shell may be put in front of it. The root file system is read-only.
-* Every check row gets a new checkout with all history and `origin/main`, made from the fetched pack (held only as an open file of the
-  worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last row could write is deleted and every process killed first. A
-  row therefore cannot use a file that an earlier row built.
+* Every check gets a new checkout with all history and `origin/main`, made from the fetched pack (held only as an open file of the
+  worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last one could write is deleted and every process killed first. A
+  check therefore cannot use a file that an earlier one built.
 * An outside agent (`FLEET_AGENT_CMD`) gets `model_token`, which is good for model calls only, never the attempt token.
 
 ## Job states
@@ -50,7 +50,8 @@ Inside a worker pod, code under test is kept from the token and from later check
    at most once, even with two controllers alive.
 5. The checks that gate a merge come from the brief as it was on main when the job was queued, never from the branch. A branch that
    touches its own brief, the check definitions, a protected path, or a file that its brief does not name in `files:` is held for the
-   owner. A check that ran no test at all is no pass. A check whose Expect only a person can read never lands by itself.
+   owner. A check that ran no test at all is no pass, and neither is one without an answer. A check that no worker can run, or of which a
+   part is only for a person, never lands by itself.
    When all checks pass, the same worker runs them twice more: without the change, where at least one must fail, and with the change but
    the old scripts, tests and build files, where all must pass. Otherwise the job waits for the owner with the reason, even if this
    commit was approved before. A new symbolic link is held too. Program source, new tests and documentation that the brief does not name are not held at first, but are
@@ -65,32 +66,65 @@ Inside a worker pod, code under test is kept from the token and from later check
    Only a claim that names this job is ever changed. It is renewed hourly during a build, because the old tool takes over a claim
    after two hours; a build whose claim could not be renewed is ended. Claims are effects, so rules 3, 7 and the cap hold for them.
 10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
-11. Evidence is written only by the verifier account and approvals only by the reviewer account. Neither may be the account that lands
-    code. If one is not set up, nothing is written in its name.
+11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
+    written in its name. Nothing is written into the briefs and their records.
 
 ## Intake
 
-With `intake=on` the controller reads the briefs whenever main moves, and every ten minutes (`internal/control/intake.go`). It submits
-briefs that can start and landed ones whose checks are owed; not one that an open pull request names in a `Brief:` line. A job that
+With `intake=on` the controller reads the briefs whenever main moves, and every ten minutes, at most once a minute (`internal/control/intake.go`). It submits
+briefs that can start and landed ones whose checks are owed; not one that an open pull request names in a `Brief:` line, or that
+a branch is named after. A job that
 no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
 queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
 owner cancelled or released stays so. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
 
-## Evidence in the repository
+## What the fleet asks statusgen
 
-The old board tools read briefs, `STATUS.md` and `docs/streams/verify-outcomes`, so the fleet writes its check runs there too.
+The fleet has no rules of its own about briefs. It imports the packages of `statusgen` in this repository (`fleet/go.mod` names the
+directories beside it) and asks them (`internal/brief/board.go`, `checks.go`, `internal/worker/check.go`):
 
-* The transaction that closes a check run also adds a row to `records`. Main is read to see what is missing.
-* One commit holds all runs that are owed: witness rows and `**VERIFY: PASS**` in the brief, one outcome file per run (also for failed and
-  blocked runs), and `implemented` to `verified` on the board for `gate: model` briefs without a risk flag. It is made at most once per
-  `EVIDENCE_EVERY_SECONDS`, because each move of main makes the train check its candidate again.
-* It goes to a branch with a draft pull request. With `merge_mode=approve` a person merges it. With `auto` the controller lands it when no
-  job is about to land, or after an hour.
-* The commit can be made again from main and the database, so a restart loses nothing.
-* The review is posted as an approval of the exact reviewed commit. An approval or evidence that must wait does not hold up a job
-  (`effects.lane`).
+| Question | Answer of |
+|---|---|
+| What are a brief's checks, files, gate and risk? | `tree.Load`, straight from a commit in the bare mirror |
+| How far is it? | the state that `tree` computes from the records |
+| May it start, and why not? | `gate.Reconcile` and `board.Build`, as in `statusgen queue` |
+| Can a check be judged at all, and what does it need? | `runner.Validate`, `needs` |
+| Does a result pass? | `runner.Judge`; `runner.ShellMissed` and `runner.RanNoTests` take a verdict away |
+
+`tree.Load` also reads streams that are not converted, with a Verify table and a board in Markdown, so such a repository works too. There,
+words of an Expect cell that no matcher covers are left to the owner.
+
+The fleet adds only this:
+
+* **Which checks a worker can run** (`brief.Cannot`). A worker is a pod with the repository and nothing else. It is given no check of class
+  model, human, service or cluster, none with `waits`, `target`, `repos` or a special `env`, none that needs a login, a network, a home
+  directory or a variable that nobody sets, and none that could not be judged. The job is built, but its gate is the owner's, who is told
+  which checks to settle. A job with a check that `waits`, or with no check left to run, is held and not built.
+* **No answer is no pass.** A check ends as pass, fail or no answer. No answer is what a missing program, a run out of time, a run without
+  tests, an output too large to keep, or an exit that means "could not look" gives. It is stored as such (`evidence.unknown`).
+* **What it holds although statusgen would let it start:** a brief that is in progress under the old tools, one with an open pull request,
+  and one with a check that waits. `tools/agree/start.py` compares the two answers for every brief and prints each difference.
+* A brief of which a part cannot be read is held alone. If the board as a whole cannot be read, nothing changes.
+
+The checks are frozen as statusgen reads them, typed expectations included, with the hash of their JSON (`jobs.checks_sha`). Reading the
+whole of this repository takes about 15 seconds of one processor, so intake reads at most once a minute.
+
+## Records of runs
+
+The fleet writes no evidence, no record and no board state into the repository. On main a run counts only when `statusgen verifyrun` made
+its record in a home that the desk tools admitted, under the verifier's account or a person's, and `deskevidence --run-record` landed it
+under the same account. Nobody may write such a record by hand (`plugins/assay/references/records.md`), and the gate refuses one whose
+account is not the one that brought it. A fleet worker is not such a run, and a record made to look like one would be a forgery. So:
+
+* The fleet's own check runs stay in its database and decide only what the fleet does: whether a commit lands, and what may start next.
+* After a landing, `statusgen` sees the brief as landed. The verify desk runs and records its checks, as for any other work.
+* The fleet takes its own landing for done and lets dependent briefs start, also while main still says that the brief is not verified.
+* The review is posted as an approval of the exact reviewed commit. An approval that must wait does not hold up its job (`effects.lane`).
 * If a check fails on work that was already on main, that job becomes its own repair, once: it is built again with the failure in hand and
-  lands only if its original checks pass. If checks could not run, the job is held for the owner.
+  lands only if its original checks pass. If checks gave no answer, the job is held for the owner.
+
+A way in for later: `statusgen verifyrun --order` fixes a run that a pod carries out with `--ordered`, and `--take-over` records its
+answers. The fleet could offer the pod. The order and the record would still be made by the verifier.
 
 ## Attempt API (worker -> controller), `Authorization: Bearer <attempt token>`
 

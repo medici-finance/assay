@@ -26,6 +26,43 @@ consumers:
   - ".github/workflows/ci.yml: follow-up test-fixture-isolation/04"
   - "tools/desk/internal/deskkit/citrigger_test.go: follow-up test-fixture-isolation/04"
   - "docs/test-policy.md: follow-up test-fixture-isolation/04"
+files:
+    - .github/workflows/ci.yml
+    - tools/test-fixture-environment.sh
+    - tools/test-fixture-environment_test.sh
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - docs/streams/desktools-v2/cli-migration.json
+    - tools/desk/internal/deskkit/fixture_environment_ci_test.go
+    - docs/test-policy.md
+    - changelog/fixture-hostile-ci.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: bash tools/test-fixture-environment_test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: deliberately nonisolated Git/PATH/credential/global-config controls are detected, cleanup preserves victims
+  - id: "2"
+    class: ci
+    run: bash tools/test-fixture-environment.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: full statusgen and desk suites executed in hostile parent, no selected-package substitute
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test -count=1 -run '^TestFixtureEnvironmentCIAggregate$' ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: healthy lane required; missing/failed/skipped/cancelled lane cannot yield aggregate success
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run ''^(TestCrossModuleTestsAreTriggeredByWhatTheyRead|TestCrossModuleReaderRegistryIsNotSilentlyStale|TestGitcoreConsumerCI|TestCI.*)$'' ./internal/deskkit) > "$o" 2>&1 && grep -F -- ''--- PASS: TestGitcoreConsumerCI'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestGitcoreConsumerCI passes with every cross-module reader this lane adds in its enforced set, so deleting one of those registry rows or a ci.yml trigger path it needs turns the row red; the two general registry tests may skip only on their registered known-absent legacy workflow fixture
 ---
 
 # Brief 04 — Hostile environment CI coverage
@@ -67,12 +104,6 @@ Implementation pickup: the fresh integrated census confirms that the new shell r
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `bash tools/test-fixture-environment_test.sh` | exit 0; deliberately nonisolated Git/PATH/credential/global-config controls are detected, cleanup preserves victims |
-| 2 | check:ci | `bash tools/test-fixture-environment.sh` | exit 0; full statusgen and desk suites executed in hostile parent, no selected-package substitute |
-| 3 | check:ci +mutation | `cd tools/desk && GOWORK=off go test -count=1 -run '^TestFixtureEnvironmentCIAggregate$' ./internal/deskkit` | exit 0; healthy lane required; missing/failed/skipped/cancelled lane cannot yield aggregate success |
-| 4 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^(TestCrossModuleTestsAreTriggeredByWhatTheyRead\|TestCrossModuleReaderRegistryIsNotSilentlyStale\|TestGitcoreConsumerCI\|TestCI.*)$' ./internal/deskkit) > "$o" 2>&1 && grep -F -- '--- PASS: TestGitcoreConsumerCI' "$o"` | exit 0; TestGitcoreConsumerCI passes with every cross-module reader this lane adds in its enforced set, so deleting one of those registry rows or a ci.yml trigger path it needs turns the row red; the two general registry tests may skip only on their registered known-absent legacy workflow fixture |
 
 ## Evidence
 

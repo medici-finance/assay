@@ -69,7 +69,7 @@ MUST be rejected.
 ### 2.1 `todo`
 
 Authored, unclaimed, dependencies known. The brief has been written, its frontmatter
-is complete, and its Verify table is defined.
+is complete, and its checks are defined.
 
 ### 2.2 `in-progress`
 
@@ -83,15 +83,17 @@ ordered state: the five-state sequence is unchanged. See section 4.4.
 
 ### 2.3 `implemented`
 
-The implementer has finished and filled the Evidence section with their own run.
+The implementer has finished, and the work has landed. The delivery is on record: a merged
+change that names the brief, or, in the table form (`brief-v1.md` §4.4), the implementer's own
+run in the Evidence section.
 Implementers MUST stop at this state. An implementer MUST NOT set `verified` or
 `done` — the implementer verifying their own work is the narrator grading their
 own exam.
 
 ### 2.4 `verified`
 
-A NON-implementer has re-run the Verify table on merged main and filled the
-Evidence section (dated, with runner identity). Independent re-execution is the
+A NON-implementer has run the brief's checks on merged main, and the run is on record with
+its date and the runner's identity: a record file, or the Evidence section in the table form. Independent re-execution is the
 check that "works on my machine" and "green in isolation" claims survive contact
 with main. Merging to main does NOT set this state; verified is a distinct, owned
 step.
@@ -428,7 +430,8 @@ decided, never what they decided.
 
 - **Layer one (offline).** Part of the board lint (section 7.3). An in-scope move, relabel
   or drop is a PROBLEM unless the brief records a `decision-issue:` and a well-formed
-  `ruling:` issue-comment URL pointing at that issue; an ambiguity or an unreadable record is always a PROBLEM. This layer cannot tell who wrote the
+  `ruling:` issue-comment URL pointing at that issue, or its records hold an approval that
+  names the comment; an ambiguity or an unreadable record is always a PROBLEM. This layer cannot tell who wrote the
   linked comment, and its refusal MUST say that it checked only for a well-formed link.
   Where the base revision cannot be resolved or its board cannot be read, this layer
   MUST fail closed (a PROBLEM) while any `gate: human` brief after the change sits at

@@ -259,11 +259,14 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 	}
 	cfg = control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Origin: strings.TrimRight(env("FORGE_GIT_URL", need["FORGE_URL"]), "/") + "/" + need["FLEET_REPO"] + ".git", URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
+		CPULimit: os.Getenv("WORKER_CPU_LIMIT"), RuntimeClass: os.Getenv("WORKER_RUNTIME_CLASS"),
 		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 12), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
 		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: count("MAX_LOSSES", "20"), TrainDepth: count("TRAIN_DEPTH", "8"), ForgeParallel: count("FORGE_PARALLEL", "6"),
-		DataClass: env("DATA_CLASS", "real"), IntakeGap: 15 * time.Second,
-		Principal: os.Getenv("FLEET_ON_BEHALF_OF"), EvidenceEvery: secs("EVIDENCE_EVERY_SECONDS", 600),
+		DataClass: env("DATA_CLASS", "real"), IntakeGap: time.Minute,
+		Principal: os.Getenv("FLEET_ON_BEHALF_OF"),
 		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths, Scope: brief.Undeclared}
+	nodes, err := labels(os.Getenv("WORKER_NODE_SELECTOR"))
+	cfg.NodeSelector, errs = nodes, append(errs, err)
 	switch v := env("SHARED_CLAIM", "on"); v {
 	case "on":
 		cfg.Claim = env("CLAIM_NAME", path.Base(cfg.Repo))
@@ -298,12 +301,12 @@ func controller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := forge.TokenFromEnv(need["FORGE_URL"])
+	tokens, err := forge.TokenFromEnv(need["FORGE_URL"], cfg.Repo)
 	if err != nil {
 		return err
 	}
 	gitURL := env("FORGE_GIT_URL", need["FORGE_URL"])
-	verifier, reviewer, err := identities(need["FORGE_URL"], gitURL, cfg.Principal)
+	reviewer, err := reviewer(need["FORGE_URL"], gitURL, cfg.Repo, cfg.Principal)
 	if err != nil {
 		return err
 	}
@@ -320,7 +323,7 @@ func controller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Verifier: verifier, Reviewer: reviewer,
+	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Reviewer: reviewer,
 		Forge: forge.NewGitHub(need["FORGE_URL"], gitURL, tokens)})
 	srv := server.NewHTTP(env("LISTEN", ":8080"), (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
 	failed := make(chan error, 1)
@@ -337,4 +340,20 @@ func controller(ctx context.Context) error {
 		defer done()
 		return srv.Shutdown(sc)
 	}
+}
+
+// labels reads "key=value,key=value".
+func labels(s string) (map[string]string, error) {
+	if s == "" {
+		return nil, nil
+	}
+	out := map[string]string{}
+	for _, p := range strings.Split(s, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("WORKER_NODE_SELECTOR: %q is not key=value", p)
+		}
+		out[k] = v
+	}
+	return out, nil
 }

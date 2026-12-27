@@ -41,6 +41,8 @@ type Pods interface {
 type PodSpec struct {
 	Name, Image, CPU, Memory string
 	MemoryLimit, Disk        string
+	CPULimit, RuntimeClass   string            // "": not set
+	NodeSelector             map[string]string // nil: any node
 	Env                      map[string]string
 	Labels                   map[string]string
 	LimitSecs                int
@@ -149,6 +151,16 @@ func (c *Client) Create(ctx context.Context, s PodSpec) error {
 			}},
 			"volumes": []m{{"name": "work", "emptyDir": m{"sizeLimit": s.Disk}}, {"name": "tmp", "emptyDir": m{"sizeLimit": s.Disk}}},
 		}}
+	spec := pod["spec"].(m)
+	if s.RuntimeClass != "" {
+		spec["runtimeClassName"] = s.RuntimeClass
+	}
+	if len(s.NodeSelector) > 0 {
+		spec["nodeSelector"] = s.NodeSelector
+	}
+	if s.CPULimit != "" {
+		spec["containers"].([]m)[0]["resources"].(m)["limits"].(m)["cpu"] = s.CPULimit
+	}
 	code, err := c.do(ctx, "POST", "", nil, pod, nil)
 	if code == http.StatusConflict && strings.Contains(err.Error(), "AlreadyExists") {
 		return nil

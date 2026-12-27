@@ -6,6 +6,9 @@
   agree.py old OUT [KEY...]       run them with `statusgen verifyrun --dry-run`
   agree.py compare OUT            write OUT/rows.json and print the counts and every row that differs
 
+The `old` step reads the output that verifyrun had before the checks moved into the frontmatter; it was not adapted to the present one.
+start.py compares what the two would start, and needs no image.
+
 Both runs start from the same commit in the same image, as user 65532, without network, capabilities or a writable root,
 on 2 CPUs. A finished brief is skipped, so an interrupted run goes on where it was. AGREE_IMAGE names the image.
 To build it: fleet/deploy/build.sh --worker-go --modules REPO, put the tools of images/verify-runner/Dockerfile in
@@ -158,12 +161,8 @@ def old(out, keys):
 
 
 def state(row):
-    """Fleet has pass and not pass; the reason it gives separates a failed check from one that was not decided."""
-    if row["pass"]:
-        return "pass"
-    why = re.findall(r"\[fleet: (.*)\]\s*$", row["output"], re.S)[-1:] or [""]
-    undecided = ("not run:", "no verdict:", "unreadable", "a count of at least", "output is too large")
-    return "could-not-run" if why[0].startswith(undecided) else "fail"
+    """A check without an answer is no failure."""
+    return "pass" if row["pass"] else "could-not-run" if row.get("unknown") else "fail"
 
 
 def compare(out):

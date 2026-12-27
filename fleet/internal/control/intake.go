@@ -68,6 +68,10 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 			inPR[k] = p.Number
 		}
 	}
+	branches, err := c.Forge.Branches(ctx, c.Cfg.Repo)
+	if err != nil {
+		return err
+	}
 	rows, err := c.DB.Query(ctx, `SELECT key FROM jobs WHERE repo=$1 AND state='done' AND done_at IS NOT NULL`, c.Cfg.Repo)
 	if err != nil {
 		return err
@@ -76,26 +80,22 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 	if err != nil {
 		return err
 	}
-	c.git.Lock()
-	all, err := brief.ParseCommit(string(c.Mirror), main)
-	var landed map[string]string
-	if err == nil { // main itself knows what the fleet has landed, also when the database was restored and does not
-		landed, err = c.Mirror.Both(ctx, main, "Brief", "Fleet-Job")
-	}
-	c.git.Unlock()
-	for key := range landed {
-		finished = append(finished, key)
-	}
+	// It takes some seconds, and only reads what no one changes, so it does not take the git lock.
+	board, err := brief.Read(ctx, string(c.Mirror), main, c.Cfg.Repo, branches)
 	if err != nil {
 		return err
 	}
-	for i := range all { // the fleet's own landings count before the board in git says so
-		if all[i].Status != "withdrawn" && slices.Contains(finished, all[i].ID) {
-			all[i].Status = "done"
-		}
+	// Main itself knows what the fleet has landed, also when the database was restored and does not.
+	landed, err := c.Mirror.Both(ctx, main, "Brief", "Fleet-Job")
+	if err != nil {
+		return err
 	}
+	for key := range landed {
+		finished = append(finished, key)
+	}
+	all := board.Jobs(finished...) // the fleet's own landings count before the board in git says so
 	want := map[string]brief.Job{}
-	for _, j := range brief.Jobs(all, main) {
+	for _, j := range all {
 		if n := inPR[strings.ToLower(j.Key)]; n != 0 && !j.Built && j.Done == "" {
 			j.Hold = strings.TrimSuffix(fmt.Sprintf("pull request #%d is open for it; %s", n, j.Hold), "; ")
 		}
@@ -150,9 +150,9 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 			}
 		}
 		for _, b := range all {
-			w, ok := want[b.ID]
+			w := want[b.Key]
 			switch {
-			case !ok || there[w.Key] || w.Done != "":
+			case there[w.Key] || w.Done != "":
 			case w.Hold != "":
 				held++
 			case w.Waits:

@@ -38,6 +38,9 @@ type Config struct {
 	CPU, Memory   string
 	MemoryLimit   string
 	Disk          string
+	CPULimit      string            // "": none
+	RuntimeClass  string            // "": the cluster's default
+	NodeSelector  map[string]string // nil: any node
 	Model         string
 	AttemptSecret []byte
 	Lease         time.Duration // a worker silent for longer is lost
@@ -51,8 +54,7 @@ type Config struct {
 	Claim         string        // this repository's short name in the claims shared with the old tools; "": take none
 	DataClass     string        // class of the jobs that intake makes; "" is real
 	IntakeGap     time.Duration // least time between two intake passes
-	Principal     string        // roster name of the person for whom the verifier and the reviewer act
-	EvidenceEvery time.Duration // shortest time between two batches of evidence for the repository
+	Principal     string        // roster name of the person for whom the reviewer acts
 	WorkerEnv     map[string]string
 	// Protected returns why a set of changed paths needs the owner, or "".
 	Protected func(changed []string, ownBrief string) string
@@ -68,15 +70,14 @@ type Deps struct {
 	Forge  forge.Forge
 	Mirror gitx.Repo
 	Log    *slog.Logger
-	// Who writes evidence and who approves pull requests. Neither may be the identity behind Forge, which lands code.
-	// Nil: nothing is written in that role, and what is owed stays in the database.
-	Verifier, Reviewer *Identity
+	// Who approves pull requests. It may not be the identity behind Forge, which lands code.
+	// Nil: nothing is approved on the forge, and what is owed stays in the database.
+	Reviewer *Identity
 }
 
 // Identity is one account on the forge.
 type Identity struct {
 	Login string // as the forge shows it, "<app>[bot]" for an App
-	ID    int64  // account number, part of the commit address
 	Forge forge.Forge
 }
 
@@ -99,7 +100,6 @@ type Controller struct {
 
 	landed  map[string]string // job uid -> commit, from main itself
 	scanned string            // main as far as landed was read
-	known   recorded          // what the last look at main said about evidence
 }
 
 // New makes a controller that is not yet running.
@@ -292,7 +292,6 @@ func (c *Controller) Tick(ctx context.Context, wg *sync.WaitGroup) {
 	step("intake", c.intake)
 	step("explain", c.explain)
 	step("claims", c.claims)
-	step("record", c.record)
 	step("dispatch", c.dispatch)
 	step("effects", func(context.Context) error { return c.startEffects(ctx, wg) }) // they outlive the step
 }
@@ -513,6 +512,7 @@ func (c *Controller) create(ctx context.Context, attempt, job int64, kind, pod s
 		env[k] = v
 	}
 	return c.Pods.Create(ctx, kube.PodSpec{Name: pod, Image: c.Cfg.Image, CPU: c.Cfg.CPU, Memory: c.Cfg.Memory, MemoryLimit: c.Cfg.MemoryLimit, Disk: c.Cfg.Disk,
+		CPULimit: c.Cfg.CPULimit, RuntimeClass: c.Cfg.RuntimeClass, NodeSelector: c.Cfg.NodeSelector,
 		Env: env, Labels: map[string]string{"fleet/job": strconv.FormatInt(job, 10), "fleet/kind": kind}, LimitSecs: int(c.limit(kind).Seconds()) + 300})
 }
 
@@ -596,6 +596,9 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 	}
 	if err := json.Unmarshal(checks, &s.Checks); err != nil {
 		return s, err
+	}
+	if s.Kind == "check" {
+		s.Checks = brief.Runs(s.Checks) // the others are the owner's
 	}
 	s.LimitSecs = int(c.limit(s.Kind).Seconds())
 	if _, err := c.Main(ctx); err != nil {

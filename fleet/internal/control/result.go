@@ -81,8 +81,8 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		}
 		if kind != "build" {
 			for _, row := range r.Rows {
-				if _, err := tx.Exec(ctx, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,command,exit_code,pass,output,output_sha)
-					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,right($9,16384),$10)`, job, attempt, subject, kind, row.ID, row.Command, row.ExitCode, row.Pass, clean(row.Output), row.OutputSHA); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,command,exit_code,pass,output,output_sha,unknown)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,right($9,16384),$10,$11)`, job, attempt, subject, kind, row.ID, row.Command, row.ExitCode, row.Pass, clean(row.Output), row.OutputSHA, row.Unknown); err != nil {
 					return err
 				}
 			}
@@ -215,7 +215,8 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 	return strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "), nil
 }
 
-// judge recomputes the outcome from the rows: every frozen row must be there, once, with its frozen command, and pass.
+// judge recomputes the outcome from the rows: every frozen check that a worker can run must be there, once, with its frozen command, and
+// pass. The others are the owner's, so nothing a worker says about them is accepted.
 func (c *Controller) judge(ctx context.Context, job int64, kind string, r *api.Result) error {
 	want := map[string]string{"review": "", "security": ""}
 	if kind == "check" {
@@ -228,11 +229,11 @@ func (c *Controller) judge(ctx context.Context, job int64, kind string, r *api.R
 			return err
 		}
 		want = map[string]string{}
-		for _, k := range checks {
-			want[k.ID] = k.Command
+		for _, k := range brief.Runs(checks) {
+			want[k.ID] = k.Run
 		}
 		if len(want) == 0 {
-			r.Outcome, r.Detail = "wrong", "the brief has no checks"
+			r.Outcome, r.Detail, r.Rows = "wrong", "the brief has no checks that the fleet can run", nil
 			return nil
 		}
 	}
@@ -243,8 +244,11 @@ func (c *Controller) judge(ctx context.Context, job int64, kind string, r *api.R
 		if !ok || (kind == "check" && cmd != row.Command) {
 			return fmt.Errorf("%w: row %q was not asked for", ErrBad, row.ID)
 		}
-		if !shaRE.MatchString(row.OutputSHA) { // it goes into the brief
+		if !shaRE.MatchString(row.OutputSHA) {
 			return fmt.Errorf("%w: row %q has an output hash that is none", ErrBad, row.ID)
+		}
+		if row.Pass && row.Unknown {
+			return fmt.Errorf("%w: row %q cannot pass and be unknown", ErrBad, row.ID)
 		}
 		delete(want, row.ID)
 		if !row.Pass {

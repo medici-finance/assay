@@ -36,12 +36,12 @@ func TestResultIsJudgedByTheFrozenChecks(t *testing.T) {
 func TestWhatAJobGetsWhenNothingIsSaid(t *testing.T) {
 	r := newRig(t)
 	c := r.still(t)
-	for _, j := range []NewJob{{Key: " ", Brief: "x"}, {Key: "a"}, {Key: "a", Brief: "x", Checks: []api.Check{{Command: "x"}}}} {
+	for _, j := range []NewJob{{Key: " ", Brief: "x"}, {Key: "a"}, {Key: "a", Brief: "x", Checks: []api.Check{ck("", "x")}}} {
 		if _, err := c.Submit(context.Background(), "kim", []NewJob{j}); err == nil {
 			t.Errorf("%+v was taken", j)
 		}
 	}
-	_, err := c.Submit(context.Background(), "kim", []NewJob{{Key: "a", Brief: "x"}, {Key: "b", Brief: "x", Gate: "model", Checks: []api.Check{{ID: "1", Command: "look"}}}})
+	_, err := c.Submit(context.Background(), "kim", []NewJob{{Key: "a", Brief: "x"}, {Key: "b", Brief: "x", Gate: "model", Checks: []api.Check{ck("1", "look")}}})
 	ok(t, err)
 	r.expect(t, "jobs", "a human 3 real held, b model 3 real queued", `SELECT string_agg(concat_ws(' ',key,gate,max_tries,data_class,state),', ' ORDER BY key) FROM jobs`)
 	set(t, c, "auto", 7, 100)

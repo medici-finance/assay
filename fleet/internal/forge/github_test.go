@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -485,11 +486,11 @@ func TestTokenFromEnv(t *testing.T) {
 	for _, k := range []string{"FORGE_TOKEN", "FORGE_APP_ID", "FORGE_INSTALLATION_ID", "FORGE_APP_KEY_FILE"} {
 		t.Setenv(k, "")
 	}
-	if _, err := forge.TokenFromEnv("http://x"); err == nil {
+	if _, err := forge.TokenFromEnv("http://x", "o/r"); err == nil {
 		t.Error("no credential was accepted")
 	}
 	t.Setenv("FORGE_TOKEN", "abc\n")
-	src, err := forge.TokenFromEnv("http://x")
+	src, err := forge.TokenFromEnv("http://x", "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,6 +516,9 @@ func TestAppToken(t *testing.T) {
 		if r.Method != "POST" || r.URL.Path != "/app/installations/42/access_tokens" || len(part) != 3 {
 			t.Errorf("request %s %s", r.Method, r.URL)
 			return
+		}
+		if body, _ := io.ReadAll(r.Body); string(body) != `{"repositories":["r"]}` {
+			t.Errorf("the token is asked for %s, not for the one repository", body)
 		}
 		sig, _ := base64.RawURLEncoding.DecodeString(part[2])
 		sum := sha256.Sum256([]byte(part[0] + "." + part[1]))
@@ -545,15 +549,20 @@ func TestAppToken(t *testing.T) {
 		}
 		return tok
 	}
-	src, err := forge.TokenFromEnv(srv.URL)
+	src, err := forge.TokenFromEnv(srv.URL, "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first, again := get(src), get(src); first != "t1" || again != "t1" {
 		t.Error("token was not cached")
 	}
+	for _, repo := range []string{"", "r", "o/", "/r", "o/r/x"} {
+		if _, err := forge.TokenFromEnv(srv.URL, repo); err == nil {
+			t.Errorf("a token for %q was accepted; it would reach every repository of the App", repo)
+		}
+	}
 	life = 4 * time.Minute // inside the five minutes: never good for a second use
-	src, _ = forge.TokenFromEnv(srv.URL)
+	src, _ = forge.TokenFromEnv(srv.URL, "o/r")
 	if get(src) != "t2" || get(src) != "t3" {
 		t.Error("expiring token was reused")
 	}
@@ -606,6 +615,30 @@ func TestClaimRefs(t *testing.T) {
 	b.faults(fakes.Faults{Before502: 1, Count: 1})
 	_, err := b.forge.FetchRef(ctx, b.local, repo, ref)
 	want(t, "an absent ref while the forge is down", err, "unknown")
+}
+
+// The names of all branches, without tags and claims. While the forge is down there is an error, never an empty list.
+func TestBranches(t *testing.T) {
+	b, ctx, none := newBench(t), t.Context(), ""
+	for _, name := range []string{"feat/alpha-01-x", "docs/y"} {
+		if err := b.forge.Push(ctx, b.local, repo, name, b.commit(b.origin, name), &none); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tag, err := gitx.Repo(b.local).MakeTag(ctx, "dispatch/a", "a <a@a.invalid>", "x", time.Unix(1700000000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, "claim", b.forge.SwapRef(ctx, b.local, repo, "refs/dispatch/a", tag, ""), "ok")
+	if got, err := b.forge.Branches(ctx, repo); err != nil || strings.Join(got, " ") != "docs/y feat/alpha-01-x main" {
+		t.Errorf("%q %v", got, err)
+	}
+	b.faults(fakes.Faults{Before502: 1, Count: 1})
+	got, err := b.forge.Branches(ctx, repo)
+	want(t, "while the forge is down", err, "unknown")
+	if got != nil {
+		t.Errorf("a list without an answer: %q", got)
+	}
 }
 
 func TestOpenPRs(t *testing.T) {

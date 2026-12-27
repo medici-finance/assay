@@ -25,6 +25,29 @@ domain: complicated
 tier: free
 version: 1
 id: e6967957-d2c7-4e8b-81f3-71e6bde544d6
+files:
+    - tools/desk/cmd/desktoken/
+    - tools/desk/internal/deskkit/forge_gitlab.go
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desktoken/... -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS`
+  - id: "2"
+    class: host
+    run: '! (cd tools/desk && GOWORK=off go run ./cmd/desktoken --forge gitlab worker 2>&1 | grep -qE -e ''glpat-'' -e ''^[A-Za-z0-9_-]{30,}$'')'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'no token-shaped value in any output path (dereference: run against the fixture env from the test README)'
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desktoken/... -run TestRotateInvalidatesOld -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: fixture asserts old token rejected after mint
 ---
 
 # Brief 03 — GitLab token custody
@@ -84,11 +107,6 @@ is Ultimate-only. See edition-matrix.md row C3.
    (no token in output), mode refusal.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/desktoken/... -v` | exit 0; output contains `PASS` |
-| 2 | `! (cd tools/desk && GOWORK=off go run ./cmd/desktoken --forge gitlab worker 2>&1 \| grep -qE -e 'glpat-' -e '^[A-Za-z0-9_-]{30,}$')` | exit 0 — no token-shaped value in any output path (dereference: run against the fixture env from the test README) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/desktoken/... -run TestRotateInvalidatesOld -v` | exit 0; fixture asserts old token rejected after mint |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
@@ -97,11 +115,6 @@ is Ultimate-only. See edition-matrix.md row C3.
 
 Runner ≠ implementer. Own temporary worktree off `origin/main` at `09de1a1`, offline (`KUBECONFIG=/dev/null`). Path note: rows run module-scoped from `tools/desk/` (`./cmd/desktoken/...`) — the same test targets the repo-root-relative command names.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `go test ./cmd/desktoken/... -v` (from `tools/desk`) | 0 | `ok …/cmd/desktoken`; all GitLab tests PASS: TestGitLabRotateSuccess, TestRotateInvalidatesOld, TestGitLabWriteFailureLockout, TestGitLabModeRefusal, TestGitLabMissingFileRefusal, TestGitLabRotateRefusesWithoutAPIBase, TestUnknownForgeRefused |
-| 2 | `! (go run ./cmd/desktoken --forge gitlab worker 2>&1 \| grep -qE -e 'glpat-' -e '^[A-Za-z0-9_-]{30,}$')` | 0 | no token-shaped value in output; offline the invocation took the refusal path (rc 6 — path/remedy only, no token value). The no-leak property on the rotation-success path is covered by the fixture-server unit tests in row 1 (TestGitLabRotateSuccess / TestGitLabWriteFailureLockout) |
-| 3 | `go test ./cmd/desktoken/... -run TestRotateInvalidatesOld -v` | 0 | `--- PASS: TestRotateInvalidatesOld` — fixture asserts the old token is rejected after mint |
 
 `RISK-VALUE: DERIVED — file-custody mode 0o600 @ tools/desk/cmd/desktoken/gitlab.go:196` (`if fi.Mode().Perm() != 0o600 { refuse }`) — the load-bearing guard on the single-valid-credential custody file; derived from brief facts (`<config>/gitlab-<role>.token`, mode 0600) and GitHub-path key-contract parity. No fail-safe trigger fires (gate:model, risk block all-no).
 

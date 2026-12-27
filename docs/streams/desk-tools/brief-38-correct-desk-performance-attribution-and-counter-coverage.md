@@ -38,6 +38,72 @@ consumers:
   - "tools/desk/cmd/verifyloop/: out-of-scope (existing verifier Git caller and policy unchanged)"
   - "tools/desk/cmd/{cellctl,deskautolane,deskclose,deskevidence,deskflip,deskgit,deskinbox,deskmerge,deskmonitor,deskpathguard,deskpost,deskrun,desksupervise,deskverdict,scanloop}/: out-of-scope (class sweep: shared helper counters apply; caller policy, argv and parsing contracts are unchanged)"
   - "perfrec/: out-of-scope (closed schema and offline writer unchanged)"
+files:
+    - tools/desk/internal/deskkit/perf.go
+    - tools/desk/internal/deskkit/runtool.go
+    - tools/desk/internal/deskkit/forgetransport.go
+    - tools/desk/internal/deskkit/roletoken.go
+    - tools/desk/internal/deskkit/verifierattestation.go
+    - tools/desk/internal/deskkit/verifiertrackingcheckout.go
+    - tools/desk/internal/deskkit/hooks.go
+    - tools/desk/internal/deskkit/killswitch.go
+    - tools/desk/internal/deskkit/dispatchrecord.go
+    - tools/desk/internal/deskkit/callout.go
+    - tools/desk/internal/deskkit/untrustscan.go
+    - tools/desk/internal/deskkit/riskcallout.go
+    - tools/desk/internal/deskkit/layaadvisor.go
+    - tools/desk/internal/deskkit/trustliveness.go
+    - tools/desk/internal/deskkit/trustliveness_gitlab.go
+    - tools/desk/internal/deskkit/repovis.go
+    - tools/desk/internal/deskkit/perfprocess_test.go
+    - tools/desk/internal/deskkit/perfhttp_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - tools/desk/internal/deskkit/perf-mutations.json
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/cmd/deskboard/dispatch.go
+    - tools/desk/cmd/deskboard/nextup.go
+    - tools/desk/cmd/deskboard/perfchild_test.go
+    - tools/desk/cmd/deskboard/perfleaf_test.go
+    - tools/desk/cmd/deskboard/perfentry_test.go
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/cmd/deskdispatch/stamponly.go
+    - tools/desk/cmd/deskdispatch/kits.go
+    - tools/desk/cmd/deskdispatch/perfentry_test.go
+    - tools/desk/cmd/issueboard/perfentry_test.go
+    - tools/desk/internal/deskkit/perf_test.go
+    - tools/desk/internal/deskkit/perfcoverage_test.go
+    - tools/desk/cmd/deskboard/main.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/cmd/issueboard/main.go
+    - tools/desk/internal/reviewtest/
+    - docs/telemetry.md
+    - docs/review-efficiency-qualification.md
+    - changelog/desk-tools-38.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfCommandKit$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestPerfCommandKit '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real entrypoints record stable allowlisted subcommands/kit mappings, including aliases/help/error forms; unknown/private argv never leak. Existing perf-v1 fixtures decode unchanged.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfCoverageFlow$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestPerfCoverageFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Production runner and transport record planted child/HTTP attempts, retry and 304 exactly once on instrumented paths; consent-off and broken optional sinks preserve exit/stdout/work/audit/budget. Successful file-list, intake and stamp entrypoints preserve seeded history, append exactly one successful audit record and leave the same real budget/breaker decisions; skipped-work and erased-history production mutations fail these assertions.
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq ''summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations.
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: skipped-work and erased-history production mutations fail these assertions. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 38 — Correct desk performance attribution and counter coverage
@@ -106,11 +172,6 @@ Run from the public repository root; each named test is a planned deliverable an
 line is mandatory (zero selected tests is a failure). No authoring-time execution Evidence
 is asserted. Each test covers production flow plus the stated wrong-but-plausible mutation.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | exit 0; named PASS. Real entrypoints record stable allowlisted subcommands/kit mappings, including aliases/help/error forms; unknown/private argv never leak. Existing perf-v1 fixtures decode unchanged. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | exit 0; named PASS. Production runner and transport record planted child/HTTP attempts, retry and 304 exactly once on instrumented paths; consent-off and broken optional sinks preserve exit/stdout/work/audit/budget. Successful file-list, intake and stamp entrypoints preserve seeded history, append exactly one successful audit record and leave the same real budget/breaker decisions; skipped-work and erased-history production mutations fail these assertions. |
-| 3 | check:ci +dereference | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
 
 ## Pre-mortem and detection
 
@@ -285,11 +346,6 @@ Verification-Table: delivery=eded7ba6e4461a3afac436ff7196987d83268bb3 base=da7a4
 
 Protected-table rederivation used the actual delivery parent: three original rows, zero author-added. The original Command, Expect and class govern; later added row-2 prose earns no separate acceptance credit. Original row 1 requires finite operation/actual-kit attribution and unchanged perf-v1 decoding; row 2 requires once-per-attempt production counter coverage and preserved optional-sink operational effects; row 3 requires actual consumer corroboration with exit 0.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=unshare | sha256:7afa5ccb6b1e | 2026-10-18 | assay-verifier-app[bot] @ a944c61762c5 (on-behalf-of human:ian) (git-config) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=unshare | sha256:df74ddf40efe | 2026-10-18 | assay-verifier-app[bot] @ a944c61762c5 (on-behalf-of human:ian) (git-config) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/38` | fail exit=2 sandbox=unshare | sha256:8eb091b3f34f | 2026-10-18 | assay-verifier-app[bot] @ a944c61762c5 (on-behalf-of human:ian) (git-config) |
 Verification-Attestation: medici-finance/assay#3423 run=0dc9b2dcabc4649e25e83ab4617271ff21d93a9401525f587ece1944d99635fb source=a944c61762c50835f4fdd40ccc7785a51317f354 brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=gpt-6.1-sol tier=strong
 
 Observed primary output by original Verify row:
@@ -318,20 +374,10 @@ The Verify table governing this run is the one at the observed source. Row 3 the
 
 Execution witness (statusgen verifyrun v1.0.50, non-dry, darwin host): exit 2. Every row is a check:ci row, and this host has no unshare network sandbox, so the witness recorded each row as could-not-run. That is the runner-capability limit tracked in medici-finance/assay#1800, not an observed implementation failure.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 54c3342f89ed (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 54c3342f89ed (on-behalf-of human:ian) (forge-identity) |
-| 3 | `o=$(statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 54c3342f89ed (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3480 run=2e311905ade855227185ffac996dad683b25d79e9d33a39d1773fd751b384f71 source=54c3342f89eddf7d815341c929afb690bb4f60a5 brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=claude-opus-5-5 tier=strong
 
 By-hand execution, separate from the witness. Each row's command ran byte-for-byte from the repository root at the observed source, under macOS sandbox-exec with a profile that denies every outbound IP connection except loopback (a probe to an external host was refused, exit 7), with GOPROXY=off and the scratch directory outside the source tree. Go 1.27.2 darwin/arm64; statusgen v1.0.50.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | Verify row 1 command, as written | exit 0; named PASS | exit 0; `--- PASS: TestPerfCommandKit (11.33s)`; row output sha256:e076ab398ab9 | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | Verify row 2 command, as written | exit 0; named PASS | exit 0; `--- PASS: TestPerfCoverageFlow (26.69s)`; row output sha256:2a3141390084 | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | Verify row 3 command, as written | exit 0; exact summary 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing | exit 0; `summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing` over base da7a4be21e61..eded7ba6e446 (immutable delivered snapshot); stdout sha256:06431386e68c | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Supplemental diagnostic (same sandbox, verbose, both tests selected together): exit 0, 28 PASS lines and no FAIL or SKIP. Row 1's subtests cover the real deskboard, issueboard and deskdispatch entrypoints for help, version, alias, error and private-argument forms, plus the production kit-assignment mutation. Row 2's subtests cover ordinary deskboard, issueboard and deskdispatch work, plus the skipped-work, erased-budget-history and counted-local-refusal production mutations.
 
@@ -353,11 +399,6 @@ Outcome record: `blocked`, environment, medici-finance/assay#1800. It supersedes
 
 ### Independent re-verification — 2026-10-19 (container witness)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e675fede3a96 | 2026-10-19 | assay-verifier-app[bot] @ 5d048bb82886 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:c37241186c0c | 2026-10-19 | assay-verifier-app[bot] @ 5d048bb82886 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/38` | fail exit=2 sandbox=container-netns | sha256:96ce9f09039c | 2026-10-19 | assay-verifier-app[bot] @ 5d048bb82886 (on-behalf-of human:ian) (forge-identity) |
 
 Observed source: 5d048bb82886e0e53293521653efe65b2cf29bfc (merged main at dispatch). Actual delivery: merged PR #3332, eded7ba6e4461a3afac436ff7196987d83268bb3, first parent da7a4be21e61acf2f8a2c09749f8cec7d60468f1. The witness table directly above is the execution witness: statusgen verifyrun, non-dry, sandbox=container-netns, in a local docker container (image assay-verify:go1.27, id sha256:955fd6c46c93, built FROM golang:1.27.2-trixie@sha256:47667934874913a449b96faa7ef4777fa285d9ec29126ee80ed61c45b7cccf0e, git 2.47) started with `--network none` and the engine's default seccomp profile; statusgen and the desk tools were built inside the container from the observed source. The run uses the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). Fresh dispatcher admission passed before the witness and again after it (same run, source, brief and home binding).
 
@@ -367,11 +408,6 @@ The prior verdict was **BLOCKED** on 2026-10-19 at 54c3342f89ed (no Linux networ
 
 By-hand execution, separate from the witness: each row's command ran byte-for-byte from the repository root at the observed source on the darwin host (Go 1.27.2 darwin/arm64, GOPROXY=off, published statusgen v1.0.51, scratch outside the source tree).
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | Verify row 1 command, as written | exit 0; named PASS | exit 0; `--- PASS: TestPerfCommandKit (11.81s)`; row output sha256:e37911121463 | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | Verify row 2 command, as written | exit 0; named PASS | exit 0; `--- PASS: TestPerfCoverageFlow (18.13s)`; row output sha256:51587566167d | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | Verify row 3 command, as written | exit 0; consumer routing corroborated against the actual diff | exit 2; `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:desk-tools:38 is not in the diff against 5d048bb82886…, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Row 3 classification: stale row (check definition), not a deliverable defect and not environment-only. The witness and the by-hand run agree (exit 2 in both, network off and on), and the tool's own output says it is a could-not-check: run on merged main without a base, the consumer check diffs against the current head, where the merged brief is absent, so it can never corroborate a merged brief. That is the open check-definition defect medici-finance/assay#1915. The restored row is the delivered contract, so this run does not re-author it. Diagnostic, outside the Verify table: the same check against the immutable delivery (adding `--delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1`) exits 0 with `summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing`. The 7 unchecked entries are the out-of-scope judgments that the Expect cell leaves to review; the 2026-10-19 block above records why each holds. That diagnostic is substance only and earns no acceptance credit for the row as written.
 
@@ -419,11 +455,6 @@ Observed source: merged main e4d2346d8b51 (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun`, non-dry, on the host.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-25 | assay-verifier-app[bot] @ e4d2346d8b51 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-25 | assay-verifier-app[bot] @ e4d2346d8b51 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/38` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-25 | assay-verifier-app[bot] @ e4d2346d8b51 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4388 run=06dcc9d5df7000d704e7314a6662cd5dc0c5e85a71bea8235abd846f762d7e96 source=e4d2346d8b51fbc893551107bc2b48df4d3f2c63 brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=claude-opus-5-5 tier=strong
 
 Host lane: all three rows are check:ci, and check:ci rows run only inside a Linux network-off sandbox. This darwin host has none, so each row is could-not-run. That is the runner-capability limit medici-finance/assay#1800.
@@ -438,11 +469,6 @@ The refusal was correct. The in-container digest is the digest of empty input be
 
 By-hand execution at the observed source, separate from the witness and earning no acceptance credit: darwin host, Go 1.27.2 darwin/arm64, GOPROXY=off with a local module cache, scratch outside the source tree. Rows 1 and 2 ran each row's command with only the test name supplied from a loop variable. Row 3 ran byte-for-byte.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | Verify row 1 command | exit 0; named PASS | exit 0; `--- PASS: TestPerfCommandKit (57.33s)`; output sha256:d95cae227957 | 2026-10-25 | assay-verifier-app[bot] @ e4d2346d8b51 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | Verify row 2 command | exit 0; named PASS | exit 0; `--- PASS: TestPerfCoverageFlow (136.86s)`; output sha256:ab83f7007803 | 2026-10-25 | assay-verifier-app[bot] @ e4d2346d8b51 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/38` | exit 0; consumer routing corroborated against the actual diff | exit 0; base da7a4be21e61..eded7ba6e446 (immutable delivered snapshot); `summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing`; output sha256:06431386e68c | 2026-10-25 | assay-verifier-app[bot] @ e4d2346d8b51 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Row 3: the check-definition defect that blocked this row on 2026-10-19 (medici-finance/assay#1915) does not reproduce with published statusgen v1.0.59. Run as delivered on merged main, the command resolves the immutable delivered snapshot by itself and exits 0. The 7 unchecked entries are the brief's out-of-scope consumer judgments, which the Expect cell leaves to review; the first 2026-10-19 re-verification block above records why each holds. This is by-hand substance only, and the row still has no execution witness.
 
@@ -463,11 +489,6 @@ Observed source: merged main dd8bdafc4dec (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun`, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket. The bracket was opened on the host at 2026-10-25T14:55:17Z and closed on the host at 14:58:07Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:309ab46e8942 | 2026-10-25 | assay-verifier-app[bot] @ dd8bdafc4dec (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e7184ab8a65b | 2026-10-25 | assay-verifier-app[bot] @ dd8bdafc4dec (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/38` | pass exit=0 sandbox=container-netns | sha256:7157d3c35891 | 2026-10-25 | assay-verifier-app[bot] @ dd8bdafc4dec (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:3428663896db58b806d5024aaf40569e698366eb20b07c1c31cbe801af8bdc57
 Container-Image: sha256:955fd6c46c93ee746d8f560b4c90b172a759d2543337d8173cdaabcd2013bca4
 Verification-Attestation: medici-finance/assay#4399 run=1375fbe77fb6923cd409d378cb6564b6a955f57e639bce2fb1970c9a0c3e76ac source=dd8bdafc4decb6054cd00a2af6980d74d0d109e8 brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=claude-opus-5-5 tier=strong
@@ -506,11 +527,6 @@ Observed source: merged main f2e232039c99 (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun` v1.0.63, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket. The bracket was opened on the host at 2026-10-26T23:51:59Z and closed on the host at 23:52:58Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:9cd32f8ccdde | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:a107eec5098f | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:b2a1fdbd63e3 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:1806a4c7c139c5cfb774c1c1583d621fbff2c448bfc91d072623359555b4dc97
 Container-Image: sha256:955fd6c46c93ee746d8f560b4c90b172a759d2543337d8173cdaabcd2013bca4
 Verification-Attestation: medici-finance/assay#4558 run=5c8ca2cf0680cf7b9bcf22a6b06d7f469ba9b4e4b9e6806a1c57b006de8dcdef source=f2e232039c99455b0b9a7dacfe639f9f68b164d2 brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=claude-opus-5-5 tier=strong
@@ -520,11 +536,6 @@ Environment: a local docker container from image assay-verify:go1.27 (local imag
 
 Primary output (supplemental, no acceptance credit): the three row commands were re-run in a separate throwaway network-off container at the same source, with output kept for inspection.
 
-| # | Exit | Key output | Output sha256 | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | 0 | `--- PASS: TestPerfCommandKit (7.64s)`; 20 named subtests pass, among them deskboard, issueboard and deskdispatch help, version, alias and error forms, two private-argument cases and `mutation_actual_kit_assignment` | f6315960e29e | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 2 | 0 | `--- PASS: TestPerfCoverageFlow (17.00s)`; subtests `ordinary_deskboard`, `ordinary_issueboard`, `ordinary_deskdispatch`, `mutation_skips_ordinary_work`, `mutation_erases_budget_history` and `mutation_counts_local_refusal` all pass | 8d3c613ec765 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 3 | 0 | `consumers corroboration — base da7a4be21e61..eded7ba6e446 (immutable delivered snapshot)`; `summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing` | 06431386e68c | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
 
 The 7 unchecked entries in row 3 are the brief's out-of-scope consumer judgments (deskperf, deskread, deskwt, deskroster, verifyloop, the class sweep of other desk commands, and perfrec). The Expect cell leaves them to review, and the first 2026-10-19 re-verification block above records why each holds. The original pre-amendment row 3 command, `statusgen --root . --consumers --brief desk-tools/38`, was also run in that throwaway container. It resolved the same immutable delivered range by itself and exited 0 with the same summary line. That run is supplemental and gets no acceptance credit.
 
@@ -557,11 +568,6 @@ Observed source: merged main 1304d40f5c32 (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun` v1.0.65, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket. The bracket was opened on the host at 2026-10-29T23:10:03Z and closed on the host at 23:11:14Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:c0b4f35aa262 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:25e39c9db22a | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:4c572043d1e5 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ea9e09df341a0d8bd1ed087777cbb72caf2bc818f7b187385030c70ea3bec5c6
 Container-Image: sha256:955fd6c46c93ee746d8f560b4c90b172a759d2543337d8173cdaabcd2013bca4
 Verification-Attestation: medici-finance/assay#4908 run=bf6176b49cfbbc487cadc2be9faedafc5574a2f22607de4c96dccf87aa5fe178 source=1304d40f5c32cae5136e87f6b1f0cbe5a008c72a brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=claude-opus-5-5 tier=strong
@@ -610,11 +616,6 @@ Observed source: merged main ebe0bb91dbab (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun` v1.0.73, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket. The bracket was opened on the host at 2026-11-04T21:24:33Z and closed on the host at 21:26:36Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:49ebfce9d55c | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:4693306b3587 | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:999415080717 | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:4531aaac23a4f48cb709bcd2577ed9d5bb36ffaa92367c38bb0fc16b8034e733
 Container-Image: sha256:100dde7f1f3a8be53ae45e9c1ff21fcd9fc82760595c91c422670db36c25d8d9
 Verification-Attestation: medici-finance/assay#5474 run=24d7a78199855e640ba1edf81d291be2a3d553749a07034cd40fced0b088338b source=ebe0bb91dbab4900c9c26bf9153450fef72dd7c6 brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=claude-opus-5-5 tier=strong
@@ -668,11 +669,6 @@ Observed source: merged main bc078e9179c8 (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun` v1.0.75, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket. The bracket was opened on the host at 2026-11-06T17:27:53Z and closed on the host at 17:29:34Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match` and `span-lines=tree-digest:1,container-image:1,attestation:1`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:baca88f17468 | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:fcdd1f5bc68c | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:8b712d4ba14b | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:e7680c0408d6980d7652468226c1df98402ddb98ffaccc211519a83d505450b2
 Container-Image: sha256:732786a33ebfa6dc1d80d396781df1f31c5331f67a8c0bd97518785f5a72b173
 Verification-Attestation: medici-finance/assay#5613 run=7b378d71d773f296b79e8f91d1dbef18f0b5345ce7986373ceff146b23224949 source=bc078e9179c862dde02b367d35177f8ffdf1b421 brief=docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md model=claude-opus-5-5 tier=strong
@@ -711,11 +707,6 @@ Observed source: merged main 612750a12406 (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun` v1.0.81, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket with a fresh module cache downloaded at the open step. The bracket was opened on the host at 2026-11-10T07:43:43Z and closed on the host at 07:46:35Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match` and `span-lines=tree-digest:1,container-image:1,attestation:1`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:0b4c5b82dc69 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:9831d1cd48cc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:82ef1945a72f | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -751,11 +742,6 @@ Observed source: merged main 5165c60fa5b4 (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun` v1.0.83, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket with a fresh module cache downloaded at the open step. The bracket was opened on the host at 2026-11-13T01:00:41Z and closed on the host at 01:01:38Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match` and `span-lines=tree-digest:1,container-image:1,attestation:1`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:a55dcd9e7c2b | 2026-11-13 | assay-verifier-app[bot] @ 5165c60fa5b4 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:c4c918ebae49 | 2026-11-13 | assay-verifier-app[bot] @ 5165c60fa5b4 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:5bcc991266f9 | 2026-11-13 | assay-verifier-app[bot] @ 5165c60fa5b4 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:4a0a156c96f7c3b5e6d63ada498b4f220acf4fd659f2e29b93740f3d89a90f37
 Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -801,11 +787,6 @@ Acceptance-Changes: 3=Command
 Verification-Table: delivery=eded7ba6e4461a3afac436ff7196987d83268bb3 base=da7a4be21e61acf2f8a2c09749f8cec7d60468f1 original=da7a4be21e61acf2f8a2c09749f8cec7d60468f1
 Acceptance-Transition: amendment=1e1ba401077b02b6ebb7f018a17cf1e8b61c185c approval=https://github.com/medici-finance/assay/issues/4563#issuecomment-6445322780
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCommandKit$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCommandKit ' "$o")` | pass exit=0 sandbox=container-netns | sha256:90aeeaad23c3 | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c465d80158bc8c11a5f9346736ef0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfCoverageFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestPerfCoverageFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:729e6776db3a | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c465d80158bc8c11a5f9346736ef0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/38 --delivery eded7ba6e4461a3afac436ff7196987d83268bb3 --base da7a4be21e61acf2f8a2c09749f8cec7d60468f1 > "$o" && cat "$o" && grep -Fxq 'summary: 8 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:9266fe7f4130 | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c465d80158bc8c11a5f9346736ef0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:91378ff254042b32cbaed37048db853565b9dee9fb49afd6a4997d4cbfa7a8b0
 Container-Image: sha256:a0d6bbd15f1e1891bca9429673015f8e8ce85fc63cd561fe9cf7303f2ef3f279
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

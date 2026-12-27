@@ -35,24 +35,23 @@ git push https://github.com/OWNER/fleet-trial.git origin/main:refs/heads/main
 
 Turn Actions off in its settings, so that copied workflows do not run there.
 
-## 3. Three GitHub Apps
+## 3. Two GitHub Apps
 
-Make three under *Settings → Developer settings → GitHub Apps → New GitHub App*. They must differ: the one that writes code may not
+Make two under *Settings → Developer settings → GitHub Apps → New GitHub App*. They must differ: the one that writes code may not
 vouch for it. For each, switch the webhook off, set these **repository permissions**, and install it on the test repository only.
 
 | App | Contents | Pull requests | Does |
 |---|---|---|---|
 | Landing | Read and write | Read and write | pushes job branches, opens pull requests, lands approved jobs |
-| Evidence | Read and write | Read and write | writes check results into the briefs, on a branch with a pull request |
 | Reviews | Read-only | Read and write | approves the commit it reviewed |
 
-Leave *Workflows* unset on all three: GitHub then refuses any job that changes a workflow file, and that job waits for you.
+Leave *Workflows* unset on both: GitHub then refuses any job that changes a workflow file, and that job waits for you.
 
 If `main` is protected, the Landing App has to be on the rule's bypass list, because it pushes the checked commit itself. Do not add
-the other two.
+the other one.
 
 For each App, note the **App ID** (on its settings page), the **installation ID** (the number at the end of the address when you open
-the installation), and make a **private key** (a `.pem` file). For Evidence and Reviews also the account number:
+the installation), and make a **private key** (a `.pem` file). For Reviews also the account number:
 
 ```sh
 gh api 'users/APP-NAME%5Bbot%5D' --jq .id
@@ -78,13 +77,11 @@ model key without showing it. `ROSTER-NAME` is your name in the Assay roster, no
 
 ```sh
 FORGE_APP_KEY_FILE=landing.pem \
-VERIFIER_FORGE_APP_KEY_FILE=evidence.pem \
 REVIEWER_FORGE_APP_KEY_FILE=reviews.pem \
 fleet/deploy/install.sh --context CLUSTER \
   --image REGISTRY/fleet:trial1 --set WORKER_IMAGE=REGISTRY/fleet-worker-go:trial1 \
   --set FLEET_REPO=OWNER/fleet-trial \
   --set FORGE_APP_ID=... --set FORGE_INSTALLATION_ID=... \
-  --set VERIFIER=APP-NAME:ACCOUNT-NUMBER --set VERIFIER_FORGE_APP_ID=... --set VERIFIER_FORGE_INSTALLATION_ID=... \
   --set REVIEWER=APP-NAME:ACCOUNT-NUMBER --set REVIEWER_FORGE_APP_ID=... --set REVIEWER_FORGE_INSTALLATION_ID=... \
   --set FLEET_ON_BEHALF_OF=ROSTER-NAME
 ```

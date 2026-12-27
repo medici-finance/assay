@@ -15,7 +15,8 @@
     "name": "indented card",
     "card": "  <!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->",
     "desk": "",
-    "statusgen": "none"
+    "statusgen": "none",
+    "refused": true
   },
   {
     "name": "unknown field",
@@ -51,7 +52,8 @@
     "name": "card in inline code",
     "card": "`<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->`",
     "desk": "",
-    "statusgen": "none"
+    "statusgen": "none",
+    "refused": true
   },
   {
     "name": "card beside a verify marker",
@@ -63,7 +65,8 @@
     "name": "quoted in inline code too",
     "card": "<!-- assay-card: {\"schema\":\"gate-card/v1\",\"purpose\":\"decision\",\"brief\":\"example:ex:sdlc:18\",\"local\":\"sdlc/18\",\"repository\":\"example-org/example-repo\",\"version\":2} -->\n\nSee `<!-- assay-card: `.",
     "desk": "",
-    "statusgen": "card"
+    "statusgen": "card",
+    "refused": true
   },
   {
     "name": "two cards",

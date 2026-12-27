@@ -102,7 +102,7 @@ func TestWhatAWorkerIsTold(t *testing.T) {
 	main, err := c.Main(ctx)
 	ok(t, err)
 	r.queue(t, c, "s/0", "s/1")
-	r.sql(t, `UPDATE jobs SET checks='[{"id":"1","command":"go test -run TestX ./..."}]'`)
+	r.sql(t, `UPDATE jobs SET checks='[{"id":"1","class":"ci","run":"go test -run TestX ./...","expect":[{"kind":"exit","value":"0"}]},{"id":"2","class":"human","text":"is it nice?"}]'`)
 	r.sql(t, `UPDATE jobs SET built=true WHERE key='s/1'`)
 	head := r.change(t, c, main, map[string]string{"x_test.go": "package x"})
 	r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,$1,$2,$1)`, head, main)
@@ -110,6 +110,9 @@ func TestWhatAWorkerIsTold(t *testing.T) {
 		s, err := c.SpecFor(ctx, r.attempt(t, key, "check", head))
 		if err != nil || (s.Old != nil) != old || s.LimitSecs != 3*3600 {
 			t.Errorf("%s: %+v %v", key, s, err)
+		}
+		if len(s.Checks) != 1 || s.Checks[0].ID != "1" {
+			t.Errorf("%s: a worker is given checks that it cannot run: %+v", key, s.Checks)
 		}
 	}
 }

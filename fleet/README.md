@@ -26,12 +26,41 @@ While the old tools still run beside it, both take the same claim before they bu
 for this repository (`ASSAY_REPO_ALIASES`), or the two will not see each other's claims. A job waits as long as someone else holds
 its brief, however old that claim is; its reason on the board says who, and how to end it.
 
-To write evidence into the briefs and approve pull requests, the fleet needs two more GitHub Apps, a verifier and a reviewer. Set
-`VERIFIER`, `REVIEWER`, their App ids and `FLEET_ON_BEHALF_OF` (see `deploy/base/fleet.env`), and pass the keys as
-`VERIFIER_FORGE_APP_KEY_FILE` and `REVIEWER_FORGE_APP_KEY_FILE`. Without them the evidence stays in the database, and the board says
-how much is owed.
+To approve pull requests, the fleet needs one more GitHub App, a reviewer. Set `REVIEWER`, its App ids and `FLEET_ON_BEHALF_OF` (see
+`deploy/base/fleet.env`), and pass the key as `REVIEWER_FORGE_APP_KEY_FILE`. Without it nothing is approved there, and the board says how
+many approvals are owed.
+
+The fleet writes nothing into the briefs or their records. Whether a landed brief counts as verified on main is still decided by
+`statusgen verifyrun` and the verify desk (see "Records of runs" in [DESIGN.md](DESIGN.md)).
 
 For the first run on real GitHub, follow [SETUP.md](SETUP.md).
+
+## With your own database and secrets
+
+`install.sh` runs its own PostgreSQL and makes the Secrets. Where a GitOps tool applies the manifests, another tool makes the Secrets, or
+a database is already there, copy `deploy/overlays/gitops` instead. It starts stopped: no controller, no room for a worker, and an
+image digest that does not exist. `deploy/base` has no database; `deploy/components/bundled-database` adds the one that `install.sh` uses.
+
+1. Make these Secrets in the namespace `fleet`. To use other names or keys, change them in `controller.yaml`. The pod waits until all are there.
+
+   | Secret | Keys | |
+   |---|---|---|
+   | `fleet-database` | `uri` | `postgres://USER:PASSWORD@HOST:5432/DATABASE`, for a user that owns the database. The controller makes its tables |
+   | `fleet-database-ca` | `ca.crt` | the CA of the database server, whose certificate must name HOST |
+   | `fleet-controller` | `operator-token`, `attempt-secret` | two random values; `attempt-secret` has at least 32 characters |
+   | `fleet-model` | `api-key` | the model key |
+   | `fleet-forge-apps` | `app.pem` | the key of the Landing App; also `reviewer.pem` if you use the Reviews App |
+
+2. Put the repository, the App numbers and the worker image in `fleet.env`, and the controller image in `kustomization.yaml`, both by digest.
+   After a later change to `fleet.env`, restart the controller: it reads its settings at start.
+3. Set the controller to 1 replica. Once it is up, run `fleet set max_workers=1 daily_usd_cap=20 merge_mode=approve`. `max_workers` starts at 60.
+4. Set the quota of `fleet-work` to 1 pod, then run `fleet set intake=on`.
+
+The database holds all state, so back it up. Do not put it behind a pooler in transaction mode: the leader holds a session lock.
+`runtimeClassName` in `controller.yaml` covers the controller only. For the workers, which run code that nobody has read, set
+`WORKER_RUNTIME_CLASS` in `fleet.env`, and `WORKER_NODE_SELECTOR` if only some nodes have that runtime. No run under gVisor or Kata has been tried.
+
+Each GitHub token the fleet makes is good for `FLEET_REPO` alone, also when the App is installed on more repositories.
 
 ## Try it without a real forge or model
 

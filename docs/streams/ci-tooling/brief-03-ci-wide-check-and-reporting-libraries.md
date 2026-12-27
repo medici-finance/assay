@@ -19,6 +19,36 @@ exec-tier: "strong"
 exec-tier-why: "Shared contracts, release paths and independent consumers require cross-component reasoning."
 domain: "complicated"
 consumers: ["ci/go.mod: follow-up ci-tooling/03", "ci/checks/: follow-up ci-tooling/03", "ci/report/: follow-up ci-tooling/03", "ci/invocation/: follow-up ci-tooling/03", "ci/tests/library_contract.py: follow-up ci-tooling/03", "docs/contracts.md: follow-up ci-tooling/03", "docs/library-first.md: follow-up ci-tooling/03", "ci/staged-workflows/release.yml: follow-up ci-tooling/03"]
+files:
+    - ci/go.mod
+    - ci/checks/
+    - ci/report/
+    - ci/invocation/
+    - ci/tests/library_contract.py
+    - docs/contracts.md
+    - docs/library-first.md
+    - ci/staged-workflows/release.yml
+    - changelog/ci-tooling-03.md
+checks:
+  - id: "1"
+    class: host
+    run: (cd ci && GOWORK=off go test ./checks/... ./report/... ./invocation/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: positive, incomplete-input and escaping cases pass
+  - id: "2"
+    class: host
+    tags: [flow, dereference]
+    run: python3 ci/tests/library_contract.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: CI LIBRARIES PASS; external composition and rejected imports demonstrated
+  - id: "3"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: consumer routing corroborated against the implementation diff
 ---
 
 # Brief 03 — CI-wide check and reporting libraries
@@ -61,11 +91,6 @@ design-fit:
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `(cd ci && GOWORK=off go test ./checks/... ./report/... ./invocation/...)` | exit 0; positive, incomplete-input and escaping cases pass | check |
-| 2 | `python3 ci/tests/library_contract.py` | exit 0; CI LIBRARIES PASS; external composition and rejected imports demonstrated | check +flow +dereference |
-| 3 | `statusgen --root . --consumers` | exit 0; consumer routing corroborated against the implementation diff | check |
 
 ## Evidence
 

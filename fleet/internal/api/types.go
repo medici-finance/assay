@@ -1,13 +1,10 @@
 // Package api holds the wire types shared by the controller, the workers and the command line.
 package api
 
-// Check is one frozen Verify row.
-type Check struct {
-	ID      string `json:"id"`
-	Class   string `json:"class,omitempty"`
-	Command string `json:"command"`
-	Expect  string `json:"expect"`
-}
+import "github.com/medici-finance/assay/statusgen/fact"
+
+// Check is one frozen check of a brief, exactly as statusgen reads it: the command, the typed expectations, and what it needs.
+type Check = fact.Check
 
 // Spec is everything a worker is told. It never contains a forge key or a model key.
 type Spec struct {
@@ -24,7 +21,7 @@ type Spec struct {
 	Subject    string  `json:"subject"`            // commit to check out
 	SubjectRef string  `json:"subject_ref"`        // ref that serves Subject
 	Base       string  `json:"base,omitempty"`     // review: diff Base..Subject
-	Checks     []Check `json:"checks,omitempty"`   // check: rows to run; build: shown for guidance
+	Checks     []Check `json:"checks,omitempty"`   // check: the ones to run; build and review: all, for guidance
 	Model      string  `json:"model,omitempty"`
 	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
 	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
@@ -46,7 +43,8 @@ type RowResult struct {
 	Command   string `json:"command"`
 	ExitCode  int    `json:"exit_code"`
 	Pass      bool   `json:"pass"`
-	Output    string `json:"output"` // tail, at most 16 KiB
+	Unknown   bool   `json:"unknown,omitempty"` // it did not run, or its result says nothing: no pass, and no failure of the work either
+	Output    string `json:"output"`            // tail, at most 16 KiB
 	OutputSHA string `json:"output_sha"`
 }
 

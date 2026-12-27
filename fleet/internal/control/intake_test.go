@@ -2,18 +2,30 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/forge"
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
-type testBrief struct{ status, depends, command, extra, words, gate, risk, expect string }
+type testBrief struct{ status, depends, command, extra, words, gate, risk, title, exit, unmatched string }
+
+// ck is a check that a worker can run and that asks for exit 0.
+func ck(id, run string) api.Check {
+	return api.Check{ID: id, Class: "ci", Run: run, Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}}
+}
 
 func or(s, other string) string {
 	if s == "" {
@@ -22,36 +34,69 @@ func or(s, other string) string {
 	return s
 }
 
-// board writes a stream board and its briefs to main. Brief NN has the title N, so that simWorker writes f/N.txt.
+// streamFiles is a stream as main has it: checks and files in the frontmatter of each brief, and its state in typed records.
+func streamFiles(name, status string, briefs map[string]testBrief) map[string]string {
+	at := "docs/streams/" + name + "/"
+	out := map[string]string{at + "README.md": "---\nstream: " + name + "\nrepo: o/r\nserves: r\nstatus: " + status + "\npriority: P2\nboard: generated\n---\n# S\n"}
+	for n, b := range briefs {
+		title := b.title
+		if i, err := strconv.Atoi(n); title == "" && err == nil {
+			title = strconv.Itoa(i)
+		}
+		want := "expect:\n      - {kind: exit, op: ==, value: \"" + or(b.exit, "0") + "\"}\n"
+		if b.unmatched != "" {
+			want += "    unmatched: [\"" + b.unmatched + "\"]\n"
+		}
+		out[at+"brief-"+n+"-x.md"] = "---\nschema: brief-v2\nbrief: " + name + "/" + n + "\ntitle: \"" + title + "\"\nwhy: because\nwave: 1\ndepends: [" + b.depends + "]\nunblocks: []\neffort: S\ngate: " + or(b.gate, "model") +
+			"\nrisk: {regulatory: \"" + or(b.risk, "no") + "\", customer: \"no\", irreversible: \"no\", sensitive-data: \"no\"}\nissues: []\nauthored: 2026-08-01\nsources: []\n" + b.extra +
+			"files:\n  - f/" + title + ".txt\nchecks:\n  - id: \"1\"\n    class: ci\n    run: \"" + or(b.command, "look") + "\"\n    " + want + "  - id: \"2\"\n    class: ci\n    run: look again\n    expect:\n      - {kind: exit, op: ==, value: \"0\"}\n---\n# T\n\n" + b.words + "\n"
+		if b.status != "todo" {
+			out[at+"records/"+n+"/import.jsonl"] = `{"v":1,"kind":"state","brief":"` + name + "/" + n + `","at":"2026-09-01T00:00:00Z","by":{},"basis":"imported","state":{"to":"` + b.status + `"}}` + "\n"
+		}
+	}
+	return out
+}
+
+// oldStream is the same stream in a repository that is not converted: Verify tables, and a board that is edited by hand. The state that a
+// conversion wrote down never changes again, so a test in which main moves a brief on needs this form.
+func oldStream(name, status string, briefs map[string]testBrief) map[string]string {
+	at := "docs/streams/" + name + "/"
+	table := "---\nstream: " + name + "\nstatus: " + status + "\n---\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n"
+	out := map[string]string{}
+	for _, n := range slices.Sorted(maps.Keys(briefs)) {
+		b := briefs[n]
+		table += "| " + n + " | x | 1 | " + b.status + " | — | — |\n"
+		out[at+"brief-"+n+"-x.md"] = "---\nschema: brief-v2\nbrief: " + name + "/" + n + "\ntitle: \"" + strings.TrimLeft(n, "0") + "\"\nwave: 1\ndepends: [" + b.depends + "]\nunblocks: []\neffort: S\ngate: " + or(b.gate, "model") +
+			"\nrisk: {regulatory: \"no\", customer: \"no\", irreversible: \"no\", sensitive-data: \"no\"}\nissues: []\nauthored: 2026-08-01\nsources: []\n---\n# T\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `look` | exit " + or(b.exit, "0") + " |\n"
+	}
+	out[at+"README.md"] = table
+	return out
+}
+
+// board writes stream s and its briefs to main, in place of those that are there. Brief NN has the title N, so that simWorker writes
+// f/N.txt.
 func (r *rig) board(t *testing.T, stream string, briefs map[string]testBrief) {
+	t.Helper()
+	r.stream(t, streamFiles("s", stream, briefs))
+}
+
+// stream makes the files those of stream s on main.
+func (r *rig) stream(t *testing.T, files map[string]string) {
 	t.Helper()
 	dir := filepath.Join(r.dir, "board")
 	if _, err := os.Stat(dir); err != nil {
 		git(t, r.dir, "clone", "-q", r.forge.dir, dir)
 	}
 	git(t, dir, "pull", "-q", "--rebase", "origin", "main")
-	at := filepath.Join(dir, "docs/streams/s")
-	_ = os.RemoveAll(at)
-	if err := os.MkdirAll(at, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	table := "---\nstream: s\nstatus: " + stream + "\n---\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n"
-	for i := range 12 {
-		n := fmt.Sprintf("%02d", i)
-		b, ok := briefs[n]
-		if !ok {
-			continue
-		}
-		table += "| " + n + " | x | 1 | " + b.status + " | — | — |\n"
-		text := "---\nschema: brief-v2\nbrief: s/" + n + "\ntitle: \"" + fmt.Sprint(i) + "\"\nwave: 1\ndepends: [" + b.depends + "]\nunblocks: []\neffort: S\ngate: " + or(b.gate, "model") + "\n" +
-			"risk: {regulatory: \"" + or(b.risk, "no") + "\", customer: \"no\", irreversible: \"no\", sensitive-data: \"no\"}\nissues: []\nauthored: 2026-08-01\nsources: []\n" + b.extra +
-			"---\n" + b.words + "\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `" + or(b.command, "true") + "` | " + or(b.expect, "exit 0") + " |\n"
-		if err := os.WriteFile(filepath.Join(at, "brief-"+n+"-x.md"), []byte(text), 0o644); err != nil {
+	_ = os.RemoveAll(filepath.Join(dir, "docs/streams/s"))
+	for p, text := range files {
+		p = filepath.Join(dir, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(filepath.Join(at, "README.md"), []byte(table), 0o644); err != nil {
-		t.Fatal(err)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-qm", "board", "--allow-empty")
@@ -161,7 +206,9 @@ func TestIntakeFollowsABriefUntilWorkStarts(t *testing.T) {
 	if got := r.jobs(t); got != "s/01 queued, s/02 cancelled, s/04 cancelled, s/05 done, s/06 ready, s/07 cancelled" {
 		t.Error(got)
 	}
-	if n := r.count(t, `SELECT count(*) FROM jobs WHERE key='s/01' AND checks->0->>'command'='b' AND checks_sha=encode(sha256(convert_to('[{"id":"1","class":"check:ci","command":"b","expect":"exit 0"}]','UTF8')),'hex') AND strpos(brief, chr(96)||'b'||chr(96))>0`); n != 1 {
+	raw, _ := json.Marshal([]api.Check{ck("1", "b"), ck("2", "look again")})
+	frozen := fmt.Sprintf("%x", sha256.Sum256(raw)) // typed expectations and all
+	if n := r.count(t, `SELECT count(*) FROM jobs WHERE key='s/01' AND checks->0->>'run'='b' AND checks->0->'expect'='[{"kind":"exit","op":"==","value":"0"}]' AND checks_sha=$1 AND strpos(brief, 'run: "b"')>0`, frozen); n != 1 {
 		t.Error("the edited brief was not taken over")
 	}
 	// Back again: what intake cancelled returns, what the owner cancelled does not.

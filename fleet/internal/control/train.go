@@ -260,9 +260,6 @@ func (c *Controller) finishLanding(ctx context.Context, job int64, sha string) e
 		if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1`, job); err != nil {
 			return err
 		}
-		if err := owe(ctx, tx, job, sha, "verified"); err != nil {
-			return err
-		}
 		return store.Move(ctx, tx, job, state, "done", "controller", sha)
 	})
 }
@@ -350,17 +347,11 @@ func (c *Controller) repair(ctx context.Context, job int64, sha string) error {
 			return err
 		}
 		var failed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM evidence WHERE job_id=$1 AND commit_sha=$2 AND kind='check' AND NOT pass AND exit_code NOT IN (-1,126,127))`, job, sha).Scan(&failed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM evidence WHERE job_id=$1 AND commit_sha=$2 AND kind='check' AND NOT pass AND NOT unknown AND exit_code NOT IN (-1,126,127))`, job, sha).Scan(&failed); err != nil {
 			return err
 		}
 		if !failed {
-			if err := owe(ctx, tx, job, sha, "blocked"); err != nil {
-				return err
-			}
 			return store.Move(ctx, tx, job, "ready", "held", "checks", "its checks could not run on main\n"+clean(why))
-		}
-		if err := owe(ctx, tx, job, sha, "verify-fail"); err != nil {
-			return err
 		}
 		if err := dropCandidates(ctx, tx, job); err != nil {
 			return err

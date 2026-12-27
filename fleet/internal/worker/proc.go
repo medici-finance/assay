@@ -40,18 +40,42 @@ func (c *capture) trim() {
 	}
 }
 
+// stream is one pipe out of a child and where its bytes go.
+type stream struct {
+	r, w *os.File
+	to   []*capture
+}
+
+func (s *stream) copy(mu *sync.Mutex) {
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := s.r.Read(buf)
+		mu.Lock()
+		for _, c := range s.to {
+			_, _ = c.Write(buf[:n])
+		}
+		mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
 type command struct {
 	dir     string
 	env     []string
 	stdin   io.Reader
 	timeout time.Duration
 	argv    []string
+	apart   bool // keep stdout and stderr apart too
 }
 
 type ran struct {
 	exit     int
 	timedOut bool
 	output   []byte // stdout and stderr, interleaved
+	stdout   []byte // the same apart, only when the command asked for it
+	stderr   []byte
 	complete bool   // output is everything, not just the tail
 	sha      string // of everything
 }
@@ -68,20 +92,31 @@ var errKilled = errors.New("worker is shutting down")
 // run starts one command in its own process group and waits for it. When it ends, whatever it left
 // running is killed too. The error is non-nil only when no answer about the command itself exists.
 func (p *procs) run(ctx context.Context, c command) (ran, error) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		return ran{}, err
+	out := &capture{sum: sha256.New()}
+	streams := []*stream{{to: []*capture{out}}}
+	if c.apart {
+		streams = []*stream{{to: []*capture{out, {sum: sha256.New()}}}, {to: []*capture{out, {sum: sha256.New()}}}}
 	}
-	defer func() { _ = r.Close() }()
+	var err error
+	for _, s := range streams {
+		if s.r, s.w, err = os.Pipe(); err != nil {
+			return ran{}, err
+		}
+		defer func() { _ = s.r.Close(); _ = s.w.Close() }()
+	}
+	closeAll := func() {
+		for _, s := range streams {
+			_ = s.w.Close()
+		}
+	}
 	cmd := exec.Command(c.argv[0], c.argv[1:]...)
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.dir, c.env, c.stdin, w, w
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.dir, c.env, c.stdin, streams[0].w, streams[len(streams)-1].w
 	cmd.SysProcAttr = pgroup.Own()
 	cmd.WaitDelay = time.Second // the stdin copy must not outlive the child
 
 	p.mu.Lock()
 	if p.closed || ctx.Err() != nil {
 		p.mu.Unlock()
-		_ = w.Close()
 		return ran{}, errKilled
 	}
 	err = cmd.Start()
@@ -89,15 +124,22 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 		p.live[cmd.Process.Pid] = true
 	}
 	p.mu.Unlock()
-	_ = w.Close()
+	closeAll()
 	if err != nil {
 		return ran{}, err
 	}
 	pid := cmd.Process.Pid
 
-	out := &capture{sum: sha256.New()}
 	read := make(chan struct{})
-	go func() { _, _ = io.Copy(out, r); close(read) }()
+	go func() {
+		var each sync.WaitGroup
+		var one sync.Mutex // out takes from both
+		for _, s := range streams {
+			each.Go(func() { s.copy(&one) })
+		}
+		each.Wait()
+		close(read)
+	}()
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 
@@ -123,7 +165,9 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 	select {
 	case <-read:
 	case <-time.After(2 * time.Second): // something out of reach still holds the pipe
-		_ = r.Close()
+		for _, s := range streams {
+			_ = s.r.Close()
+		}
 		<-read
 	}
 	if ctx.Err() != nil {
@@ -133,6 +177,12 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 	res.exit, res.output, res.complete = cmd.ProcessState.ExitCode(), out.buf, !out.lost
 	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 		res.exit = 128 + int(ws.Signal())
+	}
+	if c.apart {
+		a, b := streams[0].to[1], streams[1].to[1]
+		a.trim()
+		b.trim()
+		res.stdout, res.stderr = a.buf, b.buf
 	}
 	res.sha = hex.EncodeToString(out.sum.Sum(nil))
 	return res, nil

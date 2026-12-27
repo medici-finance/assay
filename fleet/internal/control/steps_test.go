@@ -84,7 +84,7 @@ func (r *rig) queue(t *testing.T, c *Controller, specs ...string) {
 	var jobs []NewJob
 	for _, s := range specs {
 		key, deps, _ := strings.Cut(s, "<")
-		j := NewJob{Key: key, Title: key, Brief: "x", Gate: "model", DataClass: "fake", Checks: []api.Check{{ID: "1", Command: "look"}}}
+		j := NewJob{Key: key, Title: key, Brief: "x", Gate: "model", DataClass: "fake", Checks: []api.Check{ck("1", "look")}}
 		if deps != "" {
 			j.Depends = strings.Split(deps, ",")
 		}

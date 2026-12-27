@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -53,7 +52,7 @@ func TestReview2RestoredDatabaseWithoutTheJob(t *testing.T) {
 	eventually(t, "landed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 1 })
 	done()
 	if _, err := r.db.Exec(ctx, `ALTER TABLE evidence DISABLE TRIGGER USER; ALTER TABLE events DISABLE TRIGGER USER;
-		TRUNCATE jobs, attempts, candidates, evidence, bundles, effects, records, events, writes, usage;
+		TRUNCATE jobs, attempts, candidates, evidence, bundles, effects, events, writes, usage;
 		ALTER TABLE evidence ENABLE TRIGGER USER; ALTER TABLE events ENABLE TRIGGER USER; UPDATE control SET intake_sha='', intake_at=NULL, intake_try=NULL`); err != nil {
 		t.Fatal(err)
 	}
@@ -65,34 +64,6 @@ func TestReview2RestoredDatabaseWithoutTheJob(t *testing.T) {
 	time.Sleep(6 * time.Second)
 	if n := git(t, r.forge.dir, "rev-list", "--count", "--first-parent", "--grep=^Brief: s/01$", "main"); n != "1" {
 		t.Errorf("brief s/01 landed %s times; jobs now: %s", n, r.jobs(t))
-	}
-}
-
-// Evidence was pushed, then the brief became one that a person must decide. The old batch still moves its board row.
-func TestReview2OldBatchMovesARowForAPerson(t *testing.T) {
-	r := newBoardRig(t, map[string]string{"01": "implemented"})
-	ctx := context.Background()
-	c, done := r.controller(t)
-	defer done()
-	set(t, c, "approve", 10, 100000)
-	r.submitBriefs(t, c, []string{"01"}, false)
-	var id int64
-	var head string
-	eventually(t, "ready", func() bool {
-		return r.db.QueryRow(ctx, `SELECT id, head_sha FROM jobs WHERE state='ready'`).Scan(&id, &head) == nil
-	})
-	if err := c.Approve(ctx, "owner", id, head); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "evidence offered", func() bool {
-		return r.count(t, `SELECT count(*) FROM effects WHERE kind='evidence_pr' AND state='done'`) == 1
-	})
-	p := "docs/streams/alpha/brief-01-x.md"
-	r.push(t, "a person must decide this one", "", map[string]string{p: strings.Replace(r.main(t, p), "gate: model", "gate: human", 1) + "\n"})
-	set(t, c, "auto", 10, 100000)
-	eventually(t, "evidence landed", func() bool { e, _ := r.entries(t, "01"); return e == 1 })
-	if got := r.row(t, "01"); got != "implemented" {
-		t.Errorf("the brief is gate: human on main, and the fleet moved its row to %q", got)
 	}
 }
 
@@ -164,7 +135,7 @@ func TestReview2RefusedPodsAreExplained(t *testing.T) {
 	}
 }
 
-// What a check worker sends as output_sha goes into the brief, in a commit by the verifier.
+// What a check worker sends as output_sha is a hash. Text in its place is not kept as evidence.
 func TestReview2WorkerTextInEvidence(t *testing.T) {
 	r := newBoardRig(t, map[string]string{"01": "implemented"})
 	sim := r.pods.work
@@ -176,7 +147,7 @@ func TestReview2WorkerTextInEvidence(t *testing.T) {
 		}
 		res := api.Result{Outcome: "ok", Subject: s.Subject}
 		for _, k := range s.Checks {
-			res.Rows = append(res.Rows, api.RowResult{ID: k.ID, Command: k.Command, Pass: true, OutputSHA: "x\n\n## Review"})
+			res.Rows = append(res.Rows, api.RowResult{ID: k.ID, Command: k.Run, Pass: true, OutputSHA: "x\n\n## Review"})
 		}
 		raw, _ := json.Marshal(res)
 		return c.Accept(ctx, id, raw)
@@ -187,11 +158,12 @@ func TestReview2WorkerTextInEvidence(t *testing.T) {
 	set(t, c, "auto", 10, 100000)
 	r.submitBriefs(t, c, []string{"01"}, true)
 	eventually(t, "settled", func() bool {
-		return r.count(t, `SELECT count(*) FROM jobs WHERE state='held'`) == 1 || r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 1 && r.count(t, `SELECT count(*) FROM records WHERE state='owed'`) == 0
+		return r.count(t, `SELECT count(*) FROM jobs WHERE state='held'`) == 1 || r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 1
 	})
-	if n := strings.Count(r.main(t, "docs/streams/alpha/brief-01-x.md"), "\n## Review"); n != 1 {
-		t.Errorf("the brief on main has %d Review headings: a worker wrote into it as the verifier", n)
+	if n := r.count(t, `SELECT count(*) FROM evidence WHERE output_sha LIKE '%Review%'`) + r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`); n != 0 {
+		t.Error("a worker's text was kept as the hash of its output")
 	}
+	r.untouched(t)
 }
 
 // needsBranch refuses a pull request without a branch, as GitHub does.

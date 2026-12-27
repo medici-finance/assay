@@ -1,0 +1,8 @@
+# One PostgreSQL in the namespace fleet, for an installation that has no other database.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - postgres.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: assay-fleet

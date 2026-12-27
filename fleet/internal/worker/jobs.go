@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/brief"
 )
 
 // bundleLimit keeps the base64 form of a bundle under the controller's 64 MiB.
@@ -46,7 +47,17 @@ func jobPrompt(s api.Spec) string {
 	if len(s.Checks) > 0 {
 		b.WriteString("\n<checks>\n")
 		for _, c := range s.Checks {
-			fmt.Fprintf(&b, "%s: %s\n   expected: %s\n", c.ID, c.Command, c.Expect)
+			if c.Run != "" {
+				fmt.Fprintf(&b, "%s: %s\n   expected: %s\n", c.ID, c.Run, wants(c))
+			} else {
+				fmt.Fprintf(&b, "%s: %s\n", c.ID, c.Target)
+			}
+			if c.Text != "" {
+				fmt.Fprintf(&b, "   in words: %s\n", c.Text)
+			}
+			if why := brief.Cannot(c); why != "" {
+				fmt.Fprintf(&b, "   not run by the fleet: %s\n", why)
+			}
 		}
 		b.WriteString("</checks>\n")
 	}

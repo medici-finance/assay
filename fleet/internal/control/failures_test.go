@@ -40,6 +40,12 @@ func (f *faulty) fails(call string, looks bool) error {
 	return nil
 }
 
+func (f *faulty) Branches(ctx context.Context, repo string) ([]string, error) {
+	if err := f.fails("Branches", true); err != nil {
+		return nil, err
+	}
+	return f.Forge.Branches(ctx, repo)
+}
 func (f *faulty) Ref(ctx context.Context, repo, b string) (string, error) {
 	if err := f.fails("Ref", true); err != nil {
 		return "", err
@@ -119,7 +125,7 @@ func allWrites(t *testing.T) (*rig, *Controller, *faulty) {
 	r.claim = "r"
 	c := r.still(t)
 	f := &faulty{Forge: r.forge, err: errLost}
-	c.Verifier, c.Reviewer = &Identity{Login: "v", Forge: &faulty{Forge: r.verifier.Forge, err: errLost}}, &Identity{Login: "a", Forge: &faulty{Forge: r.reviewer.Forge, err: errLost}}
+	c.Reviewer = &Identity{Login: "a", Forge: &faulty{Forge: r.reviewer.Forge, err: errLost}}
 	set(t, c, "auto", 10, 100000)
 	main, err := c.Main(context.Background())
 	ok(t, err)
@@ -130,7 +136,6 @@ func allWrites(t *testing.T) (*rig, *Controller, *faulty) {
 	for _, k := range kinds {
 		r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) SELECT $1||':x', id, $1, jsonb_build_object('sha',$2::text,'parent',$3::text) FROM jobs WHERE key=$1`, k, next, main)
 	}
-	r.sql(t, `INSERT INTO effects (key,kind,payload) SELECT k||':x', k, jsonb_build_object('sha',$1::text,'parent',$2::text,'branch','fleet/evidence-x') FROM unnest(ARRAY['evidence_push','evidence_pr','evidence_land']) k`, next, main)
 	c.Forge, c.mainAt = f, time.Time{}
 	return r, c, f
 }
@@ -144,10 +149,10 @@ func (r *rig) each(t *testing.T, c *Controller) {
 	ok(t, err)
 	for _, k := range kinds {
 		var e effect
-		var raw struct{ SHA, Parent, Branch string }
+		var raw struct{ SHA, Parent string }
 		ok(t, r.db.QueryRow(context.Background(), `SELECT e.id, e.lane, coalesce(e.job_id,0), e.kind, e.payload, coalesce(j.uid,''), coalesce(j.key,'') FROM effects e LEFT JOIN jobs j ON j.id=e.job_id WHERE e.kind=$1`, k).
 			Scan(&e.id, &e.lane, &e.job, &e.kind, &raw, &e.uid, &e.key))
-		e.want, e.pr = want{SHA: raw.SHA, Parent: raw.Parent, Branch: raw.Branch}, 1
+		e.want, e.pr = want{SHA: raw.SHA, Parent: raw.Parent}, 1
 		_ = c.runEffect(context.Background(), e)
 	}
 }
@@ -174,7 +179,7 @@ func TestRefusalIsNotRepeated(t *testing.T) {
 	r, c, f := allWrites(t)
 	r.sql(t, `UPDATE jobs SET state='publishing' WHERE key IN ('push','open_pr'); UPDATE jobs SET state='landing' WHERE key='land'; UPDATE jobs SET state='queued', claimed=true WHERE key='claim'`)
 	no := fmt.Errorf("%w: a rule forbids it", forge.ErrRefused)
-	all := []*faulty{f, c.Verifier.Forge.(*faulty), c.Reviewer.Forge.(*faulty)}
+	all := []*faulty{f, c.Reviewer.Forge.(*faulty)}
 	for _, f := range all {
 		f.calls, f.err = "Push OpenPR SwapRef ClosePR Approve", no
 	}
@@ -262,17 +267,16 @@ func TestStepsReportWhatTheyCannotRead(t *testing.T) {
 	ctx := context.Background()
 	set(t, c, "auto", 10, 1000)
 	on(t, c, "on")
-	r.checked(t, c, "01", "verified")
 	head := r.ready(t, c, "a", r.head(t), "a", "x")
 	r.queue(t, c, "b", "c", "d")
 	r.sql(t, `UPDATE jobs SET built=true, state='ready' WHERE key='b'; UPDATE jobs SET state='building', claim_at=now()-interval '1 day' WHERE key='c'`)
 	r.attempt(t, "c", "build", "x")
 	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) SELECT 'push:x', id, 'push', '{}' FROM jobs WHERE key='d'`)
 	r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) SELECT id, 'x', 'x', $1 FROM jobs WHERE key='a'`, head)
-	steps := map[string]func(context.Context) error{"pods": c.pods, "train": c.train, "built": c.built, "intake": c.intake, "explain": c.explain, "claims": c.claims, "record": c.record, "dispatch": c.dispatch,
+	steps := map[string]func(context.Context) error{"pods": c.pods, "train": c.train, "built": c.built, "intake": c.intake, "explain": c.explain, "claims": c.claims, "dispatch": c.dispatch,
 		"effects": func(ctx context.Context) error { return c.startEffects(ctx, new(sync.WaitGroup)) }}
 	for name, step := range steps {
-		table := map[string]string{"pods": "attempts", "record": "records", "effects": "effects"}[name]
+		table := map[string]string{"pods": "attempts", "effects": "effects"}[name]
 		if table == "" {
 			table = "jobs"
 		}
@@ -288,11 +292,10 @@ func TestStepsReportWhatTheyCannotRead(t *testing.T) {
 		r.sql(t, `ALTER TABLE gone RENAME TO `+table)
 	}
 	// A row that cannot be read is no reason to go on with the others.
-	for name, column := range map[string]string{"pods": "attempts.pod", "train": "jobs.title", "record": "jobs.brief", "intake": "jobs.brief_path"} {
+	for name, column := range map[string]string{"pods": "attempts.pod", "train": "jobs.title", "intake": "jobs.brief_path"} {
 		table, col, _ := strings.Cut(column, ".")
 		r.sql(t, `ALTER TABLE `+table+` ALTER COLUMN `+col+` DROP NOT NULL, ADD COLUMN kept text`)
 		r.sql(t, `UPDATE `+table+` SET kept=`+col+`, `+col+`=NULL`)
-		c.known = recorded{}
 		r.sql(t, `UPDATE control SET intake_try=NULL, intake_sha=''`)
 		if err := steps[name](ctx); err == nil {
 			t.Errorf("%s: %s is unreadable, and it saw nothing wrong", name, column)
@@ -304,29 +307,6 @@ func TestStepsReportWhatTheyCannotRead(t *testing.T) {
 	if err := steps["effects"](ctx); err == nil {
 		t.Error("effects: a payload is unreadable, and it saw nothing wrong")
 	}
-}
-
-// Whether the evidence's pull request is still open is not guessed: nothing new is pushed until the forge says it.
-func TestEvidenceWaitsForAnAnswer(t *testing.T) {
-	r := newBoardRig(t, map[string]string{"01": "implemented", "02": "implemented"})
-	c := r.still(t)
-	set(t, c, "approve", 10, 1000)
-	r.checked(t, c, "01", "verified")
-	ok(t, c.record(context.Background()))
-	r.act(t, c)
-	ok(t, c.record(context.Background()))
-	r.act(t, c)
-	r.checked(t, c, "02", "verified")
-	for _, call := range []string{"FindPR", "IsOpen"} {
-		c.Verifier = &Identity{Login: r.verifier.Login, ID: r.verifier.ID, Forge: &faulty{Forge: r.verifier.Forge, calls: call, err: errLost}}
-		c.known = recorded{}
-		if err := c.record(context.Background()); !errors.Is(err, errLost) || r.count(t, `SELECT count(*) FROM effects WHERE kind='evidence_push'`) != 1 {
-			t.Errorf("%s failed, and it went on: %v", call, err)
-		}
-	}
-	c.Verifier = r.verifier
-	ok(t, c.record(context.Background()))
-	r.expect(t, "the second batch", "1", `SELECT count(DISTINCT payload->>'branch')::text FROM effects WHERE kind='evidence_push' HAVING count(*)=2`)
 }
 
 // A stop ends a write that is waiting for the forge, and the write is wanted again afterwards.
@@ -384,19 +364,19 @@ func TestPodNamesAreNotReused(t *testing.T) {
 func TestBadChecksAreNotQueued(t *testing.T) {
 	r := newRig(t)
 	c := r.still(t)
-	good := []api.Check{{ID: "1", Command: "true"}}
+	good := []api.Check{ck("1", "true")}
 	job := func(key string, checks ...api.Check) NewJob {
 		return NewJob{Key: key, Brief: "x", Gate: "model", Checks: checks}
 	}
-	for what, j := range map[string]NewJob{"one name twice": job("a", good[0], good[0]), "no name": job("a", api.Check{Command: "true"}), "no key": job(" ", good...), "no brief": {Key: "a", Checks: good}} {
+	for what, j := range map[string]NewJob{"one name twice": job("a", good[0], good[0]), "no name": job("a", ck("", "true")), "no key": job(" ", good...), "no brief": {Key: "a", Checks: good}} {
 		if n, err := c.Submit(context.Background(), "t", []NewJob{job("good", good...), j}); !errors.Is(err, ErrNo) || n != 0 || r.jobs(t) != "" {
 			t.Errorf("%s: %d jobs, %v, queue %q", what, n, err, r.jobs(t))
 		}
 	}
-	_, err := c.Submit(context.Background(), "t", []NewJob{{Key: "no gate", Brief: "x", Checks: good}, {Key: "unread", Brief: "x", Gate: "model", Checks: []api.Check{{ID: "1", Command: "true", Expect: "it looks right"}}},
+	_, err := c.Submit(context.Background(), "t", []NewJob{{Key: "no gate", Brief: "x", Checks: good}, {Key: "unread", Brief: "x", Gate: "model", Checks: []api.Check{{ID: "1", Class: "ci", Run: "true", Expect: good[0].Expect, Unmatched: []string{"it looks right"}}}}, {Key: "not ours", Brief: "x", Gate: "model", Checks: []api.Check{{ID: "1", Class: "human", Text: "fine?"}}}, {Key: "partly ours", Brief: "x", Gate: "model", Checks: []api.Check{good[0], {ID: "2", Class: "human", Text: "fine?"}}},
 		job("no checks"), job("plain", good...), {Key: "waits", Brief: "x", Gate: "model", Checks: good, Hold: "why"}, {Key: "done", Done: "sha"}})
 	ok(t, err)
-	r.expect(t, "the queue", "done done human real, no checks held model real, no gate queued human real, plain queued model real, unread queued human real, waits held model real",
+	r.expect(t, "the queue", "done done human real, no checks held model real, no gate queued human real, not ours held human real, partly ours queued human real, plain queued model real, unread queued human real, waits held model real",
 		`SELECT string_agg(key||' '||state||' '||gate||' '||data_class,', ' ORDER BY key COLLATE "C") FROM jobs`)
 }
 
@@ -414,7 +394,7 @@ func TestIntakeKeepsTheGate(t *testing.T) {
 		ok(t, c.intake(context.Background()))
 		r.expect(t, "gates", want, `SELECT string_agg(key||' '||gate,', ' ORDER BY key) FROM jobs`)
 	}
-	b := map[string]testBrief{"01": {status: "todo"}, "02": {status: "todo", gate: "human"}, "03": {status: "todo", risk: "yes"}, "04": {status: "todo", expect: "it looks right"}, "05": {status: "implemented", gate: "human"}}
+	b := map[string]testBrief{"01": {status: "todo"}, "02": {status: "todo", gate: "human"}, "03": {status: "todo", risk: "yes"}, "04": {status: "todo", unmatched: "it looks right"}, "05": {status: "implemented", gate: "human"}}
 	r.board(t, "active", b)
 	gates("s/01 model, s/02 human, s/03 human, s/04 human, s/05 human")
 	b["01"], b["02"] = testBrief{status: "todo", gate: "human"}, testBrief{status: "todo"}

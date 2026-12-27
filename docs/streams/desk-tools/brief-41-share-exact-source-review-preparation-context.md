@@ -32,6 +32,36 @@ consumers:
   - "plugins/assay/skills/pr-review-desk/SKILL.md: fixed-here"
   - ".cursor/skills/pr-review-desk/SKILL.md: fixed-here"
   - ".cursor/assay-managed.json: fixed-here"
+files:
+    - tools/desk/cmd/deskdispatch/reviewroundread.go
+    - tools/desk/cmd/deskdispatch/packet_review.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/internal/reviewflow/
+    - tools/desk/internal/reviewtest/
+    - tools/desk/internal/gitcore/
+    - changelog/desk-tools-41.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewPrepareFlow$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestReviewPrepareFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real dispatch preparation uses one exact-source context for round and packet; an allocated worktree at another head still yields assigned-head bytes, and duplicate immutable reads are counted once.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewPrepareInvalidation$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestReviewPrepareInvalidation '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Head/base/body/review/check/access changes invalidate applicable inputs; a saved observation cannot bypass claim, attestation, authorization or immediate consequential freshness rechecks.
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desk-tools/41 --delivery 8a6d345ed3c38c0c0efe9d7a10e56b6d8e8b9a88 --base 1f579542d540633425d6fd4fe647d5805f1c9cfb
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations.
 ---
 
 # Brief 41 — Share exact-source review preparation context
@@ -102,11 +132,6 @@ Run from the public repository root; each named test is a planned deliverable an
 line is mandatory (zero selected tests is a failure). No authoring-time execution Evidence
 is asserted. Each test covers production flow plus the stated wrong-but-plausible mutation.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPrepareFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewPrepareFlow ' "$o")` | exit 0; named PASS. Real dispatch preparation uses one exact-source context for round and packet; an allocated worktree at another head still yields assigned-head bytes, and duplicate immutable reads are counted once. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPrepareInvalidation$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewPrepareInvalidation ' "$o")` | exit 0; named PASS. Head/base/body/review/check/access changes invalidate applicable inputs; a saved observation cannot bypass claim, attestation, authorization or immediate consequential freshness rechecks. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/41 --delivery 8a6d345ed3c38c0c0efe9d7a10e56b6d8e8b9a88 --base 1f579542d540633425d6fd4fe647d5805f1c9cfb` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
 
 ## Pre-mortem and detection
 
@@ -158,11 +183,6 @@ The table directly below is the execution witness. It was produced by `statusgen
 - `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`.
 - The witness bytes follow unchanged, including the `Admission-Bracket:` line and the tool-written Runner and Base cells.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPrepareFlow$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewPrepareFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:93f10218f7d6 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=1f579542d540 unproven · head=1a259b85f7b5 |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPrepareInvalidation$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestReviewPrepareInvalidation ' "$o")` | pass exit=0 sandbox=container-netns | sha256:a0aaf716d13b | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=1f579542d540 unproven · head=1a259b85f7b5 |
-| 3 | `statusgen --root . --consumers --brief desk-tools/41` | fail exit=2 sandbox=container-netns | sha256:4321273847e4 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=1f579542d540 red rc=2 · head=1a259b85f7b5 · delivering=8a6d345ed3c3 |
 Tree-Digest: sha256:19179b2cba9b5a822c9cfdb867bd8fcbf7ae470db462e893cb8805b79cbe1453
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -187,10 +207,6 @@ Why rows 1 and 2 are unproven at the base: the bracket open provisions the modul
 
 These were run on the host outside the admission bracket. They inform the dispositions above and earn no acceptance credit.
 
-| Observation | Command | Result | Date | Runner |
-|---|---|---|---|---|
-| S1: row 3 with the delivery pinned, at the observed source | `statusgen --root . --consumers --brief desk-tools/41 --delivery 8a6d345ed3c38c0c0efe9d7a10e56b6d8e8b9a88 --base 1f579542d540633425d6fd4fe647d5805f1c9cfb` | exit 0; 5 corroborated, 0 disproved, 0 unchecked. The corroborated consumers are the deskdispatch command, its embedded review prompt, the pr-review-desk skill in both harness skill trees, and the Cursor managed-files manifest. | 2026-11-18 | verifier App, claude-opus-5-5 (strong); host, no credit |
-| S2: rows 1 and 2 at the base, in a scratch checkout of 1f579542d540 with modules available | the row 1 and row 2 commands, verbatim | both red: `go test` exits 0 with `[no tests to run]`, and the named-PASS grep exits 1. The rows discriminate between base and delivery, but no admitted lane witnessed it. | 2026-11-18 | verifier App, claude-opus-5-5 (strong); host, no credit |
 
 #### Risk values
 

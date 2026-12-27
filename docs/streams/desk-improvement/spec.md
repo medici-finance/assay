@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Desk improvement: measured outcomes and bounded learning
 
 **Status:** draft — 2026-10-17. Proposed capability and implementation plan; no activation.
