@@ -84,10 +84,14 @@ checks:
     text: reports provider out of range; revert
   - id: "7"
     class: host
-    run: deskmanifest lint --root /nonexistent
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      GOWORK=off go build -C tools/desk -o "$T/dm" ./cmd/deskmanifest || exit 3
+      "$T/dm" lint --root /nonexistent
     expect:
-      - {kind: exit, op: ==, value: "2"}
-    waits: 'The condition was misread at the conversion and is put right in the next pull request: the last line has to begin with `could-not-check`, beside the exit code.'
+      - {kind: exit, op: ==, value: '2'}
+      - {kind: output, op: regex, value: '(?:^|\n)could-not-check[^\n]*\n?$'}
     text: last line starts `could-not-check`
   - id: "8"
     class: host

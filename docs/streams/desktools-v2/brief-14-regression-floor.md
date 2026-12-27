@@ -61,11 +61,26 @@ checks:
       - 'Only inside the test, not in its output: that every starter issue is a seed row or a reasoned drop, that every named test exists, and that the planted bad fixture is rejected.'
   - id: "2"
     class: host
-    run: 'd=$(mktemp -d) && cd tools/desk && bash internal/regression/floor-go.sh test -run ''^TestReg[0-9]'' -count=1 -timeout 10m -v ./internal/regression ./cmd/deskclaim-ref > "$d/r2.out" 2>&1 && grep -q -F -e ''--- PASS'' "$d/r2.out" && n=$(grep -c -E -e ''^--- PASS: TestReg[0-9]'' "$d/r2.out") && m=$(grep -c -E -e ''^[|] #[0-9]+ [|][^|]*[|] tools/desk/[^|]*[|] TestReg[0-9]'' internal/regression/MANIFEST.md) && echo "pass=$n manifest=$m" && test "$n" -ge 1 && test "$n" -eq "$m"'
+    run: |-
+      d=$(mktemp -d) || exit 3
+      trap 'rm -rf "$d"' 0
+      cd tools/desk || exit 1
+      bash internal/regression/floor-go.sh test -run '^TestReg[0-9]' -count=1 -timeout 10m -v ./internal/regression ./cmd/deskclaim-ref > "$d/r2.out" 2>&1 || { cat "$d/r2.out"; exit 1; }
+      n=0; m=0
+      for t in $(sed -nE 's/^[|] #[0-9]+ [|][^|]*[|] tools\/desk\/[^|]*[|] (TestReg[0-9][A-Za-z0-9_]*) [|].*/\1/p' internal/regression/MANIFEST.md); do
+        m=$((m+1))
+        if grep -q -E -e "^--- PASS: $t [(]" "$d/r2.out"; then n=$((n+1)); else echo "no top-level PASS for $t"; fi
+      done
+      u=$(sed -nE 's/^--- PASS: (TestReg[0-9][A-Za-z0-9_]*) [(].*/\1/p' "$d/r2.out" | while read -r t; do grep -q -E -e "^[|] #[0-9]+ [|][^|]*[|] tools/desk/[^|]*[|] $t [|]" internal/regression/MANIFEST.md || echo "$t"; done | LC_ALL=C sort | tr '\n' ' ')
+      echo "not in the manifest: ${u% }"
+      echo "pass=$n manifest=$m"
+      test "$n" -ge 1 && test "$n" -eq "$m"
     expect:
-      - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: '>=', value: "1"}
-    text: 'prints `pass=<n> manifest=<m>` with equal counts, at least 1, and exits 0 — `go test` passed (the `&&` keeps its status) and every `tools/desk/` seed whose test is a new `TestReg<N>` (planned) passes as a top-level test (the count grep is anchored at column 0, so subtest PASS lines are not counted): the desk half of the floor passes TODAY. A failing test, no test run, or a count mismatch exits 1. `go` starts through `floor-go.sh`. The 10m bound sits above the two wrapped shell suites'' finite 4m budgets (`shellBudget`), so a hung suite fails on its own deadline while a loaded host still passes'
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: lines, op: contains, value: 'not in the manifest: TestReg6175HarnessSuite TestReg6175ProviderSuite TestReg6185CellSetSuite TestReg6185HerdrOrcaLaunchSuite TestReg6185HouseCellSuite TestReg6185ModelOverrideSuite TestReg6185RootDriftSuite'}
+      - {kind: stdout, op: regex, value: '(?m)^pass=[1-9][0-9]* manifest=[1-9][0-9]*$'}
+    text: 'prints `pass=<n> manifest=<m>` with equal counts, at least 1, and exits 0 — `go test` passed and every `tools/desk/` seed of the manifest whose test is a `TestReg<N>` passes as a top-level test, found by its name at column 0, so subtest PASS lines are not counted: the desk half of the floor passes TODAY. A failing test, no test run, or a seed without its PASS line exits 1. Seven suites of cellctl are called `TestReg<N>` and are no seeds of the manifest (#6175, #6185); they are printed, and any other test there without a row fails the check. `go` starts through `floor-go.sh`. The 10m bound sits above the wrapped shell suites'' finite 4m budgets (`shellBudget`), so a hung suite fails on its own deadline while a loaded host still passes'
   - id: "3"
     class: host
     run: cd statusgen && f=../tools/desk/internal/regression/floor-go.sh && bash "$f" test -run '^TestConsumedFragmentIndexShallowCloneIsCouldNotCheck$' -count=1 -timeout 30s -v . && bash "$f" test -run '^TestRelPath_HandlesBothSeparatorStyles$' -count=1 -timeout 30s -v . && bash "$f" test -run '^TestScanIssueReadUsesNativeForgeNotGH$' -count=1 -timeout 30s -v . && bash "$f" test -run '^TestRunWitnesses_WSLLauncher_BootstrapIsCouldNotRun$' -count=1 -timeout 30s -v .
@@ -108,11 +123,12 @@ checks:
   - id: "9"
     class: host
     tags: [flow]
-    run: 'd=$(mktemp -d) && cd tools/desk && bash internal/regression/floor-go.sh test -run ''^TestFloor[RG]'' -count=1 -timeout 180s -v ./internal/regression/ > "$d/r9.out" 2>&1 && n=$(grep -c -E -e ''^--- PASS: TestFloor[RG][A-Za-z]+ [(]'' "$d/r9.out") && echo "pass=$n" && test "$n" -eq 2'
+    run: cd tools/desk && bash internal/regression/floor-go.sh test -run '^TestFloor[RG]' -count=1 -timeout 180s -v ./internal/regression/
     expect:
-      - {kind: stdout, op: contains, value: pass=2}
-      - {kind: exit, op: ==, value: "0"}
-    text: prints `pass=2` and exits 0 — the floor runner, run over a planted row while `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` name a second repository, leaves that repository byte-unchanged, and every floor script starts the go tool only through `floor-go.sh` (planted spawns are named). `-run '^TestFloor[RG]'` selects exactly those two tests without a pipe character in the cell. `go` starts through `floor-go.sh`
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestFloorRunnerGitIsolation \('}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestFloorGoChokePoint \('}
+    text: both tests pass by name and the run exits 0 — the floor runner, run over a planted row while `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` name a second repository, leaves that repository byte-unchanged (`TestFloorRunnerGitIsolation`), and every floor script starts the go tool only through `floor-go.sh` (planted spawns are named; `TestFloorGoChokePoint`). `go` starts through `floor-go.sh`
   - id: Q2
     class: model
     target: Is the cap for a shell suite below the runner's own limit? Both are five minutes, so a suite with the full budget could hang and end without its name in the message. A good answer gives the two values, or a test that reads the runner's limit. Today's budget is four minutes, so nothing is wrong yet.

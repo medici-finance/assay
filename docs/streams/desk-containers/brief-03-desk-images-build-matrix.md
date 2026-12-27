@@ -62,9 +62,10 @@ checks:
     class: host
     run: docker run --rm assay/worker-desk:dev
     expect:
-      - {kind: exit, op: '>=', value: "1"}
+      - {kind: exit, op: '>=', value: '1'}
+      - {kind: output, op: contains, value: the bot App signing PEM is not mounted}
+      - {kind: output, op: contains, value: no model credential found in the runtime environment}
     needs: [containers]
-    waits: 'The condition was misread at the conversion and is put right in the next pull request: the output has to name the missing key file and the missing environment, and not any failure counts.'
     text: |-
       (no mounts, no env-file)
       exit non-zero; output names the missing PEM mount and env — fail-closed preflight fires (negative-path row)

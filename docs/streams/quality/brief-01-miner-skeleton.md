@@ -84,11 +84,17 @@ checks:
     text: mine writes header + commit table under the tracking root, and the header's recorded `tip_sha` equals the repo's actual HEAD — DEREFERENCES a real output value, not just presence
   - id: "7"
     class: host
-    run: cd qualgen && go run . report --out /tmp/x; go run . pr 1 --out /tmp/x; go run . check qualgen/main.go --out /tmp/x
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git archive 0271000bdacfd6f8e1dad9d98765ef7c5e418bce qualgen | tar -x -C "$T" || exit 3
+      cp qualgen/go.mod qualgen/go.sum "$T/qualgen/" || exit 3
+      cd "$T/qualgen" && go build -o "$T/q" . || exit 3
+      for c in report "pr 1" "check qualgen/main.go"; do "$T/q" $c --out "$T/x" || exit 1; done
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: Only the last of the three commands counts, and nothing asks for the notice. Later briefs have filled these modes, so the check has to run the program as this brief delivered it. That is put right in the next pull request.
-    text: each mode is recognized, parses flags, prints a `not yet implemented` NOTICE, and exits 0 (mode scaffolding wired, no behavior)
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '\ANOTICE: qualgen report is not yet implemented[^\n]*\nNOTICE: qualgen pr is not yet implemented[^\n]*\nNOTICE: qualgen check is not yet implemented[^\n]*\n?\z'}
+    text: At the commit that delivered this brief, each mode is recognized, parses flags, prints a `not yet implemented` NOTICE, and exits 0 (mode scaffolding wired, no behavior)
 ---
 
 # Brief 01 — qualgen miner skeleton: go-git extraction, incremental mine, three-state plumbing

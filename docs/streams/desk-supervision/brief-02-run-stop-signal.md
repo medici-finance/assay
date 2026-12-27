@@ -61,29 +61,29 @@ checks:
     class: host
     run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestRunStopRefusesOnlyItsOwnKey -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestRunStopRefusesOnlyItsOwnKey'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunStopRefusesOnlyItsOwnKey \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestRunStopRefusesOnlyItsOwnKey`'
   - id: "4"
     class: host
     run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestRunStopNeverMasksStopAll -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestRunStopNeverMasksStopAll'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunStopNeverMasksStopAll \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestRunStopNeverMasksStopAll`'
   - id: "5"
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestDispatchRecordsRunKey -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestDispatchRecordsRunKey'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDispatchRecordsRunKey \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestDispatchRecordsRunKey`'
   - id: "6"
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestTickArmsStopBeforeRelease -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestTickArmsStopBeforeRelease'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTickArmsStopBeforeRelease \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestTickArmsStopBeforeRelease`'
   - id: "7"
     class: host
@@ -93,19 +93,29 @@ checks:
     text: output is `1` or more
   - id: "8"
     class: host
-    run: cd tools/harnesslint 2>/dev/null && GOWORK=off go run . bodies ../../plugins/assay/skills && GOWORK=off go run . bindings ../../plugins/assay/references || echo SKIP-no-harnesslint
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      r() { n=$1; shift; "$@" > "$T/o" 2>&1; echo "$n rc=$?"; sed "s/^/$n: /" "$T/o"; }
+      GOWORK=off go build -C tools/harnesslint -o "$T/hl" . || exit 3
+      r bodies "$T/hl" bodies plugins/assay/skills
+      r bindings "$T/hl" bindings plugins/assay/references
     expect:
-      - {kind: stdout, op: excludes, value: FAIL}
-      - {kind: exit, op: ==, value: "0"}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: bodies rc=0}
+      - {kind: output, op: contains, value: 'checked-clean: bodies'}
+      - {kind: lines, op: contains, value: bindings rc=0}
+      - {kind: output, op: contains, value: 'checked-clean: bindings'}
+      - {kind: output, op: excludes, value: FAIL}
     text: exit 0; output does not contain `FAIL`
   - id: "9"
     class: host
     run: statusgen --root . --consumers --brief desk-supervision/02
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: ['That the routing is corroborated. On `main` the command confirms no entry, and a run against the delivery disproves one: `deskdispatch/main.go step 2`, which the delivery did not touch (reviewer).']
 ---
 
 # Brief 02 — Per-run stop signal

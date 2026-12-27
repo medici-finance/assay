@@ -39,14 +39,15 @@ files:
 checks:
   - id: "1"
     class: host
-    run: cd tools/desk && go build ./... && go vet ./internal/gitcore/
+    run: test -f gitcore/go.mod && (cd tools/desk && go build ./...) && cd gitcore && go vet .
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
   - id: "2"
     class: host
-    run: cd tools/desk && go test ./internal/gitcore/
+    run: cd gitcore && go test . -count=1
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^ok\s+github\.com/medici-finance/assay/gitcore\s+[0-9.]+s$'}
     text: transport + auth + read-helper goldens pass
   - id: "3"
     class: host
@@ -63,17 +64,19 @@ checks:
     text: 'count >= 1 (go-git pinned at or above the v5.13 CVE floor: v5.13-v5.19 or v5.20+)'
   - id: "5"
     class: host
-    run: grep -cE -e 'x-access-token' -e 'BasicAuth' tools/desk/internal/gitcore/auth.go
+    run: grep -cE -e 'x-access-token' -e 'BasicAuth' gitcore/auth.go
     expect:
-      - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: '>=', value: "2"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: '>=', value: '2'}
     text: count >= 2 (in-process App-token BasicAuth builder present)
   - id: "6"
     class: host
-    run: cd tools/desk && go test ./internal/gitcore/ -run TokenNeverLeaves
+    run: cd gitcore && go test . -run TokenNeverLeaves -count=1 -v
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestTokenNeverLeaves \('}
     text: the token-containment test passes (token absent from returned URLs/strings/logs)
+    unmatched: [That the token is absent from returned URLs and from logs. The test looks at the printed forms of the auth value and at the errors of Fetch and List (reviewer).]
 ---
 
 # Brief 02 — gitcore + in-process transport/auth + go-git pin

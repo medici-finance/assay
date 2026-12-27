@@ -49,22 +49,22 @@ checks:
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationCapsFreshWhenResumeWaits -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestPlanReservationCapsFreshWhenResumeWaits'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanReservationCapsFreshWhenResumeWaits \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestPlanReservationCapsFreshWhenResumeWaits`'
   - id: "3"
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationNeverIdlesASlot -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestPlanReservationNeverIdlesASlot'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanReservationNeverIdlesASlot \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestPlanReservationNeverIdlesASlot`'
   - id: "4"
     class: host
     run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestReserveRefusedWhenItSwallowsWidth -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestReserveRefusedWhenItSwallowsWidth'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReserveRefusedWhenItSwallowsWidth \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestReserveRefusedWhenItSwallowsWidth`'
   - id: "5"
     class: host
@@ -84,9 +84,10 @@ checks:
     class: host
     run: statusgen --root . --consumers --brief desk-supervision/05
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: ['That the routing is corroborated. On `main` the command confirms no entry, and a run against the delivery disproves two: `deskroster/main.go width` and `deskboard/main.go throughput`, which the delivery did not touch (reviewer).']
 ---
 
 # Brief 05 — Per-class concurrency reservation

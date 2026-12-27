@@ -81,7 +81,7 @@ checks:
     tags: [dereference]
     run: cd tools/desk && go test -count=1 -run 'TestParityWalk' -v ./cmd/deskinbox/ | grep -c -- '--- PASS'
     expect:
-      - {kind: stdout, op: contains, value: '>= 1'}
+      - {kind: stdout, op: '>=', value: '1'}
     text: |-
       **Parity walk**:
       (needs `jq` on the runner; could-not-check with reason otherwise)

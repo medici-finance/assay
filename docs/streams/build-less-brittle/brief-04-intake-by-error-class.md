@@ -56,7 +56,7 @@ checks:
       - {kind: stdout, op: '>=', value: "1"}
   - id: "4"
     class: host
-    run: s=$(sed -n '/Recurrence-promotion/,/^$/p' plugins/assay/skills/pr-review-desk/SKILL.md); echo "$s" | grep -q 'error-class' && ! echo "$s" | grep -qi 'guardrail-promotion' && echo REDIRECTED
+    run: s=$(sed -n '/Recurrence-promotion/,/^$/p' plugins/assay/skills/review-desk/SKILL.md); echo "$s" | grep -q 'error-class' && ! echo "$s" | grep -qi 'guardrail-promotion' && echo REDIRECTED
     expect:
       - {kind: stdout, op: contains, value: REDIRECTED}
     text: (the paragraph routes to a class issue and no longer to a guardrail)

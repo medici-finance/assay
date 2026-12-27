@@ -69,37 +69,55 @@ checks:
     tags: [dereference]
     run: cd tools/desk && go test -count=1 -run 'TestParityInboundMonitor' -v ./cmd/deskmonitor/ | grep -c -- '--- PASS'
     expect:
-      - {kind: stdout, op: contains, value: '>= 1'}
+      - {kind: stdout, op: '>=', value: '1'}
     text: |-
       **Parity (the oracle)**:
       verb stdout equals script stdout on every recorded fixture (requires bash on the runner; records could-not-check on a bash-less runner with that reason)
   - id: "3"
     class: host
-    run: cd tools/desk && GH_TOKEN=leak go test -count=1 -run 'TestMonitorDropsRoleToken' ./cmd/deskmonitor/
+    run: cd tools/desk && GH_TOKEN=leak go test -count=1 -v -run '^TestMonitorDropsRoleToken$' ./cmd/deskmonitor/
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestMonitorDropsRoleToken \('}
     text: |-
       **Negative (A) — identity**:
       PASS — the forge client the verb builds carries no `leak` credential
   - id: "4"
     class: host
-    run: cd tools/desk && go test -count=1 -run 'TestMonitorRetainsOnFailedRead' ./cmd/deskmonitor/
+    run: cd tools/desk && go test -count=1 -v -run '^TestMonitorRetainsOnFailedRead$' ./cmd/deskmonitor/
     expect:
-      - {kind: stdout, op: contains, value: MONITOR-DEGRADED}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestMonitorRetainsOnFailedRead \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/404_read \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/zero_after_nonzero \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/past_the_ceiling \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/collapsed_below_the_floor \('}
     text: |-
       **Negative (B) — retention**:
       PASS — a 404/zero/at-limit/collapsed read keeps the baseline and prints `MONITOR-DEGRADED`
   - id: "5"
     class: host
-    run: cd tools/desk && go test -count=1 -run 'TestMonitorBurstCollapse' ./cmd/deskmonitor/
+    run: cd tools/desk && go test -count=1 -v -run '^TestMonitorBurstCollapse$' ./cmd/deskmonitor/
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestMonitorBurstCollapse \('}
     text: |-
       **Negative (C) — burst**:
       PASS
   - id: "6"
     class: host
     tags: [dereference]
-    run: bash plugins/assay/scripts/tick-summary.sh regexp > /tmp/a.txt; desktick regexp > /tmp/b.txt; diff /tmp/a.txt /tmp/b.txt
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      GOWORK=off go build -C tools/desk -o "$T/desktick" ./cmd/desktick || exit 3
+      bash plugins/assay/scripts/tick-summary.sh regexp > "$T/a" || exit 4
+      "$T/desktick" regexp > "$T/b" || exit 5
+      grep -q '^^tick role=(' "$T/a" || exit 6
+      cmp "$T/a" "$T/b" && echo "same grammar"
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: Two empty files are equal too; both programs have to end well and to print a grammar before the two are compared. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: ==, value: same grammar}
     text: |-
       Tick grammar equality:
       `rc=0`
@@ -120,22 +138,41 @@ checks:
   - id: "9"
     class: host
     tags: [flow]
-    run: cd tools/desk && go test -count=1 -run 'TestScanloopArmsDeskmonitor' ./cmd/scanloop/
+    run: cd tools/desk && go test -count=1 -v -run '^TestScanloopArmsDeskmonitor$' ./cmd/scanloop/
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestScanloopArmsDeskmonitor \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestScanloopArmsDeskmonitor/through_scanloop_run \('}
     text: |-
       **Flow — scanloop arms the verb**:
       PASS — `execMonitor` argv[0] is `deskmonitor`, and the state dir it passes is read back as arming evidence
   - id: "10"
     class: host
-    run: grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' docs/streams/windows-port/portability-audit.md
+    run: |-
+      f=docs/streams/windows-port/portability-audit.md
+      r() { echo "$1 $(grep -E '^[|].*added by windows-port/11' "$f" | grep -cE "$2")"; }
+      r pr-monitor '^[|] Review-desk PR poller .*pr-monitor\.sh'
+      r tick-summary '^[|] Tick-summary emitter .*tick-summary\.sh'
+      r harness-monitor '^[|] harness Monitor invocation path '
+      r jq '^[|] `jq` prerequisite '
+      echo "lines $(grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' "$f")"
     expect:
-      - {kind: stdout, op: contains, value: '>= 4'}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '(?m)^pr-monitor [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^tick-summary [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^harness-monitor [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^jq [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^lines ([4-9]|[1-9][0-9]+)$'}
     text: 'Audit rows added:'
   - id: "11"
     class: host
-    run: statusgen --root . --consumers windows-port/11
+    run: statusgen --root . --consumers --brief windows-port/11 --delivery a82bc80947b6aa99c48dafb180a6e0abae11151b
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing'}
     text: 'Consumers routing corroborated:'
+    unmatched: ['(a) That the three scripts of plugins/assay/scripts (inbound-monitor, pr-monitor, tick-summary) are rightly kept beside the new verbs (reviewer).', '(b) That windows-port/12 changes the pages that name these scripts; it exists, but it does not name this brief (reviewer).', (c) That the release matrix is rightly out of scope (reviewer).]
   - id: "12"
     class: ci
     run: statusgen --root . --lint

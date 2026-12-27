@@ -92,12 +92,31 @@ checks:
     text: 'A user PATH write exists and is segment-guarded:'
   - id: "7"
     class: host
-    run: grep -coE 'throw \"REFUSED' scripts/bootstrap-windows.ps1
+    run: |-
+      f=scripts/bootstrap-windows.ps1
+      n() { echo "$1 $(grep -cE "throw \"REFUSED: .*$2" "$f")"; }
+      n absent 'manifest not found at'
+      n block "has no top-level 'statusgen:' block"
+      n platform 'has no statusgen\.platforms line for'
+      n fields 'does not split into exactly 3 fields'
+      n digest 'is not 64 lowercase hex'
+      n tag "does not match the manifest's pinned tag"
+      n mismatch 'sha256 mismatch for'
+      echo "refusals $(grep -cE 'throw "REFUSED' "$f")"
     expect:
-      - {kind: stdout, op: contains, value: '>= 5'}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '(?m)^absent [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^block [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^platform [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^fields [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^digest [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^tag [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^mismatch [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^refusals ([7-9]|[1-9][0-9]+)$'}
     text: |-
       Every resolution failure has its own refusal message (not one catch-all):
       one per failure class named in Task 3 plus the download mismatch
+    unmatched: ['That an unreadable manifest gets a refusal of its own. The script names a missing and an empty one; when it may not read the file, PowerShell''s own error ends it (reviewer).']
   - id: "8"
     class: host
     expect:

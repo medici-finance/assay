@@ -57,13 +57,14 @@ checks:
     class: host
     run: cd tools/desk && go test ./cmd/deskclose/ -run TestRulingCommentOnAnIssueAuthorizes -v
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestRulingCommentOnAnIssueAuthorizes'}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRulingCommentOnAnIssueAuthorizes \('}
     text: 'output contains the literal line `--- PASS: TestRulingCommentOnAnIssueAuthorizes` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0). Fail-first: on the unfixed code this test is RED with could-not-check, quoted in the PR body'
+    unmatched: ['That the test was red on the code before the fix, with could-not-check, as the pull request quotes (reviewer).']
   - id: "4"
     class: host
     run: cd tools/desk && go test ./cmd/deskclose/ -run TestCommentIdFromAnotherItemIsStillRefused -v
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestCommentIdFromAnotherItemIsStillRefused'}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCommentIdFromAnotherItemIsStillRefused \('}
     text: 'output contains the literal line `--- PASS: TestCommentIdFromAnotherItemIsStillRefused` — the negative-path row: widening the read to two kinds did not widen what authorizes'
   - id: "5"
     class: host

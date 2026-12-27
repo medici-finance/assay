@@ -49,17 +49,29 @@ checks:
       - {kind: stdout, op: contains, value: ok}
   - id: "4"
     class: host
-    run: printf 'body with no trailer\n' > /tmp/b.md; cd tools/desk && go run ./cmd/deskpr create --title t --body-file /tmp/b.md --root ../..
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      printf 'body with no trailer\n' > "$T/b.md"
+      mkdir -p "$T/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_TRUSTED_BOT_SLUGS=desk=example-desk-app:300000001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$T/.config/assay/roster.env" && chmod 600 "$T/.config/assay/roster.env" || exit 3
+      cd tools/desk && go build -o "$T/pr" ./cmd/deskpr || exit 3
+      env -u XDG_CONFIG_HOME HOME="$T" DESK_LOOP=worker-desk "$T/pr" create --title t --body-file "$T/b.md" --root ../..
     expect:
-      - {kind: stdout, op: contains, value: 'Brief: <stream>/<NN>'}
-      - {kind: exit, op: ==, value: "5"}
+      - {kind: exit, op: ==, value: '5'}
+      - {kind: stderr, op: contains, value: 'Brief: <stream>/<NN>'}
     text: '`rc=5`; stderr contains `Brief: <stream>/<NN>`'
   - id: "5"
     class: host
-    run: 'printf ''Brief: derived-board/02\nBrief: derived-board/03\n'' > /tmp/b.md; cd tools/desk && go run ./cmd/deskpr create --title t --body-file /tmp/b.md --root ../..'
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      printf 'Brief: derived-board/02\nBrief: derived-board/03\n' > "$T/b.md"
+      mkdir -p "$T/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_TRUSTED_BOT_SLUGS=desk=example-desk-app:300000001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$T/.config/assay/roster.env" && chmod 600 "$T/.config/assay/roster.env" || exit 3
+      cd tools/desk && go build -o "$T/pr" ./cmd/deskpr || exit 3
+      env -u XDG_CONFIG_HOME HOME="$T" DESK_LOOP=worker-desk "$T/pr" create --title t --body-file "$T/b.md" --root ../..
     expect:
-      - {kind: exit, op: ==, value: "5"}
-    waits: Nothing asks that the output names the duplicate, and `go run` never gives the program's own exit code; the check has to build the program and to ask for both. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '5'}
+      - {kind: stderr, op: regex, value: '(?m)^refused: duplicate brief: trailer \(first at line 1, again at line 2\)'}
     text: '`rc=5`; stderr mentions duplicate'
   - id: "6"
     class: host

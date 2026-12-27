@@ -52,7 +52,7 @@ checks:
     class: host
     run: grep -rl "github.com/cli/go-gh" tools/desk/internal/deskkit --include='*.go' | grep -v _test.go | wc -l
     expect:
-      - {kind: stdout, op: contains, value: ≥ 1}
+      - {kind: stdout, op: '>=', value: '1'}
     text: the GitHub backend is built on the official library
   - id: "3"
     class: host

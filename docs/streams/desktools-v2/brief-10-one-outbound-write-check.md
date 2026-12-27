@@ -125,6 +125,7 @@ checks:
     text: 'exit 0; output is `rc=0 site=1 ban=1`: BOTH structural tests ran and passed at top level — one construction site, and no cmd package can name a backend type to build or unwrap one. Either test missing, skipped or renamed prints a zero and the row is red'
   - id: "8"
     class: host
+    timeout: 45m
     tags: [mutation]
     run: 'o=$(cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/deskkit/outbound-mutations.json 2>&1); h=$(grep -c -x -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' <<<"$o"); q=$(grep -c -e ''^  CAUGHT  *the decorator removed from ResolveForge'' -e ''^  CAUGHT  *one text-carrying method dropped from the decorator'' -e ''^  CAUGHT  *the visibility test inverted'' -e ''^  CAUGHT  *the e-mail allow-list emptied'' <<<"$o"); t=$(sed -n -e ''s/^Totals: [0-9]* caught, \([0-9]*\) NOT CAUGHT, \([0-9]*\) could-not-mutate\.$/survived=\1 couldnot=\2/p'' <<<"$o"); echo "healthy=$h required=$q $t"; test "$h" = 1 && test "$q" = 5 && test "$t" = ''survived=0 couldnot=0'''
     expect:

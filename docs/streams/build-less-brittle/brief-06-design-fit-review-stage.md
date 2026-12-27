@@ -73,9 +73,9 @@ checks:
       - {kind: stdout, op: ==, value: "1"}
   - id: "5"
     class: host
-    run: grep -cE '^[|] design-fit [|] advisory [|]' plugins/assay/skills/pr-review-desk/SKILL.md
+    run: grep -cE '^[|] design-fit [|] advisory [|]' plugins/assay/skills/review-desk/SKILL.md
     expect:
-      - {kind: stdout, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: '1'}
     text: '(D-A: the class lands `advisory`; the promotion to `blocking` is a later recorded decision, a one-cell edit)'
   - id: "6"
     class: host

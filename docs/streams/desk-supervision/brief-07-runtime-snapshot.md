@@ -59,8 +59,8 @@ checks:
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestStatusJSONValidatesAgainstSchema -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestStatusJSONValidatesAgainstSchema'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStatusJSONValidatesAgainstSchema \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestStatusJSONValidatesAgainstSchema`'
   - id: "4"
     class: host
@@ -68,10 +68,22 @@ checks:
     text: output contains `blind_sources` or `BLIND`, contains `could-not-check`, does not contain ` 0s` as a remaining timer for the blind claim, and contains `rc=6`
   - id: "5"
     class: host
-    run: cd tools/desk && ./desksupervise status --stops --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/mixed-obs.json --stops-fixture cmd/desksupervise/testdata/stops.json
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      r() { n=$1; shift; "$@" > "$T/o" 2>&1; echo "$n rc=$?"; sed "s/^/$n: /" "$T/o"; }
+      cd tools/desk && GOWORK=off go build -o "$T/ds" ./cmd/desksupervise || exit 3
+      F=cmd/desksupervise/testdata
+      r status "$T/ds" status --stops --now 2026-09-02T12:00:00Z --claims-fixture "$F/mixed.json" --observations-fixture "$F/mixed-obs.json" --stops-fixture "$F/stops.json"
+      sed -n 's/^\([^ ]*\)  \[.*/\1/p' "$T/o" | sort > "$T/got"
+      jq -r 'keys[]' "$F/stops.json" | sort > "$T/want"
+      test -s "$T/want" && diff "$T/want" "$T/got" && echo "the same keys"
+      jq -r '.. | objects | .key? // empty' "$F/mixed.json" | sort -u | grep -vxFf "$T/want" > "$T/others"
+      test -s "$T/others" && { grep -Ff "$T/others" "$T/o"; echo "other keys rc=$?"; }
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The row wants exactly the keys of `stops.json` in the output and no other claim key, and the condition only asks for exit code 0. That is put right in the next pull request.
+      - {kind: lines, op: contains, value: status rc=0}
+      - {kind: lines, op: contains, value: the same keys}
+      - {kind: lines, op: contains, value: other keys rc=1}
     text: output contains exactly the keys in `stops.json` and no other claim key
   - id: "6"
     class: host
@@ -87,11 +99,14 @@ checks:
     text: output is `3`
   - id: "8"
     class: host
-    run: statusgen --root . --consumers --brief desk-supervision/07
+    run: statusgen --root . --consumers --brief desk-supervision/07 --delivery 18eb672dfd982832c0f432b97ad8b96921081ab8
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: output, op: excludes, value: DISPROVED}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: [That an operator console that shows the JSON is rightly out of scope (reviewer).]
 ---
 
 # Brief 07 — Runtime snapshot

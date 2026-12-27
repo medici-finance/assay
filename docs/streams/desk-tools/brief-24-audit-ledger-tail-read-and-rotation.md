@@ -146,11 +146,25 @@ checks:
   - id: "10"
     class: host
     tags: [mutation, risk-bearing]
-    run: cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/audittail-mutations.json
+    run: |-
+      cd tools/desk || exit 3
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      jq --argjson m '{"name": "let a failed desktoken call write no audit row (suppression widened to the error path)", "file": "cmd/desktoken/desktoken.go", "old": "if a.skip && a.override == \"\" {", "new": "if (a.skip || err != nil) && a.override == \"\" {"}' '.mutations += [$m]' internal/deskkit/audittail-mutations.json > "$T/spec.json" || exit 3
+      n=$(jq -er '.mutations | length | select(. > 0)' "$T/spec.json") || exit 3
+      go run ./cmd/muhar -spec "$T/spec.json" | sed "s/^Totals: $n caught, /Totals: ALL caught, /" || exit 1
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The program that plants the faults also ends well when one of them survives; the check has to compare the line with its totals, and the number has to come from the list. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT.'}
+      - {kind: lines, op: contains, value: 'Totals: ALL caught, 0 NOT CAUGHT, 0 could-not-mutate.'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +reduce the determinacy stop to the time window alone'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +return the partial read instead of falling back'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +skip a malformed line in the bounded read instead of declining'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +relax the segment-name match to a prefix'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +make segmentPaths return only the live file'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +let a failed desktoken call write no audit row'}
     text: 'baseline GREEN, positive control CAUGHT, and every mutation CAUGHT: the determinacy stop reduced to the time window alone, the fail-closed fallback replaced by returning the partial read, the malformed-line refusal in the bounded path softened to a skip, rotation''s segment-name pattern relaxed to a prefix match (so a sidecar or the lock file could be swept in), `segmentPaths` returning only the live file (the reset this brief exists to avoid), and `desktoken`''s suppression widened to the error path'
+    timeout: 45m
   - id: "11"
     class: ci
     run: cd tools/desk && go test -timeout 600s ./internal/deskkit/... ./cmd/desktoken/... ./cmd/deskaudit/... ./cmd/deskpost/... -count=1

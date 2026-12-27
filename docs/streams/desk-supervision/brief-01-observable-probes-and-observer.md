@@ -65,23 +65,25 @@ checks:
     text: exit 0; output contains `HEARTBEAT-EXPIRED` and `action=RECLAIM-ELIGIBLE`
   - id: "4"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/alive-worker.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/alive-worker.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
     expect:
-      - {kind: stdout, op: contains, value: ALIVE}
-      - {kind: stdout, op: contains, value: action=none}
-      - {kind: stdout, op: excludes, value: RECLAIM}
-      - {kind: exit, op: ==, value: "0"}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: contains, value: ALIVE}
+      - {kind: output, op: contains, value: action=none}
+      - {kind: output, op: excludes, value: RECLAIM}
     text: exit 0; output contains `ALIVE` and `action=none`; output does not contain `RECLAIM`
   - id: "5"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/dead-worker.json --observations-fixture cmd/desksupervise/testdata/blind-obs.json; echo rc=$?
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/dead-worker.json --observations-fixture cmd/desksupervise/testdata/blind-obs.json; echo rc=$?
     expect:
-      - {kind: stdout, op: contains, value: COULD-NOT-CHECK}
-      - {kind: stdout, op: contains, value: action=BLIND}
-      - {kind: stdout, op: contains, value: rc=6}
-      - {kind: stdout, op: excludes, value: RECLAIM}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: lines, op: contains, value: rc=6}
+      - {kind: output, op: contains, value: COULD-NOT-CHECK}
+      - {kind: output, op: contains, value: action=BLIND}
+      - {kind: output, op: excludes, value: RECLAIM}
     text: output contains `COULD-NOT-CHECK` and `action=BLIND` and `rc=6`; output does not contain `RECLAIM`
   - id: "6"
     class: host
@@ -92,13 +94,14 @@ checks:
     text: exit 0; output contains `NEVER-STARTED`
   - id: "7"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T14:00:00Z --claims-fixture cmd/desksupervise/testdata/long-runner.json --observations-fixture cmd/desksupervise/testdata/long-runner-obs.json
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T14:00:00Z --claims-fixture cmd/desksupervise/testdata/long-runner.json --observations-fixture cmd/desksupervise/testdata/long-runner-obs.json
     expect:
-      - {kind: stdout, op: contains, value: OVER-WALL-CAP}
-      - {kind: stdout, op: contains, value: action=BLOCKED-TIMEOUT}
-      - {kind: stdout, op: excludes, value: RECLAIM}
-      - {kind: exit, op: ==, value: "0"}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: contains, value: OVER-WALL-CAP}
+      - {kind: output, op: contains, value: action=BLOCKED-TIMEOUT}
+      - {kind: output, op: excludes, value: RECLAIM}
     text: exit 0; output contains `OVER-WALL-CAP` and `action=BLOCKED-TIMEOUT`; output does not contain `RECLAIM`
   - id: "8"
     class: host
@@ -116,9 +119,10 @@ checks:
     class: host
     run: statusgen --root . --consumers --brief desk-supervision/01
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: ['That the routing is corroborated. On `main` the command confirms no entry, and a run against the delivery disproves one: `loopengine/engine.go Config.Observe`, which the delivery did not touch (reviewer).']
 ---
 
 # Brief 01 — Observable probes + the `desksupervise` observer
