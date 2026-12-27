@@ -1808,6 +1808,42 @@ func TestReviewIsTiedToTheMergedCommit(t *testing.T) {
 	}
 }
 
+// What the forge did not give is reported with the forge's own reason, where it has one.
+func TestUnreadSaysWhy(t *testing.T) {
+	for _, c := range []struct{ area, why, after string }{
+		{"", "", ""}, {"change change ", "no answer", ": no answer"}, {"issue issue ", "no answer", ": no answer"}, {"all", "no answer", ": no answer"},
+	} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { b.Issues = []string{repo + "#70"} })
+		n := w.deliver(b, builder).PR
+		delete(w.Forge.PRs, n)
+		delete(w.Forge.Issues, 70)
+		number := map[string]string{"change change ": strconv.Itoa(n), "issue issue ": "70"}[c.area]
+		if c.area != "" {
+			w.Forge.Missing = map[string]string{c.area + number: c.why}
+		}
+		s := New(w.Tree).subject(b)
+		for area, said := range map[string]struct {
+			why   []Reason
+			start string
+		}{
+			"change change ": {s.reviewed(fact.Done), "the pull request of a delivery was not read from the forge"},
+			"issue issue ":   {s.calm(fact.InProgress), "the labels of " + repo + "#70 were not read from the forge"},
+		} {
+			want := said.start
+			if c.area == area || c.area == "all" {
+				want += c.after
+			}
+			if !slices.ContainsFunc(said.why, func(r Reason) bool {
+				rest, ok := strings.CutPrefix(r.Detail, want)
+				return ok && !strings.HasPrefix(rest, ":")
+			}) {
+				t.Errorf("%q: %+v, want %q", c.area, said.why, want)
+			}
+		}
+	}
+}
+
 // A change cannot bring in a converted delivery, whatever it says.
 func TestConvertedDeliveryMustAlreadyBeThere(t *testing.T) {
 	w := newWorld()

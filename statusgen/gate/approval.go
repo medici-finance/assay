@@ -336,6 +336,15 @@ type proven struct {
 	at   time.Time
 }
 
+// because is why the forge gave none of these areas, as the end of a clause that says so; without
+// a forge, or without its word on it, that clause stands alone.
+func (g *Gate) because(areas ...string) string {
+	if g.t.Forge == nil {
+		return ""
+	}
+	return strings.TrimSuffix(": "+g.t.Forge.Unread(areas...), ": ")
+}
+
 // thread is the comments and body of an issue or pull request, as the forge gave them.
 func (g *Gate) thread(n int) (body string, cs []tree.Comment, why []Reason) {
 	f := g.t.Forge

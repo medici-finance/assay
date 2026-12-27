@@ -1440,7 +1440,7 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 	}
 	if pr == nil {
 		if pr = s.t.Forge.PRs[m.number]; pr == nil {
-			return pr, nil, unknown("review-unproven", "operator", "the pull request of a delivery was not read from the forge"+m.doubt(s.b))
+			return pr, nil, unknown("review-unproven", "operator", "the pull request of a delivery was not read from the forge"+s.because("change change "+strconv.Itoa(m.number), "prs")+m.doubt(s.b))
 		}
 		if m.commit == nil || pr.Merge != m.commit.Hash {
 			return pr, nil, unknown("review-unproven", "operator", "the delivery cannot be tied to the merge of its pull request"+m.doubt(s.b))
