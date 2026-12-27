@@ -65,10 +65,12 @@ checks:
   - id: "2"
     class: host
     tags: [flow]
-    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run ''^TestCLIConfigLaunch$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIConfigLaunch " "$f"'
+    run: cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIConfigLaunch$'
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestCLIConfigLaunch \('}
     text: with TestCLIConfigLaunch PASS; precedence/empty-value fixtures reach exact fake-harness argv/env, including separate sequential invocations, --set round trips and Windows source semantics
+    unmatched: ['Empty values and the Windows source semantics. This test passes one Windows path on and no empty value, so it does not show them (reviewer).']
   - id: "3"
     class: host
     tags: [flow]
