@@ -130,7 +130,7 @@ func captureStdout(t *testing.T, fn func()) string {
 	os.Stdout = w
 	done := make(chan string, 1)
 	defer func() { os.Stdout = old }() // fn may end the test, and the test binary still has its FAIL to print
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	go func() {
 		var b strings.Builder
 		buf := make([]byte, 4096)
