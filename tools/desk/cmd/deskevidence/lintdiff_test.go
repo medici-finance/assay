@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -255,33 +257,128 @@ exit 1`,
 	}
 }
 
-// TestStatusgenLintAtRealBinaryStructuralFailure exercises the ACTUAL statusgen binary
-// (not a fake script) against an incomplete root, closing the stub-validation trap end to
-// end: it proves the real tool's structural-failure exit is read as could-not-check. It is
-// SKIPPED when statusgen is not on PATH — the fake-script cases above are the always-run
-// coverage; this is the belt-and-braces real-tool check when a statusgen happens to be
-// installed in the environment.
-func TestStatusgenLintAtRealBinaryStructuralFailure(t *testing.T) {
-	if _, err := exec.LookPath("statusgen"); err != nil {
-		t.Skip("statusgen not on PATH — fake-script cases cover the structural-failure parse")
+// plantedRoot is a committed root of two streams with one brief each, after change was made to
+// it. A nil change leaves it whole, "" as the text of a file takes the file away.
+func plantedRoot(t *testing.T, change map[string]string) string {
+	t.Helper()
+	files := map[string]string{}
+	for _, s := range []string{"alpha", "beta"} {
+		files["docs/streams/"+s+"/README.md"] = "---\nstream: " + s + "\nstatus: active\npriority: P1\n---\n\n# S\n\n" +
+			"| # | Brief | Wave | Status | PR | Reviewed | Verified |\n|---|---|---|---|---|---|---|\n| 01 | [One](brief-01-one.md) | 1 | todo | | | |\n"
+		files["docs/streams/"+s+"/brief-01-one.md"] = "---\nschema: brief-v1\nbrief: " + s + "/01\ntitle: One\nwave: 1\ndepends: []\nunblocks: []\n" +
+			"authored: 2026-09-22\neffort: S\ngate: model\nissues: []\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nsources: [fixture]\n---\n" +
+			"# One\n\n## Verify\n| # | Check | Command | Expect |\n|---|---|---|---|\n| 1 | x | `true` | exit 0 |\n"
 	}
-	// A root with a stream dir but no README.md — a structural failure statusgen reports
-	// without any PROBLEM: line, exactly the shape production hands this guard.
+	maps.Copy(files, change)
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "docs", "streams", "x"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
+	for rel, text := range files {
+		if text != "" {
+			writeFixtureFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "docs", "streams", "x", "brief-01.md"), []byte("body\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
+	return committed(t, root)
+}
+
+// TestStatusgenLintAtRealBinaryStructuralFailure asks this checkout's own statusgen, built here,
+// so a change of what it says about a root that it cannot judge shows up in this test. One
+// unreadable file that the rest of the board does not hang on is an ordinary PROBLEM.
+func TestStatusgenLintAtRealBinaryStructuralFailure(t *testing.T) {
+	landedStatusgenOnPath(t)
+	const bad = "---\nid: [x\n---\n"
+	gone := map[string]string{}
+	for _, s := range []string{"alpha", "beta"} {
+		gone["docs/streams/"+s+"/README.md"], gone["docs/streams/"+s+"/brief-01-one.md"] = "", ""
 	}
-	got, err := statusgenLintAt(root, childOptions{})
-	if err == nil {
-		t.Fatalf("statusgenLintAt against the real statusgen on an incomplete root returned (problems=%v, nil err) — "+
-			"want could-not-check", got)
+	noStreams, noTree := maps.Clone(gone), maps.Clone(gone)
+	noStreams["docs/streams/.keep"], noTree["other.txt"] = "x", "x"
+	archived := func(readme, brief string) map[string]string {
+		return map[string]string{"docs/archive/gamma/README.md": readme, "docs/archive/gamma/brief-01-one.md": brief}
 	}
-	var de *deskkit.DeskError
-	if !asDeskError(err, &de) || de.Code != deskkit.ExitUnverifiable {
-		t.Fatalf("error = %v, want an Unverifiable DeskError (exit %d)", err, deskkit.ExitUnverifiable)
+	// More notices of the same rule than the lint lists unasked, all before the one that counts.
+	behind := archived("---\nstream: [x\n---\n", "---\nbrief: gamma/01\n---\n# One\n")
+	for _, s := range []string{"a", "b", "c", "d", "e", "f"} {
+		behind["docs/archive/"+s+"/README.md"] = "# x\n"
+	}
+	for name, tc := range map[string]struct {
+		change map[string]string
+		judged bool
+	}{
+		"no docs/streams":                  {change: noTree},
+		"no stream in docs/streams":        {change: noStreams},
+		"a stream without a README":        {change: map[string]string{"docs/streams/beta/README.md": ""}},
+		"a dotted one without a README":    {change: map[string]string{"docs/streams/x.y/brief-01-one.md": "# x\n"}},
+		"a README that does not parse":     {change: map[string]string{"docs/streams/beta/README.md": "---\nstream: [x\n---\n"}},
+		"a README without frontmatter":     {change: map[string]string{"docs/streams/beta/README.md": "# x\n"}},
+		"a brief that does not parse":      {change: map[string]string{"docs/streams/beta/brief-01-one.md": "---\nbrief: [x\n---\n"}},
+		"a brief that never closes":        {change: map[string]string{"docs/streams/beta/brief-01-one.md": "---\nbrief: beta/01\n# x\n"}},
+		"a finding":                        {change: map[string]string{"docs/streams/findings/F-1.md": bad}},
+		"an archived README behind others": {change: behind},
+		"an archived README":               {change: archived("---\nstream: [x\n---\n", "---\nbrief: gamma/01\n---\n# One\n")},
+		"an archived brief":                {change: archived("---\nstream: gamma\nstatus: archived\n---\n# S\n", "---\nbrief: gamma/01\n# x\n")},
+		"a whole board":                    {judged: true},
+		"a record":                         {change: map[string]string{"docs/streams/beta/records/01/import.jsonl": "{x\n"}, judged: true},
+		"a decision":                       {change: map[string]string{"docs/streams/decisions/DR-1.md": bad}, judged: true},
+		"a requirement":                    {change: map[string]string{"docs/streams/requirements/R-1.md": bad}, judged: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := plantedRoot(t, tc.change)
+			rev, err := landingHead(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := statusgenLintAt(root, childOptions{rev: rev})
+			if tc.judged {
+				if err != nil {
+					t.Fatalf("a root that statusgen can judge: %v", err)
+				}
+				if unreadable := slices.ContainsFunc(got, func(l string) bool { return strings.HasSuffix(l, " [unreadable]") }); unreadable != (tc.change != nil) {
+					t.Fatalf("problems = %q", got)
+				}
+				return
+			}
+			var de *deskkit.DeskError
+			if !asDeskError(err, &de) || de.Code != deskkit.ExitUnverifiable {
+				t.Fatalf("problems = %q, error = %v, want could-not-check", got, err)
+			}
+		})
+	}
+}
+
+// TestStatusgenLintAtUnjudgedRoot: a run that did not judge the root is could-not-check whatever
+// PROBLEM lines it printed. The rule's id and the path count only in their own place in the line.
+func TestStatusgenLintAtUnjudgedRoot(t *testing.T) {
+	const ordinary = "PROBLEM: alpha/01 (unblocks): unblocks is missing: want a list of text. [brief-schema]"
+	for _, tc := range []struct {
+		name, line string
+		exit       int
+		judged     bool
+	}{
+		{"no stream", "PROBLEM: docs/streams (streams): no stream was found here: check the root, or pass allow-empty-root. [empty-root]", 1, false},
+		{"the board's conversion", "PROBLEM: docs/streams (the conversion of the board in 012345678: x): it could not be read: the conversion of the board in 012345678: x. [unreadable]", 1, false},
+		{"configuration refused", ordinary, 5, false},
+		{"could not check", ordinary, 2, false},
+		{"stopped", ordinary, 6, false},
+		{"an archived README beside a pass", "NOTICE: docs/archive/gamma/README.md (yaml: x): could-not-check: it was not checked: yaml: x. [not-checked]", 0, false},
+		{"an ordinary problem", ordinary, 1, true},
+		{"text that names the rule", "PROBLEM: alpha/01 (title): title says docs/streams (x): no stream [empty-root] [brief-schema]", 1, true},
+		{"text that names a stream", "PROBLEM: docs/streams/beta/records/01 (docs/streams/alpha): it could not be read: docs/streams/alpha/README.md. [unreadable]", 1, true},
+		{"another rule about a README", "PROBLEM: docs/streams/beta/README.md (stream): it could not be read: x. [unreadable] [stream-schema]", 1, true},
+		{"one intake entry", "PROBLEM: docs/streams/intake/IN-1.md (yaml: x): it could not be read: yaml: x. [unreadable]", 1, true},
+		{"the checks of one brief", "PROBLEM: docs/streams/beta/brief-01-one.md (checks: x): it could not be read: checks: x. [unreadable]", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeStatusgenOnPath(t, "cat <<'E'\n"+ordinary+"\n"+tc.line+"\nLINT: FAIL 2 problem(s)\nE\nexit "+strconv.Itoa(tc.exit))
+			got, err := statusgenLintAt(t.TempDir(), childOptions{})
+			if tc.judged {
+				if err != nil || !slices.Equal(got, []string{ordinary, tc.line}) {
+					t.Fatalf("problems = %q, error = %v, want both lines", got, err)
+				}
+				return
+			}
+			if !deskkit.IsUnverifiable(err) || got != nil {
+				t.Fatalf("problems = %q, error = %v, want could-not-check", got, err)
+			}
+		})
 	}
 }
 

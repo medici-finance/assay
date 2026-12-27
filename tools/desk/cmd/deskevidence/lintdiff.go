@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -30,15 +31,14 @@ import (
 //     commit, running the before/after lint and diffing the PROBLEM sets: the whole check
 //     as cmdEvidence sees it.
 //   - statusgenLintFn (production: statusgenLintAt) is the one thing lintDiffAt calls
-//     twice: a single `statusgen --root <dir> --lint --rev <commit>` shell, returning the
+//     twice: a single `statusgen --root <dir> --lint --all --rev <commit>` shell, returning the
 //     PROBLEM: lines printed. Exposed as its own seam so lintDiffAt can be tested against a
 //     real temp repository without needing a real statusgen on PATH.
 //
 // Mirrors deskpreflight's own statusgen --lint shell (cmd/deskpreflight/main.go,
 // runStatusgenLint): same neutral cwd (os.TempDir()), same "not on PATH is
-// could-not-check, never a silent pass" rule (C-4 of the three-state instrument rule), same
-// "a nonzero exit is a normal 'problems found' run, not a runner failure" reading — reused
-// rather than reinvented, just applied twice and diffed instead of once and reported.
+// could-not-check, never a silent pass" rule (C-4 of the three-state instrument rule), just
+// applied twice and diffed instead of once and reported.
 
 // lintDiffFn is the seam cmdEvidence calls for the whole statusgen PROBLEM-diff check.
 // Tests stub it (see setupFake in deskevidence_test.go) so calling cmdEvidence never shells
@@ -256,64 +256,85 @@ func printExcused(w io.Writer, target string, excused []string) {
 	}
 }
 
+// unjudgedRootRe matches the lines that say statusgen could not judge the root as a whole: no
+// stream was found, or a file is unreadable that the rest of the board hangs on. That is
+// docs/streams itself, a stream's directory or README, a finding, and the frontmatter of a brief;
+// of an archived stream, whose README the lint only gives a notice about, the frontmatter of both.
+// An unreadable record, decision, requirement or intake entry is one file's own trouble: it does
+// not stop a landing elsewhere, and a landing that causes it is refused by the comparison.
+//
+// The rule's id is read only as the last word of the line, where statusgen writes it, and the
+// path only at its start: `PROBLEM: <path> (<why>): … [<rule>]`.
+var unjudgedRootRe = regexp.MustCompile(`^(?:PROBLEM: .* \[empty-root\]|PROBLEM: (?:` +
+	`docs/streams(?:/[^/. ]+|/[^/ ]+/README\.md|/findings/[^/ ]+\.md)?[ :]|` +
+	`docs/streams/[^/ ]+ \(a stream directory needs a README\.md\)|` +
+	`docs/(?:streams|archive)/[^/ ]+/brief-[^/ ]+\.md ` + badFront +
+	`).* \[unreadable\]|NOTICE: docs/archive/[^/ ]+/README\.md ` + badFront + `.* \[not-checked\])$`)
+
+const badFront = `\((?:yaml: |frontmatter is not closed)`
+
 // statusgenLintAt shells `statusgen --root <root> --lint` from a neutral working directory
 // (os.TempDir(), exactly as deskpreflight's runStatusgenLint does — cmd/deskpreflight/main.go
 // — so statusgen scans exactly root and never the calling process's own cwd) and returns the
 // PROBLEM: lines it printed. statusgen not being on PATH is Unverifiable (could-not-check,
 // never a silent pass — C-4 of the three-state instrument rule, docs/three-state-instrument-rule.md).
 //
-// A nonzero exit is read against the PROBLEM: lines it carries:
+// The exit code is read before the lines:
 //
-//   - exit 0                    → the tree linted clean; return no problems.
-//   - exit nonzero, ≥1 PROBLEM: → the normal "problems found" outcome, not a runner
-//     failure; return those PROBLEM lines. statusgen's own inner lint
-//     is stricter: it also refuses a run
-//     whose verdict disagrees or that says it stopped early. Neither is checked here.
-//   - exit nonzero, 0 PROBLEM:  → statusgen could not EVALUATE this root at all. It printed
-//     a structural diagnostic (`statusgen: reading …/docs/streams: no such file or
-//     directory`, `statusgen: stream directory x has no README.md`, …) and `LINT: FAIL`,
-//     but no board PROBLEM — the lint never ran over an evaluable board. This is
-//     could-not-check (Unverifiable), NOT "0 problems / clean": folding it into a clean
-//     report is the exact silent-pass #1078 caught, where a landing run against a root that
-//     is not a full, current checkout of the target repo (the scratchpad / bare-cwd
-//     invocation verify-desk's own skill documents) would sail EVERY landing through,
-//     including the sibling-path bug this guard exists to catch. Reporting it Unverifiable
-//     makes cmdEvidence refuse the landing (exit 6) rather than trust an un-evaluable lint.
+//   - exit 0 → the tree linted clean; return no problems.
+//   - exit 1 → the normal "problems found" outcome, not a runner failure; return the PROBLEM
+//     lines. None at all is could-not-check.
+//   - any other exit → statusgen could not EVALUATE this root or refused its own
+//     configuration. It may have printed PROBLEM lines before that, and they are not its
+//     whole answer. This is could-not-check too.
+//
+// A line that says that statusgen could not judge this root as a whole (unjudgedRootRe) is
+// could-not-check whatever the exit code.
+//
+// Could-not-check is Unverifiable, NOT "0 problems / clean" and not a set of lines to compare:
+// folding it into a report is the exact silent-pass #1078 caught, where a landing run against
+// a root that is not a full, current checkout of the target repo (the scratchpad / bare-cwd
+// invocation verify-desk's own skill documents) would sail EVERY landing through. Reporting it
+// Unverifiable makes cmdEvidence refuse the landing (exit 6) rather than trust an
+// un-evaluable lint.
 func statusgenLintAt(root string, options childOptions) ([]string, error) {
 	if _, err := exec.LookPath("statusgen"); err != nil {
 		return nil, deskkit.Unverifiable("statusgen is not on PATH — cannot check this landing for introduced PROBLEMs", err)
 	}
-	cmd := statusgenAudit(context.Background(), auditLint, root, options)
+	// --all: without it only the first few notices of a rule are listed, and one may be of unjudgedRootRe.
+	cmd := statusgenAudit(context.Background(), auditLint, root, options, "--all")
 	cmd.Dir = os.TempDir()
 	out, cerr := cmd.CombinedOutput()
-	exitedNonZero := false
+	exit := 0
 	if cerr != nil {
-		if _, ok := cerr.(*exec.ExitError); !ok {
+		ee, ok := cerr.(*exec.ExitError)
+		if !ok {
 			return nil, deskkit.Unverifiable("could not run statusgen --lint at "+root, cerr)
 		}
-		exitedNonZero = true
+		exit = ee.ExitCode()
 	}
 	var problems []string
-	var diag string // first structural/summary line, for the could-not-evaluate message
+	var diag, unjudged string // the first structural or summary line, and the first unjudgedRootRe line
 	for _, ln := range strings.Split(string(out), "\n") {
 		t := strings.TrimSpace(ln)
+		if unjudged == "" && unjudgedRootRe.MatchString(t) {
+			unjudged = t
+		}
 		if strings.HasPrefix(t, "PROBLEM:") {
 			problems = append(problems, t)
 			continue
 		}
-		if diag == "" && (strings.HasPrefix(t, "statusgen:") || strings.HasPrefix(t, "LINT: FAIL")) {
+		if diag == "" && (strings.HasPrefix(t, "statusgen:") || strings.HasPrefix(t, "LINT: ")) {
 			diag = t
 		}
 	}
-	if exitedNonZero && len(problems) == 0 {
-		msg := "statusgen --lint could not evaluate " + root +
-			" for the landing PROBLEM-diff — it exited nonzero with no PROBLEM lines, " +
-			"meaning the root has no evaluable docs/streams tree (an incomplete or absent " +
-			"checkout of the target repo), so a clean report cannot be trusted"
-		if diag != "" {
-			msg += ": " + diag
-		}
-		return nil, deskkit.Unverifiable(msg, nil)
+	if unjudged == "" && (exit == 0 || exit == 1 && len(problems) > 0) {
+		return problems, nil
 	}
-	return problems, nil
+	msg := fmt.Sprintf("statusgen --lint could not evaluate %s for the landing PROBLEM-diff (exit %d, %d PROBLEM line(s)). "+
+		"The root may be an incomplete or absent checkout of the target repo, so what it says cannot be compared", root, exit, len(problems))
+	if why := cmp.Or(unjudged, diag); why != "" {
+		msg += ": " + why
+	}
+	return nil, deskkit.Unverifiable(msg, nil)
 }
