@@ -121,15 +121,20 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 	} else {
 		// A child outside verify-desk may otherwise ask gh's stored login even
 		// after token variables are removed. The noncredential refusal marker
-		// follows statusgen's own ghGuard convention and cannot authenticate.
-		cmd.Env = append(env, "GH_TOKEN=stored-login-refused", "GH_HOST=github.com")
+		// (noStoredLogin) follows statusgen's own ghGuard convention and cannot authenticate.
+		cmd.Env = append(env, noStoredLogin...)
 	}
 	audit := &auditCmd{Cmd: cmd, forwarded: permitted}
 	if permitted || options.asksForge {
-		audit.reads = func() error { return forgeReads(ctx, root, options.repo, env) }
+		// Never the forwarded credential: deskread takes its own.
+		audit.reads = func() error {
+			return forgeReads(ctx, root, options.repo, slices.Concat(env, noStoredLogin))
+		}
 	}
 	return audit
 }
+
+var noStoredLogin = []string{"GH_TOKEN=stored-login-refused", "GH_HOST=github.com"}
 
 // auditCmd is a statusgen audit child whose result is judged before a caller sees it: an
 // read of the forge that was refused, or that is not possible right after the run, makes the whole
@@ -145,10 +150,10 @@ const probeLimit = time.Minute
 
 // forgeReads asks the forge for the open pull requests and the open issues with one label, and
 // refuses as could-not-check when either is not answered, whatever the reason. It asks through the
-// installed deskread, in the environment of the audit: every read of statusgen goes that way, so
-// the credential, and the forge that it is sent to, are those of the audit's own reads. The
-// repositories are the one that is written to and the one that statusgen takes root for: that of
-// its origin, else the home repository of the roster.
+// installed deskread, in the environment of the audit but for the forwarded credential: every read
+// of statusgen goes that way, with the credential that deskread takes for the session's role. The
+// repositories are the one that is written to and the one of root: that of its origin, else the
+// home repository of the roster.
 func forgeReads(ctx context.Context, root, repo string, env []string) error {
 	own := deskkit.EffectiveConfig().HomeRepo
 	if origin, err := gitcore.OriginAuthority(root); err == nil {

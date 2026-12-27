@@ -206,7 +206,7 @@ func TestForgeReads(t *testing.T) {
 				t.Fatal(err)
 			}
 			asked := filepath.Join(t.TempDir(), "asked")
-			fakeDeskread(t, filepath.Dir(bin), `echo "$GH_TOKEN $*" >> '`+asked+"'\n"+tc.script)
+			fakeDeskread(t, filepath.Dir(bin), `echo "$GH_TOKEN $GH_HOST $*" >> '`+asked+"'\n"+tc.script)
 			root := committed(t, rootWithFile(t, "a.md", "a\n"))
 			if tc.origin != "" {
 				flGit(t, root, "remote", "add", "origin", "https://github.com/"+tc.origin+".git")
@@ -216,8 +216,10 @@ func TestForgeReads(t *testing.T) {
 			if name == "nobody asks" && len(raw) != 0 {
 				t.Fatalf("an audit that reads no forge asked it: %s", raw)
 			}
-			if strings.Contains(string(raw), "fixture-minted") {
-				t.Fatal("the credential was handed on")
+			for line := range strings.Lines(string(raw)) {
+				if !strings.HasPrefix(line, "stored-login-refused github.com ") {
+					t.Fatalf("deskread ran with another token or host: %s", line)
+				}
 			}
 			if tc.want == "" {
 				var exit *exec.ExitError
