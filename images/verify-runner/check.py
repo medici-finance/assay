@@ -98,13 +98,13 @@ release = subprocess.check_output([own + '/statusgen', '--version'], stdin=subpr
                                   text=True, timeout=60).strip()
 installed(own + '/statusgen')
 tools['statusgen'] = release
-# A run here has no roster, and without one deskgit answers nothing, its version neither (exit 6).
-for name, code in (('deskread', 0), ('deskgit', 6)):
+# Both print their version without a roster, which a run here does not have.
+for name in ('deskread', 'deskgit'):
     path = own + '/' + name
     installed(path)
     run = subprocess.run([path, '--version'], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-    if run.returncode != code:
-        raise RuntimeError(f'{path} --version exited {run.returncode}, not {code}')
+    if run.returncode != 0:
+        raise RuntimeError(f'{path} --version exited {run.returncode}, not 0')
     with open(path, 'rb') as binary:
         if release.encode() not in binary.read():
             raise RuntimeError(f'{path} is not of release {release}')
