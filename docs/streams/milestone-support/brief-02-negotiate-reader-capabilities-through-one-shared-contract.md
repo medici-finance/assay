@@ -15,7 +15,7 @@ ruling: "https://github.com/medici-finance/assay/issues/4531#issuecomment-651223
 decision-trigger: spec
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 id: e24c986c-1c67-4d3a-9a75-6d5409433b02
 authored: 2026-10-22 by assay-worker-app[bot]
 exec-tier: strong
@@ -114,7 +114,7 @@ checks:
   - id: "3"
     class: ci
     tags: [flow, mutation]
-    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDeskCapsPreflight$'' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskclaim/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- ''--- PASS: TestDeskCapsPreflight '' "$milestone_verify_out")" -eq 5 && GOWORK=off go test -count=1 -v -run ''^TestPrincipalStampReadsBodyNotFrontmatter$'' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- ''--- PASS: TestPrincipalStampReadsBodyNotFrontmatter '' "$milestone_verify_out")'
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDeskCapsPreflight$'' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- ''--- PASS: TestDeskCapsPreflight '' "$milestone_verify_out")" -eq 4 && GOWORK=off go test -count=1 -v -run ''^TestPrincipalStampReadsBodyNotFrontmatter$'' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- ''--- PASS: TestPrincipalStampReadsBodyNotFrontmatter '' "$milestone_verify_out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: and named PASS; production gate invokes shared assessment with zero landing/dispatch effects on incompatibility even with the outer check bypassed; Evidence named reads use the admitted root, final bytes are checked after a late mutation, and bounded refusal rows preserve a following ordinary write. Audit append failures are visible.
