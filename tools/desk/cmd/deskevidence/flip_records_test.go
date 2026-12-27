@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -33,13 +35,14 @@ func TestFlipOfRecords(t *testing.T) {
 		args   []string
 		want   int
 		lands  bool
+		stays  bool // a change that the flip did not make as it should, and does not take back
 	}{
 		{name: "one new state record", writes: []string{flNew}, lands: true},
 		{name: "dry run", writes: []string{flNew}, args: []string{"--dry-run"}},
-		{name: "an edited record", writes: []string{flOld}, want: deskkit.ExitRefused},
-		{name: "a second file", writes: []string{flNew, flReadme}, want: deskkit.ExitRefused},
+		{name: "an edited record", writes: []string{flOld}, want: deskkit.ExitUnverifiable, stays: true},
+		{name: "a second file", writes: []string{flNew, flReadme}, want: deskkit.ExitUnverifiable, stays: true},
 		{name: "another kind of record", writes: []string{flRecords + "20260813T000000Z-approval-bbbbbbbb.json"}, want: deskkit.ExitRefused},
-		{name: "another brief", writes: []string{"docs/streams/vf/records/02/20260813T000000Z-state-bbbbbbbb.json"}, want: deskkit.ExitRefused},
+		{name: "another brief", writes: []string{"docs/streams/vf/records/02/20260813T000000Z-state-bbbbbbbb.json"}, want: deskkit.ExitUnverifiable, stays: true},
 		{name: "a dirty board", before: flRecords + "20260812T000000Z-run-cccccccc.json", writes: []string{flNew}, want: deskkit.ExitRefused},
 		{name: "a new problem", writes: []string{flNew}, lint: []string{"PROBLEM: [vf/01] new"}, want: deskkit.ExitRefused},
 	} {
@@ -74,6 +77,10 @@ func TestFlipOfRecords(t *testing.T) {
 			}
 			if code := flRun(root, c.args...); code != c.want {
 				t.Fatalf("exit %d, want %d", code, c.want)
+			}
+			if said := stderr.(*bytes.Buffer).String(); strings.Contains(said, "this has stayed changed") != c.stays ||
+				c.stays && !strings.Contains(said, "is not exactly one new state record") {
+				t.Errorf("said %q", said)
 			}
 			files := flGit(t, root, "diff", "--name-only", "refs/remotes/origin/main..HEAD")
 			if want := map[bool]string{true: flNew}[c.lands]; files != want {

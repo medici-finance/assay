@@ -377,7 +377,7 @@ commit)
 		shift
 	done
 	echo "{\"schema\":1,\"commits\":[$found]}" ;;
-changes) echo '{"schema":1,"repos":[{"repo":"` + repo + `","changes":[]}]}' ;;
+changes|issue-list) echo '{"schema":1,"repos":[{"repo":"` + repo + `","changes":[],"issues":[]}]}' ;;
 *) echo "no such read here: $*" >&2; exit 1 ;;
 esac
 `
