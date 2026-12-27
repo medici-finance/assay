@@ -762,7 +762,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `intake-waits` | Intake moves on. | advisory |
 | `issue-hidden` | No open issue is put away as done. | fatal |
 | `landed` | Work already on main, here or next door, is not offered again. | advisory |
-| `milestone-resolves` | A brief waits only for a milestone somebody declared. | fatal |
+| `milestone-resolves` | A brief waits only for a milestone that has a record and doesn't wait for itself. | fatal |
 | `no-check` | Every brief says how it is checked. | fatal |
 | `not-checked` | Says what this run could not look at. | advisory |
 | `opmetrics-stale` | The load of the operator is measured every day. | advisory |
