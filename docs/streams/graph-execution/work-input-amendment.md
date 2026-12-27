@@ -1,3 +1,7 @@
+---
+status: routed
+---
+
 # Structured work inputs, freshness and execution cost
 
 **Status:** routed — proposed amendment to existing unfinished briefs; no runtime activation.

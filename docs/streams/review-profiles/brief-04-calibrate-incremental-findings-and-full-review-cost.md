@@ -19,6 +19,41 @@ exec-tier-why: "Cross-profile evidence, algorithm and authority judgments requir
 domain: "complicated"
 outcome: "none"
 consumers: ["tools/desk/cmd/deskcalibrate/profilepilot.go: follow-up review-profiles/04", "tools/desk/cmd/deskcalibrate/profilepilot_test.go: follow-up review-profiles/04", "tools/desk/internal/reviewprofile/calibration.go: follow-up review-profiles/04", "tools/desk/internal/reviewprofile/calibration_test.go: follow-up review-profiles/04", "docs/review-profile-calibration.md: follow-up review-profiles/04"]
+files:
+    - tools/desk/cmd/deskcalibrate/profilepilot.go
+    - tools/desk/cmd/deskcalibrate/profilepilot_test.go
+    - tools/desk/internal/reviewprofile/calibration.go
+    - tools/desk/internal/reviewprofile/calibration_test.go
+    - docs/review-profile-calibration.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestProfileCalibration$'' ./cmd/deskcalibrate > "$o" && grep -F -- ''--- PASS: TestProfileCalibration '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestProfileCalibration \('}
+    text: Seeded cohorts replay identically; family/label leakage and unequal caps are flagged; missing usage and zero-finding ratios stay unknown/undefined; paired totals include failures.
+    unmatched:
+      - 'Only inside the test, not in its output: identical replay, leakage flagged, unknowns kept unknown.'
+      - 'Only inside the test: unequal caps are flagged, zero-finding ratios stay undefined, and paired totals include failures.'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/arch\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/deskkit\s'}
+    text: Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass.
+    unmatched:
+      - 'That no existing test was weakened or removed to pass: the reviewer reads the diff of the test files.'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief review-profiles/04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the brief's routing claims are corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 04 — Calibrate incremental findings and full review cost
@@ -70,11 +105,6 @@ Versioned, scoped inputs and exact source revisions → explained assessment wit
 
 The named tests below are implementation deliverables, not claims that they exist today. Each must contain positive, negative and flow assertions described in Task; an empty test selection is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestProfileCalibration$' ./cmd/deskcalibrate > "$o" && grep -F -- '--- PASS: TestProfileCalibration ' "$o")` | Seeded cohorts replay identically; family/label leakage and unequal caps are flagged; missing usage and zero-finding ratios stay unknown/undefined; paired totals include failures. |
-| 2 | check:ci | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief review-profiles/04` | exit 0; the brief's routing claims are corroborated against the implementation diff, including each changed consumer. |
 
 ## Definition of done
 

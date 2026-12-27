@@ -42,6 +42,67 @@ consumers:
   - "changelog/deskd-image-build.md: follow-up cell-api/08"
   - "image artifact pin and supported service/client matrix: follow-up cell-api/05"
   - "release image set (tools/release/images.py, its contract and docs/release-images.md): follow-up cell-api/09 (adds deskd to the release producer; publishing stays the release's separately approved act; this brief adds no image to the release set)"
+files:
+    - images/deskd/Dockerfile
+    - images/deskd/Dockerfile.dockerignore
+    - scripts/build-windows.ps1
+    - deskd/.gitignore
+    - deskd/README.md
+    - tools/desk/internal/cellapi/deskdimage_test.go
+    - tools/desk/internal/cellapi/testdata/deskdimage/
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - changelog/deskd-image-build.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestDeskdImageBuildContract$'' ./internal/cellapi/ > "$o" && grep -F -- ''--- PASS: TestDeskdImageBuildContract '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS over the real `images/deskd/Dockerfile`, its ignore file and `Makefile`. Each property from Tasks 1–2 has a negative fixture that the same checker rejects by name: unpinned `FROM` or frontend, root or non-numeric final `USER`, missing `GOWORK=off`/CGO-off/readonly modules, each checksum-disabling setting (`GOSUMDB=off`, `GONOSUMDB`, `GONOSUMCHECK`, `GOPRIVATE`, `GOINSECURE`, `-mod=mod`, `-insecure`), credential-shaped or out-of-context COPY, extra final-stage COPY, secret-named ENV/ARG, baked config path or non-loopback bind, missing target, repo-root context, missing layer-secret scan, and `push`/`--push`/`login`/registry exporter in `deskd-image`. Zero fixtures read fails. At the pre-delivery base the `internal/cellapi` package does not exist, `go test` fails setup and the row exits non-zero.'
+  - id: "2"
+    class: ci
+    tags: [neighbour, mutation]
+    run: '(cd tools/winparity && o=$(mktemp) && GOWORK=off go run . --root ../.. > "$o" 2>&1 && grep -E ''^winparity: OK .* targets in parity: (.* )?deskd-build( .*)?$'' "$o" && grep -E ''^winparity: OK .* targets in parity: (.* )?deskd-image( .*)?$'' "$o" && grep -F -- ''is Windows PowerShell 5.1-clean'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the `winparity: OK` parity line lists both `deskd-build` and `deskd-image`, and the 5.1-clean line prints. At the pre-delivery base winparity passes with 9 targets and neither name, so the row fails on the first grep. Control: deleting `''deskd-image''` from the script''s parity list makes winparity print `DRIFT` naming `deskd-image` as missing from `scripts/build-windows.ps1` and exit 1. A non-ASCII or `>>>` script also fails.'
+  - id: "3"
+    class: ci
+    tags: [neighbour, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 120s -count=1 -v -run ''^TestDeskdImageContractCI$'' ./internal/deskkit/ > "$o" && grep -F -- ''--- PASS: TestDeskdImageContractCI '' "$o" && ! grep -F -- ''--- SKIP'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS and no SKIP. The test finds the row-1 contract test in the cross-module registry and proves that the `ci.yml` job running `tools/desk` is reached on pull_request and push, and that no unqualified paths-ignore filter hides the registered reads. At the pre-delivery base the test does not exist: `go test` selects zero tests and the PASS grep fails. Control: renaming the registry entry''s test path fails the test with `tools/desk/internal/cellapi/deskdimage_test.go is absent from the cross-module registry`.'
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: rm -f deskd/dist/deskd && s0=$(git status --porcelain) && GOPROXY=off make deskd-build && test -x deskd/dist/deskd && deskd/dist/deskd -h 2>&1 | grep -F -- '-human-login' && test "$(git status --porcelain)" = "$s0"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the unprivileged target builds the real service binary from `deskd/` with `GOWORK=off` and no module proxy, and the fresh binary's usage lists the existing `-human-login` flag. The porcelain status is unchanged, so the build wrote nothing tracked or unignored. A module missing from the local cache fails the row and is recorded as could-not-check, never pass. At the pre-delivery base `make` has no `deskd-build` rule and exits 2.
+  - id: "5"
+    class: host
+    tags: [flow, mutation]
+    run: command -v docker >/dev/null && docker info >/dev/null 2>&1 && make deskd-image && img="assay-deskd:$(git rev-parse HEAD)" && u=$(docker image inspect --format '{{.Config.User}}' "$img") && printf '%s\n' "$u" | grep -Eqx '[1-9][0-9]*:[1-9][0-9]*' && test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img")" = "$(git rev-parse HEAD)" && t=$(mktemp) && { docker run --rm --network none --entrypoint /bin/sh "$img" -c true > "$t" 2>&1; test $? -eq 127; } && grep -F -- '/bin/sh' "$t" && docker run --rm --network none "$img" -h 2>&1 | grep -F -- '-human-login' && sh containers/scripts/layer-secret-scan.sh "$img"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: 'on a clean checkout with a working builder. The local image exists under the source SHA, with no registry host. Its configured user is `<uid>:<gid>`, both numeric and non-zero, and its revision label equals the SHA. No `/bin/sh` exists in it: running it as the entrypoint exits 127 with an error naming `/bin/sh`, and any other failure (a missing image, a daemon error) fails the row instead of passing it. The binary runs offline and prints its usage. The layer-secret scan is clean. A missing builder or daemon, no pull access, a scan could-not-check, or a missing image is non-zero and recorded as could-not-check, never pass; `make deskd-image` without `docker` on PATH prints `deskd-image: could-not-check: docker is not on PATH` and exits 2. At the pre-delivery base `make` has no `deskd-image` rule and exits 2. The recorded control plants `USER root` or a credential file in a scratch copy of the Dockerfile and shows the inspection or scan fail.'
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: grep -F -- 'make deskd-build' deskd/README.md && grep -F -- 'make deskd-image' deskd/README.md && grep -F -- 'local-only' deskd/README.md && git check-ignore -q deskd/dist/deskd && grep -rqF -- 'make deskd-image' CHANGELOG.md changelog && test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git diff --quiet "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" -- STATUS.md docs/streams/cell-api
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Task 5''s documentation landed: `deskd/README.md` names both targets and states the image is local-only, `deskd/dist/` is ignored, and the changelog entry is present (as its fragment until a release aggregates it, then in `CHANGELOG.md`). The delivery changed no generated status file and no brief or lifecycle cell under `docs/streams/cell-api/`. At the pre-delivery base the README names neither target and the first grep fails. Control: a later commit that edits the stream README, given as the delivery with its first parent, makes the diff check exit 1.'
+  - id: "7"
+    class: ci
+    tags: [dereference]
+    run: 'test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && git cat-file -e "${ASSAY_DELIVERY_SHA}:images/deskd/Dockerfile" && git cat-file -e "${ASSAY_DELIVERY_SHA}:tools/desk/internal/cellapi/deskdimage_test.go" && ! git cat-file -e "${ASSAY_DELIVERY_BASE_SHA}:images/deskd/Dockerfile" && o=$(mktemp) && statusgen --root . --consumers --brief cell-api/08 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$o" 2>&1 && grep -E ''^summary: [1-9][0-9]* corroborated, 0 disproved'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed implementation delivery and its first parent. The corroboration gate judges the routing entries and does not by itself tell the delivery from an earlier commit, so the row first proves the delivery adds the Dockerfile and the contract test that its first parent lacks. Record exact corroborated, disproved and unchecked counts, with 0 disproved. Unchecked consumers stay held, and the two non-path entries (the cell-api/05 pin and cell-api/09's release-set addition) are review obligations. Unset inputs exit 1, a parent other than the first is refused as could-not-check (exit 2), and the pre-delivery commit given as the delivery fails `git cat-file`.
 ---
 
 # Brief 08 — Build the deskd binary and image from public source through the Makefile
@@ -234,15 +295,6 @@ actual first-parent SHA in `ASSAY_DELIVERY_BASE_SHA`. Neither defaults to HEAD,
 origin/main or this authoring PR. Missing, unknown, not-yet-landed or wrong-parent
 inputs fail closed.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdImageBuildContract$' ./internal/cellapi/ > "$o" && grep -F -- '--- PASS: TestDeskdImageBuildContract ' "$o")` | exit 0; named PASS over the real `images/deskd/Dockerfile`, its ignore file and `Makefile`. Each property from Tasks 1–2 has a negative fixture that the same checker rejects by name: unpinned `FROM` or frontend, root or non-numeric final `USER`, missing `GOWORK=off`/CGO-off/readonly modules, each checksum-disabling setting (`GOSUMDB=off`, `GONOSUMDB`, `GONOSUMCHECK`, `GOPRIVATE`, `GOINSECURE`, `-mod=mod`, `-insecure`), credential-shaped or out-of-context COPY, extra final-stage COPY, secret-named ENV/ARG, baked config path or non-loopback bind, missing target, repo-root context, missing layer-secret scan, and `push`/`--push`/`login`/registry exporter in `deskd-image`. Zero fixtures read fails. At the pre-delivery base the `internal/cellapi` package does not exist, `go test` fails setup and the row exits non-zero. |
-| 2 | check:ci +neighbour +mutation | `(cd tools/winparity && o=$(mktemp) && GOWORK=off go run . --root ../.. > "$o" 2>&1 && grep -E '^winparity: OK .* targets in parity: (.* )?deskd-build( .*)?$' "$o" && grep -E '^winparity: OK .* targets in parity: (.* )?deskd-image( .*)?$' "$o" && grep -F -- 'is Windows PowerShell 5.1-clean' "$o")` | exit 0; the `winparity: OK` parity line lists both `deskd-build` and `deskd-image`, and the 5.1-clean line prints. At the pre-delivery base winparity passes with 9 targets and neither name, so the row fails on the first grep. Control: deleting `'deskd-image'` from the script's parity list makes winparity print `DRIFT` naming `deskd-image` as missing from `scripts/build-windows.ps1` and exit 1. A non-ASCII or `>>>` script also fails. |
-| 3 | check:ci +neighbour +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 120s -count=1 -v -run '^TestDeskdImageContractCI$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestDeskdImageContractCI ' "$o" && ! grep -F -- '--- SKIP' "$o")` | exit 0; named PASS and no SKIP. The test finds the row-1 contract test in the cross-module registry and proves that the `ci.yml` job running `tools/desk` is reached on pull_request and push, and that no unqualified paths-ignore filter hides the registered reads. At the pre-delivery base the test does not exist: `go test` selects zero tests and the PASS grep fails. Control: renaming the registry entry's test path fails the test with `tools/desk/internal/cellapi/deskdimage_test.go is absent from the cross-module registry`. |
-| 4 | check +flow | `rm -f deskd/dist/deskd && s0=$(git status --porcelain) && GOPROXY=off make deskd-build && test -x deskd/dist/deskd && deskd/dist/deskd -h 2>&1 \| grep -F -- '-human-login' && test "$(git status --porcelain)" = "$s0"` | exit 0; the unprivileged target builds the real service binary from `deskd/` with `GOWORK=off` and no module proxy, and the fresh binary's usage lists the existing `-human-login` flag. The porcelain status is unchanged, so the build wrote nothing tracked or unignored. A module missing from the local cache fails the row and is recorded as could-not-check, never pass. At the pre-delivery base `make` has no `deskd-build` rule and exits 2. |
-| 5 | check +flow +mutation | `command -v docker >/dev/null && docker info >/dev/null 2>&1 && make deskd-image && img="assay-deskd:$(git rev-parse HEAD)" && u=$(docker image inspect --format '{{.Config.User}}' "$img") && printf '%s\n' "$u" \| grep -Eqx '[1-9][0-9]*:[1-9][0-9]*' && test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img")" = "$(git rev-parse HEAD)" && t=$(mktemp) && { docker run --rm --network none --entrypoint /bin/sh "$img" -c true > "$t" 2>&1; test $? -eq 127; } && grep -F -- '/bin/sh' "$t" && docker run --rm --network none "$img" -h 2>&1 \| grep -F -- '-human-login' && sh containers/scripts/layer-secret-scan.sh "$img"` | exit 0 on a clean checkout with a working builder. The local image exists under the source SHA, with no registry host. Its configured user is `<uid>:<gid>`, both numeric and non-zero, and its revision label equals the SHA. No `/bin/sh` exists in it: running it as the entrypoint exits 127 with an error naming `/bin/sh`, and any other failure (a missing image, a daemon error) fails the row instead of passing it. The binary runs offline and prints its usage. The layer-secret scan is clean. A missing builder or daemon, no pull access, a scan could-not-check, or a missing image is non-zero and recorded as could-not-check, never pass; `make deskd-image` without `docker` on PATH prints `deskd-image: could-not-check: docker is not on PATH` and exits 2. At the pre-delivery base `make` has no `deskd-image` rule and exits 2. The recorded control plants `USER root` or a credential file in a scratch copy of the Dockerfile and shows the inspection or scan fail. |
-| 6 | check +dereference | `grep -F -- 'make deskd-build' deskd/README.md && grep -F -- 'make deskd-image' deskd/README.md && grep -F -- 'local-only' deskd/README.md && git check-ignore -q deskd/dist/deskd && grep -rqF -- 'make deskd-image' CHANGELOG.md changelog && test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git diff --quiet "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" -- STATUS.md docs/streams/cell-api` | exit 0. Task 5's documentation landed: `deskd/README.md` names both targets and states the image is local-only, `deskd/dist/` is ignored, and the changelog entry is present (as its fragment until a release aggregates it, then in `CHANGELOG.md`). The delivery changed no generated status file and no brief or lifecycle cell under `docs/streams/cell-api/`. At the pre-delivery base the README names neither target and the first grep fails. Control: a later commit that edits the stream README, given as the delivery with its first parent, makes the diff check exit 1. |
-| 7 | check:ci +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && git cat-file -e "${ASSAY_DELIVERY_SHA}:images/deskd/Dockerfile" && git cat-file -e "${ASSAY_DELIVERY_SHA}:tools/desk/internal/cellapi/deskdimage_test.go" && ! git cat-file -e "${ASSAY_DELIVERY_BASE_SHA}:images/deskd/Dockerfile" && o=$(mktemp) && statusgen --root . --consumers --brief cell-api/08 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$o" 2>&1 && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | exit 0 only for the named landed implementation delivery and its first parent. The corroboration gate judges the routing entries and does not by itself tell the delivery from an earlier commit, so the row first proves the delivery adds the Dockerfile and the contract test that its first parent lacks. Record exact corroborated, disproved and unchecked counts, with 0 disproved. Unchecked consumers stay held, and the two non-path entries (the cell-api/05 pin and cell-api/09's release-set addition) are review obligations. Unset inputs exit 1, a parent other than the first is refused as could-not-check (exit 2), and the pre-delivery commit given as the delivery fails `git cat-file`. |
 
 ## Threat model and detection
 
@@ -273,12 +325,6 @@ Verification-Attestation: medici-finance/assay#4813 run=95786f6ec14b2cc23f0870b7
 
 Container witness (closed bracket, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdImageBuildContract$' ./internal/cellapi/ > "$o" && grep -F -- '--- PASS: TestDeskdImageBuildContract ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e6e250b2b8ef | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/winparity && GOWORK=off go run . --root ../..)` | pass exit=0 sandbox=container-netns | sha256:7c18b0f9767a | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 120s -count=1 -v -run '^(TestCrossModuleTestsAreTriggeredByWhatTheyRead\|TestCrossModuleReaderRegistryIsNotSilentlyStale)$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCrossModuleTestsAreTriggeredByWhatTheyRead ' "$o" && grep -F -- '--- PASS: TestCrossModuleReaderRegistryIsNotSilentlyStale ' "$o")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/08 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:c7063fb6e4f3 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:14caf0ea56811f25c67d30cc8f736f33e114ece3a6504c05fc4a241f9def8d9f
 Container-Image: sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f
 Verification-Attestation: medici-finance/assay#4813 run=95786f6ec14b2cc23f0870b7ae6c2dee0594b989ed3d8c8446a45fba7da185ca source=5729430698d44ffd874bb25275d056f5a5404dc6 brief=docs/streams/cell-api/brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md model=claude-opus-5-5 tier=strong
@@ -286,11 +332,6 @@ Admission-Bracket: run=95786f6ec14b2cc23f0870b7ae6c2dee0594b989ed3d8c8446a45fba7
 
 Host witness (verifyrun --rows 4,5,6 --dry-run, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `make deskd-build && test -x deskd/dist/deskd && deskd/dist/deskd -h 2>&1 \| grep -F -- '-human-login'` | pass exit=0 | sha256:0137dfc409fd | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `command -v docker >/dev/null && docker info >/dev/null 2>&1 && make deskd-image && img="assay-deskd:$(git rev-parse HEAD)" && u=$(docker image inspect --format '{{.Config.User}}' "$img") && printf '%s\n' "$u" \| grep -Eqx '[1-9][0-9]*:[1-9][0-9]*' && test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img")" = "$(git rev-parse HEAD)" && t=$(mktemp) && { docker run --rm --network none --entrypoint /bin/sh "$img" -c true > "$t" 2>&1; test $? -eq 127; } && grep -F -- '/bin/sh' "$t" && docker run --rm --network none "$img" -h 2>&1 \| grep -F -- '-human-login' && sh containers/scripts/layer-secret-scan.sh "$img"` | pass exit=0 | sha256:9edb88839924 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | fail exit=1 | sha256:80e3d15bb235 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
 
 Per-row accounting (observations only; the witness tables above are the execution record):
 
@@ -322,12 +363,6 @@ Verification-Attestation: medici-finance/assay#4943 run=d7e30c9a06133bbe39edc2c7
 
 Container witness (closed bracket, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdImageBuildContract$' ./internal/cellapi/ > "$o" && grep -F -- '--- PASS: TestDeskdImageBuildContract ' "$o")` | pass exit=0 sandbox=container-netns | sha256:0a32f890ac14 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/winparity && GOWORK=off go run . --root ../..)` | pass exit=0 sandbox=container-netns | sha256:7c18b0f9767a | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 120s -count=1 -v -run '^(TestCrossModuleTestsAreTriggeredByWhatTheyRead\|TestCrossModuleReaderRegistryIsNotSilentlyStale)$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCrossModuleTestsAreTriggeredByWhatTheyRead ' "$o" && grep -F -- '--- PASS: TestCrossModuleReaderRegistryIsNotSilentlyStale ' "$o")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/08 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:c7063fb6e4f3 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a661369244ed8355ed5de43fd37a5f06b998c2d984bad8d9609bf6f80f234465
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#4943 run=d7e30c9a06133bbe39edc2c72b74db3f974a076a3ca263eab59da6d72756c24a source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/cell-api/brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md model=claude-opus-5-5 tier=strong
@@ -335,11 +370,6 @@ Admission-Bracket: run=d7e30c9a06133bbe39edc2c72b74db3f974a076a3ca263eab59da6d72
 
 Host witness (verifyrun --rows 4,5,6 --dry-run, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `make deskd-build && test -x deskd/dist/deskd && deskd/dist/deskd -h 2>&1 \| grep -F -- '-human-login'` | pass exit=0 | sha256:0137dfc409fd | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `command -v docker >/dev/null && docker info >/dev/null 2>&1 && make deskd-image && img="assay-deskd:$(git rev-parse HEAD)" && u=$(docker image inspect --format '{{.Config.User}}' "$img") && printf '%s\n' "$u" \| grep -Eqx '[1-9][0-9]*:[1-9][0-9]*' && test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img")" = "$(git rev-parse HEAD)" && t=$(mktemp) && { docker run --rm --network none --entrypoint /bin/sh "$img" -c true > "$t" 2>&1; test $? -eq 127; } && grep -F -- '/bin/sh' "$t" && docker run --rm --network none "$img" -h 2>&1 \| grep -F -- '-human-login' && sh containers/scripts/layer-secret-scan.sh "$img"` | pass exit=0 | sha256:ba6e60fd532b | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | fail exit=1 | sha256:4fc091bf7e31 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4943 run=d7e30c9a06133bbe39edc2c72b74db3f974a076a3ca263eab59da6d72756c24a source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/cell-api/brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md model=claude-opus-5-5 tier=strong
 
 Per-row accounting (observations only; the witness tables above are the execution record):
@@ -374,12 +404,6 @@ Verification-Attestation: medici-finance/assay#5045 run=6bd70d58885de6f2f3d2f918
 
 Container witness (closed bracket, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdImageBuildContract$' ./internal/cellapi/ > "$o" && grep -F -- '--- PASS: TestDeskdImageBuildContract ' "$o")` | pass exit=0 sandbox=container-netns | sha256:ece42d8d0f56 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/winparity && GOWORK=off go run . --root ../..)` | pass exit=0 sandbox=container-netns | sha256:7c18b0f9767a | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 120s -count=1 -v -run '^(TestCrossModuleTestsAreTriggeredByWhatTheyRead\|TestCrossModuleReaderRegistryIsNotSilentlyStale)$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCrossModuleTestsAreTriggeredByWhatTheyRead ' "$o" && grep -F -- '--- PASS: TestCrossModuleReaderRegistryIsNotSilentlyStale ' "$o")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/08 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:3ca0397af18c | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:43331633ff79d183de9bb98544ed3f7f2af71a445a0b56b4bfb723059587daa8
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5045 run=6bd70d58885de6f2f3d2f918ad53fe90aead919d10c997ae0af84edc4aa04f91 source=0006683ef1c8dc7341d0c2e67a4cb6b566e7814e brief=docs/streams/cell-api/brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md model=claude-opus-5-5 tier=strong
@@ -387,11 +411,6 @@ Admission-Bracket: run=6bd70d58885de6f2f3d2f918ad53fe90aead919d10c997ae0af84edc4
 
 Host witness (verifyrun --rows 4,5,6 --dry-run, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `make deskd-build && test -x deskd/dist/deskd && deskd/dist/deskd -h 2>&1 \| grep -F -- '-human-login'` | pass exit=0 | sha256:0137dfc409fd | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `command -v docker >/dev/null && docker info >/dev/null 2>&1 && make deskd-image && img="assay-deskd:$(git rev-parse HEAD)" && u=$(docker image inspect --format '{{.Config.User}}' "$img") && printf '%s\n' "$u" \| grep -Eqx '[1-9][0-9]*:[1-9][0-9]*' && test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img")" = "$(git rev-parse HEAD)" && t=$(mktemp) && { docker run --rm --network none --entrypoint /bin/sh "$img" -c true > "$t" 2>&1; test $? -eq 127; } && grep -F -- '/bin/sh' "$t" && docker run --rm --network none "$img" -h 2>&1 \| grep -F -- '-human-login' && sh containers/scripts/layer-secret-scan.sh "$img"` | pass exit=0 | sha256:159f006770d4 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | fail exit=1 | sha256:7ea9ef9d883b | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5045 run=6bd70d58885de6f2f3d2f918ad53fe90aead919d10c997ae0af84edc4aa04f91 source=0006683ef1c8dc7341d0c2e67a4cb6b566e7814e brief=docs/streams/cell-api/brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md model=claude-opus-5-5 tier=strong
 
 Per-row accounting (observations only; the witness tables above are the execution record):
@@ -427,12 +446,6 @@ Verification-Attestation: medici-finance/assay#5569 run=75a58b4337d0437baec1c400
 
 Container witness (closed bracket, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdImageBuildContract$' ./internal/cellapi/ > "$o" && grep -F -- '--- PASS: TestDeskdImageBuildContract ' "$o")` | pass exit=0 sandbox=container-netns | sha256:346db11af324 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/winparity && o=$(mktemp) && GOWORK=off go run . --root ../.. > "$o" 2>&1 && grep -E '^winparity: OK .* targets in parity: (.* )?deskd-build( .*)?$' "$o" && grep -E '^winparity: OK .* targets in parity: (.* )?deskd-image( .*)?$' "$o" && grep -F -- 'is Windows PowerShell 5.1-clean' "$o")` | pass exit=0 sandbox=container-netns | sha256:fcdaa3dd852a | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 120s -count=1 -v -run '^TestDeskdImageContractCI$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestDeskdImageContractCI ' "$o" && ! grep -F -- '--- SKIP' "$o")` | pass exit=0 sandbox=container-netns | sha256:76490fa45bed | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && git cat-file -e "${ASSAY_DELIVERY_SHA}:images/deskd/Dockerfile" && git cat-file -e "${ASSAY_DELIVERY_SHA}:tools/desk/internal/cellapi/deskdimage_test.go" && ! git cat-file -e "${ASSAY_DELIVERY_BASE_SHA}:images/deskd/Dockerfile" && o=$(mktemp) && statusgen --root . --consumers --brief cell-api/08 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$o" 2>&1 && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$o"` | pass exit=0 sandbox=container-netns | sha256:3dc15fb93e90 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:44fe6456a87741f7d087ae8fe84c0bfce919f591090e91dac554ab7518be77ab
 Container-Image: sha256:732786a33ebfa6dc1d80d396781df1f31c5331f67a8c0bd97518785f5a72b173
 Verification-Attestation: medici-finance/assay#5569 run=75a58b4337d0437baec1c4002bc369d4245c12b29f6342bdb8145bd09d38353b source=7ded001837854dcc54ac5a242a4a28235064770e brief=docs/streams/cell-api/brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md model=claude-opus-5-5 tier=strong
@@ -440,11 +453,6 @@ Admission-Bracket: run=75a58b4337d0437baec1c4002bc369d4245c12b29f6342bdb8145bd09
 
 Host witness (verifyrun --rows 4,5,6, bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `rm -f deskd/dist/deskd && s0=$(git status --porcelain) && GOPROXY=off make deskd-build && test -x deskd/dist/deskd && deskd/dist/deskd -h 2>&1 \| grep -F -- '-human-login' && test "$(git status --porcelain)" = "$s0"` | pass exit=0 | sha256:0137dfc409fd | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `command -v docker >/dev/null && docker info >/dev/null 2>&1 && make deskd-image && img="assay-deskd:$(git rev-parse HEAD)" && u=$(docker image inspect --format '{{.Config.User}}' "$img") && printf '%s\n' "$u" \| grep -Eqx '[1-9][0-9]*:[1-9][0-9]*' && test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img")" = "$(git rev-parse HEAD)" && t=$(mktemp) && { docker run --rm --network none --entrypoint /bin/sh "$img" -c true > "$t" 2>&1; test $? -eq 127; } && grep -F -- '/bin/sh' "$t" && docker run --rm --network none "$img" -h 2>&1 \| grep -F -- '-human-login' && sh containers/scripts/layer-secret-scan.sh "$img"` | pass exit=0 | sha256:babf0d4c2a41 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -F -- 'make deskd-build' deskd/README.md && grep -F -- 'make deskd-image' deskd/README.md && grep -F -- 'local-only' deskd/README.md && git check-ignore -q deskd/dist/deskd && grep -rqF -- 'make deskd-image' CHANGELOG.md changelog && test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git diff --quiet "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" -- STATUS.md docs/streams/cell-api` | pass exit=0 | sha256:277b35749584 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5569 run=75a58b4337d0437baec1c4002bc369d4245c12b29f6342bdb8145bd09d38353b source=7ded001837854dcc54ac5a242a4a28235064770e brief=docs/streams/cell-api/brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md model=claude-opus-5-5 tier=strong
 
 Row accounting (one attempt, 2026-11-06T15:15:52Z to 15:18:47Z, rows run 7; verifyrun --check: 7 pass, 0 fail, 0 could-not-run/missing of 7 Verify rows, 0 author-added):

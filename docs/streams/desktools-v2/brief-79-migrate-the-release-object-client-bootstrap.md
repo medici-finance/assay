@@ -33,6 +33,68 @@ consumers:
   - "tools/desk/cmd/deskrelease: follow-up desktools-v2/79 (shared command adapter, typed input and owner tests)"
   - ".github/workflows/release.yml and ci/staged-workflows/release.yml: follow-up desktools-v2/79 (fixed workflow invocation)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/79 (pending row; migrated only on evidence)"
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact discovery, real owner, no exemption, no duplicate route
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIHelpOffline$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: root and internal `object-client-install` help/version have zero credential/file/network/process effects
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIConfigFlow$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared precedence, unset/empty and paths reach the typed handler byte-identically
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLILegacyForms$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: current workflow argv/exit forms preserved; malformed input refuses before handler effects
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIAdmissionBoundary$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: original domain refusals hold both through the adapter and with parsing bypassed
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-79.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: healthy baseline, distinct caught control, all Task mutations caught, zero survivor/unapplied, exact restoration; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied
+  - id: "7"
+    class: host
+    run: python3 -B -m unittest discover -s tools/release -p '*_test.py' -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every original release fixture retained and passing
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && CLI_OWNER=desktools-v2/79 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: actual Go delegation and owner conformance, not a pending row claimed complete
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test -count=1 ./cmd/deskrelease && go vet ./cmd/deskrelease
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: full existing owner package remains green
 ---
 
 # Brief 79 — Migrate the release object client bootstrap to the shared CLI contract
@@ -91,17 +153,6 @@ Default if no answer: hold the affected implementation, leaving its current entr
 
 ## Verify (implementation completion; not run by this authoring change)
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$'` | exit 0; exact discovery, real owner, no exemption, no duplicate route |
-| 2 | check +flow | `cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIHelpOffline$'` | exit 0; root and internal `object-client-install` help/version have zero credential/file/network/process effects |
-| 3 | check +flow | `cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIConfigFlow$'` | exit 0; declared precedence, unset/empty and paths reach the typed handler byte-identically |
-| 4 | check +flow | `cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLILegacyForms$'` | exit 0; current workflow argv/exit forms preserved; malformed input refuses before handler effects |
-| 5 | check +flow | `cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIAdmissionBoundary$'` | exit 0; original domain refusals hold both through the adapter and with parsing bypassed |
-| 6 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-79.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0; healthy baseline, distinct caught control, all Task mutations caught, zero survivor/unapplied, exact restoration; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
-| 7 | check | `python3 -B -m unittest discover -s tools/release -p '*_test.py' -v` | exit 0; every original release fixture retained and passing |
-| 8 | check +dereference | `cd tools/desk && CLI_OWNER=desktools-v2/79 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$'` | exit 0; actual Go delegation and owner conformance, not a pending row claimed complete |
-| 9 | check | `cd tools/desk && go test -count=1 ./cmd/deskrelease && go vet ./cmd/deskrelease` | exit 0; full existing owner package remains green |
 
 ## Pre-mortem
 

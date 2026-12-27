@@ -32,6 +32,79 @@ consumers:
 - "agent-execution/03-05 and /10-11: out-of-scope (profile, recovery, projection and runner evaluations unchanged)"
 - "cell-api/01-04 and /07: out-of-scope (contract, service, authorization, thin clients and retirement remain independent)"
 - "deskd/internal/terminal, deskd/internal/serve and cockpit: out-of-scope (comparison subjects only)"
+files:
+    - docs/reports/agent-execution/ahp.md
+    - loopadmin/experiments/ahp/
+    - changelog/agent-execution-12.md
+checks:
+  - id: "1"
+    class: ci
+    run: 'test -s docs/reports/agent-execution/ahp.md && echo "replacement rows: $(grep -cE ''^\| [1-6] \| '' docs/reports/agent-execution/ahp.md)" && git diff --check && git diff --check "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" && echo "diff check: clean"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'replacement rows: 6'}
+      - {kind: lines, op: contains, value: 'diff check: clean'}
+    text: Report present, clean diff. Review all six rows against sources and callers.
+    unmatched:
+      - 'The review of all six rows against the sources and callers: a reader does it.'
+  - id: "2"
+    class: ci
+    tags: [flow, dereference]
+    run: '(ahp_out=$(mktemp) && trap ''rm -f "$ahp_out"'' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run ''^TestViewerRecovery$'' > "$ahp_out" 2>&1 && grep -E -e ''^--- PASS: TestViewerRecovery '' -e ''pending call id: '' -e ''kind=snapshot '' "$ahp_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestViewerRecovery \('}
+      - {kind: stdout, op: regex, value: '(?m)pending call id: ahp=\[call-7\] terminal=none\b'}
+      - {kind: stdout, op: regex, value: '(?m)kind=snapshot .*complete=false gaps=\[\{'}
+    text: Resolve the pending call ID against the original fixture. Two viewers converge on one pending call, duplicate ignored, missing history visible.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the pending call ID is resolved against the original fixture, the two viewers converge on it, and a duplicate is ignored.'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(ahp_out=$(mktemp) && trap ''rm -f "$ahp_out"'' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run ''^TestSessionBinding$'' > "$ahp_out" 2>&1 && grep -E -e ''^--- PASS: TestSessionBinding '' -e ''stale=[0-9]* revoked='' "$ahp_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSessionBinding \('}
+      - {kind: stdout, op: regex, value: '(?m)stale=0 revoked=0 naive-control=1 positive-control=1 writes$'}
+    text: Replacement rejects stale request, revocation stops disclosure, fake executor counts zero writes.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: that the replaced session is what makes the request stale, and that the revocation also stops disclosure.'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(ahp_out=$(mktemp) && trap ''rm -f "$ahp_out"'' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run ''^TestFallback$'' > "$ahp_out" 2>&1 && grep -E -e ''^--- PASS: TestFallback '' -e ''conversation=.*terminal='' "$ahp_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFallback \('}
+      - {kind: stdout, op: regex, value: '(?m)unsupported-version +conversation=none +terminal=deskd\b'}
+      - {kind: stdout, op: regex, value: '(?m)no-ahp-terminal-channel +conversation=ahp +terminal=deskd\b'}
+      - {kind: stdout, op: regex, value: '(?m)non-pty-desk +conversation=ahp +terminal=absent terminal: unsupported$'}
+      - {kind: stdout, op: regex, value: '(?m)terminal-unauthorized +conversation=ahp +terminal=absent terminal: not authorized$'}
+    text: Authorized terminal access survives unsupported hosts. No fictional PTY. Reject deliberately false complete-history and stale-identity results.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the deliberately false complete-history and stale-identity results are rejected.'
+  - id: "5"
+    class: ci
+    run: 'o=$(mktemp) && trap ''rm -f "$o"'' 0 && { GOPROXY=off go -C deskd test -count=1 ./internal/terminal ./internal/serve > "$o" 2>&1; c=$?; cat "$o"; if [ "$c" != 0 ] && ! grep -q -e ''^--- FAIL'' "$o" && grep -q -e ''module lookup disabled by GOPROXY=off'' -e ''read-only file system'' "$o"; then echo "could-not-check: the module cache lacks a module that deskd needs"; exit 3; fi; exit "$c"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/deskd/internal/terminal\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/deskd/internal/serve\s'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: Existing baseline passes unchanged.
+    unmatched:
+      - 'That the baseline tests themselves were not edited: the reviewer reads the diff.'
+  - id: "6"
+    class: ci
+    run: statusgen --root . --consumers --brief assay:assay:agent-execution:12 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Exit zero with verifyrun --fail-first --delivering-commit, corroborating delivery paths.
+    unmatched:
+      - The entries that the report leaves unchecked stay with the reviewer; the report proves only that the delivery touches the named paths.
 ---
 
 # Brief 12 — Which parts of session access can AHP replace?
@@ -108,14 +181,6 @@ live hosts, writes to agents, new permissions or deployment. Never retry a write
 
 Run from repository root. These future tests require exit zero and named passes for every case.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `test -s docs/reports/agent-execution/ahp.md && git diff --check` | Report present, clean diff. Review all six rows against sources and callers. |
-| 2 | check:ci +flow +dereference | `(ahp_out=$(mktemp) && trap 'rm -f "$ahp_out"' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run '^TestViewerRecovery$' > "$ahp_out" 2>&1 && grep -F -- "--- PASS: TestViewerRecovery " "$ahp_out")` | Resolve the pending call ID against the original fixture. Two viewers converge on one pending call, duplicate ignored, missing history visible. |
-| 3 | check:ci +flow | `(ahp_out=$(mktemp) && trap 'rm -f "$ahp_out"' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run '^TestSessionBinding$' > "$ahp_out" 2>&1 && grep -F -- "--- PASS: TestSessionBinding " "$ahp_out")` | Replacement rejects stale request, revocation stops disclosure, fake executor counts zero writes. |
-| 4 | check:ci +flow +mutation | `(ahp_out=$(mktemp) && trap 'rm -f "$ahp_out"' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run '^TestFallback$' > "$ahp_out" 2>&1 && grep -F -- "--- PASS: TestFallback " "$ahp_out")` | Authorized terminal access survives unsupported hosts. No fictional PTY. Reject deliberately false complete-history and stale-identity results. |
-| 5 | check:ci | `GOPROXY=off go -C deskd test -count=1 ./internal/terminal ./internal/serve` | Existing baseline passes unchanged. |
-| 6 | check:ci | `statusgen --consumers --brief assay:assay:agent-execution:12 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | Exit zero with verifyrun --fail-first --delivering-commit, corroborating delivery paths. |
 
 ## Pre-mortem and pickup
 
@@ -129,14 +194,6 @@ for false savings from maintaining two adapters. No work waits on this study.
 
 <!-- Independent verifier records subject, commands, environment, date and output. -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `test -s docs/reports/agent-execution/ahp.md && git diff --check` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b9e66accc2de |
-| 2 | `(ahp_out=$(mktemp) && trap 'rm -f "$ahp_out"' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run '^TestViewerRecovery$' > "$ahp_out" 2>&1 && grep -F -- "--- PASS: TestViewerRecovery " "$ahp_out")` | pass exit=0 sandbox=container-netns | sha256:c1aab0189676 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b9e66accc2de |
-| 3 | `(ahp_out=$(mktemp) && trap 'rm -f "$ahp_out"' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run '^TestSessionBinding$' > "$ahp_out" 2>&1 && grep -F -- "--- PASS: TestSessionBinding " "$ahp_out")` | pass exit=0 sandbox=container-netns | sha256:64feb92c5b2e | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b9e66accc2de |
-| 4 | `(ahp_out=$(mktemp) && trap 'rm -f "$ahp_out"' 0 && GOPROXY=off go -C loopadmin test -count=1 -v ./experiments/ahp -run '^TestFallback$' > "$ahp_out" 2>&1 && grep -F -- "--- PASS: TestFallback " "$ahp_out")` | pass exit=0 sandbox=container-netns | sha256:d43dfa0a4be9 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b9e66accc2de |
-| 5 | `GOPROXY=off go -C deskd test -count=1 ./internal/terminal ./internal/serve` | fail exit=1 sandbox=container-netns | sha256:8aaf18fd342d | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b9e66accc2de |
-| 6 | `statusgen --consumers --brief assay:assay:agent-execution:12 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:4e123d71c080 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b9e66accc2de |
 Tree-Digest: sha256:6a21967245daaf18173c1e30414081ee76e927835a6e3fc1de5c639ff3913786
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

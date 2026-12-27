@@ -35,6 +35,82 @@ consumers:
   - "tools/desk/cmd/forgeserve and the private serving workload: follow-up forge-neutral/56 (compose the qualified caller profile at launch)"
   - "the broader mounted cell API: follow-up cell-api/03 (retains its admission, dependencies and private-data proof)"
   - "the same-engine Linux producer and its custody evidence: out-of-scope (forge-neutral/57 retains ownership)"
+files:
+    - tools/desk/internal/forgeservice/auth/
+    - tools/desk/internal/forgeservice/server/mirror_query.go
+    - tools/desk/internal/forgeservice/server/mirror_page.go
+    - tools/desk/internal/forgeservice/server/mirror_kubernetes_test.go
+    - changelog/kubernetes-mirror-caller.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference, mutation]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestKubernetesMirrorCaller$'' ./internal/forgeservice/auth > "$o" 2>&1 && grep -F -- ''--- PASS: TestKubernetesMirrorCaller '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestKubernetesMirrorCaller \('}
+    text: Named PASS. A matched certificate, audience, account and pod succeeds. Foreign audience, an extra audience even when TokenReview accepts the requested one, expired proof, wrong certificate or incarnation, ambiguous review, changed binding, oversized proof and proof outage refuse. Removing either trust check turns its corresponding case red.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a matched certificate, audience, account and pod succeeds; a foreign audience, an extra audience even when TokenReview accepts the requested one, expired proof, a wrong certificate or incarnation, an ambiguous review, a changed binding, oversized proof and a proof outage are refused'
+      - 'Mutation, not run by this command: remove either trust check; its corresponding case must go red'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestKubernetesMirrorRelease$'' ./internal/forgeservice/server > "$o" 2>&1 && grep -F -- ''--- PASS: TestKubernetesMirrorRelease '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestKubernetesMirrorRelease \('}
+    text: Named PASS. A changed binding before refresh completion stops the protected commit. A change after encoding strips all data. Revocation between attempts stops further source work. Each bypass of a current-authority check has a failing control.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a changed binding before refresh completion stops the protected commit; a change after encoding strips all data; revocation between attempts stops further source work'
+      - 'Mutation, not run by this command: bypass each current-authority check in turn; each has a failing control'
+  - id: "3"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: ': "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL database}" && (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -race -count=1 -v -run ''^TestPGKubernetesMirrorCaller$'' ./internal/forgeservice/server > "$o" 2>&1 && grep -F -- ''--- PASS: TestPGKubernetesMirrorCaller '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGKubernetesMirrorCaller \('}
+    needs: [database]
+    text: Named PASS with disposable PostgreSQL. One scoped fill commits one snapshot. Warm first page and continuation make no further source calls. A foreign scope and a deliberately bypassed ingress still meet lower admission before data access.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: one scoped fill commits one snapshot; a warm first page and continuation make no further source calls; a foreign scope and a deliberately bypassed ingress still meet lower admission before data access.'
+      - The implementer creates TestPGKubernetesMirrorCaller under this name; it is not in the tree today.
+      - That the database behind the address is a disposable one.
+  - id: "4"
+    class: host
+    tags: [neighbour]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorQueryRejectsClaimsBeforeStore$'' ./internal/forgeservice/server > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestMirrorQueryRejectsClaimsBeforeStore[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorQueryRejectsClaimsBeforeStore \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorQueryRejectsClaimsBeforeStore/caller \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorQueryRejectsClaimsBeforeStore/actor \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorQueryRejectsClaimsBeforeStore/epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorQueryRejectsClaimsBeforeStore/kind \('}
+    text: Named PASS on the existing local-grant path. Wrong caller and scope leave the response stripped and store untouched.
+    unmatched:
+      - What each case asserts is in the test's code; its PASS line shows only that the case ran and passed.
+      - 'That the store is untouched: the test gives the handler no store and checks only that the refusal carries no data.'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestKubernetesMirrorVerifierPermissions$'' ./internal/forgeservice/auth > "$o" 2>&1 && grep -F -- ''--- PASS: TestKubernetesMirrorVerifierPermissions '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestKubernetesMirrorVerifierPermissions \('}
+    text: Named PASS. The rendered fixture's complete resource grants for the verifier match the two-rule allowlist. A second binding that widens access, one extra verb or one extra resource name is rejected by the same check.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the rendered fixture''s complete resource grants for the verifier match the two-rule allowlist'
+      - 'Mutation, not run by this command: a second binding that widens access, one extra verb, or one extra resource name; the same check must reject each'
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2 and 5 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Removing either trust check turns its corresponding case red. Check 2: Each bypass of a current-authority check has a failing control. Check 5: A second binding that widens access, one extra verb or one extra resource name is rejected by the same check. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 11 — Qualify the Kubernetes worker-desk mirror caller
@@ -102,13 +178,6 @@ The profile is selected by trusted startup composition. The network request uses
 
 Each named test below is a planned deliverable. The integration test must use the existing explicitly selected disposable DSN, print the exact named pass, and report a skip as unavailable evidence. The guard tests run the restored production predicates and record a failure for each unsafe planted change.
 
-| # | Class | Env | Command | Expect |
-|---|-------|-----|---------|--------|
-| 1 | check +dereference +mutation | tree | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestKubernetesMirrorCaller$' ./internal/forgeservice/auth > "$o" 2>&1 && grep -F -- '--- PASS: TestKubernetesMirrorCaller ' "$o")` | Named PASS. A matched certificate, audience, account and pod succeeds. Foreign audience, an extra audience even when TokenReview accepts the requested one, expired proof, wrong certificate or incarnation, ambiguous review, changed binding, oversized proof and proof outage refuse. Removing either trust check turns its corresponding case red. |
-| 2 | check +flow +mutation | tree | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestKubernetesMirrorRelease$' ./internal/forgeservice/server > "$o" 2>&1 && grep -F -- '--- PASS: TestKubernetesMirrorRelease ' "$o")` | Named PASS. A changed binding before refresh completion stops the protected commit. A change after encoding strips all data. Revocation between attempts stops further source work. Each bypass of a current-authority check has a failing control. |
-| 3 | check +flow +mutation | service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -race -count=1 -v -run '^TestPGKubernetesMirrorCaller$' ./internal/forgeservice/server > "$o" 2>&1 && grep -F -- '--- PASS: TestPGKubernetesMirrorCaller ' "$o")` | Named PASS with disposable PostgreSQL. One scoped fill commits one snapshot. Warm first page and continuation make no further source calls. A foreign scope and a deliberately bypassed ingress still meet lower admission before data access. |
-| 4 | check +neighbour | tree | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorQueryRejectsClaimsBeforeStore$' ./internal/forgeservice/server > "$o" 2>&1 && grep -F -- '--- PASS: TestMirrorQueryRejectsClaimsBeforeStore ' "$o")` | Named PASS on the existing local-grant path. Wrong caller and scope leave the response stripped and store untouched. |
-| 5 | check +mutation | tree | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestKubernetesMirrorVerifierPermissions$' ./internal/forgeservice/auth > "$o" 2>&1 && grep -F -- '--- PASS: TestKubernetesMirrorVerifierPermissions ' "$o")` | Named PASS. The rendered fixture's complete resource grants for the verifier match the two-rule allowlist. A second binding that widens access, one extra verb or one extra resource name is rejected by the same check. |
 
 ## Threat model and detection
 

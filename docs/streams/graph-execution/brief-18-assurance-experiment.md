@@ -35,6 +35,64 @@ consumers:
 - 'drainloop: out-of-scope (consumed through completed contracts, no duplicate executor)'
 version: 4
 id: 677d16bd-8d1f-4c11-a92d-4815b1f11991
+files:
+    - statusgen/assuranceexperiment.go
+    - statusgen/assuranceexperiment_test.go
+    - statusgen/testdata/graph-execution/assurance/
+    - docs/streams/graph-execution/assurance-experiment-report.md
+    - changelog/graph-execution-18-assurance-experiment.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperiment" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestAssuranceExperiment, with no [no tests to run] for its owning package
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentUpperLayerBypass" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestAssuranceExperimentUpperLayerBypass, with no [no tests to run] for its owning package
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentEndToEnd" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestAssuranceExperimentEndToEnd, with no [no tests to run] for its owning package
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestAssuranceExperimentInterveningChange.XXXXXX") && trap ''rm -f "$wi_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentInterveningChange$" ./... > "$wi_out" && grep -q -- "--- PASS: TestAssuranceExperimentInterveningChange " "$wi_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; dispatch → intervening change → result acceptance holds stale evidence and retains artifacts
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestAssuranceExperimentCountsFailedWork.XXXXXX") && trap ''rm -f "$wi_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentCountsFailedWork$" ./... > "$wi_out" && grep -q -- "--- PASS: TestAssuranceExperimentCountsFailedWork " "$wi_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; omitted preparation or failed-attempt spend is detected; accepted-work denominator cannot be inflated; mutation: drop failed-attempt spend from the report total — the named test must fail'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceControllerToPublication$" ./... > "$routing_out" && grep -q -- "--- PASS: TestAssuranceControllerToPublication " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; injected stale review or omitted failed cost changes integration verdict; mutation: skip the review-freshness check before publication — the named test must fail'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVerifierNoModelJourney$" ./... > "$out" && grep -Fq -- "--- PASS: TestVerifierNoModelJourney " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; the connected journey recovers with no provider and preserves failed/held outcomes; mutation: retry an unknown published effect without reconciliation — the test fails'
+  - id: F2
+    class: model
+    target: 'Do checks 5, 6 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: mutation: drop failed-attempt spend from the report total — the named test must fail. Check 6: mutation: skip the review-freshness check before publication — the named test must fail. Check 7: mutation: retry an unknown published effect without reconciliation — the test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 18 — Offline graph, advice and assurance integration proof
@@ -115,15 +173,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperiment" ./...` | exit 0; output includes PASS for TestAssuranceExperiment, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentUpperLayerBypass" ./...` | exit 0; output includes PASS for TestAssuranceExperimentUpperLayerBypass, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentEndToEnd" ./...` | exit 0; output includes PASS for TestAssuranceExperimentEndToEnd, with no [no tests to run] for its owning package |
-| 4 | check:ci +flow | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestAssuranceExperimentInterveningChange.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentInterveningChange$" ./... > "$wi_out" && grep -q -- "--- PASS: TestAssuranceExperimentInterveningChange " "$wi_out")` | exit 0; named PASS; dispatch → intervening change → result acceptance holds stale evidence and retains artifacts |
-| 5 | check:ci +mutation | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestAssuranceExperimentCountsFailedWork.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceExperimentCountsFailedWork$" ./... > "$wi_out" && grep -q -- "--- PASS: TestAssuranceExperimentCountsFailedWork " "$wi_out")` | exit 0; named PASS; omitted preparation or failed-attempt spend is detected; accepted-work denominator cannot be inflated; mutation: drop failed-attempt spend from the report total — the named test must fail |
-| 6 | check:ci +flow +mutation | `(cd statusgen && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAssuranceControllerToPublication$" ./... > "$routing_out" && grep -q -- "--- PASS: TestAssuranceControllerToPublication " "$routing_out")` | exit 0; named PASS; injected stale review or omitted failed cost changes integration verdict; mutation: skip the review-freshness check before publication — the named test must fail |
-| 7 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVerifierNoModelJourney$" ./... > "$out" && grep -Fq -- "--- PASS: TestVerifierNoModelJourney " "$out")` | exit 0; named PASS; the connected journey recovers with no provider and preserves failed/held outcomes; mutation: retry an unknown published effect without reconciliation — the test fails |
 
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.

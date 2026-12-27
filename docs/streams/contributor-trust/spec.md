@@ -1,3 +1,7 @@
+---
+status: approved
+---
+
 # contributor-trust — scoping document
 
 **Status:** approved — commissioned 2026-09-12; the approval is stamped by the merge of the

@@ -44,6 +44,51 @@ consumers:
   - "tools/desk/README.md: fixed-here (the deskpr row states which lines the branch-diff scan reads)"
   - "docs/streams/desktools-v2/spec.md: fixed-here (the §8.2 branch-diff row names the ruled scope)"
 id: e820189a-d68b-4eaf-bcbd-731f831438d9
+files:
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskpr/diffscope_test.go
+    - tools/desk/cmd/deskpr/diffscope-mutations.json
+    - tools/desk/README.md
+    - docs/streams/desktools-v2/spec.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskpr -run ''^TestDiffScope'' -count=1 -v > "${TMPDIR:-/tmp}/dt64-scope.log" 2>&1 && grep -F -e ''--- PASS: TestDiffScopeSides '' "${TMPDIR:-/tmp}/dt64-scope.log" && grep -F -e ''--- PASS: TestDiffScopeDocs '' "${TMPDIR:-/tmp}/dt64-scope.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt64-scope.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with the base on the remote, added and removed plants are refused and the context plant is clean; the README and spec name the same scope and condition. Red at the delivery base (no such test)
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskpr -run ''^TestDiffScopeBase'' -count=1 -v > "${TMPDIR:-/tmp}/dt64-base.log" 2>&1 && grep -F -e ''--- PASS: TestDiffScopeBaseOffRemote '' "${TMPDIR:-/tmp}/dt64-base.log" && grep -F -e ''--- PASS: TestDiffScopeBaseUnknown '' "${TMPDIR:-/tmp}/dt64-base.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt64-base.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with the base not on the remote, or the remote read failing, the context plant is refused (context scanned in full). Red at the delivery base (no such test)
+  - id: "3"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && test -f cmd/deskpr/diffscope_test.go && go test ./cmd/deskpr -count=1 -v > "${TMPDIR:-/tmp}/dt64-all.log" 2>&1 && grep -F -e ''--- PASS: TestRemoteCheckScansWhole '' "${TMPDIR:-/tmp}/dt64-all.log" && grep -F -e ''--- PASS: TestDiffScopeBaseOffRemote '' "${TMPDIR:-/tmp}/dt64-all.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt64-all.log" && go test ./internal/deskkit/ -count=1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: deskpr's remote-check, override and diff-finding tests pass with the ruled scope, and the scanner package is unchanged and green. Red at the delivery base (no test file)
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go run ./cmd/muhar -spec cmd/deskpr/diffscope-mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e ''Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'all four mutants caught: the two side-set mutants pair with row 1, and the ancestry-skip and read-failure mutants pair with row 2. Red at the delivery base (no spec)'
+  - id: "5"
+    class: host
+    tags: [flow, dereference]
+    run: test -f tools/desk/cmd/deskpr/diffscope_test.go && git cat-file -e "$ASSAY_DELIVERY_SHA:tools/desk/internal/deskkit/bodycheck.go" && git cat-file -e "$ASSAY_DELIVERY_SHA:tools/desk/internal/deskkit/structured.go" && git cat-file -e "$ASSAY_DELIVERY_SHA:tools/desk/cmd/deskpr/remotescan_test.go" && git diff --quiet "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" -- tools/desk/internal/deskkit/bodycheck.go tools/desk/internal/deskkit/structured.go tools/desk/cmd/deskpr/remotescan_test.go && echo "untouched by the delivery" && git cat-file -e "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-64-diff-scan-scope.md" && echo "follow-ups=$(git show "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-64-diff-scan-scope.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/64 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: untouched by the delivery}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 3 corroborated, 0 disproved, 0 unchecked\b'}
+    text: the scanner and the remote-check test are untouched, and deskpr, the README row and the spec row are in the delivering diff
 ---
 
 # Brief 64 — Decide which lines of a branch diff the secret scan reads
@@ -174,13 +219,6 @@ the mutation spec exists. The verifier records each with `verifyrun --fail-first
 parent of the delivering merge. Rows 1 and 2 are the two halves of the ruled condition, and row
 4 holds the mutant paired with each.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `cd tools/desk && go test ./cmd/deskpr -run '^TestDiffScope' -count=1 -v > "${TMPDIR:-/tmp}/dt64-scope.log" 2>&1 && grep -F -e '--- PASS: TestDiffScopeSides ' "${TMPDIR:-/tmp}/dt64-scope.log" && grep -F -e '--- PASS: TestDiffScopeDocs ' "${TMPDIR:-/tmp}/dt64-scope.log" && ! grep -F -e '--- FAIL' "${TMPDIR:-/tmp}/dt64-scope.log"` | exit 0; with the base on the remote, added and removed plants are refused and the context plant is clean; the README and spec name the same scope and condition. Red at the delivery base (no such test) |
-| 2 | check:ci +flow | `cd tools/desk && go test ./cmd/deskpr -run '^TestDiffScopeBase' -count=1 -v > "${TMPDIR:-/tmp}/dt64-base.log" 2>&1 && grep -F -e '--- PASS: TestDiffScopeBaseOffRemote ' "${TMPDIR:-/tmp}/dt64-base.log" && grep -F -e '--- PASS: TestDiffScopeBaseUnknown ' "${TMPDIR:-/tmp}/dt64-base.log" && ! grep -F -e '--- FAIL' "${TMPDIR:-/tmp}/dt64-base.log"` | exit 0; with the base not on the remote, or the remote read failing, the context plant is refused (context scanned in full). Red at the delivery base (no such test) |
-| 3 | check:ci +neighbour | `cd tools/desk && test -f cmd/deskpr/diffscope_test.go && go test ./cmd/deskpr -count=1 -v > "${TMPDIR:-/tmp}/dt64-all.log" 2>&1 && grep -F -e '--- PASS: TestRemoteCheckScansWhole ' "${TMPDIR:-/tmp}/dt64-all.log" && grep -F -e '--- PASS: TestDiffScopeBaseOffRemote ' "${TMPDIR:-/tmp}/dt64-all.log" && ! grep -F -e '--- FAIL' "${TMPDIR:-/tmp}/dt64-all.log" && go test ./internal/deskkit/ -count=1` | exit 0; deskpr's remote-check, override and diff-finding tests pass with the ruled scope, and the scanner package is unchanged and green. Red at the delivery base (no test file) |
-| 4 | check:ci +mutation | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -spec cmd/deskpr/diffscope-mutations.json > "$O" 2>&1 && grep -F -e 'Harness healthy: baseline GREEN, positive control CAUGHT.' "$O" && grep -F -e 'Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$O"` | exit 0; all four mutants caught: the two side-set mutants pair with row 1, and the ancestry-skip and read-failure mutants pair with row 2. Red at the delivery base (no spec) |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && git diff --quiet "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit/bodycheck.go tools/desk/internal/deskkit/structured.go tools/desk/cmd/deskpr/remotescan_test.go && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-64-diff-scan-scope.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/64 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 3 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; the scanner and the remote-check test are untouched, and deskpr, the README row and the spec row are in the delivering diff |
 
 ## Threat model and detection
 

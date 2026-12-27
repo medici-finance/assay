@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Verification during PR review
 
 **Status:** draft — proposed workflow for independently verifying a merge candidate and recording the result when it lands.

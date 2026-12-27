@@ -61,6 +61,87 @@ consumers:
   - "docs/streams/desktools-v2/cli-migration.json: fixed-here"
   - "docs/streams/desktools-v2/brief-16-migrate-cellctl-to-cobra-commands-and-viper-configuration.md: fixed-here"
   - "docs/streams/desktools-v2/brief-17-enforce-complete-cobra-and-viper-adoption-across-the-tool-suite.md: fixed-here"
+files:
+    - perfdata/go.mod
+    - perfdata/event.go
+    - perfdata/event_test.go
+    - perfdata/consent.go
+    - perfdata/local/
+    - perfdata/report/
+    - perfdata/cmd/perfdata/
+    - perfdata/testdata/
+    - spec/performance-event-v1.md
+    - schemas/performance-event-v1.json
+    - schemas/performance-batch-v1.json
+    - docs/telemetry.md
+    - docs/performance-collection.md
+    - docs/contracts.md
+    - docs/proposals/non-ci-architecture/11-target-architecture.md
+    - docs/proposals/non-ci-architecture/14-storage-forge-graph.md
+    - docs/proposals/non-ci-architecture/16-delivery-sequence.md
+    - docs/streams/continuing-operations/proposed-briefs.md
+    - changelog/performance-collection-01.md
+    - perfdata/phasecost_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestEventPrivacy$'' ./... > "$o" && grep -F -- ''--- PASS: TestEventPrivacy '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Strict schema and profile allowlist reject planted identifiers/free text; workflow mapping is excluded from emitted bytes and old payload fixtures stay unchanged.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSpoolRecovery$'' ./local/... > "$o" && grep -F -- ''--- PASS: TestSpoolRecovery '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Concurrent append, partial tail, process crash, full disk and expired-unsent fixtures expose gaps without changing the wrapped result; source IDs survive restart.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLocalReportFlow$'' ./... > "$o" && grep -F -- ''--- PASS: TestLocalReportFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real local record command to report command works without DB/server; zero transport calls; repeated cumulative usage and nested time are not double-counted; missing is not zero.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLocalCostAndBounds$'' ./local/... > "$o" && grep -F -- ''--- PASS: TestLocalCostAndBounds '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Bounded queue and flush under slow I/O; matched small-event append median below inherited 1 ms target on declared reference fixture, with p95/max and on/off overhead reported.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestReportDistributionRetention$'' ./... > "$o" && grep -F -- ''--- PASS: TestReportDistributionRetention '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named test runs and passes, including the negative cases in Task 8.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPhaseCostSchema$'' ./... > "$o" && grep -F -- ''--- PASS: TestPhaseCostSchema '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. A nested/overlapping fixture reconstructs CPU coverage, endpoint attempts and unknown quota without double counting; planted free text, profile escalation or unknown-as-zero is refused.
+  - id: "8"
+    class: ci
+    tags: [dereference]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCLIInventory$'' ./internal/clicontract > "$o" && grep -F -- ''--- PASS: TestCLIInventory '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. The `perfdata` entrypoint has an explicit owned `pending` route with reference and final-gate links and no scanner exception; removing the row or reclassifying it as an exclusion fails the inventory.
+  - id: F2
+    class: model
+    target: 'Does check 8 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 8: removing the row or reclassifying it as an exclusion fails the inventory. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 01 — Local performance event contract, spool and offline report
@@ -167,16 +248,6 @@ Each command requires the named PASS line, so a missing test cannot pass through
 "no tests to run" behavior. Each test also includes the planted failing control stated
 below, exercising production code rather than an independently reimplemented checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEventPrivacy$' ./... > "$o" && grep -F -- '--- PASS: TestEventPrivacy ' "$o")` | exit 0; named PASS. Strict schema and profile allowlist reject planted identifiers/free text; workflow mapping is excluded from emitted bytes and old payload fixtures stay unchanged. |
-| 2 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestSpoolRecovery$' ./local/... > "$o" && grep -F -- '--- PASS: TestSpoolRecovery ' "$o")` | exit 0; named PASS. Concurrent append, partial tail, process crash, full disk and expired-unsent fixtures expose gaps without changing the wrapped result; source IDs survive restart. |
-| 3 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLocalReportFlow$' ./... > "$o" && grep -F -- '--- PASS: TestLocalReportFlow ' "$o")` | exit 0; named PASS. Real local record command to report command works without DB/server; zero transport calls; repeated cumulative usage and nested time are not double-counted; missing is not zero. |
-| 4 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLocalCostAndBounds$' ./local/... > "$o" && grep -F -- '--- PASS: TestLocalCostAndBounds ' "$o")` | exit 0; named PASS. Bounded queue and flush under slow I/O; matched small-event append median below inherited 1 ms target on declared reference fixture, with p95/max and on/off overhead reported. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/01` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
-| 6 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestReportDistributionRetention$' ./... > "$o" && grep -F -- '--- PASS: TestReportDistributionRetention ' "$o")` | exit 0; named test runs and passes, including the negative cases in Task 8. |
-| 7 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPhaseCostSchema$' ./... > "$o" && grep -F -- '--- PASS: TestPhaseCostSchema ' "$o")` | exit 0; named PASS. A nested/overlapping fixture reconstructs CPU coverage, endpoint attempts and unknown quota without double counting; planted free text, profile escalation or unknown-as-zero is refused. |
-| 8 | check:ci +dereference | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCLIInventory$' ./internal/clicontract > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o")` | exit 0; named PASS. The `perfdata` entrypoint has an explicit owned `pending` route with reference and final-gate links and no scanner exception; removing the row or reclassifying it as an exclusion fails the inventory. |
 
 ## Pre-mortem and detection
 

@@ -46,6 +46,63 @@ sources:
 consumers:
   - "docs/adopting-assay.md: fixed-here (the workflow App is recorded in the §2 App inventory)"
   - "the desk App-scopes-vs-duties preflight: out-of-scope (it reads the LIVE granted permission set from the forge, not this doc; Verify row 5 exercises it against the live App rather than this brief changing what it reads)"
+files:
+    - docs/adopting-assay.md
+    - docs/streams/desk-supervision/workflow-app-scope.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/streams/desk-supervision/workflow-app-scope.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 2a
+    class: host
+    run: 'grep -q -E ''workflows: write'' docs/streams/desk-supervision/workflow-app-scope.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "3"}
+    text: '(one dedicated pattern per invocation — `grep -c` counts matching LINES not matching patterns, so a single correctly-phrased scope sentence false-fails a `≥3` line-count threshold; #1228 review)'
+  - id: 2b
+    class: host
+    run: 'grep -q -E ''contents: write'' docs/streams/desk-supervision/workflow-app-scope.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 2c
+    class: host
+    run: 'grep -q -E ''pull_requests: write'' docs/streams/desk-supervision/workflow-app-scope.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 2d
+    class: host
+    run: 'grep -q -E ''metadata: read'' docs/streams/desk-supervision/workflow-app-scope.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: host
+    run: grep -n -i 'workflow App' docs/adopting-assay.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 match
+  - id: "4"
+    class: ci
+    run: statusgen --consumers --root . --brief desk-supervision/10
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (consumers routing corroborated against the diff)
+  - id: "5"
+    class: human
+    tags: [dereference]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '(under the workflow App''s JWT) `GET /app/installations/{installation_id}` for the App''s installation on this repository, e.g. `curl -fsS -H "Authorization: Bearer $APP_JWT" https://api.github.com/app/installations/$INSTALLATION_ID` — read `.permissions`, `.events` and `.repository_selection`. `$INSTALLATION_ID` comes from `GET /repos/{owner}/{repo}/installation` under the same JWT. GitHub has no `/installation/permissions` endpoint. The `permissions` object in the response to `POST /app/installations/{installation_id}/access_tokens` equals the grant only for an un-narrowed mint (a request with no `permissions` or `repositories` body): a narrowed mint returns just the requested subset, which can hide a widened grant. It also carries no `.events`, so this row uses the `GET`'
+    text: '`.permissions` is exactly `contents=write`, `workflows=write`, `pull_requests=write`, `metadata=read` — the set the duty requires — AND none of `administration`, `actions`, `checks`/`statuses=write`, `members`, secrets/variables is present; `.events` is empty; `.repository_selection` (`selected` or `all`) is recorded as an open reading'
+  - id: "6"
+    class: human
+    tags: [dereference]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: 'for every other App installed on this repository (each desk-role App, and any inbound-lane, loop or single-purpose App, third-party Apps included), read its granted set. Enumerate with `GET /orgs/{org}/installations`, which needs an org-owner read: each entry carries `.app_slug`, `.permissions`, `.events` and `.repository_selection`, so one call both lists and reads every installation in the organization; an entry holding `workflows` with `repository_selection: selected` counts against this row unless its repository list is shown to exclude this repository. Per App, `.permissions` from `GET /app/installations/{installation_id}` under that App''s JWT is equivalent. The `permissions` object of an installation-token creation response (`POST /app/installations/{installation_id}/access_tokens`) counts only from an un-narrowed mint (no `permissions` or `repositories` in the request body); a narrowed mint omits `workflows` even when the installation holds it. A set that cannot be enumerated is could-not-check, never a pass'
+    text: 'NONE reports `workflows=write` — the workflow App is the sole holder of that one permission (the other three in row 5 are not sole-holder-checked; only `workflows: write` is)'
 ---
 
 # Brief 10 — Confirm or repair the workflow App wiring
@@ -135,17 +192,6 @@ flips them back to `todo`.
    Evidence section, and if provisioning is required, name it as the ask to the driver.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `test -f docs/streams/desk-supervision/workflow-app-scope.md` | exit 0 | check |
-| 2a | `grep -q -E 'workflows: write' docs/streams/desk-supervision/workflow-app-scope.md` | exit 0 (one dedicated pattern per invocation — `grep -c` counts matching LINES not matching patterns, so a single correctly-phrased scope sentence false-fails a `≥3` line-count threshold; #1228 review) | check |
-| 2b | `grep -q -E 'contents: write' docs/streams/desk-supervision/workflow-app-scope.md` | exit 0 | check |
-| 2c | `grep -q -E 'pull_requests: write' docs/streams/desk-supervision/workflow-app-scope.md` | exit 0 | check |
-| 2d | `grep -q -E 'metadata: read' docs/streams/desk-supervision/workflow-app-scope.md` | exit 0 | check |
-| 3 | `grep -n -i 'workflow App' docs/adopting-assay.md` | ≥ 1 match | check |
-| 4 | `statusgen --consumers --root . --brief desk-supervision/10` | exit 0 (consumers routing corroborated against the diff) | check:ci |
-| 5 | (under the workflow App's JWT) `GET /app/installations/{installation_id}` for the App's installation on this repository, e.g. `curl -fsS -H "Authorization: Bearer $APP_JWT" https://api.github.com/app/installations/$INSTALLATION_ID` — read `.permissions`, `.events` and `.repository_selection`. `$INSTALLATION_ID` comes from `GET /repos/{owner}/{repo}/installation` under the same JWT. GitHub has no `/installation/permissions` endpoint. The `permissions` object in the response to `POST /app/installations/{installation_id}/access_tokens` equals the grant only for an un-narrowed mint (a request with no `permissions` or `repositories` body): a narrowed mint returns just the requested subset, which can hide a widened grant. It also carries no `.events`, so this row uses the `GET` | exit 0; `.permissions` is exactly `contents=write`, `workflows=write`, `pull_requests=write`, `metadata=read` — the set the duty requires — AND none of `administration`, `actions`, `checks`/`statuses=write`, `members`, secrets/variables is present; `.events` is empty; `.repository_selection` (`selected` or `all`) is recorded as an open reading | gate:human +dereference |
-| 6 | for every other App installed on this repository (each desk-role App, and any inbound-lane, loop or single-purpose App, third-party Apps included), read its granted set. Enumerate with `GET /orgs/{org}/installations`, which needs an org-owner read: each entry carries `.app_slug`, `.permissions`, `.events` and `.repository_selection`, so one call both lists and reads every installation in the organization; an entry holding `workflows` with `repository_selection: selected` counts against this row unless its repository list is shown to exclude this repository. Per App, `.permissions` from `GET /app/installations/{installation_id}` under that App's JWT is equivalent. The `permissions` object of an installation-token creation response (`POST /app/installations/{installation_id}/access_tokens`) counts only from an un-narrowed mint (no `permissions` or `repositories` in the request body); a narrowed mint omits `workflows` even when the installation holds it. A set that cannot be enumerated is could-not-check, never a pass | exit 0; NONE reports `workflows=write` — the workflow App is the sole holder of that one permission (the other three in row 5 are not sole-holder-checked; only `workflows: write` is) | gate:human +dereference |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

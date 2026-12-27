@@ -1,0 +1,5 @@
+### Fixed
+- `deskevidence` again stops with could-not-check, and lands nothing, when `statusgen --lint` could not judge the board as a whole: no stream was found, a stream has no readable README, a brief or a finding has no readable frontmatter, there is no common commit with main, the history cannot be read, or the configuration was refused.
+- `deskevidence` again stops with could-not-check when the forge refuses the credential that its audits read with, and now also when the forge does not answer for another reason: right after each audit that reads the forge it asks for the open pull requests and issues itself, through `deskread` as the audit does.
+- `deskevidence` again reads which brief a problem of `statusgen --lint` belongs to. A problem with another brief's changed checks no longer stops a verified outcome from being recorded, and another brief's unread approval of such a change no longer stops a landing; both are printed as notices (#4823, #6581).
+- `deskevidence flip` ends with could-not-check and names the file when it cannot take its change back.

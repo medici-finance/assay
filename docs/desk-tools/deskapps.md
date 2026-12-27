@@ -5,8 +5,8 @@ sitting, driving GitHub's App Manifest flow (`POST /app-manifests/{code}/convers
 adopter clicks only what GitHub reserves for a signed-in human — Create, Install, and the
 avatar drop. The design of record is
 [`docs/streams/apps-installer/design.md`](../streams/apps-installer/design.md); this page is
-the per-verb reference plus the measured facts the design asked brief 02 to record before the
-conversion timing was coded to them.
+the per-verb reference plus three facts about GitHub that the installer assumes and nobody has
+measured.
 
 This brief (apps-installer/02) ships `deskapps init`. `deskapps resume`, `status` and `avatar`
 are later briefs (03, 04, 06) — invoking them today prints the same "not implemented yet"
@@ -132,31 +132,24 @@ App set — for an App that isn't one of the six desk roles (e.g. `example-app`)
 - **Public tree.** This file and the code it documents are self-contained: no private repo
   names, no private issue references.
 
-## Measured
+## Assumed, not measured
 
-Design.md §9 asks brief 02 to measure three facts on a throwaway account before coding the
-conversion timing, and to record the answers here.
+The installer rests on three facts about GitHub that nobody has measured. Measuring them needs a
+signed-in person creating Apps on a throwaway account and, for the third, a GitHub Enterprise
+Server. They stay assumptions (accepted 2026-12-24; the open issue is medici-finance/assay#2811).
+For the first two the installer follows the stricter reading; the third concerns only somebody who runs such a
+server. Whoever measures one changes this section.
 
-**These three could not be measured in this session.** The implementing session runs under
-an offline envelope that forbids contacting any live/production endpoint, GitHub's API
-included — every test in this package therefore drives a fake `httptest.Server` standing in
-for `api.github.com`, never the real one. Answering §9 requires a real signed-in browser
-click through GitHub's live App-creation flow on a throwaway account, which this session
-cannot perform. This is filed as **BLOCKED-ON-HUMAN** on the brief's PR: a human (or a
-session with live GitHub access) needs to run the three checks below once and update this
-section with the real answers. Until then, `deskapps init`'s behaviour follows the
-conservative reading of each question — see "Assumed, pending measurement" after each one.
-
-1. **Does the throttle count conversions, or only the create form?** This decides whether
-   codes are converted the instant they arrive (the plan this brief implements) or may be
-   batched. *Assumed, pending measurement:* the **throttle** is charged against the create
-   step (GitHub's account-level App-creation limit), so `deskapps` converts every code the
-   moment its callback lands — `handleCallback` never queues or batches a conversion.
-2. **Does the org-owned manifest URL require org owner, or does an App-manager role
-   suffice?** *Assumed, pending measurement:* `deskapps` requires **org owner** per
-   design.md §8 ("Not an org owner") and offers personal ownership with the custody trade
-   stated as the fallback; it does not attempt to detect an App-manager role.
-3. **Is a redirect to a loopback URL accepted on GitHub Enterprise Server?** *Assumed,
-   pending measurement:* `deskapps` assumes yes — nothing in this brief special-cases
-   **Enterprise Server**, and `githubAPIBase`/`newAppURL` are the only two seams a future
-   brief would need to repoint at a GHES host.
+1. **The account throttle is charged when an App is created, not when its code is converted.**
+   *Accepted assumption:* `deskapps` converts every code the moment its callback lands;
+   `handleCallback` never queues or batches a conversion.
+   *If it is wrong:* conversions count too, so a person reaches the limit after fewer Apps. The
+   next Create click then brings no callback, and the row goes to `paused` after ten minutes.
+2. **Creating an App for an organization needs an org owner.**
+   *Accepted assumption:* `deskapps` asks for an **org owner**, and offers personal ownership, with
+   the custody trade stated, to anybody else. It does not look for an App-manager role.
+   *If it is wrong:* an App manager could have created the App and is sent to an owner first.
+3. **GitHub Enterprise Server accepts a redirect to a loopback address.**
+   *Accepted assumption:* yes. Nothing here treats **Enterprise Server** differently; `githubAPIBase`
+   and `newAppURL` are the only two places that would have to point at such a host.
+   *If it is wrong:* on such a server the callback never arrives, and no App is recorded.

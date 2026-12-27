@@ -44,6 +44,95 @@ consumers:
   - "tools/desk/cmd/reviewloop/plan.go (the existing ledger render): out-of-scope (rounds are a separate read-only subcommand; plan output stays byte-identical)"
   - "tools/desk/cmd/deskcalibrate (reversal-rate mining): out-of-scope (it keeps reading its own sampled verdicts; adopting round records as its input is a later analysis decision, not this brief)"
   - "assembling the --records payload from the forge: out-of-scope (no tool builds it today and reviewloop makes no forge call by contract; a payload builder is deferred to an unauthored brief)"
+files:
+    - tools/desk/internal/deskkit/reviewround.go
+    - tools/desk/internal/deskkit/reviewround_test.go
+    - tools/desk/internal/deskkit/reviewfinding.go
+    - tools/desk/cmd/deskpost/review.go
+    - tools/desk/cmd/deskpost/review_test.go
+    - tools/desk/cmd/reviewloop/findingcontinuity.go
+    - tools/desk/cmd/reviewloop/main.go
+    - tools/desk/cmd/reviewloop/rounds_test.go
+    - tools/desk/cmd/reviewloop/testdata/rounds-thread.json
+    - docs/streams/desk-supervision/review-finding-v1.md
+    - tools/desk/README.md
+    - changelog/desk-supervision-30.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/... ./cmd/reviewloop/... ./cmd/deskpost/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestDeriveRoundRecords_Transcript$'' -v > "${TMPDIR:-/tmp}/b30-transcript.out" 2>&1 && grep -F -e ''--- PASS: TestDeriveRoundRecords_Transcript'' "${TMPDIR:-/tmp}/b30-transcript.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests: opening verdict → `opening` true, `roundAfter` 0; review→response→re-review → `completedRound` true and `responseAt` set; a re-review with no response → `poll` true, `roundAfter` unchanged; a fourth round → `held` true; `DeriveLedger` on the same records yields the same `Rounds` and `Held` as before this change'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestDeriveRoundRecords_NoProseNoLogin$'' -v > "${TMPDIR:-/tmp}/b30-noprose.out" 2>&1 && grep -F -e ''--- PASS: TestDeriveRoundRecords_NoProseNoLogin'' "${TMPDIR:-/tmp}/b30-noprose.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the marshalled records for a fixture whose findings carry distinctive failure/resolution/evidence strings, IDs and an actor login contain none of those strings
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskpost/ -run ''^TestReviewRoundStamp_Writer$'' -v > "${TMPDIR:-/tmp}/b30-writer.out" 2>&1 && grep -F -e ''--- PASS: TestReviewRoundStamp_Writer'' "${TMPDIR:-/tmp}/b30-writer.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests: attested `strong` stamp → posted body ends with the `strong` stamp; no attestation → `unattested`; caller body containing `assay:review-round:v1` → refused exit 5 with zero HTTP calls; the posted body never contains the model slug'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestReviewRoundStamp_ReaderTrust$'' -v > "${TMPDIR:-/tmp}/b30-reader.out" 2>&1 && grep -F -e ''--- PASS: TestReviewRoundStamp_ReaderTrust'' "${TMPDIR:-/tmp}/b30-reader.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests: stamp on a worker-role record → ignored, could-not-check note; stamp value outside the closed set (a model slug) → `unknown` + note; reviewer record without stamp → `unknown`; a valid-looking stamp earlier in the body followed by prose, or a trailing stamp with an extra key or altered whitespace → `unknown` + note; two stamps → `unknown` + note; record without `At` → empty times + note'
+  - id: "6"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && go test ./cmd/deskpost/ -run ''^TestAppReviewExistsAt_StampNeutral$'' -v > "${TMPDIR:-/tmp}/b30-dedup.out" 2>&1 && grep -F -e ''--- PASS: TestAppReviewExistsAt_StampNeutral'' "${TMPDIR:-/tmp}/b30-dedup.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: for each case in the existing appReviewExistsAt table, the (dup, why) result is identical whether or not the existing review body carries a trailing stamp, and the table includes a case whose existing body ends with the real on-behalf-of trailer followed by the stamp (the shape row 4 proves deskpost posts), so the strip is exercised on the production layout and the identity cannot hold vacuously; a stamp-shaped line that is NOT the last line is left in place and changes the digest
+  - id: "7"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/reviewloop/ -run ''^TestRoundsFlow_StampToRecord$'' -v > "${TMPDIR:-/tmp}/b30-flow.out" 2>&1 && grep -F -e ''--- PASS: TestRoundsFlow_StampToRecord'' "${TMPDIR:-/tmp}/b30-flow.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a reviewer body built with `deskkit.AppendReviewRoundStamp` (the function row 4 proves deskpost calls) goes through `ReadRecords` and `DeriveRoundRecords` and comes out with that `reviewerTier`; the fixture `testdata/rounds-thread.json` bodies equal the composer's output
+  - id: "8"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go build -o "${TMPDIR:-/tmp}/b30-reviewloop" ./cmd/reviewloop && "${TMPDIR:-/tmp}/b30-reviewloop" rounds --records cmd/reviewloop/testdata/rounds-thread.json > "${TMPDIR:-/tmp}/b30-rounds.jsonl" && jq -e -s 'map(select(.schema == "review-round/v1" and .reviewerTier == "strong" and .completedRound == true)) | length >= 1' "${TMPDIR:-/tmp}/b30-rounds.jsonl"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: "true"}
+    text: exit 0; prints `true`
+  - id: "9"
+    class: model
+    tags: [dereference]
+    run: for n in $(gh pr list -R medici-finance/assay --state merged --limit 40 --json number --jq '.[].number'); do gh api "repos/medici-finance/assay/pulls/$n/reviews" --jq '.[] | select(.body | contains("assay:review-round:v1")) | "\(.commit_id) \(.submitted_at)"' | sed "s/^/$n /"; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: '>=', value: "1"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+ [0-9a-f]{40} [0-9]{4}-[0-9]{2}-[0-9]{2}T'}
+    needs: [forge]
+    text: |-
+      What to look at: For one printed pull request read the stamped `reviewerTier` in that review and the timeline. Pass: it equals the `dispatched-tier:` label the pull request carried at that `submitted_at`, or is `unattested` when no dispatcher-applied tier label was there.
+      (on main, after deskpost with this change has posted reviews)
+      at least one line; for one printed PR, the stamped `reviewerTier` in that review's body equals the `dispatched-tier:` label the PR carried at that `submitted_at` (`gh api repos/medici-finance/assay/issues/<that PR>/timeline`), or is `unattested` when no dispatcher-applied tier label was present
+    unmatched:
+      - The comparison in `look`.
+  - id: "10"
+    class: ci
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (every `consumers:` routing above is corroborated by the implementation diff)
 ---
 
 # Brief 30 — Review round record — per-round timing, reviewer tier and finding transitions
@@ -159,18 +248,6 @@ facts (2026-10-06 @ 1fbf1153f; re-read the named lines at pickup):
    reviewloop (`rounds`) and deskpost (the stamp). Changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/reviewloop/... ./cmd/deskpost/...` | exit 0 | check:ci |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDeriveRoundRecords_Transcript$' -v > "${TMPDIR:-/tmp}/b30-transcript.out" 2>&1 && grep -F -e '--- PASS: TestDeriveRoundRecords_Transcript' "${TMPDIR:-/tmp}/b30-transcript.out"` | exit 0; subtests: opening verdict → `opening` true, `roundAfter` 0; review→response→re-review → `completedRound` true and `responseAt` set; a re-review with no response → `poll` true, `roundAfter` unchanged; a fourth round → `held` true; `DeriveLedger` on the same records yields the same `Rounds` and `Held` as before this change | check:ci |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDeriveRoundRecords_NoProseNoLogin$' -v > "${TMPDIR:-/tmp}/b30-noprose.out" 2>&1 && grep -F -e '--- PASS: TestDeriveRoundRecords_NoProseNoLogin' "${TMPDIR:-/tmp}/b30-noprose.out"` | exit 0; the marshalled records for a fixture whose findings carry distinctive failure/resolution/evidence strings, IDs and an actor login contain none of those strings | check:ci +mutation |
-| 4 | `cd tools/desk && go test ./cmd/deskpost/ -run '^TestReviewRoundStamp_Writer$' -v > "${TMPDIR:-/tmp}/b30-writer.out" 2>&1 && grep -F -e '--- PASS: TestReviewRoundStamp_Writer' "${TMPDIR:-/tmp}/b30-writer.out"` | exit 0; subtests: attested `strong` stamp → posted body ends with the `strong` stamp; no attestation → `unattested`; caller body containing `assay:review-round:v1` → refused exit 5 with zero HTTP calls; the posted body never contains the model slug | check:ci +mutation |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReviewRoundStamp_ReaderTrust$' -v > "${TMPDIR:-/tmp}/b30-reader.out" 2>&1 && grep -F -e '--- PASS: TestReviewRoundStamp_ReaderTrust' "${TMPDIR:-/tmp}/b30-reader.out"` | exit 0; subtests: stamp on a worker-role record → ignored, could-not-check note; stamp value outside the closed set (a model slug) → `unknown` + note; reviewer record without stamp → `unknown`; a valid-looking stamp earlier in the body followed by prose, or a trailing stamp with an extra key or altered whitespace → `unknown` + note; two stamps → `unknown` + note; record without `At` → empty times + note | check:ci +mutation |
-| 6 | `cd tools/desk && go test ./cmd/deskpost/ -run '^TestAppReviewExistsAt_StampNeutral$' -v > "${TMPDIR:-/tmp}/b30-dedup.out" 2>&1 && grep -F -e '--- PASS: TestAppReviewExistsAt_StampNeutral' "${TMPDIR:-/tmp}/b30-dedup.out"` | exit 0; for each case in the existing appReviewExistsAt table, the (dup, why) result is identical whether or not the existing review body carries a trailing stamp, and the table includes a case whose existing body ends with the real on-behalf-of trailer followed by the stamp (the shape row 4 proves deskpost posts), so the strip is exercised on the production layout and the identity cannot hold vacuously; a stamp-shaped line that is NOT the last line is left in place and changes the digest | check:ci +neighbour |
-| 7 | `cd tools/desk && go test ./cmd/reviewloop/ -run '^TestRoundsFlow_StampToRecord$' -v > "${TMPDIR:-/tmp}/b30-flow.out" 2>&1 && grep -F -e '--- PASS: TestRoundsFlow_StampToRecord' "${TMPDIR:-/tmp}/b30-flow.out"` | exit 0; a reviewer body built with `deskkit.AppendReviewRoundStamp` (the function row 4 proves deskpost calls) goes through `ReadRecords` and `DeriveRoundRecords` and comes out with that `reviewerTier`; the fixture `testdata/rounds-thread.json` bodies equal the composer's output | check:ci +flow |
-| 8 | `cd tools/desk && go build -o "${TMPDIR:-/tmp}/b30-reviewloop" ./cmd/reviewloop && "${TMPDIR:-/tmp}/b30-reviewloop" rounds --records cmd/reviewloop/testdata/rounds-thread.json > "${TMPDIR:-/tmp}/b30-rounds.jsonl" && jq -e -s 'map(select(.schema == "review-round/v1" and .reviewerTier == "strong" and .completedRound == true)) \| length >= 1' "${TMPDIR:-/tmp}/b30-rounds.jsonl"` | exit 0; prints `true` | check +flow |
-| 9 | `for n in $(gh pr list -R medici-finance/assay --state merged --limit 40 --json number --jq '.[].number'); do gh api "repos/medici-finance/assay/pulls/$n/reviews" --jq '.[] \| select(.body \| contains("assay:review-round:v1")) \| "\(.commit_id) \(.submitted_at)"' \| sed "s/^/$n /"; done` (on main, after deskpost with this change has posted reviews) | at least one line; for one printed PR, the stamped `reviewerTier` in that review's body equals the `dispatched-tier:` label the PR carried at that `submitted_at` (`gh api repos/medici-finance/assay/issues/<that PR>/timeline`), or is `unattested` when no dispatcher-applied tier label was present | gate:model +dereference |
-| 10 | `statusgen --consumers --root .` | exit 0 (every `consumers:` routing above is corroborated by the implementation diff) | check:ci |
 
 Pre-mortem → detection map:
 

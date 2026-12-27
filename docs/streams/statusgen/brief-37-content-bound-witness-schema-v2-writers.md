@@ -78,6 +78,165 @@ consumers:
   - "tools/desk/cmd/verifyloop/briefscan.go and tools/desk/cmd/fanoutloop/repair.go: follow-up statusgen/37"
   - "tools/desk/cmd/deskdispatch/dispatch.go (mentions the `+dirty` witness mark; disposition per the census in statusgen/36): follow-up statusgen/37"
   - "plugins/assay/skills/verify-desk/SKILL.md and docs/evidence-bundle.md (how a witness is recorded): follow-up statusgen/37"
+files:
+    - statusgen/verifyrun.go
+    - statusgen/verifyrun_test.go
+    - statusgen/verifyincontainer.go
+    - statusgen/main.go
+    - tools/desk/cmd/deskevidence/outcomerecord.go
+    - tools/desk/cmd/deskevidence/outcome.go
+    - tools/desk/cmd/deskevidence/outcomejoin.go
+    - tools/desk/cmd/deskevidence/landed.go
+    - tools/desk/cmd/deskevidence/receiptvalidate.go
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/internal/deskkit/verifyoutcomes.go
+    - tools/desk/internal/deskkit/verifyoutcomejoin.go
+    - tools/desk/internal/deskkit/verifywake.go
+    - tools/desk/internal/deskkit/repairobligation.go
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/cmd/verifyloop/briefscan.go
+    - tools/desk/cmd/fanoutloop/repair.go
+    - tools/desk/internal/deskkit/witnessseam.go
+    - tools/desk/internal/deskkit/testdata/witnessv2/
+    - statusgen/witnesswriter-mutations.json
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - docs/evidence-bundle.md
+    - docs/witness-readers.md
+    - changelog/statusgen-witness-v2-writers.md
+    - statusgen/deliverybind.go
+    - statusgen/deliverybind_test.go
+    - statusgen/deliverybinding.go
+    - statusgen/deliverybinding_test.go
+    - ci/staged-workflows/delivery-binding.yml
+    - ci/staged-workflows/README.md
+    - ci/staged-workflows/declared-changes.json
+    - ci/staged-workflows/assay-statusgen.yml
+    - .github/workflows/assay-statusgen.yml
+    - ci/staged-workflows/verify-gate-close.yml
+    - .github/workflows/verify-gate-close.yml
+    - tools/desk/internal/deskkit/declaredscope.go
+    - tools/desk/internal/deskkit/declaredscope_test.go
+    - statusgen/consumerdelivery.go
+    - statusgen/consumerderived_test.go
+    - statusgen/verifyrows.go
+    - statusgen/protectedclosure.go
+    - statusgen/acceptancetransition.go
+    - statusgen/verifyclosure.go
+    - statusgen/verifyflip.go
+    - statusgen/lifecycle.go
+    - statusgen/autoflip.go
+    - statusgen/deliveryfiles.go
+    - spec/lifecycle-v1.md
+    - docs/protected-paths.md
+    - docs/contracts.md
+    - docs/consumer-delivery-checks.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r1.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestVerifyrunWritesV2$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestVerifyrunWritesV2 '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. The cell carries the executing identity before `@`, then `[w2]` and the full 64-hex record id; the record holds every statusgen/36 field, its `runner`, `result`, `exit`, `output_sha256` and `date` equal the cell and the witness row, its acceptance digests equal the Verify row, its `command_sha256` equals the digest of the witness row's own normalised Command cell, and its `informational.commit` is the full object id of the commit read; the same binary's reader accepts it. A deliberately unreadable record makes verifyrun exit could-not-run and write nothing, and so does a declared input missing from the working tree, with `witness-input-absent` naming it, and a declared input that is a symlink, with `witness-input-symlink` naming it.
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r2.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestVerifyrunDirtyDigest$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestVerifyrunDirtyDigest '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. On a dirty tree the recorded digest is of the edited file as read and `dirty_paths` lists it; committing that edit and squash-merging it releases, and committing a different edit refuses. A dirty edit outside the required set is listed in `dirty_paths`, printed by verifyrun, and refused by the reader with `witness-dirty-outside-inputs`.
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r3.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestVerifyrunHermetic$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestVerifyrunHermetic '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. The composed docker arguments for `--hermetic` contain `--network none`, no `--env-file`, and a read-only bind for each git config file of the mounted repository; a run without `--hermetic` records `network: available`. Fixture repositories whose config holds a credential helper, an `http.extraheader`, a URL-scoped `http.<url>.extraheader`, or a remote URL with embedded userinfo each make `--hermetic` refuse with `hermetic-config-credentials` naming the key, and the output contains no fixture secret value; one whose config holds an `include.path` refuses with `hermetic-config-include`.'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r4.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestVerifyrunBindCR$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestVerifyrunBindCR '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Against a fake forge, `--bind-cr` writes a new record whose only changed field is `cr`, gives it a new id, rewrites only the matching `cr:pending` cells and removes the pending record; the digests are unchanged. Each is refused with a named reason and writes nothing: a change request that is closed or merged, targets another branch, whose head lacks the commit that added the record, or whose diff does not change both the record and the brief; a forge that cannot be read; an identity that differs from the record''s `runner`; a run on the default branch or for a record reachable from it; and a cell already bound to another id.'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r5.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestWitnessSquashFlow$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestWitnessSquashFlow '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. End to end in a fixture repository: write a witness on a branch, bind the change request, squash-merge, delete the branch and prune; `--auto-flip-model --dry-run` releases the brief. Repeating with a one-byte change to a declared input on main refuses.'
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r6.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestOutcomeRecordV2$'' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- ''--- PASS: TestOutcomeRecordV2 '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A new record carries `verify-wake-v2`, `schema: 2`, `cr`, digests matching `statusgen witnessdigest --json` for the same tree, and no top-level `sha`.'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r7.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestLandedCommitBothForges$'' ./internal/deskkit/ > "$out" 2>&1 && grep -F -- ''--- PASS: TestLandedCommitBothForges '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Against fake GitHub and GitLab servers, a merge-committed and a squash-merged change both resolve `LandedCommit`; an open change resolves none and is not an error.
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r8.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestDeskReadsV2ViaSeam$'' ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/fanoutloop/ ./cmd/deskevidence/ > "$out" 2>&1 && grep -c -- ''--- PASS: TestDeskReadsV2ViaSeam '' "$out" | grep -qx 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: four named PASS lines, one per package (deskkit, verifyloop, fanoutloop, deskevidence). Each reader matches a v2 record by `(cr, record-id)` through a stub seam; a missing or unknown `witness_schema_version` is a named could-not-check, and a v1 record is read as today.
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r9.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^(TestDeskWitnessSeamOnly|TestDeskSeamFlagsPlant)$'' ./internal/arch/ > "$out" 2>&1 && grep -F -- ''--- PASS: TestDeskWitnessSeamOnly '' "$out" && grep -F -- ''--- PASS: TestDeskSeamFlagsPlant '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'both PASS. Class guard (fail-first): no tools/desk package other than `deskkit/witnessseam.go` (planned) invokes `statusgen witnessdigest` or `--coverage --json`, and none parses a Runner cell or computes a digest. The plant fixture is flagged. The Evidence records the pre-fix red run with a planted site.'
+  - id: "10"
+    class: host
+    tags: [mutation, flow]
+    run: 'd=; trap ''test -n "$d" && git worktree remove --force "$d/old" 2>/dev/null; test -n "$d" && rm -rf "$d"'' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg37-skew.XXXXXX") && git worktree add --detach "$d/old" v1.0.52 && (cd "$d/old/tools/desk" && GOWORK=off go build -o "$d/" ./cmd/verifyloop ./cmd/deskevidence) && (cd tools/desk && DESK_OLD_BIN_DIR="$d" GOWORK=off go test -count=1 -v -run ''^TestDeskSkewOldReader$'' ./internal/deskkit/ > "$d/out" 2>&1) && grep -F -- ''--- PASS: TestDeskSkewOldReader '' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. The release before this brief (v1.0.52 at authoring; re-pin at implementation) reads a fixture v2 record and refuses or reports could-not-check; it never counts it as a pass. The test fails, never skips, when `DESK_OLD_BIN_DIR` is unset.
+  - id: "11"
+    class: host
+    tags: [mutation]
+    run: 'd=; trap ''test -n "$d" && rm -rf "$d"'' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg37-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec witnesswriter-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The failing control and every mutant are caught.
+  - id: "12"
+    class: ci
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r12.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestWitnessReaderCensus$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestWitnessReaderCensus '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Every census entry's disposition matches the code after the migration, with no entry left at "migrates in statusgen/37".
+  - id: "13"
+    class: host
+    tags: [mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r13.XXXXXX") && docker info > /dev/null 2>&1 && SG_REQUIRE_DOCKER=1 GOWORK=off go test -count=1 -v -run ''^TestVerifyrunHermeticEgress$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestVerifyrunHermeticEgress '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: 'named PASS. Real docker, the pinned harness image. The test opens a TCP listener on the host and mounts a static probe binary it builds into the container. Under `--in-container --hermetic` the probe''s connections to `host.docker.internal` and to the bridge gateway on the listener''s port both fail, and the listener records no connection. Control: the same probe without `--hermetic` connects, so the probe itself works. Inside the hermetic container no variable named in the credential env-file is set, and a write to the mounted repository''s git config fails. Without docker the row exits non-zero, and with `SG_REQUIRE_DOCKER=1` the test fails rather than skips.'
+  - id: "14"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r14.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestVerifyrunInputsChangedDuringRun$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestVerifyrunInputsChangedDuringRun '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. A fixture row whose command edits one of its own declared inputs makes verifyrun write no passing witness and exit could-not-run with `witness-inputs-changed-during-run` naming that path; the same row without the edit writes a passing witness.
+  - id: "15"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief statusgen/37 --base "$(git merge-base refs/remotes/origin/main HEAD)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: pre-merge only; . The implementation diff corroborates the routing in `consumers:`. At implementation replace this provisional command with the actual delivery and first-parent pins and exact summary counts, per `docs/consumer-delivery-checks.md`.
 ---
 
 # Brief 37 — Content-bound witness schema v2: the writers and the desk readers
@@ -418,23 +577,6 @@ Human decision above. The Verify table and Evidence are unchanged.
 
 Named tests, fixtures and the mutation manifest are planned deliverables. A missing selector is a failure.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r1.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestVerifyrunWritesV2$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestVerifyrunWritesV2 ' "$out")` | exit 0; named PASS. The cell carries the executing identity before `@`, then `[w2]` and the full 64-hex record id; the record holds every statusgen/36 field, its `runner`, `result`, `exit`, `output_sha256` and `date` equal the cell and the witness row, its acceptance digests equal the Verify row, its `command_sha256` equals the digest of the witness row's own normalised Command cell, and its `informational.commit` is the full object id of the commit read; the same binary's reader accepts it. A deliberately unreadable record makes verifyrun exit could-not-run and write nothing, and so does a declared input missing from the working tree, with `witness-input-absent` naming it, and a declared input that is a symlink, with `witness-input-symlink` naming it. |
-| 2 | check:ci +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r2.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestVerifyrunDirtyDigest$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestVerifyrunDirtyDigest ' "$out")` | exit 0; named PASS. On a dirty tree the recorded digest is of the edited file as read and `dirty_paths` lists it; committing that edit and squash-merging it releases, and committing a different edit refuses. A dirty edit outside the required set is listed in `dirty_paths`, printed by verifyrun, and refused by the reader with `witness-dirty-outside-inputs`. |
-| 3 | check:ci +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r3.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestVerifyrunHermetic$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestVerifyrunHermetic ' "$out")` | exit 0; named PASS. The composed docker arguments for `--hermetic` contain `--network none`, no `--env-file`, and a read-only bind for each git config file of the mounted repository; a run without `--hermetic` records `network: available`. Fixture repositories whose config holds a credential helper, an `http.extraheader`, a URL-scoped `http.<url>.extraheader`, or a remote URL with embedded userinfo each make `--hermetic` refuse with `hermetic-config-credentials` naming the key, and the output contains no fixture secret value; one whose config holds an `include.path` refuses with `hermetic-config-include`. |
-| 4 | check:ci +flow | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r4.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestVerifyrunBindCR$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestVerifyrunBindCR ' "$out")` | exit 0; named PASS. Against a fake forge, `--bind-cr` writes a new record whose only changed field is `cr`, gives it a new id, rewrites only the matching `cr:pending` cells and removes the pending record; the digests are unchanged. Each is refused with a named reason and writes nothing: a change request that is closed or merged, targets another branch, whose head lacks the commit that added the record, or whose diff does not change both the record and the brief; a forge that cannot be read; an identity that differs from the record's `runner`; a run on the default branch or for a record reachable from it; and a cell already bound to another id. |
-| 5 | check:ci +flow +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r5.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestWitnessSquashFlow$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestWitnessSquashFlow ' "$out")` | exit 0; named PASS. End to end in a fixture repository: write a witness on a branch, bind the change request, squash-merge, delete the branch and prune; `--auto-flip-model --dry-run` releases the brief. Repeating with a one-byte change to a declared input on main refuses. |
-| 6 | check:ci +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r6.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestOutcomeRecordV2$' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- '--- PASS: TestOutcomeRecordV2 ' "$out")` | exit 0; named PASS. A new record carries `verify-wake-v2`, `schema: 2`, `cr`, digests matching `statusgen witnessdigest --json` for the same tree, and no top-level `sha`. |
-| 7 | check:ci +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r7.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestLandedCommitBothForges$' ./internal/deskkit/ > "$out" 2>&1 && grep -F -- '--- PASS: TestLandedCommitBothForges ' "$out")` | exit 0; named PASS. Against fake GitHub and GitLab servers, a merge-committed and a squash-merged change both resolve `LandedCommit`; an open change resolves none and is not an error. |
-| 8 | check:ci +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r8.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestDeskReadsV2ViaSeam$' ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/fanoutloop/ ./cmd/deskevidence/ > "$out" 2>&1 && grep -c -- '--- PASS: TestDeskReadsV2ViaSeam ' "$out" \| grep -qx 4)` | exit 0; four named PASS lines, one per package (deskkit, verifyloop, fanoutloop, deskevidence). Each reader matches a v2 record by `(cr, record-id)` through a stub seam; a missing or unknown `witness_schema_version` is a named could-not-check, and a v1 record is read as today. |
-| 9 | check:ci +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r9.XXXXXX") && GOWORK=off go test -count=1 -v -run '^(TestDeskWitnessSeamOnly\|TestDeskSeamFlagsPlant)$' ./internal/arch/ > "$out" 2>&1 && grep -F -- '--- PASS: TestDeskWitnessSeamOnly ' "$out" && grep -F -- '--- PASS: TestDeskSeamFlagsPlant ' "$out")` | exit 0; both PASS. Class guard (fail-first): no tools/desk package other than `deskkit/witnessseam.go` (planned) invokes `statusgen witnessdigest` or `--coverage --json`, and none parses a Runner cell or computes a digest. The plant fixture is flagged. The Evidence records the pre-fix red run with a planted site. |
-| 10 | check +mutation +flow | `d=; trap 'test -n "$d" && git worktree remove --force "$d/old" 2>/dev/null; test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg37-skew.XXXXXX") && git worktree add --detach "$d/old" v1.0.52 && (cd "$d/old/tools/desk" && GOWORK=off go build -o "$d/" ./cmd/verifyloop ./cmd/deskevidence) && (cd tools/desk && DESK_OLD_BIN_DIR="$d" GOWORK=off go test -count=1 -v -run '^TestDeskSkewOldReader$' ./internal/deskkit/ > "$d/out" 2>&1) && grep -F -- '--- PASS: TestDeskSkewOldReader ' "$d/out"` | exit 0; named PASS. The release before this brief (v1.0.52 at authoring; re-pin at implementation) reads a fixture v2 record and refuses or reports could-not-check; it never counts it as a pass. The test fails, never skips, when `DESK_OLD_BIN_DIR` is unset. |
-| 11 | check +mutation | `d=; trap 'test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg37-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec witnesswriter-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0. The failing control and every mutant are caught. |
-| 12 | check:ci | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r12.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestWitnessReaderCensus$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestWitnessReaderCensus ' "$out")` | exit 0; named PASS. Every census entry's disposition matches the code after the migration, with no entry left at "migrates in statusgen/37". |
-| 13 | check +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r13.XXXXXX") && docker info > /dev/null 2>&1 && SG_REQUIRE_DOCKER=1 GOWORK=off go test -count=1 -v -run '^TestVerifyrunHermeticEgress$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestVerifyrunHermeticEgress ' "$out")` | exit 0; named PASS. Real docker, the pinned harness image. The test opens a TCP listener on the host and mounts a static probe binary it builds into the container. Under `--in-container --hermetic` the probe's connections to `host.docker.internal` and to the bridge gateway on the listener's port both fail, and the listener records no connection. Control: the same probe without `--hermetic` connects, so the probe itself works. Inside the hermetic container no variable named in the credential env-file is set, and a write to the mounted repository's git config fails. Without docker the row exits non-zero, and with `SG_REQUIRE_DOCKER=1` the test fails rather than skips. |
-| 14 | check:ci +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg37-r14.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestVerifyrunInputsChangedDuringRun$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestVerifyrunInputsChangedDuringRun ' "$out")` | exit 0; named PASS. A fixture row whose command edits one of its own declared inputs makes verifyrun write no passing witness and exit could-not-run with `witness-inputs-changed-during-run` naming that path; the same row without the edit writes a passing witness. |
-| 15 | check +dereference | `statusgen --root . --consumers --brief statusgen/37 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pre-merge only; exit 0. The implementation diff corroborates the routing in `consumers:`. At implementation replace this provisional command with the actual delivery and first-parent pins and exact summary counts, per `docs/consumer-delivery-checks.md`. |
 
 ## Pre-mortem and detection
 

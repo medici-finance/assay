@@ -1,3 +1,7 @@
+---
+status: approved
+---
+
 # Portable agent execution environments
 
 **Status:** approved — approval of this bounded implementation scope and activation of the

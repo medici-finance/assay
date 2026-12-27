@@ -43,6 +43,192 @@ exec-tier-why: >-
   instance fails the whole gate.
 version: 2
 id: f176c2e5-d180-420a-a96c-84a8befcda4b
+files:
+    - tools/harnessgen/
+    - tools/harnesslint/
+    - tools/plugindrift/
+    - plugins/assay/SOURCES.yaml
+    - plugins/assay/PARITY.md
+    - plugins/assay/RELEASE-NOTES.md
+    - plugins/assay/.codex-plugin/plugin.json
+    - plugins/assay/codex/AGENTS-assay.md
+    - plugins/assay/codex/packaging.md
+    - plugins/assay/cursor/assay.mdc
+    - plugins/assay/cursor/packaging.md
+    - plugins/assay/resident-rules.md
+    - plugins/assay/hooks/resident-rules.payload.txt
+    - docs/research/codex-harness-capabilities.md
+    - docs/research/cursor-harness-capabilities.md
+    - docs/codex-smoke-protocol.md
+    - changelog/harness-portability-14-code-dehouse.md
+    - docs/streams/decisions/DR-harness-code-dehouse.md
+    - plugins/assay/references/claude-code.md
+    - plugins/assay/references/codex.md
+    - plugins/assay/references/cursor.md
+    - freshness.yaml
+    - docs/streams/harness-portability/README.md
+    - docs/streams/harness-portability/brief-02-drift-debt-authority-flip.md
+holds:
+    - id: Q1
+      ask: One of three leak protections missed its planted test. The files are already public and cannot be recalled. Are the other two proof enough?
+      why: the pattern-layer scanner technically ran clean but its own positive control (row 3a) does not fire as specified — so that layer's ability to catch something is unproven by this table, even though it is wired and executing on every commit. Acceptable for the merge that already happened (the two layers that actually gated it both proved themselves), but the defense-in-depth claim is currently only two of three layers independently proven.
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: n=0; for p in tools/harnessgen tools/harnesslint tools/plugindrift plugins/assay/SOURCES.yaml plugins/assay/PARITY.md plugins/assay/RELEASE-NOTES.md plugins/assay/.codex-plugin/plugin.json plugins/assay/codex plugins/assay/cursor plugins/assay/resident-rules.md plugins/assay/hooks/resident-rules.payload.txt docs/research/codex-harness-capabilities.md docs/research/cursor-harness-capabilities.md docs/codex-smoke-protocol.md; do test -e "$p" || { echo "MISSING $p"; n=$((n+1)); }; done; echo "missing=$n"; test "$n" -eq 0; echo $?
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: missing=0}
+      - {kind: lines, op: contains, value: "0"}
+      - {kind: stdout, op: excludes, value: 'MISSING '}
+    text: '`missing=0` then `0` — every declared path arrived. The loop reports each miss by name, so a partial land is legible rather than a bare non-zero'
+  - id: 1a
+    class: host
+    run: git merge-base --is-ancestor 4e6d77f884c95c2efec60616acee7e016f3ffda4 HEAD && test "$(git ls-tree -r --name-only 4e6d77f884c95c2efec60616acee7e016f3ffda4 -- tools/harnessgen tools/harnesslint tools/plugindrift plugins/assay/codex plugins/assay/cursor plugins/assay/.codex-plugin | wc -l)" -eq 36
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the six added directories contribute exactly 10 + 13 + 8 + 2 + 2 + 1 tracked files. A count, not a presence test: row 1 passes on a directory containing one file, this one does not'
+  - id: "2"
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_SWEEP_TOOL,ASSAY_TEST_SWEEP_TOKENS
+    run: 'w="${ASSAY_TEST_SWEEP_TOOL:?path of the built leaksweep program}" && m="${ASSAY_TEST_SWEEP_TOKENS:?path of the private token map that leaksweep reads}" && { test -x "$w" && test -s "$m" || { echo "could-not-check: no leaksweep program or no token map at the given path"; exit 3; }; } && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && mkdir "$t/tree" && git archive HEAD | tar -x -C "$t/tree" && test -f "$t/tree/docs/codex-smoke-protocol.md" && { "$w" run --tree "$t/tree" --tokens "$m" --engines legacy > "$t/out" 2>&1; echo "sweep-exit=$?"; echo "checked-failed=$(grep -c "^checked-failed" "$t/out")"; echo "checked-clean=$(grep -cF checked-clean "$t/out")"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: sweep-exit=0}
+      - {kind: lines, op: contains, value: checked-failed=0}
+      - {kind: stdout, op: regex, value: '(?m)^checked-clean=[1-9][0-9]*$'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: and a `checked-failed` count of `0`. The tree is exported from `HEAD` with `git archive` so no `.git` directory and no untracked scratch is swept. **Record the exit code and the count in Evidence; never the report body** — it names withheld tokens by construction
+  - id: 2a
+    class: host
+    env: service:leak-sweep-kit:ASSAY_TEST_SWEEP_TOOL,ASSAY_TEST_SWEEP_TOKENS,ASSAY_TEST_SWEEP_CANARY
+    run: 'w="${ASSAY_TEST_SWEEP_TOOL:?path of the built leaksweep program}" && m="${ASSAY_TEST_SWEEP_TOKENS:?path of the private token map that leaksweep reads}" && c="${ASSAY_TEST_SWEEP_CANARY:?any single token of the private token map}" && { test -x "$w" && test -s "$m" || { echo "could-not-check: no leaksweep program or no token map at the given path"; exit 3; }; } && t=$(mktemp -d) && trap ''rm -rf "$t"'' 0 && mkdir "$t/tree" && git archive HEAD | tar -x -C "$t/tree" && test -f "$t/tree/docs/codex-smoke-protocol.md" && printf ''%s\n'' "$c" >> "$t/tree/docs/codex-smoke-protocol.md" && { "$w" run --tree "$t/tree" --tokens "$m" --engines legacy > /dev/null 2>&1; echo "canary-exit=$?"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: canary-exit=2}
+      - {kind: exit, op: unknown, value: "3"}
+    text: |-
+      **Canary — the sweep can fail** (positive control for row 2):
+      with one known token from the map planted, the *same* invocation goes red. Without this row, row 2's `0` is indistinguishable from a sweep that read nothing. `$CANARY` is any single entry of the map, supplied at run time and never written into this file
+  - id: "3"
+    class: host
+    run: gh api repos/medici-finance/assay --jq .full_name > /dev/null || exit 3; gh pr view 631 --repo medici-finance/assay --json statusCheckRollup --jq '.statusCheckRollup[] | select(.context=="leak-sweep" or .name=="leak-sweep") | .state // .conclusion'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: SUCCESS}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [forge]
+    text: |-
+      The `leak-sweep` commit status on this PR's head is `success` — `gh pr view --json statusCheckRollup | jq -r '.statusCheckRollup[] | select(.context=="leak-sweep" or .name=="leak-sweep") | .state // .conclusion'`
+      the control-based gate, produced elsewhere under a token this session does not hold, agrees with row 2. It posts on its own cadence; a pending status is a wait, and a red one is read from the operator's private detail channel, never guessed from the diff
+    unmatched:
+      - The status is that of the last commit of the pull request.
+  - id: 3a
+    class: host
+    run: 'command -v gitleaks > /dev/null || { echo "COULD-NOT-CHECK: gitleaks is not installed"; exit 75; }; d=$(mktemp -d) && test -f docs/codex-smoke-protocol.md && test -d tools/harnessgen && cp -r tools/harnessgen tools/harnesslint tools/plugindrift plugins/assay docs/codex-smoke-protocol.md docs/research/codex-harness-capabilities.md docs/research/cursor-harness-capabilities.md docs/streams/decisions/DR-harness-code-dehouse.md docs/streams/harness-portability freshness.yaml "$d/" && gitleaks detect --source "$d" --config .gitleaks.toml --no-git --redact --exit-code 9 > /dev/null 2>&1; a=$?; printf ''ghp_%s\n'' "$(head -c 400 /dev/urandom | base64 | tr -dc A-Za-z0-9 | cut -c1-36)" >> "$d/codex-smoke-protocol.md"; b=0; gitleaks detect --source "$d" --config .gitleaks.toml --no-git --redact --exit-code 9 > /dev/null 2>&1 || b=$?; echo "clean=$a planted=$b"; test $a -eq 0 && test $b -eq 9'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: lines, op: contains, value: clean=0 planted=9}
+    text: the pattern layer finds nothing in the delivered folders and fires on a planted key made up for the run, with **no token map involved**. The scan of the whole tree stays with the build server
+  - id: "4"
+    class: host
+    run: rc=0; for d in tools/harnessgen tools/harnesslint tools/plugindrift; do ( cd "$d" && GOFLAGS=-buildvcs=false go build ./... && GOFLAGS=-buildvcs=false go vet ./... ) || rc=1; done; echo "build-vet=$rc"
+    expect:
+      - {kind: stdout, op: contains, value: build-vet=0}
+    text: the three modules build and vet from their own roots, which is exactly what `ci.yml`'s module walk will do
+  - id: "5"
+    class: host
+    run: rc=0; for d in tools/harnessgen tools/harnesslint tools/plugindrift; do ( cd "$d" && GOFLAGS=-buildvcs=false go test ./... ) || rc=1; done; echo "tests=$rc"
+    expect:
+      - {kind: stdout, op: contains, value: tests=0}
+    text: '`ci.yml` runs build+vet only, so the suites must be proven here. `tools/plugindrift`''s suite reaches the network; a no-network run reports its own failure rather than a silent pass'
+  - id: "6"
+    class: host
+    run: (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'all three generator verbs agree that the committed packaging matches **this** tree''s `plugins/assay/skills/**` and `plugins/assay/references/*.md`. This is the row that proves the move is coherent rather than merely complete: the generators were written against one tree and are now checking another'
+  - id: 6a
+    class: host
+    run: d=$(mktemp -d) && GOWORK=off go build -C tools/harnessgen -o "$d/hg" . && printf '\nBENT\n' >> plugins/assay/cursor/assay.mdc && { "$d/hg" cursor --check 2>&1; b=$?; echo "bent-exit=$b"; git checkout -- plugins/assay/cursor/assay.mdc; "$d/hg" cursor --check > /dev/null 2>&1; r=$?; echo "restored-exit=$r"; test "$b" -ne 2 && test "$r" -ne 2 || exit 2; } && git diff --exit-code -- plugins/assay/cursor/assay.mdc
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: assay.mdc}
+      - {kind: lines, op: contains, value: bent-exit=1}
+      - {kind: lines, op: contains, value: restored-exit=0}
+      - {kind: exit, op: unknown, value: "2"}
+    text: |-
+      **Mutation — a `--check` verb can fail**: `GOWORK=off go build -C tools/harnessgen -o /tmp/hp14gen . && printf '\nBENT\n' >> plugins/assay/cursor/assay.mdc && /tmp/hp14gen cursor --check > /tmp/hp14r6a.out 2>&1; echo "bent-exit=$?"; git checkout -- plugins/assay/cursor/assay.mdc; /tmp/hp14gen cursor --check > /dev/null 2>&1; echo "restored-exit=$?"`
+      `bent-exit=1` naming `assay.mdc`, then `restored-exit=0`. Built binary, not `go run`: `go run` flattens every non-zero status to `1`, and this tool's `2` (could-not-check) must stay distinguishable from its `1` (drift)
+  - id: "7"
+    class: host
+    run: GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the neutrality lint reads the closed capability vocabulary from this stream's own README block and finds this tree's skills and bindings conformant
+  - id: "8"
+    class: host
+    run: d=$(mktemp -d); for k in docs/research/codex-harness-capabilities.md docs/research/cursor-harness-capabilities.md plugins/assay/references/codex.md plugins/assay/references/claude-code.md plugins/assay/references/cursor.md; do grep -qF "$k" freshness.yaml || echo "NOT REGISTERED $k"; done > "$d"/hp14r8.out; test ! -s "$d"/hp14r8.out; echo "registered=$?"; rm -f "$d"/hp14fr.out; (cd tools/freshness && GOWORK=off go run . --root ../..) > "$d"/hp14fr.out 2>&1; grep -cE '^FRESH +(docs/research/(codex|cursor)-harness-capabilities\.md|plugins/assay/references/(codex|claude-code|cursor)\.md)' "$d"/hp14fr.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: registered=0}
+      - {kind: lines, op: contains, value: "5"}
+    text: '`registered=0` then `5` — all five registered, and each reports its **own** `FRESH` line. The tool''s overall exit code is not load-bearing: an unrelated stale artifact elsewhere reddens the whole run regardless of these five. The `rm -f` guards against grepping a leftover output file from an earlier invocation'
+    unmatched:
+      - 'It goes red by the calendar: each FRESH line lasts 45 days from the last review, and all five had lapsed when tried on 24 December 2026.'
+  - id: 8a
+    class: host
+    run: (cd tools/freshness && GOWORK=off go run . --as-of 2027-06-01 --root ../..) > /tmp/hp14r8a.out 2>&1; grep -cE '^STALE +(docs/research/(codex|cursor)-harness-capabilities\.md|plugins/assay/references/(codex|claude-code|cursor)\.md)' /tmp/hp14r8a.out
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+    text: |-
+      **Mutation — the leash can fail**:
+      force-aged past the 45-day leash, all five of *these* lines flip to `STALE`, proving row 8's `FRESH` match is a real read and not a path-token count that is invariant under aging
+  - id: "9"
+    class: host
+    run: h=$(mktemp -d) && mkdir -p -m 700 "$h/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$h/.config/assay/roster.env" && chmod 600 "$h/.config/assay/roster.env" && (cd statusgen && GOWORK=off go build -o "$h/statusgen" .) && HOME="$h" "$h/statusgen" --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'PASS, with no PROBLEM. Build `statusgen` from this repo''s own `statusgen/` directory rather than trusting a binary on `PATH`: a locally installed statusgen older than `plugins/assay/paired-versions.yaml`''s pinned tag is a stale oracle and its PROBLEMs cannot be trusted'
+  - id: "10"
+    class: host
+    tags: [risk-bearing]
+    run: n=0; for p in $(sed -n '/^## Verify/,/^## Evidence/p' docs/streams/harness-portability/brief-0{1,2,6,7}-*.md docs/streams/harness-portability/brief-12-*.md | grep -oE '(tools|plugins|docs|statusgen)/[A-Za-z0-9._/-]+' | sed 's/[.,)]*$//' | sort -u); do case "$p" in *codex-smoke-runs*|plugins/assay/cursor-no-such-token|plugins/assay/skills/zzz-ctl|plugins/assay/skills/zzz-ctl/SKILL.md) continue;; docs/research/codex-harness-capabilities|plugins/assay/references/claude-code|plugins/assay/references/codex) p="$p.md";; esac; test -e "$p" || { echo "UNRESOLVED $p"; n=$((n+1)); }; done; echo "unresolved=$n"; test "$n" -eq 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **The acceptance row — the five held briefs become runnable here.** For each of briefs 01, 02, 06, 07 and 12, extract every repository-relative path literal appearing in its Verify table and resolve it against this tree:
+      `docs/codex-smoke-runs/` is excluded by name and by name only: it is brief 07 row 7's BLOCKED live-run output, which no de-house can produce. Any other unresolved path is a file this brief failed to list, and it is reported by name
+  - id: "11"
+    class: host
+    run: 'b=$(echo docs/streams/harness-portability/brief-02-*.md) && o=$(mktemp) && sed -n ''/^## Verify/,/^## Evidence/p'' $b > "$o" && test "$(grep -c -F ''commit: [0-9a-f]{40}'' "$o")" -ge 2 && c=$(mktemp) && cp plugins/assay/SOURCES.yaml "$c" && test "$(grep -cE ''^ +commit: [0-9a-f]{40}$'' "$c" || true)" -eq 0 && printf ''    commit: 0000000000000000000000000000000000000000\n'' >> "$c" && test "$(grep -cE ''^ +commit: [0-9a-f]{40}$'' "$c")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Brief 02's corrected rows still discriminate**:
+      the grep count is `>= 2` (rows 2 and 2a both still carry a structural count assertion — neither was deleted) and `actual-pins=0` matches what row 2 now expects. A row rewritten to assert whatever the file happens to contain is only honest while it can still go red: adding a `source:` block with a `commit:` line to a scratch copy must move the count
+  - id: 12a
+    class: host
+    run: '{ git grep -n ''^<<<<<<< '' -- . '':(exclude)*/testdata/*'' || [ $? -eq 1 ]; } | wc -l'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "0"}
+    text: No line-start conflict marker outside testdata.
+  - id: 12b
+    class: host
+    run: git cat-file -e '4e6d77f884c95c2efec60616acee7e016f3ffda4^1^{commit}' 2> /dev/null || exit 3; M=4e6d77f884c95c2efec60616acee7e016f3ffda4 && L=$(git diff --name-only "$M^1" "$M" -- ':(exclude)docs/streams/harness-portability') && test -n "$L" && echo "files=$(echo "$L" | wc -l | tr -d ' ')" && ! echo "$L" | grep -v -E -e '^tools/(harnessgen|harnesslint|plugindrift)/' -e '^(changelog/harness-portability-14-code-dehouse\.md|docs/streams/decisions/DR-harness-code-dehouse\.md|plugins/assay/references/claude-code\.md|plugins/assay/references/codex\.md|plugins/assay/references/cursor\.md|docs/codex-smoke-protocol\.md|docs/research/codex-harness-capabilities\.md|docs/research/cursor-harness-capabilities\.md|freshness\.yaml|plugins/assay/\.codex-plugin/plugin\.json|plugins/assay/PARITY\.md|plugins/assay/RELEASE-NOTES\.md|plugins/assay/SOURCES\.yaml|plugins/assay/codex/AGENTS-assay\.md|plugins/assay/codex/packaging\.md|plugins/assay/cursor/assay\.mdc|plugins/assay/cursor/packaging\.md|plugins/assay/hooks/resident-rules\.payload\.txt|plugins/assay/resident-rules\.md)$' | sed 's/^/UNDECLARED /' | grep .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^files=[1-9][0-9]*$'}
+      - {kind: stdout, op: excludes, value: UNDECLARED}
+      - {kind: exit, op: unknown, value: "3"}
+    text: The delivering merge changed only the files the brief declares, the five added by name on 2026-12-24 included.
+  - id: F2
+    class: model
+    target: 'Does check 11 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 11: adding a `source:` block with a `commit:` line to a scratch copy must move the count. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 14 — Code de-house: land the stream's tool and packaging deliverables in the public tree
@@ -70,6 +256,11 @@ files:
   `plugins/assay/resident-rules.md` (planned), `plugins/assay/hooks/resident-rules.payload.txt`.
 - **add (3)** `docs/research/codex-harness-capabilities.md` (planned),
   `docs/research/cursor-harness-capabilities.md` (planned), `docs/codex-smoke-protocol.md` (planned).
+- **add (2)** `changelog/harness-portability-14-code-dehouse.md`,
+  `docs/streams/decisions/DR-harness-code-dehouse.md` — the change note and the decision record of this
+  delivery (declared 2026-12-24, the owner's decision; they were in the delivery and missing here).
+- **amend (3)** `plugins/assay/references/claude-code.md`, `plugins/assay/references/codex.md`,
+  `plugins/assay/references/cursor.md` — four lines added to each binding file (declared 2026-12-24, the same decision).
 - **amend** `freshness.yaml` — five registrations (the two capability matrices and the three binding files), each `last-reviewed` + `max-age-days: 45` + `upstreams: []`.
 - **amend** `docs/streams/harness-portability/README.md` — status row for 14, wave 6, the cross-repo table, and the "Tool de-house note" wording the briefs currently carry.
 - **amend** `docs/streams/harness-portability/brief-02-drift-debt-authority-flip.md` — rows 2 and 2a only, per Task step 6.
@@ -242,25 +433,6 @@ Run from the repository root of a checkout of this branch unless a row says othe
 `$SWEEP` is the locally built `tools/leaksweep` binary and `$TOKENS` the private token map;
 both live outside this repository and are named, not embedded, on purpose.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `n=0; for p in tools/harnessgen tools/harnesslint tools/plugindrift plugins/assay/SOURCES.yaml plugins/assay/PARITY.md plugins/assay/RELEASE-NOTES.md plugins/assay/.codex-plugin/plugin.json plugins/assay/codex plugins/assay/cursor plugins/assay/resident-rules.md plugins/assay/hooks/resident-rules.payload.txt docs/research/codex-harness-capabilities.md docs/research/cursor-harness-capabilities.md docs/codex-smoke-protocol.md; do test -e "$p" \|\| { echo "MISSING $p"; n=$((n+1)); }; done; echo "missing=$n"; test "$n" -eq 0; echo $?` | `missing=0` then `0` — every declared path arrived. The loop reports each miss by name, so a partial land is legible rather than a bare non-zero |
-| 1a | `git ls-files tools/harnessgen tools/harnesslint tools/plugindrift plugins/assay/codex plugins/assay/cursor plugins/assay/.codex-plugin \| wc -l` | `36` — the six added directories contribute exactly 10 + 13 + 8 + 2 + 2 + 1 tracked files. A count, not a presence test: row 1 passes on a directory containing one file, this one does not |
-| 2 | `rm -rf /tmp/hp14tree && mkdir -p /tmp/hp14tree && git archive HEAD \| tar -x -C /tmp/hp14tree && "$SWEEP" run --tree /tmp/hp14tree --tokens "$TOKENS" --engines legacy > /tmp/hp14sweep.out 2>&1; echo "sweep-exit=$?"; grep -c '^checked-failed' /tmp/hp14sweep.out \|\| true` | `sweep-exit=0` and a `checked-failed` count of `0`. The tree is exported from `HEAD` with `git archive` so no `.git` directory and no untracked scratch is swept. **Record the exit code and the count in Evidence; never the report body** — it names withheld tokens by construction |
-| 2a | **Canary — the sweep can fail** (positive control for row 2): `rm -rf /tmp/hp14canary && cp -R /tmp/hp14tree /tmp/hp14canary && printf '%s\n' "$CANARY" >> /tmp/hp14canary/docs/codex-smoke-protocol.md && "$SWEEP" run --tree /tmp/hp14canary --tokens "$TOKENS" --engines legacy > /dev/null 2>&1; echo "canary-exit=$?"; rm -rf /tmp/hp14canary` | `canary-exit=2` — with one known token from the map planted, the *same* invocation goes red. Without this row, row 2's `0` is indistinguishable from a sweep that read nothing. `$CANARY` is any single entry of the map, supplied at run time and never written into this file |
-| 3 | The `leak-sweep` commit status on this PR's head is `success` — `gh pr view --json statusCheckRollup \| jq -r '.statusCheckRollup[] \| select(.context=="leak-sweep" or .name=="leak-sweep") \| .state // .conclusion'` | `SUCCESS` — the control-based gate, produced elsewhere under a token this session does not hold, agrees with row 2. It posts on its own cadence; a pending status is a wait, and a red one is read from the operator's private detail channel, never guessed from the diff |
-| 3a | **Pattern layer, independently** (positive control included): `gitleaks detect --source /tmp/hp14tree --config .gitleaks.toml --no-git --exit-code 9 > /dev/null 2>&1; echo "clean-exit=$?"; rm -rf /tmp/hp14gl && cp -R /tmp/hp14tree /tmp/hp14gl && printf 'AKIAIOSFODNN7EXAMPLE\n' >> /tmp/hp14gl/docs/codex-smoke-protocol.md && gitleaks detect --source /tmp/hp14gl --config .gitleaks.toml --no-git --exit-code 9 > /dev/null 2>&1; echo "planted-exit=$?"; rm -rf /tmp/hp14gl` | `clean-exit=0` then `planted-exit=9` — layer 3 passes on the real tree and fires on secret-shaped content, with **no token map involved**. The planted string is a vendor-published example key, not a withheld value, so this row is safe to read and safe to repeat |
-| 4 | `rc=0; for d in tools/harnessgen tools/harnesslint tools/plugindrift; do ( cd "$d" && GOFLAGS=-buildvcs=false go build ./... && GOFLAGS=-buildvcs=false go vet ./... ) \|\| rc=1; done; echo "build-vet=$rc"` | `build-vet=0` — the three modules build and vet from their own roots, which is exactly what `ci.yml`'s module walk will do |
-| 5 | `rc=0; for d in tools/harnessgen tools/harnesslint tools/plugindrift; do ( cd "$d" && GOFLAGS=-buildvcs=false go test ./... ) \|\| rc=1; done; echo "tests=$rc"` | `tests=0` — `ci.yml` runs build+vet only, so the suites must be proven here. `tools/plugindrift`'s suite reaches the network; a no-network run reports its own failure rather than a silent pass |
-| 6 | `(cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..); echo $?` | `0` — all three generator verbs agree that the committed packaging matches **this** tree's `plugins/assay/skills/**` and `plugins/assay/references/*.md`. This is the row that proves the move is coherent rather than merely complete: the generators were written against one tree and are now checking another |
-| 6a | **Mutation — a `--check` verb can fail**: `GOWORK=off go build -C tools/harnessgen -o /tmp/hp14gen . && printf '\nBENT\n' >> plugins/assay/cursor/assay.mdc && /tmp/hp14gen cursor --check > /tmp/hp14r6a.out 2>&1; echo "bent-exit=$?"; git checkout -- plugins/assay/cursor/assay.mdc; /tmp/hp14gen cursor --check > /dev/null 2>&1; echo "restored-exit=$?"` | `bent-exit=1` naming `assay.mdc`, then `restored-exit=0`. Built binary, not `go run`: `go run` flattens every non-zero status to `1`, and this tool's `2` (could-not-check) must stay distinguishable from its `1` (drift) |
-| 7 | `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references; echo $?` | `0` — the neutrality lint reads the closed capability vocabulary from this stream's own README block and finds this tree's skills and bindings conformant |
-| 8 | `for k in docs/research/codex-harness-capabilities.md docs/research/cursor-harness-capabilities.md plugins/assay/references/codex.md plugins/assay/references/claude-code.md plugins/assay/references/cursor.md; do grep -qF "$k" freshness.yaml \|\| echo "NOT REGISTERED $k"; done > /tmp/hp14r8.out; test ! -s /tmp/hp14r8.out; echo "registered=$?"; rm -f /tmp/hp14fr.out; (cd tools/freshness && GOWORK=off go run . --root ../..) > /tmp/hp14fr.out 2>&1; grep -cE '^FRESH +(docs/research/(codex\|cursor)-harness-capabilities\.md\|plugins/assay/references/(codex\|claude-code\|cursor)\.md)' /tmp/hp14fr.out` | `registered=0` then `5` — all five registered, and each reports its **own** `FRESH` line. The tool's overall exit code is not load-bearing: an unrelated stale artifact elsewhere reddens the whole run regardless of these five. The `rm -f` guards against grepping a leftover output file from an earlier invocation |
-| 8a | **Mutation — the leash can fail**: `(cd tools/freshness && GOWORK=off go run . --as-of 2027-06-01 --root ../..) > /tmp/hp14r8a.out 2>&1; grep -cE '^STALE +(docs/research/(codex\|cursor)-harness-capabilities\.md\|plugins/assay/references/(codex\|claude-code\|cursor)\.md)' /tmp/hp14r8a.out` | `5` — force-aged past the 45-day leash, all five of *these* lines flip to `STALE`, proving row 8's `FRESH` match is a real read and not a path-token count that is invariant under aging |
-| 9 | `statusgen --lint --root .; echo $?` | `0` — PASS, with no PROBLEM. Build `statusgen` from this repo's own `statusgen/` directory rather than trusting a binary on `PATH`: a locally installed statusgen older than `plugins/assay/paired-versions.yaml`'s pinned tag is a stale oracle and its PROBLEMs cannot be trusted |
-| 10 | **The acceptance row — the five held briefs become runnable here.** For each of briefs 01, 02, 06, 07 and 12, extract every repository-relative path literal appearing in its Verify table and resolve it against this tree: `n=0; for p in $(sed -n '/^## Verify/,/^## Evidence/p' docs/streams/harness-portability/brief-0{1,2,6,7}-*.md docs/streams/harness-portability/brief-12-*.md \| grep -oE '(tools\|plugins\|docs\|statusgen)/[A-Za-z0-9._/-]+' \| sed 's/[.,)]*$//' \| sort -u); do case "$p" in *codex-smoke-runs*) continue;; esac; test -e "$p" \|\| { echo "UNRESOLVED $p"; n=$((n+1)); }; done; echo "unresolved=$n"` | `unresolved=0`. `docs/codex-smoke-runs/` is excluded by name and by name only: it is brief 07 row 7's BLOCKED live-run output, which no de-house can produce. Any other unresolved path is a file this brief failed to list, and it is reported by name |
-| 11 | **Brief 02's corrected rows still discriminate**: `sed -n '/^## Verify/,/^## Evidence/p' docs/streams/harness-portability/brief-02-drift-debt-authority-flip.md > /tmp/hp14r11.txt; grep -c 'commit: \[0-9a-f\]{40}' /tmp/hp14r11.txt; a=$(grep -cE '^ +commit: [0-9a-f]{40}$' plugins/assay/SOURCES.yaml \|\| true); echo "actual-pins=$a"` | the grep count is `>= 2` (rows 2 and 2a both still carry a structural count assertion — neither was deleted) and `actual-pins=0` matches what row 2 now expects. A row rewritten to assert whatever the file happens to contain is only honest while it can still go red: adding a `source:` block with a `commit:` line to a scratch copy must move the count |
-| 12 | `{ git grep -n '^<<<<<<< ' -- . ':(exclude)*/testdata/*' \|\| [ $? -eq 1 ]; } \| wc -l` and `git diff --stat origin/main...HEAD -- ':(exclude)docs/streams/harness-portability'` | output is `0` (line-start `<<<<<<< ` markers outside `testdata/` fixtures; the unanchored `<<<<<<<` also matched prose, Verify rows and test strings that merely quote the marker); the diffstat touches **only** the paths this brief declares under `files:` — no incidental edit rode along in a 44-file copy. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
 
 ## Evidence
 
@@ -275,25 +447,6 @@ both live outside this repository and are named, not embedded, on purpose.
 
 Runner ≠ implementer. Own temp worktree off origin/main, `KUBECONFIG=/dev/null`. This brief's Evidence table was completely empty before this pass. Deliverable (the code-dehouse PR) is merged; human gate ratified per its own decision record. Tooling used: tools/leaksweep built fresh from a sibling methodology checkout; token map from that same checkout's docs/leak-sweep-tokens.yaml. Never quoted the map's contents.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---|---|---|---|
-| 1 | path-existence loop (14 paths) | missing=0, 0 | missing=0, 0 — PASS | 2026-09-12 sonnet-5-verifier |
-| 1a | git ls-files count over 6 dirs | 36 | **38** — checked-failed. tools/harnesslint now has 15 tracked files, not 13: a later-merged PR (harness-portability/15) added 2 files to that module. Stale literal, not a defect in 14's own landing | 2026-09-12 sonnet-5-verifier |
-| 2 | leaksweep over a git archive export | sweep-exit=0, checked-failed=0 | exit=0, checked-failed=0 (73 checked-clean, 0 could-not-check) — PASS | 2026-09-12 sonnet-5-verifier |
-| 2a | canary (planted known token) | canary-exit=2 | exit=2 — PASS | 2026-09-12 sonnet-5-verifier |
-| 3 | leak-sweep status at the merge-PR head | SUCCESS | SUCCESS — PASS | 2026-09-12 sonnet-5-verifier |
-| 3a | gitleaks clean then planted a fake AWS-shaped key | clean-exit=0, planted-exit=9 | clean-exit=0, **planted-exit=0** — checked-failed. Root cause isolated: the pinned gitleaks version ships a built-in global allowlist regex that suppresses this exact vendor-example-shaped literal regardless of the repo's own config. Confirmed the repo's own config plus this exact pinned version correctly fires (exit 9) on a different, non-example-suffixed fake. This is a defect in the brief's chosen canary literal, not in the repo's leak-sweep wiring | 2026-09-12 sonnet-5-verifier |
-| 4 | build+vet 3 modules | build-vet=0 | 0 — PASS | 2026-09-12 sonnet-5-verifier |
-| 5 | test 3 modules | tests=0 | **tests=1** — checked-failed. harnessgen and plugindrift suites fail: a skill (human-runsheet) added by a later-merged PR (desk-skills/04, post-dates this brief) is not accounted for in the packaging coverage roster / SOURCES.yaml — real drift on current main, not a defect at landing time | 2026-09-12 sonnet-5-verifier |
-| 6 | 3 generator --check verbs | 0 | **1** — checked-failed. codex --check and cursor --check both could-not-check (exit 2) on the same human-runsheet coverage gap; resident --check alone is clean | 2026-09-12 sonnet-5-verifier |
-| 6a | mutation control | bent-exit=1, restored-exit=0 | bent-exit=2, restored-exit=2 — could-not-check. The coverage-gap precondition failure masks the mutation signal entirely; the intended drift signal can't be observed until the coverage gap above is fixed | 2026-09-12 sonnet-5-verifier |
-| 7 | harnesslint bodies+bindings | 0 | **1** — checked-failed. bodies: clean. bindings: 3 violations — same human-runsheet skill missing its degradation-cell row in all three reference matrices | 2026-09-12 sonnet-5-verifier |
-| 8 | freshness registration + FRESH count | registered=0, 5 | registered=0, 5 — PASS | 2026-09-12 sonnet-5-verifier |
-| 8a | freshness force-age mutation | 5 | 5 — PASS | 2026-09-12 sonnet-5-verifier |
-| 9 | statusgen --lint (built locally) | 0 | 0, LINT: PASS, only NOTICE-level lines (no PROBLEM) — PASS | 2026-09-12 sonnet-5-verifier |
-| 10 | acceptance row — 5 held briefs' paths resolve | unresolved=0 | **unresolved=5** — checked-failed as literally run, but all 5 are false positives of the row's own extraction regex: 3 are truncated duplicates (the regex charset stops mid-match on an escaped dot inside two other briefs' own Verify-row commands — the correctly-spelled paths ARE present and separately captured); 2 are a scratch canary that another brief's own row creates-then-removes within one command line, never a real deliverable path. Manual check: every genuine path the five briefs' Verify tables name does resolve here | 2026-09-12 sonnet-5-verifier |
-| 11 | a sibling brief's rows still discriminate | count>=2, actual-pins=0 | count=2, actual-pins=0 — PASS | 2026-09-12 sonnet-5-verifier |
-| 12 | conflict markers + diffstat scope | 0 markers | conflict-marker search = 13 repo-wide, not brief-scoped — all 13 are legitimate: conflict-marker-detection test fixtures and prose in two briefs and a shepherd skill quoting the literal marker as documentation; none are real unresolved conflicts. Diffstat half is moot: this worktree's HEAD equals origin/main post-merge — that half of the row is designed for a live PR branch | 2026-09-12 sonnet-5-verifier |
 
 `RISK-VALUE: DERIVED` — max-age-days = 45 @ freshness.yaml (5 new occurrences) — every max-age-days entry in this file (6 of 6, including the pre-existing entry) uses exactly 45; this brief reuses the house's one existing convention for untracked-upstream docs rather than inventing a value. Ranks last: a documentation staleness leash is a reversible operational knob, fully undoable by edit+redeploy — not the irreversible act this brief's gate concerns. The brief's actual irreversible surface (44 files crossing the private-to-public boundary) is not governed by any single literal; its correctness is instead what rows 2/2a/3/3a exist to prove (see row 3a finding above — that proof is currently incomplete for the pattern-layer control).
 

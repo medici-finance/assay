@@ -28,6 +28,34 @@ consumers:
   - "tools/desk/internal/deskkit: fixed-here"
 version: 2
 id: 13f71975-1f4f-48e2-b44a-e1902d7a8d7b
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+checks:
+  - id: "1"
+    class: host
+    run: go build ./... && go test ./tools/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    tags: [risk-bearing]
+    run: test -d tools/desk/cmd && { grep -rn "api.github.com" tools/desk/cmd --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | { grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — no direct API construction outside the forge implementation. Code lines only: a whole-line `//` comment that names the host is prose, not construction, and is filtered out (#1529; unfiltered, three such comments kept this row at 3 with no live literal present). The filter still catches a live literal: on the tree before #1866 it counts 1, `tools/desk/cmd/deskfleet/main.go`''s hardcoded base. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGithubGolden -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "10"}
+    text: exit 0; output contains `PASS` and lists ≥ 10 golden-pinned operations
+  - id: "4"
+    class: host
+    target: '`git diff --stat origin/main -- tools/desk/internal/deskkit/forge.go` then `go doc ./tools/desk/internal/deskkit Forge`'
+    text: 'interface exists; method set matches the committed inventory (dereference: compare `go doc` output against inventory.md rows)'
 ---
 
 # Brief 01 — Forge interface extraction in deskkit
@@ -77,12 +105,6 @@ on GitLab as well (edition-matrix.md table A, rows 1-14). Nothing degrades on CE
 4. Move call sites tool-by-tool; each tool's existing tests stay green unmodified.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `go build ./... && go test ./tools/...` | exit 0 |
-| 2 | `test -d tools/desk/cmd && { grep -rn "api.github.com" tools/desk/cmd --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| { grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — no direct API construction outside the forge implementation. Code lines only: a whole-line `//` comment that names the host is prose, not construction, and is filtered out (#1529; unfiltered, three such comments kept this row at 3 with no live literal present). The filter still catches a live literal: on the tree before #1866 it counts 1, `tools/desk/cmd/deskfleet/main.go`'s hardcoded base. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | exit 0; output contains `PASS` and lists ≥ 10 golden-pinned operations |
-| 4 | `git diff --stat origin/main -- tools/desk/internal/deskkit/forge.go` then `go doc ./tools/desk/internal/deskkit Forge` | interface exists; method set matches the committed inventory (dereference: compare `go doc` output against inventory.md rows) |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
@@ -90,12 +112,6 @@ on GitLab as well (edition-matrix.md table A, rows 1-14). Nothing degrades on CE
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `ea7fea5`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. `tools/desk` is its own module; `./tools/...` rows ran from inside `tools/desk/`.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `go build ./... && go test ./...` (from tools/desk/) | exit 0 | exit 0 — all packages ok incl. internal/deskkit + every cmd/* | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `grep -rn api.github.com tools/desk/cmd --include=*.go | grep -v _test.go | wc -l` | 0 | 0 — canary-confirmed: the host string lives once in the deskkit forge impl layer, 0 under cmd/ (not a shim false-clean) | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `go test ./internal/deskkit/ -run TestForgeGithubGolden -v` | exit 0; >=10 golden ops | exit 0 — PASS; 17 golden-pinned operations | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `go doc ./internal/deskkit Forge` | method set matches inventory | 14 methods matching the inventory rows 1-14 exactly | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — forgeReviewPerPage/forgeFilePerPage/forgeCIPerPage = 100 @ tools/desk/internal/deskkit/forge_github.go — 100 is the GitHub REST per_page maximum; the API default of 30 silently truncates longer review/file/check rollups (the hazard the file comment calls out), and every walk still reconciles page count against the head total (defense in depth). Reversible; correct. Also DERIVED: the canonical GitHub API host constant, extracted verbatim in a zero-behavior-change refactor. No irreversible literal.
 

@@ -178,6 +178,8 @@ type childOptions struct {
 	// read credential. No credential is handed to the child for it.
 	asksForge  bool
 	credential deskkit.RoleCredential
+	// repo is the repository that the landing or the flip is for, as owner/name.
+	repo string
 	// renew returns the landing's credential, minted again if its life has run down
 	// (admitLanding). Every copy carries it, so a child started late in a check that was
 	// handed one copy up front still starts on a live credential (#9484).
