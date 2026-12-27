@@ -44,61 +44,12 @@ checks:
     run: cd tools/desk && go build ./... && go vet ./...
     expect:
       - {kind: exit, op: ==, value: "0"}
-  - id: "2"
-    class: ci
-    run: cd tools/desk && go test ./cmd/deskclaim/ -run '^TestStaleVerdictOldBranchCheckedOut$' -count=1
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: 'age > TTL, branch held by a worktree: `stale` exits 5 with `because=branch-checked-out:`; `acquire` refuses'
-  - id: "3"
-    class: ci
-    run: cd tools/desk && go test ./cmd/deskclaim/ -run '^TestAcquireReclaimsOldUnheldBranchClaim$' -count=1
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: 'worktree gone, no beacon: `stale` exits 0; `acquire` succeeds and its audit line carries `reclaimed age=` and `prior-owner=`'
-  - id: "4"
-    class: ci
-    run: cd tools/desk && go test ./cmd/deskclaim/ -run '^TestYoungClaimIsLiveWhateverTheSignals$' -count=1
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: the age floor holds with every liveness signal absent
-  - id: "5"
-    class: ci
-    run: cd tools/desk && go test ./cmd/deskclaim/ -run '^TestProbeFailsClosedWithoutRepoOrBeaconDir$' -count=1
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: no `--repo`, or an unreadable beacon dir, answers ACTIVE (exit 5), never stale
-  - id: "6"
-    class: ci
-    tags: [risk-bearing]
-    run: cd tools/desk && go test ./cmd/deskclaim/ -run '^TestBeaconKeepsClaimLive$' -count=1
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: a live beacon for the owner session is sufficient on its own
-  - id: "7"
-    class: ci
-    run: cd tools/desk && go test ./cmd/deskclaim/ -run '^TestStaleMissingAndUnreadableAreSix$' -count=1
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: both exit 6; neither is reported stale
   - id: "8"
     class: ci
     run: cd tools/desk && go test ./internal/deskkit/ -run '^TestAcquire' -count=1
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: the library's existing acquire/race/fail-closed tests are unchanged and green with the extended return
-  - id: "9"
-    class: ci
-    run: cd tools/desk && go test ./cmd/deskclaim/... ./internal/deskkit/... ./internal/loopengine/... -skip '^(TestRegistryCoversCmdBinaries|TestReStampRecovery)' -count=1
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: 'the brief''s own (`deskclaim`), touched (`deskkit`, incl. the `TestAcquire*` in row 8) and consumer (`loopengine`) packages; the two `-skip`''d tests are #555''s module-wide debt untouched by this brief (`deskinstall` tool-key registration, model-stamp floor recovery). **The skip is TEMPORARY — remove it (drop the `-skip` flag) once #547 (deskinstall registration) and #550 (model-stamp floor re-base) merge and `internal/deskkit` is green again; a skip with no expiry is a silent loosening.** CI still runs the whole suite on the PR.'
-  - id: "10"
-    class: ci
-    run: gofmt -l tools/desk/cmd/deskclaim tools/desk/internal/deskkit/claim.go > /tmp/dc-fmt.out; test ! -s /tmp/dc-fmt.out
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: 'the brief''s own touched files only (the four `cmd/deskclaim` files + `tools/desk/internal/deskkit/claim.go`); the rest of `internal/deskkit` carries #555''s pre-existing gofmt drift and is out of scope.'
   - id: "11"
     class: ci
     run: cd statusgen && go run . --root .. --lint
@@ -240,3 +191,22 @@ table and answers: (1) the single control is the probe's verdict; rows 4 and 8 p
 floor and the flock catch a wrong verdict independently; (2) row 5 is the negative-path row —
 the probe with its inputs removed must answer LIVE, and a green there is what makes a green on
 row 3 meaningful.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 2:** The command `deskclaim` is deleted (#9765), and this check tests it. The check asked that an old claim is not given away while a worktree still has its branch checked out: `stale` exits 5 and says `because=branch-checked-out:`, and `acquire` refuses. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 3:** The command `deskclaim` is deleted (#9765), and this check tests it. The check asked that an old claim whose worktree is gone, and whose owner gives no sign of life, can be taken over: `stale` exits 0, `acquire` succeeds, and its audit line has `reclaimed age=` and `prior-owner=`. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 4:** The command `deskclaim` is deleted (#9765), and this check tests it. The check asked that a claim younger than its time limit counts as live, even when nothing else says so. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 5:** The command `deskclaim` is deleted (#9765), and this check tests it. The check asked that a claim counts as live, never as stale, when `--repo` is missing or the folder with the beacons can't be read. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 6:** The command `deskclaim` is deleted (#9765), and this check tests it. The check asked that a live beacon of the owner's session is enough to keep a claim. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 7:** The command `deskclaim` is deleted (#9765), and this check tests it. The check asked that a claim that is missing or can't be read exits 6 and is not called stale. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 9:** The command `deskclaim` is deleted (#9765), and this check runs its tests together with those of two libraries. The check asked that all tests of the command, of `tools/desk/internal/deskkit` and of `tools/desk/internal/loopengine` pass, except two that it left out. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 10:** The command `deskclaim` is deleted (#9765), and this check looks at its files and at one more. The check asked that they and `tools/desk/internal/deskkit/claim.go` are formatted as `gofmt` does it. Without the folder of the command the check would even go on passing, because it looks only at the files that `gofmt` lists, not at its exit status. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+
+**What still watches the rest.** CI runs all tests of both libraries for every pull request, also the two that check 9 left out, and so does check 9 of desk-tools/08. Check 8 above still tests the claim functions of `tools/desk/internal/deskkit`, and check 7 of desk-tools/19 all of `tools/desk/internal/loopengine`. `TestGofmtClean` tests the format of every Go file in `tools/desk` outside its test data; CI and check 9 of desk-tools/08 run it too.
+
+**What nothing watches any more** is what the command itself did: how it judged an old claim, its exit codes and its audit line. That goes with the command. One part stays in the library without a user or a test: `AcquireDetailed` in `tools/desk/internal/deskkit/claim.go` also reports whether a claim was taken over, from whom and how old it was. Only this command read that.
+
+The numbers in the table under Verify and in the questions under Review are those of the checks at the delivery.
