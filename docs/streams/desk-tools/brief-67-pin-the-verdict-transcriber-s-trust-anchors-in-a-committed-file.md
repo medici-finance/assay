@@ -15,6 +15,8 @@ depends: []
 unblocks: []
 effort: M
 gate: human
+decision-issue: 9641
+ruling: "https://github.com/medici-finance/assay/issues/9641#issuecomment-8133134257"
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 gate-why: >-
   It changes where a trust control reads its anchors from. Today the transcriber believes
