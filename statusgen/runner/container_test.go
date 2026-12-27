@@ -122,6 +122,9 @@ func TestSealedRefusesANetwork(t *testing.T) {
 	if got, seen, _ := ask(t, r, commit, one("1", "ci", "true")); got.Result != want {
 		t.Errorf("got %v (%s), want %v", got.Result, seen.Why, want)
 	}
+	if want == fact.Pass && os.Getenv("SG_SEALED") == "" {
+		t.Skip("no network here, so nobody looked whether it refuses one")
+	}
 }
 
 // TestContainerLive needs a container tool and an image with bash, git and Go, for example
