@@ -154,6 +154,8 @@ namespace it did not make: rows 4 and 5. A credential shows up in an argument li
 output: row 3. Uninstall drops the database: rows 4 and 5. Only the wrapper changes while the
 bash flag loop stays: row 7 and /17's source checks.
 
+## Evidence
+<!-- Independent verifier records actual command, exit, output, date and runner. -->
 
 ## Review
 Gate: model. Check that no path reaches a cluster write before the cluster choice and the

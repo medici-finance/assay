@@ -153,6 +153,8 @@ an error: row 3. The pod arguments stop parsing, or the process-1 path runs afte
 rows 4 and 6. Stop stops working when an unrelated setting is malformed: rows 4 and 5. Only
 imports change while the os.Args dispatch stays: row 7 and /17's source checks.
 
+## Evidence
+<!-- Independent verifier records actual command, exit, output, date and runner. -->
 
 ## Review
 Gate: model. Check that the pod specs start both process-1 roles unchanged, that `stop` and
