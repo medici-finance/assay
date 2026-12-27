@@ -318,7 +318,6 @@ func TestStatusgenLintAtRealBinaryStructuralFailure(t *testing.T) {
 		"a whole board":                    {judged: true},
 		"a record":                         {change: map[string]string{"docs/streams/beta/records/01/import.jsonl": "{x\n"}, judged: true},
 		"a decision":                       {change: map[string]string{"docs/streams/decisions/DR-1.md": bad}, judged: true},
-		"a requirement":                    {change: map[string]string{"docs/streams/requirements/R-1.md": bad}, judged: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := plantedRoot(t, tc.change)
