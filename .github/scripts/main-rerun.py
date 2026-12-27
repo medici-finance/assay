@@ -44,6 +44,8 @@ NOT_PASSED = {
 ASKED = 'its command did what it should; now a model answers'
 NO_COMMAND = ('it has no command', 'no matcher says what a pass is')
 MISSING = re.compile(r'the shell could not run the command \(exit 127\): .*: ([\w.+-]+): command not found$')
+# So says statusgen when the tests start a sandbox of their own, or give a file to another user. No machine changes that.
+REFUSED = 'every test that failed needs something that a sandbox does not give: '
 PROVIDED = ('bash', 'git', 'go', 'python3', 'statusgen')  # the job sees to these, so one that is missing is a fault
 LONGEST = 45  # minutes that statusgen lets one check ask for
 LINE = re.compile(r'^(\S+): (pass|fail|held|unknown) (.*) \([^()\s]+\)$')
@@ -127,7 +129,8 @@ def read(ids, out, code):
     if code != {'pass': 0, 'fail': 1}.get(worst, 2) and 'unknown' not in results and not (code in (1, 2) and BEFORE.search(out)):
         return {i: ('unknown', f'statusgen ended with {code}, which its answers do not explain') for i in ids}
     return got | {i: ('held', f'needs the program {name}, which this machine does not have') for i, name in lacks.items()} | {
-        i: ('held', f'cannot be repeated: {why}') for i, (_, why) in got.items() if why in NO_COMMAND}
+        i: ('held', f'cannot be repeated: {why}') for i, (_, why) in got.items() if why in NO_COMMAND} | {
+        i: ('held', why) for i, (r, why) in got.items() if r == 'unknown' and why.startswith(REFUSED)}
 
 
 class Rerun:

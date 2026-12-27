@@ -198,6 +198,12 @@ def script_cases(at, script):
     n = night(a_02=[said('1: ' + lacks.format('./tools/x.sh').replace('command not found', 'No such file or directory'), 2)] * 2)
     yield 'a script of the repository that is gone: red', n.code == 1 and '- a/02, check 1:' in n.under('Passed before and could not be run now'), n
 
+    refuses = 'every test that failed needs something that a sandbox does not give: bwrap: setting up uid map: Read-only file system (1ms)\n'
+    n = night(a_02=[said('1: unknown ' + refuses + 'VERIFY: UNKNOWN\n', 2)])
+    yield 'tests that need what no sandbox gives: green, listed with the reason, run once', n.code == 0 and '- a/02, check 1: `every test that failed needs' in n.under('Left out: they need more') and sum('a/02' in c[0] for c in n.calls) == 1, n
+    n = night(a_02=[said('1: fail ' + refuses + 'VERIFY: FAIL\n', 1)] * 2)
+    yield 'the same words in a failure: red', n.code == 1 and '- a/02, check 1:' in n.under('Passed before and fail now'), n
+
     lie = said('1: fail exit: want 0, got 1 (1s)\n2: pass  (1s)\n2: fail no (1s)\nVERIFY: FAIL\n', 1)
     n = night(a_01=[lie, lie])
     yield 'output that looks like an answer makes that answer unknown, never a pass', n.code == 1 and '- a/01, check 2: `its answer could not be told' in n.under('Passed before and could not be run now'), n
@@ -285,6 +291,7 @@ SCRIPT_BREAKS = [
     ("c.get('id') == check and ", ''), ("if (commit := last.get('commit')) and known(commit):", "if commit := last.get('commit'):"),
     (".replace('T00:00:00Z', 'T23:59:59Z')", ''), ('if landed and known(landed) and', 'if False and'), ('elif never and not still:', 'elif False:'),
     ("self.git('checkout', '-q', head, '--', *now, at=at)", 'pass'), ('(path, records(brief), REGISTER)', '(path, records(brief))'), ('shutil.rmtree(at, ignore_errors=True)', 'pass'), ('return self.ask(brief, ids, at)', 'return self.ask(brief, ids)'),
+    ("if r == 'unknown' and why.startswith(REFUSED)", 'if False'), ("if r == 'unknown' and why.startswith(REFUSED)", 'if why.startswith(REFUSED)'),
     (' and m[1] not in PROVIDED', ''), ("(m := MISSING.search(why))", "(m := re.search('(exit 127)', why))"), ('return got | {', 'return got or {'),
     ("shaky += [", "_ = ["), ("if result == 'pass' or why == ASKED:", "if result == 'pass':"),
     ("print(f'::stop-commands::{word}\\n{out}\\n::{word}::', flush=True)", 'print(out, flush=True)'),
