@@ -202,13 +202,19 @@ def script_cases(at, script):
     refused = said('1: unknown ' + refuses + 'VERIFY: UNKNOWN\n', 2)
     n, top = night(a_02=[refused]), lambda n: n.summary.splitlines()[2]
     yield 'tests that need what no sandbox gives, and passed there before: green, left out', n.code == 0 and '- a/02, check 1: `every test that failed needs' in n.under('Left out: they need more') and '| still pass | 3 |' in n.summary, n
-    yield 'named at the top as newly left out, with the reason and what this job does not know', top(n).startswith('**Newly left out: a/02 check 1, `every test that failed needs something') and '(passes here at ' in top(n) and 'keeps nothing from one night to the next' in top(n), n
+    yield 'named at the top as newly left out, with the reason and what this job does not know', top(n).startswith('**Newly left out: a/02 check 1, `every test that failed needs something') and '(passes here at ' in top(n) and 'keeps nothing from one night to the next' in top(n) and '::warning title=a/02 check 1 passed before and is left out now::' in n.out and not n.errors(), n
     n = night(a_02=[refused], then_a_02=[refused])
     yield 'the same, and not possible where it passed before either: left out, and not new', n.code == 0 and 'Newly' not in n.summary and '- a/02, check 1:' in n.under('Left out: they need more') and '| do not pass here, nor where they passed before | 0 |' in n.summary, n
+    yield 'the same: no warning', '::warning' not in n.out, n
+    for name, then in {'fails there for another reason': said('1: fail no docker here (1ms)\nVERIFY: FAIL\n', 1), 'could not be run there for another reason': said('1: unknown Go modules could not be downloaded: x (1ms)\nVERIFY: UNKNOWN\n', 2), 'gave no answer there': said('', 1)}.items():
+        n = night(a_02=[refused], then_a_02=[then])
+        yield f'the same, and it {name}: named at the top, as nobody knows', n.code == 0 and top(n).startswith('**Newly left out: a/02 check 1, ') and '(not compared with ' in top(n), n
     n = night(a_02=[refused], record={'kind': 'state'})
-    yield 'the same, and nobody knows where it passed: named at the top', n.code == 0 and top(n).startswith('**Newly left out: a/02 check 1, '), n
+    yield 'the same, and nobody knows where it passed: named at the top', n.code == 0 and '(no commit is known where it passed)' in top(n) and top(n).startswith('**Newly left out: a/02 check 1, '), n
     n = night(a_02=[refused | {'sleep': 3}], minutes='0.03')
     yield 'the same, and no time to compare: named at the top', '(not compared with ' in top(n) and top(n).startswith('**Newly left out: a/02 check 1, '), n
+    n = night(a_02=[no, no], then_a_02=[refused])
+    yield 'it fails now, and at the old commit it only lacked a sandbox: red', n.code == 1 and '- a/02, check 1: `exit: want 0, got 7 (at ' in n.under('Passed before and fail now'), n
     n = night(a_02=[said('1: fail ' + refuses + 'VERIFY: FAIL\n', 1)] * 2)
     yield 'the same words in a failure: red, and not left out', n.code == 1 and 'Newly' not in n.summary and '- a/02, check 1:' in n.under('Passed before and fail now'), n
 
@@ -299,10 +305,9 @@ SCRIPT_BREAKS = [
     ("c.get('id') == check and ", ''), ("if (commit := last.get('commit')) and known(commit):", "if commit := last.get('commit'):"),
     (".replace('T00:00:00Z', 'T23:59:59Z')", ''), ('if landed and known(landed) and', 'if False and'), ('elif never and not still:', 'elif False:'),
     ("self.git('checkout', '-q', head, '--', *now, at=at)", 'pass'), ('(path, records(brief), REGISTER)', '(path, records(brief))'), ('shutil.rmtree(at, ignore_errors=True)', 'pass'), ('return self.ask(brief, ids, at)', 'return self.ask(brief, ids)'),
-    (" or got[i][1].startswith(REFUSED):", ':'), ("elif got[i][0] != 'held':", 'else:'), ("gone += [(brief, [i], got[i][1])] if got[i][0] == 'held' else []", 'pass'),
-    ("                    gone += [(brief, [i], got[i][1]) for i in bad if got[i][0] == 'held']\n                    continue\n                print", "                    continue\n                print"),
-    ("                    gone += [(brief, [i], got[i][1]) for i in bad if got[i][0] == 'held']\n                    continue\n                for", "                    continue\n                for"),
-    ("gone += [(brief, [i], got[i][1])] if got[i][0] == 'held' else []", 'gone += [(brief, [i], got[i][1])]'),
+    (" or got[i][1].startswith(REFUSED):", ':'), ("elif got[i][0] == 'held' and before[i][1].startswith(REFUSED):", "elif got[i][0] == 'held':"), ('                        refused.add(i)', '                        pass'),
+    ("elif got[i][0] == 'fail' and before[i][1].startswith(REFUSED):", 'elif False:'), (' and i not in refused]', ' and False]'), ("if result == 'held' and why.startswith(REFUSED) and", "if result == 'held' and"), ("if result == 'held' and why", 'if why'),
+    (" for i in bad if got[i][0] == 'held'}", ' for i in ()}'), (", why, 'warning')", ', why)'),
     ('        if gone:', '        if False:'), ('text[1:1] =', 'text +='),
     ("if r == 'unknown' and why.startswith(REFUSED)", 'if False'), ("if r == 'unknown' and why.startswith(REFUSED)", 'if why.startswith(REFUSED)'),
     (' and m[1] not in PROVIDED', ''), ("(m := MISSING.search(why))", "(m := re.search('(exit 127)', why))"), ('return got | {', 'return got or {'),
