@@ -2,10 +2,9 @@ package main
 
 // flow_45_test.go — the deskboard half of the verification-queue contract (brief 45).
 //
-// The classification is statusgen's (statusgen/awaiting_bucket.go queueFor); this test pins
-// that deskboard CONSUMES it rather than re-deriving it. The fixture is the one the
-// statusgen and verifyloop tests share, statusgen/testdata/flowqueue/gate-scores.golden.json,
-// so the three consumers are checked against ONE set of rows covering every class.
+// The classification is statusgen's (statusgen/verifyqueue); this test pins that deskboard
+// CONSUMES it rather than re-deriving it. The fixture is the one the verifyloop tests use,
+// so both consumers are checked against ONE set of rows covering every class.
 
 import (
 	"encoding/json"
@@ -17,7 +16,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-const flowGolden = "../../../../statusgen/testdata/flowqueue/gate-scores.golden.json"
+const flowGolden = "../verifyloop/testdata/flowqueue/gate-scores.golden.json"
 
 // flowRows loads the shared golden and completes each projected row into the full
 // --gate-scores shape (stream and a descending synthetic score).

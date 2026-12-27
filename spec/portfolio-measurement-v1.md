@@ -1,5 +1,9 @@
 # Portfolio-measurement v1.0-draft — Specification
 
+**Planned.** Nothing reads this format yet: the open brief statusgen/25, which waits for
+continuing-operations/02, is to build on it, and the package, fixtures and tests that the text names
+come with it.
+
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.

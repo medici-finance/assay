@@ -20,16 +20,6 @@ import (
 //	remoteBranchSHA      — the BARE REMOTE's branch, because "we did not push" asserted
 //	                       against the local side would pass for a push that landed
 
-// stubGenerator points the regenerable list at a generator that exists in a test
-// environment. The MAP is the boundary under test; swapping the generator behind one of
-// its entries exercises the carve-out without pretending statusgen is installed.
-func stubGenerator(t *testing.T, argv ...string) {
-	t.Helper()
-	prev := regenerable["STATUS.md"]
-	regenerable["STATUS.md"] = regenerator{Tool: argv[0], Argv: argv[1:]}
-	t.Cleanup(func() { regenerable["STATUS.md"] = prev })
-}
-
 // stubProbeTargets replaces the module-discovery seam. Used only by the "no target"
 // case; the collision tests below run the REAL discovery against a REAL Go module,
 // because a stubbed probe would prove nothing about whether the probe finds anything.
@@ -66,9 +56,6 @@ func TestConflictRefusal(t *testing.T) {
 
 	t.Run("mixed conflict is refused whole — no partial resolution", func(t *testing.T) {
 		withScratchTemp(t)
-		// A generator that WOULD succeed, to prove the refusal is about the mix and
-		// not about the generator being unavailable.
-		stubGenerator(t, "/bin/sh", "-c", "printf 'regenerated\\n' > STATUS.md")
 		w := newWorld(t,
 			map[string]string{"README.md": "pr side\n", "STATUS.md": "generated: pr\n"},
 			map[string]string{"README.md": "main side\n", "STATUS.md": "generated: main\n"})
@@ -267,77 +254,46 @@ func TestTwoParentOnly(t *testing.T) {
 
 // ---------------------------------------------------------------- Verify row 3
 
-// TestRegenerableCarveout — a conflict confined to the list is resolved by re-running
-// the generator and committed; a generator failure refuses with no partial commit.
+// TestRegenerableCarveout — a conflict confined to the list takes the base branch's copy and is
+// committed; a base copy that cannot be used refuses with no partial commit.
 func TestRegenerableCarveout(t *testing.T) {
-	t.Run("STATUS.md-only conflict is regenerated and committed", func(t *testing.T) {
+	for _, c := range []struct {
+		name, main string
+		want       int
+	}{
+		{"main's copy is committed", "generated: main\n", deskkit.ExitOK},
+		{"a broken copy on main is refused", "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n", deskkit.ExitRefused},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withScratchTemp(t)
+			w := newWorld(t, map[string]string{"STATUS.md": "generated: pr\n"}, map[string]string{"STATUS.md": c.main})
+			w.install(t, defaultPR(), true)
+			code, out := cli(verbMerge, "-R", testRepo, "7", "--repo-root", w.root, "--rulings", w.rulingsFile(t, signOffURL))
+			if code != c.want {
+				t.Fatalf("exit %d, want %d\n%s", code, c.want, out)
+			}
+			if c.want != deskkit.ExitOK {
+				w.assertNoPush(t)
+				return
+			}
+			pushed := w.remoteBranchSHA(t, "pr-branch")
+			if parents := strings.Fields(git(t, w.dir, "-C", w.remote, "rev-list", "--parents", "-n", "1", pushed)); len(parents) != 3 {
+				t.Fatalf("not a two-parent merge: %v", parents)
+			}
+			if got := git(t, w.dir, "-C", w.remote, "show", pushed+":STATUS.md"); got != strings.TrimSpace(c.main) {
+				t.Fatalf("STATUS.md carries %q, not main's copy", got)
+			}
+		})
+	}
+
+	t.Run("a base whose copy cannot be read is refused", func(t *testing.T) {
 		withScratchTemp(t)
-		stubGenerator(t, "/bin/sh", "-c", "printf 'generated: regenerated-by-tool\\n' > STATUS.md")
-		w := newWorld(t,
-			map[string]string{"STATUS.md": "generated: pr\n"},
-			map[string]string{"STATUS.md": "generated: main\n"})
-		w.install(t, defaultPR(), true)
-		rul := w.rulingsFile(t, signOffURL)
-
-		code, out := cli(verbMerge, "-R", testRepo, "7", "--repo-root", w.root, "--rulings", rul)
-		if code != deskkit.ExitOK {
-			t.Fatalf("want exit 0 on a regenerable-only conflict, got %d\n%s", code, out)
+		w := newWorld(t, map[string]string{"a.txt": "pr\n"}, map[string]string{"b.txt": "main\n"})
+		tr := midMergeTrial(t, w)
+		tr.Listed, tr.rep.BaseSHA = []string{"STATUS.md"}, strings.Repeat("0", 40)
+		if err := resolveRegenerable(tr); deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable {
+			t.Fatalf("got %v", err)
 		}
-		pushed := w.remoteBranchSHA(t, "pr-branch")
-		parents := strings.Fields(git(t, w.dir, "-C", w.remote, "rev-list", "--parents", "-n", "1", pushed))
-		if len(parents) != 3 {
-			t.Fatalf("the regenerated result is not a two-parent merge: %v", parents)
-		}
-		// The committed content must be the GENERATOR's output — not either side's
-		// hunk. That is what makes the resolution transport rather than authorship.
-		got := git(t, w.dir, "-C", w.remote, "show", pushed+":STATUS.md")
-		if got != "generated: regenerated-by-tool" {
-			t.Fatalf("STATUS.md carries %q — a side was chosen instead of the file being "+
-				"regenerated from its declared source", got)
-		}
-	})
-
-	t.Run("a failing generator refuses with no partial commit", func(t *testing.T) {
-		withScratchTemp(t)
-		stubGenerator(t, "/bin/sh", "-c", "exit 3")
-		w := newWorld(t,
-			map[string]string{"STATUS.md": "generated: pr\n"},
-			map[string]string{"STATUS.md": "generated: main\n"})
-		w.install(t, defaultPR(), true)
-		rul := w.rulingsFile(t, signOffURL)
-
-		code, out := cli(verbMerge, "-R", testRepo, "7", "--repo-root", w.root, "--rulings", rul)
-		if code != deskkit.ExitRefused {
-			t.Fatalf("want exit 5 when the generator fails, got %d\n%s", code, out)
-		}
-		if !strings.Contains(out, "UNRESOLVED") {
-			t.Fatalf("the refusal must say the conflict is unresolved:\n%s", out)
-		}
-		w.assertNoPush(t)
-	})
-
-	// A NO-OP generator is the positive control for the marker check, and it caught a
-	// real defect during implementation: `git add` on a still-conflicted path marks it
-	// RESOLVED with git's markers left in the content, so the "no unmerged paths
-	// remain" check passed and `<<<<<<< HEAD` reached the remote under a transport
-	// commit's message. Keep this case.
-	t.Run("a no-op generator is refused and no markers reach the remote", func(t *testing.T) {
-		withScratchTemp(t)
-		stubGenerator(t, "/bin/sh", "-c", "true")
-		w := newWorld(t,
-			map[string]string{"STATUS.md": "generated: pr\n"},
-			map[string]string{"STATUS.md": "generated: main\n"})
-		w.install(t, defaultPR(), true)
-		rul := w.rulingsFile(t, signOffURL)
-
-		code, out := cli(verbMerge, "-R", testRepo, "7", "--repo-root", w.root, "--rulings", rul)
-		if code != deskkit.ExitRefused {
-			t.Fatalf("want exit 5 from a no-op generator, got %d\n%s", code, out)
-		}
-		if !strings.Contains(out, "conflict markers") {
-			t.Fatalf("the refusal must name the markers:\n%s", out)
-		}
-		w.assertNoPush(t)
 	})
 
 	t.Run("hasConflictMarkers does not fire on a Markdown setext heading", func(t *testing.T) {
@@ -368,10 +324,9 @@ func TestWorktreeHygiene(t *testing.T) {
 		{name: "after a conflict refusal",
 			pr:   map[string]string{"README.md": "pr\n"},
 			main: map[string]string{"README.md": "main\n"}},
-		{name: "after a generator failure",
-			pr:     map[string]string{"STATUS.md": "pr\n"},
-			main:   map[string]string{"STATUS.md": "main\n"},
-			inject: func(t *testing.T) { stubGenerator(t, "/bin/sh", "-c", "exit 9") }},
+		{name: "after a base copy that cannot be used",
+			pr:   map[string]string{"STATUS.md": "pr\n"},
+			main: map[string]string{"STATUS.md": "<<<<<<< a\n>>>>>>> b\n"}},
 		{name: "after an injected commit error",
 			pr:   map[string]string{"pr.txt": "a\n"},
 			main: map[string]string{"main.txt": "b\n"},
@@ -954,7 +909,7 @@ func TestClassifyConflicts(t *testing.T) {
 	}
 	// docs/brief-rules.md is deliberately NOT regenerable: it carries duplicate rule
 	// numbers 25 and 26 on main today, authored in parallel with no conflict at all.
-	if _, ok := regenerable["docs/brief-rules.md"]; ok {
+	if regenerable["docs/brief-rules.md"] {
 		t.Fatal("docs/brief-rules.md must not be auto-resolvable")
 	}
 }
@@ -994,7 +949,6 @@ func TestResolveRegenerableInternalGuards(t *testing.T) {
 			map[string]string{"README.md": "main\n", "STATUS.md": "main\n"})
 		tr := midMergeTrial(t, w)
 		tr.Listed, tr.Unlisted = []string{"STATUS.md"}, []string{"README.md"}
-		stubGenerator(t, "/bin/sh", "-c", "printf 'x\\n' > STATUS.md")
 		err := resolveRegenerable(tr)
 		if deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
 			t.Fatalf("a mixed conflict must be refused whole, got %v", err)
@@ -1005,7 +959,7 @@ func TestResolveRegenerableInternalGuards(t *testing.T) {
 		// and staged it. The refusal must happen BEFORE any resolution is attempted,
 		// which is a different refusal with a different message.
 		if err == nil || !strings.Contains(err.Error(), "unlisted conflicts present") {
-			t.Fatalf("the mixed-conflict guard must fire BEFORE any generator runs; got: %v", err)
+			t.Fatalf("the mixed-conflict guard must fire BEFORE any file is written; got: %v", err)
 		}
 	})
 
@@ -1019,7 +973,6 @@ func TestResolveRegenerableInternalGuards(t *testing.T) {
 		// conflicted in the tree. This is what a classification bug would look like,
 		// and the whole-tree check is the second line that catches it.
 		tr.Listed, tr.Unlisted = []string{"STATUS.md"}, nil
-		stubGenerator(t, "/bin/sh", "-c", "printf 'regenerated\\n' > STATUS.md")
 		err := resolveRegenerable(tr)
 		if deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
 			t.Fatalf("residual unmerged hunks must refuse, got %v", err)

@@ -32,6 +32,52 @@ consumers:
   - ".cursor/skills/review-desk/SKILL.md: follow-up desk-tools/72 (this brief; generated copy)"
   - "plugins/assay/skills/upgrade-assay/SKILL.md: follow-up desk-tools/72 (this brief; the Catch-up section names the review check and exit 13)"
   - ".cursor/skills/upgrade-assay/SKILL.md: follow-up desk-tools/72 (this brief; generated copy)"
+files:
+    - tools/desk/cmd/upgrade-assay/main.go
+    - tools/desk/cmd/upgrade-assay/checkcatchup.go
+    - plugins/assay/skills/review-desk/SKILL.md
+    - plugins/assay/skills/upgrade-assay/SKILL.md
+    - changelog/upgrade-assay-check-catchup.md
+    - tools/desk/cmd/upgrade-assay/checkcatchup_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && L=$(mktemp) && trap ''rm -f "$L"'' 0 && go test ./cmd/upgrade-assay/ -run ''^TestCheckCatchupMatch$'' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e ''--- PASS: TestCheckCatchupMatch '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'In a fixture git repo, the head commit is the output of the `--to-installed` path over the base commit. The check, given the base branch, exits 0 and prints the match line. The line names the merge-base commit and the head commit in full, and `git status --porcelain` is empty after it. Red at base: the test does not exist'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && L=$(mktemp) && trap ''rm -f "$L"'' 0 && go test ./cmd/upgrade-assay/ -run ''^TestCheckCatchupRefusals$'' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e ''--- PASS: TestCheckCatchupRefusals '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'each subtest on its own exit. Exit 13: an extra file in the diff, and a two-file diff whose span has a migration in the base''s `migrations/`. Exit 5: one digest changed, a pin comment dropped, a head tag other than the reviewer''s, another settings key changed. Exit 11: no bundle, a `checksums.txt` not bound to the reviewer''s tag, and a non-default `--release-home`. Exit 7: a `--base` given as a commit id, as `HEAD` and as a tag, one subtest each. Exit 12: a reviewer stamped dev, hotfix, or behind the base pin. Red at base: the test does not exist. Mutation: compare only the digest fields and not the whole file, and the dropped-comment and settings-key subtests must fail. A second mutation: skip the path-set step, and the extra-file subtest must fail. A third: skip the migration check, and the migration subtest must fail'
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && git -C "$D" init -q r && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && git -C "$D/r" add .assay-versions && git -C "$D/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m base && "$D/ua" --root "$D/r" --check-catchup --base HEAD --fetch --release-home example.invalid/none 2> "$D/e"; c=$?; [ "$c" -eq 12 ] && grep -q -e dev "$D/e"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a real unstamped reviewer build refuses to clear a catch-up and says why, before any fetch. The stamp is decided before `--base` or `--release-home` is read, so neither value changes the result. Red at base: the unknown flag exits 7'
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go vet ./cmd/upgrade-assay/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -q -e '^### Catch-up re-pin PR' plugins/assay/skills/review-desk/SKILL.md && grep -q -e 'check-catchup' plugins/assay/skills/review-desk/SKILL.md && grep -E -e '^[|] 13 [|]' plugins/assay/skills/upgrade-assay/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'upgrade-assay passes in full, including the desk-tools/71 tests that share the writer. The review-desk skill has the subsection and names the check, and the upgrade-assay table has exit 13. Red at base: none of the three exists'
+  - id: "5"
+    class: host
+    tags: [flow, dereference]
+    run: test -n "${ASSAY_DELIVERY_SHA:-}" && test -n "${ASSAY_DELIVERY_BASE_SHA:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/72 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Red at base: the consumers still read follow-up'
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Mutation: compare only the digest fields and not the whole file, and the dropped-comment and settings-key subtests must fail. A second mutation: skip the path-set step, and the extra-file subtest must fail. A third: skip the migration check, and the migration subtest must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 72 — upgrade-assay --check-catchup: mechanical check of a pin-only catch-up PR
@@ -130,13 +176,6 @@ facts:
    `tools/harnessgen`. Add the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupMatch$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupMatch ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. In a fixture git repo, the head commit is the output of the `--to-installed` path over the base commit. The check, given the base branch, exits 0 and prints the match line. The line names the merge-base commit and the head commit in full, and `git status --porcelain` is empty after it. Red at base: the test does not exist |
-| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestCheckCatchupRefusals$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestCheckCatchupRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0, each subtest on its own exit. Exit 13: an extra file in the diff, and a two-file diff whose span has a migration in the base's `migrations/`. Exit 5: one digest changed, a pin comment dropped, a head tag other than the reviewer's, another settings key changed. Exit 11: no bundle, a `checksums.txt` not bound to the reviewer's tag, and a non-default `--release-home`. Exit 7: a `--base` given as a commit id, as `HEAD` and as a tag, one subtest each. Exit 12: a reviewer stamped dev, hotfix, or behind the base pin. Red at base: the test does not exist. Mutation: compare only the digest fields and not the whole file, and the dropped-comment and settings-key subtests must fail. A second mutation: skip the path-set step, and the extra-file subtest must fail. A third: skip the migration check, and the migration subtest must fail |
-| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && git -C "$D" init -q r && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && git -C "$D/r" add .assay-versions && git -C "$D/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m base && "$D/ua" --root "$D/r" --check-catchup --base HEAD --fetch --release-home example.invalid/none 2> "$D/e"; c=$?; [ "$c" -eq 12 ] && grep -q -e dev "$D/e"` | exit 0; a real unstamped reviewer build refuses to clear a catch-up and says why, before any fetch. The stamp is decided before `--base` or `--release-home` is read, so neither value changes the result. Red at base: the unknown flag exits 7 |
-| 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -q -e '^### Catch-up re-pin PR' plugins/assay/skills/review-desk/SKILL.md && grep -q -e 'check-catchup' plugins/assay/skills/review-desk/SKILL.md && grep -E -e '^[\|] 13 [\|]' plugins/assay/skills/upgrade-assay/SKILL.md` | exit 0. upgrade-assay passes in full, including the desk-tools/71 tests that share the writer. The review-desk skill has the subsection and names the check, and the upgrade-assay table has exit 13. Red at base: none of the three exists |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/72 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up |
 
 ## Threat model and detection
 

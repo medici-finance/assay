@@ -37,6 +37,35 @@ consumers:
   - "statusgen/testdata/milestone-support/06/: fixed-here milestone-support/06 (receipt adapter implementation)"
   - "spec/milestone-v1.md: fixed-here milestone-support/06 (receipt adapter implementation)"
   - "docs/streams/milestone-support/brief-07-evaluate-milestone-readiness-through-the-canonical-eligibility-api.md: follow-up milestone-support/07 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - statusgen/milestoneacceptance.go
+    - statusgen/milestoneacceptance_test.go
+    - statusgen/decisionruling.go
+    - statusgen/domain/
+    - statusgen/testdata/milestone-support/06/
+    - spec/milestone-v1.md
+    - changelog/milestone-support-06.md
+    - statusgen/testdata/milestone-support/06-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./report/milestone -run '^TestMilestoneAcceptSubject$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestMilestoneAcceptSubject \('}
+    text: done work without a receipt stays acceptance outstanding; a wrong profile, version or actor or a missing criterion cannot accept; substituting the latest evidence fails
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./report/milestone -run '^TestMilestoneRevocation$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestMilestoneRevocation \('}
+    text: an earlier acceptance stays visible while revoked, stale or unavailable evidence prevents present readiness; rewriting history or accepting a revoked receipt fails
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: rewriting history or accepting a revoked receipt fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 06 — Bind milestone acceptance to existing evidence and decisions
@@ -101,10 +130,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneAcceptSubject$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneAcceptSubject ' "$milestone_verify_out")` | exit 0 and named PASS; done work without receipt stays acceptance outstanding; wrong profile/version/actor or missing criterion cannot accept; substituting latest evidence fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneRevocation$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneRevocation ' "$milestone_verify_out")` | exit 0 and named PASS; historical acceptance remains visible while revoked/stale/unavailable evidence prevents present readiness; rewriting history or accepting a revoked receipt fails. |
 
 ## Pre-mortem and dispatch check
 
@@ -119,10 +144,6 @@ Rows 1-2 (check:ci) ran in one closed container bracket with --fail-first --base
 
 Supplemental probes. They carry no acceptance credit.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | the go test part of rows 1-2, against a snapshot of a7e2f320f8a7 | base red for the missing delivery, not for a setup fault | both runs exit 0 with "no tests to run": neither TestMilestoneAcceptSubject nor TestMilestoneRevocation exists at the base, so each row's PASS-line grep fails. That is the rc=1 in the Base column | 2026-11-10 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| S2 | python3 statusgen/testdata/milestone-support/06-mutate.py, against a snapshot of 612750a12406 | every manifest plant turns its named test red | exit 0; 27 of 27 manifest cases printed CAUGHT (20 in statusgen/domain/milestone.go, 7 in statusgen/milestoneacceptance.go; 14 against TestMilestoneAcceptSubject, 13 against TestMilestoneRevocation); both named baseline tests passed first; no case missed; the snapshot was clean afterwards | 2026-11-10 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Risk-bearing values. These were enumerated over every non-test Go file in the diff of a7e2f320f8a7..8aedd1b42291 (statusgen/domain/milestone.go, statusgen/milestoneacceptance.go and statusgen/decisionruling.go) plus spec/milestone-v1.md, and re-read at 612750a12406. No value is irreversible: each is undone by an edit and a release. A wrong one would let acceptance stand on an unauthorized actor, a stale observation or a misread criterion. Lower-ranked literals are left out: the three schema names milestone-receipt-v1, milestone-decision-v1 and milestone-authority-v1 at statusgen/domain/milestone.go:21-23 are name choices, and the issue and comment floor of 1 at statusgen/domain/milestone.go:225 and statusgen/milestoneacceptance.go:49 only rejects zero and negative ids.
 
@@ -137,10 +158,6 @@ medici-finance/assay#5705
 
 This brief is gate: human: these rows do not sign it off and no lifecycle cell was changed.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneAcceptSubject$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneAcceptSubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=a7e2f320f8a7 red rc=1 · head=612750a12406 |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneRevocation$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneRevocation ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=a7e2f320f8a7 red rc=1 · head=612750a12406 |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:41ac76c853fbb5b5feebd9b1f302de531d879080e9dafe10b086691751de6f74
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -149,10 +166,6 @@ Admission-Bracket: run=fefd505e208225dda27cfdb32feef94a17f1130c68295998698ffeaa7
 
 **VERIFY: PASS** — rows 1-2 pass in one closed container bracket (verdict=match), each red at base a7e2f320f8a7 and green at head 612750a12406, and 27 of 27 mutations were caught. gate: human, so this does not sign the brief off.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneAcceptSubject$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneAcceptSubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-16 | assay-verifier-app[bot] @ 35ddd8767418 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneRevocation$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneRevocation ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-16 | assay-verifier-app[bot] @ 35ddd8767418 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7b25a82e60b2ed09e9210cf077f324fbe6939323cdedc7c03995e0a9db9da673
 Container-Image: sha256:4630f26744337be5eb0f661056e4569c92162534306b461fcffef03c8d26a680
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

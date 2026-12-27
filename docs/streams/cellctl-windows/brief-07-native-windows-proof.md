@@ -32,6 +32,87 @@ consumers:
   - "ci/staged-workflows/cellctl-windows.yml: fixed-here"
   - "docs/cellctl-windows.md, docs/cellctl.md, docs/adopting-assay.md: fixed-here"
   - "scripts/bootstrap-windows.ps1: fixed-here"
+files:
+    - tools/desk/cmd/cellctl/windows_acceptance_test.go
+    - ci/staged-workflows/cellctl-windows.yml
+    - docs/cellctl-windows.md
+    - docs/cellctl.md
+    - docs/adopting-assay.md
+    - scripts/bootstrap-windows.ps1
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsNoShellDependency$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsNoShellDependency \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: 'on native Windows: no forbidden host subprocess launch is attempted; declared bounded native-shell invocation matches the contract; compiled fixtures cover full native path; operator-run on native Windows, not CI-proven (#4106)'
+    unmatched:
+      - 'Only inside the test, not in its output: on native Windows: no forbidden host subprocess launch is attempted; declared bounded native-shell invocation matches the contract; compiled fixtures cover full native path; operator-run on native Windows, not CI-proven (#4106).'
+  - id: "2"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsAcceptanceOrca$" -count=1 -v -args "-cellctl-acceptance=orca"; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsAcceptanceOrca \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [containers]
+    text: 'on explicitly provisioned Windows integration host: actual Orca with native host child and Docker lifecycle passes, including private read-only credential binds; absent prerequisites fail, not skip; operator-run on native Windows, not CI-proven (#4106)'
+    unmatched:
+      - 'Only inside the test, not in its output: on explicitly provisioned Windows integration host: actual Orca with native host child and Docker lifecycle passes, including private read-only credential binds; absent prerequisites fail, not skip; operator-run on native Windows, not CI-proven (#4106).'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsAcceptanceHerdr$" -count=1 -v -args "-cellctl-acceptance=herdr"; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsAcceptanceHerdr \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [containers]
+    text: same host and Docker evidence independently for actual Herdr; volume and immutable ID survive console loss; operator-run on native Windows, not CI-proven (#4106)
+    unmatched:
+      - 'Only inside the test, not in its output: same host and Docker evidence independently for actual Herdr; volume and immutable ID survive console loss; operator-run on native Windows, not CI-proven (#4106).'
+  - id: "4"
+    class: host
+    tags: [flow]
+    env: service:windows-cellctl-release:ASSAY_TEST_CELLCTL_ARCHIVE,ASSAY_TEST_CELLCTL_CHECKSUMS,ASSAY_TEST_CELLCTL_VERSION,ASSAY_TEST_CELLCTL_SOURCE_SHA
+    run: ': "${ASSAY_TEST_CELLCTL_ARCHIVE:?path of the packaged Windows archive of cellctl that is tested}" && : "${ASSAY_TEST_CELLCTL_CHECKSUMS:?path of the checksum file published with that archive}" && : "${ASSAY_TEST_CELLCTL_VERSION:?version that the archive must report}" && : "${ASSAY_TEST_CELLCTL_SOURCE_SHA:?full commit id that the archive was built from}" && cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsPackagedCellctl$" -count=1 -v -args "-cellctl-artifact=$env:ASSAY_TEST_CELLCTL_ARCHIVE" "-cellctl-checksums=$env:ASSAY_TEST_CELLCTL_CHECKSUMS" "-cellctl-version=$env:ASSAY_TEST_CELLCTL_VERSION" "-cellctl-source-sha=$env:ASSAY_TEST_CELLCTL_SOURCE_SHA"; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsPackagedCellctl \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: all four inputs required; checksum-verified archive runs outside source tree; cellctl/helper versions and SHA agree; record separate candidate and published-artifact witnesses; operator-run on native Windows, not CI-proven (#4106)
+    unmatched:
+      - 'Only inside the test, not in its output: all four inputs required; checksum-verified archive runs outside source tree; cellctl/helper versions and SHA agree; record separate candidate and published-artifact witnesses; operator-run on native Windows, not CI-proven (#4106).'
+      - That a candidate and a published artifact each have their own run and record.
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/cellctl ./internal/cellcontainer -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/cellctl\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/cellcontainer\s'}
+    text: pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform
+    unmatched:
+      - 'that no old assertion was taken out, and which tests skip themselves on this machine: a few of cmd/cellctl always do, because they wait for a switch'
+  - id: "6"
+    class: host
+    tags: ['shell:pwsh']
+    run: statusgen --root ../.. --consumers cellctl-windows/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer routing corroborates the implementation diff
 ---
 
 # Brief 07 — Native Windows acceptance, packaged runtime proof and support documentation
@@ -92,14 +173,6 @@ They are operator-run on a native Windows host and recorded as Evidence. The She
 Windows witnesses use pwsh, not the row runner's default sh. Each PowerShell command
 asserts the exact selected PASS line and rejects skips as well as a nonzero exit. No live credentials are needed.
 
-| # | Command | Expect | Class | Shell |
-|---|---------|--------|-------|-------|
-| 1 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsNoShellDependency$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsNoShellDependency ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; on native Windows: no forbidden host subprocess launch is attempted; declared bounded native-shell invocation matches the contract; compiled fixtures cover full native path; operator-run on native Windows, not CI-proven (#4106) | check +flow +dereference | pwsh |
-| 2 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsAcceptanceOrca$' -count=1 -v -args -cellctl-acceptance=orca *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsAcceptanceOrca ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; on explicitly provisioned Windows integration host: actual Orca with native host child and Docker lifecycle passes, including private read-only credential binds; absent prerequisites fail, not skip; operator-run on native Windows, not CI-proven (#4106) | check +flow | pwsh |
-| 3 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsAcceptanceHerdr$' -count=1 -v -args -cellctl-acceptance=herdr *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsAcceptanceHerdr ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; same host and Docker evidence independently for actual Herdr; volume and immutable ID survive console loss; operator-run on native Windows, not CI-proven (#4106) | check +flow | pwsh |
-| 4 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsPackagedCellctl$' -count=1 -v -args -cellctl-artifact=$env:CELLCTL_TEST_ARCHIVE -cellctl-checksums=$env:CELLCTL_TEST_CHECKSUMS -cellctl-version=$env:CELLCTL_TEST_VERSION -cellctl-source-sha=$env:CELLCTL_TEST_SOURCE_SHA *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsPackagedCellctl ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; all four inputs required; checksum-verified archive runs outside source tree; cellctl/helper versions and SHA agree; record separate candidate and published-artifact witnesses; operator-run on native Windows, not CI-proven (#4106) | check +flow | pwsh |
-| 5 | `go test ./cmd/cellctl ./internal/cellcontainer -count=1` | exit 0; pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform | check +neighbour | sh |
-| 6 | `statusgen --root ../.. --consumers cellctl-windows/07` | exit 0; declared consumer routing corroborates the implementation diff | check | pwsh |
 
 ## Threat model / pre-mortem
 

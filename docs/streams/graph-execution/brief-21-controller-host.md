@@ -38,6 +38,52 @@ consumers:
 - 'operator clients: out-of-scope (consume the published protocol through their own adoption gates)'
 version: 5
 id: 008dd7b9-6421-42bd-b6c6-d3c495837fa8
+files:
+    - workflow/controller/
+    - workflow/cmd/assay-workflow/
+    - workflow/testdata/controller/
+    - workflow/README.md
+    - docs/enforcement-model.md
+    - changelog/graph-execution-21-controller-host.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerDuplicateAndRetry$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerDuplicateAndRetry " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; same-state notifications launch once and a definite failed launch retries; mutation: drop the actionable-fingerprint check before launch — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerCrashUnknownAndPause$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerCrashUnknownAndPause " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; crash recovery retains pause/spend and reconciles unknown effects before resuming; mutation: resume after a crash without reconciling unknown effects — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerStaleAcceptanceAndBypass$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerStaleAcceptanceAndBypass " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; head movement or a direct call without a current owner cannot advance; mutation: skip the current-owner check on the direct transition call — the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerUsesSharedLoopAdmin$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerUsesSharedLoopAdmin " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; graph node progression uses the common supervisor; a lost cross-journal receipt does not double-launch; a process exit cannot advance an unaccepted node; mutation: advance a node on process exit without acceptance — the named test must fail'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVerifierStagesReplay$" ./controller/ > "$out" && grep -Fq -- "--- PASS: TestVerifierStagesReplay " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; recorded facts replay to identical transitions without inference; unchanged held inputs do not dispatch; accepted/publication-pending is not complete; mutation: advance on process success or infer on replay — the test fails'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4 and 5 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: drop the actionable-fingerprint check before launch — the named test must fail. Check 2: mutation: resume after a crash without reconciling unknown effects — the named test must fail. Check 3: mutation: skip the current-owner check on the direct transition call — the named test must fail. Check 4: mutation: advance a node on process exit without acceptance — the named test must fail. Check 5: mutation: advance on process success or infer on replay — the test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 21 — Deterministic task controller with durable dispatch and waits
@@ -114,13 +160,6 @@ Additional implementation files: `workflow/controller/loopadmin_test.go` (planne
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerDuplicateAndRetry$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerDuplicateAndRetry " "$routing_out")` | exit 0; named PASS; same-state notifications launch once and a definite failed launch retries; mutation: drop the actionable-fingerprint check before launch — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerCrashUnknownAndPause$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerCrashUnknownAndPause " "$routing_out")` | exit 0; named PASS; crash recovery retains pause/spend and reconciles unknown effects before resuming; mutation: resume after a crash without reconciling unknown effects — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerStaleAcceptanceAndBypass$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerStaleAcceptanceAndBypass " "$routing_out")` | exit 0; named PASS; head movement or a direct call without a current owner cannot advance; mutation: skip the current-owner check on the direct transition call — the named test must fail |
-| 4 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestControllerUsesSharedLoopAdmin$" ./... > "$routing_out" && grep -q -- "--- PASS: TestControllerUsesSharedLoopAdmin " "$routing_out")` | exit 0; named PASS; graph node progression uses the common supervisor; a lost cross-journal receipt does not double-launch; a process exit cannot advance an unaccepted node; mutation: advance a node on process exit without acceptance — the named test must fail |
-| 5 | check:ci +flow +mutation | `(cd workflow && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVerifierStagesReplay$" ./controller/ > "$out" && grep -Fq -- "--- PASS: TestVerifierStagesReplay " "$out")` | exit 0; named PASS; recorded facts replay to identical transitions without inference; unchanged held inputs do not dispatch; accepted/publication-pending is not complete; mutation: advance on process success or infer on replay — the test fails |
 
 ## Pre-mortem and dispatch checks
 

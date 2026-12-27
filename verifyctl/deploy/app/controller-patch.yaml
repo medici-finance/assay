@@ -1,0 +1,31 @@
+# The controller mints a read-only token for each repository that it or a check reads, so
+# install the App on all of them. -source-token-file is then not needed.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: verifyctl, namespace: verify-control}
+spec:
+  template:
+    spec:
+      containers:
+        - name: verifyctl
+          # A patch replaces the whole list, so it starts with the tenant layer's arguments.
+          # A test compares the two.
+          args:
+            - -namespace=verify-checks
+            - -records=/records
+            - -signing-key=/run/signing-key/key.pem
+            - -probe-targets=kubernetes.default.svc.replace-with-its-ip:443
+            - -app-id=replace-with-the-app-id
+            - -installation-id=replace-with-the-installation-id
+            - -app-key=/run/app-key/private-key.pem
+            - -records-repo=replace-with-owner/name
+            # Add this one last, after shadow mode. The Check Run is one for a commit and does
+            # not say that every check was run, so do not make it a required status:
+            # - -check-run-repos=<owner>/<repository>
+          env:
+            - {name: GODEBUG, value: multipathtcp=0}
+          volumeMounts:
+            - {name: app-key, mountPath: /run/app-key, readOnly: true}
+      volumes:
+        - name: app-key
+          secret: {secretName: verifyctl-app-key, defaultMode: 0440}

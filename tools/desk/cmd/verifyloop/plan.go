@@ -13,7 +13,7 @@ package main
 // the text, and turns the exit code to 6.
 //
 // CANONICAL BASE (--base-queue, opt-in). The verification queue's classification is
-// statusgen's (statusgen/awaiting_bucket.go queueFor, exported on `--gate-scores` rows as
+// statusgen's (exported on `--gate-scores` rows as
 // queueVersion/queueClass/...). verifyloop's own overlays (receipts, blocked-until, risk, stuck
 // flips, online lane) read signals statusgen does not see; the two compose with ONE precedence,
 // documented on applyBase in this file. With --base-queue off the plan is exactly the overlay

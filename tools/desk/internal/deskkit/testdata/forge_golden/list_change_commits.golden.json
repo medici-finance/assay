@@ -12,9 +12,37 @@
   ],
   "result": {
     "SHAs": [
-      "aaa111",
-      "bbb222"
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     ],
-    "Complete": true
+    "Complete": true,
+    "Commits": [
+      {
+        "SHA": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Verified": null,
+        "Reason": "",
+        "Author": {
+          "Login": "",
+          "ID": 0
+        },
+        "Committer": {
+          "Login": "",
+          "ID": 0
+        }
+      },
+      {
+        "SHA": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Verified": null,
+        "Reason": "",
+        "Author": {
+          "Login": "",
+          "ID": 0
+        },
+        "Committer": {
+          "Login": "",
+          "ID": 0
+        }
+      }
+    ]
   }
 }

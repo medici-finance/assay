@@ -233,8 +233,8 @@ var registry = map[string]Question{
 		Text:  "how many briefs are at <status>?",
 		Class: ClassBoard,
 		Source: Source{
-			Cmd:    `statusgen --root <root> --json`,
-			Probe:  "count of brief entries whose status field equals <status>",
+			Cmd:    `statusgen decisions --root <root>`,
+			Probe:  "count of the JSON lines whose status field equals <status>",
 			Window: "the working tree at <sha> — a board file, not the forge",
 			Limit:  "none on rows — every brief file under docs/streams is walked, with no server paging. The limit is one of CURRENCY, not of count: the board is only as current as its last regeneration",
 		},
@@ -249,8 +249,8 @@ var registry = map[string]Question{
 		Text:  "how much of <stream> is finished?",
 		Class: ClassCompletion,
 		Source: Source{
-			Cmd:    `statusgen --root <root> --json`,
-			Probe:  "count of brief entries whose status field is verified or done",
+			Cmd:    `statusgen decisions --root <root>`,
+			Probe:  "count of the JSON lines whose status field is verified or done",
 			Window: "the working tree at <sha>",
 			Limit:  "none on rows — the limit here is one of MEANING, not of paging: the board records who stamped a row, not whether anyone independent checked it",
 		},
@@ -300,18 +300,6 @@ var registry = map[string]Question{
 	// Re-declaring it needs a statusgen mode that computes the report without
 	// writing it (or a manifest-classified read of an existing report), plus
 	// the caveat that a report file is only as current as the run that wrote it.
-
-	"code-efficiency": {
-		ID:    "code-efficiency",
-		Text:  "how much code changed, and how concentrated was it?",
-		Class: ClassFlow,
-		Source: Source{
-			Cmd:    `statusgen --root <root> --code --json --since <YYYY-MM-DD>`,
-			Probe:  "the named metric field of the emitted object",
-			Window: "<since> to now, over the git history reachable from the checked-out ref",
-			Limit:  "the clone's history — a shallow clone, or work on an unfetched branch, reads as no churn rather than as unknown churn. Check the clone depth before quoting this",
-		},
-	},
 
 	"gate-score": {
 		ID:    "gate-score",

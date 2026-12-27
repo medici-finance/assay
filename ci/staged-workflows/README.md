@@ -22,12 +22,6 @@ reviewable artifact, not a run.
 
 ## Contents
 
-- `lifecycle-preflight.yml` — prospective delivery admission using statusgen's
-  existing lifecycle rules, built from the trusted base. **Staged, not live**;
-  see [the activation and required-check runsheet](../../docs/lifecycle-preflight.md).
-  Source merge, maintainer promotion, required-check configuration and consumer
-  tool deployment are separate steps. No path filter may hide a code-only delivery.
-
 - `assay-qualgen.yml` — live workflow twin with the board-writer Environment
   restriction, plus the classified board push (#2910): the QUALITY.md commit step
   sources `statusgen/pushcred.sh`, preflights the push credential (a dry-run push)
@@ -35,8 +29,7 @@ reviewable artifact, not a run.
   rejection; an expired, revoked, under-scoped or otherwise refused push fails once
   with its own line and never reads as "main moved". **Pending promotion**
   (`declared-changes.json` mode `pending`); its push step is tested by
-  `statusgen/pushcred_test.go`.
-
+  `statusgen/wiring/pushcred_test.go`.
 - `evidence-automerge-tests.yml` — offline refusal-classifier, step-shell and poll suites,
   including the errexit status-capture class guard across staged, activation and live
   workflow copies. The live `ci.yml` build-test job already runs all three suites
@@ -44,7 +37,6 @@ reviewable artifact, not a run.
   and push. This optional standalone workflow is **staged, not live**; promotion
   would add a separate check for changes under those workflow directories or
   `tools/evidence-automerge/`.
-
 - `evidence-automerge.yml` — the Evidence-PR auto-merge lane. Unlike the other files here
   this one is **already live**: it was promoted, and the copy in this directory is kept
   as the reviewable edit surface, because no App may push a `.github/workflows/*`
@@ -79,49 +71,6 @@ reviewable artifact, not a run.
   Until then the cellop sweep runs only by hand
   (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); its
   anchors are still dry-run on every PR by the muhar stale-anchor guard.
-- `assay-statusgen.yml` stages the decision-gate hold's network check
-  (`spec/lifecycle-v1.md` §4.5) and the classified board push (#2910) described below.
-  The live corroborate job already has `issues: read` and runs the base-built
-  `statusgen --corroborate --pr` on changes under `docs/streams/` or `docs/archive/`.
-  The staged twin adds a separate `statusgen --decision-gate --pr <N>` step after
-  corroboration. That command uses the PR file list to decide whether to check
-  the board. The step skips with a notice if the base binary predates the flag.
-  To promote the twin, reconcile it with the live workflow and have a maintainer
-  commit it. Making the check required is a separate branch-protection change.
-  The hold's offline check runs in `--lint`. `deskevidence` and `--close-verify`
-  run the network check themselves.
-- `verify-gate-open.yml` and `verify-gate-close.yml` — they carry the canonical
-  adjudicated acceptance route under #4993. After an independent verifier
-  publishes the body rendered by `statusgen acceptance-route prepare`, an exact
-  human adjudication comment on that issue triggers the canonical issuer. Its
-  concurrency group is set on the job, so a comment the job's `if:` skips never
-  queues in it. The close workflow admits only the resulting card, rereads the
-  human closer and revalidates the adjudication before the existing
-  board-writer push. The close step's decision-gate refusal branch, in the next
-  entry, is live for every brief. **Pending promotion** (`declared-changes.json`
-  mode `pending`): the staged copies extend the route from
-  verification-handoff/03 to any `gate: human` brief whose Evidence the full
-  hold scan holds. The issuer takes the brief from the authenticated
-  preparation instead of a fixed `--brief`, and refuses a preparation or
-  adjudication made for another brief or an older source. The ordinary issuer
-  files no card for a brief that `--verify-issues` marks `adjudicationRoute`,
-  where it previously excluded only /03's marker. The close step routes any
-  card carrying an adjudication marker to `acceptance-route close`, where it
-  previously routed only /03. A card without that marker keeps the ordinary
-  close and its full hold scan. Until promotion, the live twins keep the
-  /03-only route. Promote both files together by copying each staged file over
-  its live counterpart in a maintainer-credentialled commit, then set both
-  entries back to `identical`.
-
-- `verify-gate-close.yml` also carries the decision-gate refusal branch in the
-  "Advance ..." step, live for every brief. When `statusgen --close-verify`
-  refuses a close with the literal "decision-gate hold", the branch relays the
-  refusal, reopens the card and commits nothing. `TestDecisionGateCloseWorkflowKeyedPhrase`
-  in `statusgen` pins the phrase on this staged copy, or on the live file once it is gone.
-- Both the live and staged `assay-statusgen.yml` use `--write-and-record` to
-  regenerate the board and record history on the initial checkout and each retry.
-  The commit guard includes history-only updates.
-
 - `loopadmin.yml` — the loopadmin module's test job (graph-execution/20): `gofmt`, `go vet`,
   `go test` and the mutation gate (`go run ./mutate`) from `loopadmin/`, on path triggers for the
   module, `spec/loop-admin-runner-v1.md` and `schemas/loop-admin-runner-v1.json`. **Staged, not
@@ -145,40 +94,16 @@ reviewable artifact, not a run.
   **Staged, not live** - a maintainer promotes it (`git mv ci/staged-workflows/cellcache-mutate.yml
   .github/workflows/cellcache-mutate.yml`); until then the gate is run by hand, as
   `docs/cellctl-go-cache.md` ("Mutation gate") says.
-- `forge-surface-control.yml` — twin of the live forge-surface job, which carries `forgeread/**` in
+- `forge-surface-control.yml` — identical twin of the live forge-surface job, which carries `forgeread/**` in
   both path filters (`pull_request` and `push`) and a step running the shared fact reader's
   controls (the module's tests, the ambient-token rule over `forgeread/`, the lower-layer scope
   check, statusgen's import-path guard), and notes that `forge-ban.sh` exits non-zero on a
-  `forgeread` site. **Already live** — a maintainer promoted it, and the manifest declares it
-  `identical`. The same maintainer commit applied the forgeread part of the `assay-statusgen.yml`
+  `forgeread` site. Its statusgen tests are in `statusgen/wiring`.
+  The same maintainer commit applied the forgeread part of the `assay-statusgen.yml`
   staged change to the live file: the `forgeread/**` path filters, and the base-tree archive that
   carries the sibling module, without which the corroboration guard cannot build a base that
   already has `forgeread/`. The rest of that staged change (the hourly `reconcile` job and the
   board-writer Environment) was promoted with it, as described below.
-- `assay-statusgen.yml` — perfrec part (#3101): the staged copy also carries the `perfrec/**`
-  path filters (`pull_request` and `push`) and a base-tree archive that carries the sibling
-  `perfrec/` module beside `statusgen/`, for the same reason as the forgeread part above:
-  statusgen's `go.mod` replaces `perfrec` with `../perfrec`, so without it the corroboration
-  guard cannot build a base that already has the module. **This part is promoted** into the
-  live `.github/workflows/assay-statusgen.yml` in the same pull request that adds `perfrec/`
-  (#3113); the rest of the staged copy (#2910) stays pending.
-- `assay-statusgen.yml` — full-history regen part (#3364): the staged copy's `regen` job checks
-  out with `fetch-depth: 0`, as the `lint` job already does. The regen runs the same history-reading
-  checks as `--lint` (the consumed-changelog-fragment exemption, the Evidence staleness read), and
-  on a shallow clone those are could-not-check by design, so a release that consumes a fragment a
-  brief names turns the default-branch regen red while the PR lint passes. **Live**: the same
-  one-line `fetch-depth: 0` landed on its own in the live `regen` job's checkout `with:` (#3385),
-  and this copy's line is now byte-identical to it; the rest of the staged copy (#2910) stays
-  pending. `TestBoardRegenFullHistory` in `statusgen` pins the line on the live file, this copy
-  and the `tools/ci-load/activation/` copy.
-- `assay-statusgen.yml` — auto-flip `--check` part: the `model-autoflip` step runs
-  `statusgen --auto-flip-model --check`, keeps its stdout, and tells exit 2 (a candidate left
-  unflipped: a `::warning::` and a job-summary count line, green unless the repository variable
-  `ASSAY_AUTOFLIP_STUCK_FAILS` is `true`) from exit 1 (a misconfiguration, red). The same text
-  is in the live file's step and in this copy, so promoting either leaves the other current;
-  `TestModelAutoflipStepPassesCheck` and `TestModelAutoflipExitPolicyRuns` in `statusgen` pin
-  and execute it on both. The `tools/ci-load/activation/` copy predates it and is not updated
-  (that copy is stale, #1187).
 - `gremlins-daily.yml` — the daily Gremlins mutation sweep (#2647) over the desk tools'
   muhar-spec packages (`tools/gremlins/run.sh`). **Discovery, never a gate**: surviving
   mutants go to the job summary and the uploaded JSON artifact as leads, and survivors in
@@ -208,14 +133,6 @@ reviewable artifact, not a run.
   git commit -m "ci: activate go-analysis-debt-report.yml"
   git push
   ```
-- `assay-statusgen.yml` — sign-off digest part: the hourly `reconcile` job gains a read-only
-  step, before its compute step, that runs `statusgen --signoff-digest --acceptance-forge` on
-  the fresh clone of main and writes the digest to the tick's job summary. Its only credential
-  is the job's own read-only `github.token` (as `GITHUB_TOKEN`, for `--acceptance-forge`), never
-  an App token. It posts no issue or comment, and a could-not-check digest warns without failing
-  the tick. The same step is in the
-  live file and this copy; `TestReconcileSignoffDigestStep` and
-  `TestReconcileSignoffDigestStepRuns` in `statusgen` pin and execute it on both.
 - `winparity.yml` — the Windows-build ↔ Makefile target-parity gate (#665). Runs
   `cd tools/winparity && go run . --root ../..` on the self-hosted `medici-builder-public` runner
   (hand-installed Go, no `make`), asserting that `scripts/build-windows.ps1`'s declared target set
@@ -236,7 +153,6 @@ reviewable artifact, not a run.
   `TestPS1EncodingIs51Safe` in `tools/desk/internal/deskkit` (run by `ci.yml`'s build-test job)
   still fails any `*.ps1` carrying a byte above 0x7F without a UTF-8 BOM. That byte scan is not a
   parser: any other 5.1-only parse error is no longer caught by CI.
-
 - `release-on-merge.yml` — the "release by merge" merge-detector (iso-9001/07). **New,
   pending promotion.** On `push: branches: [main]` it detects that the pushed commit is the
   merge of a release PR (title `release: vX.Y.Z` + a `RELEASE: vX.Y.Z` body line, merged with
@@ -259,55 +175,68 @@ reviewable artifact, not a run.
   `docker-publish.yml` workflow and its pending companion are retired. Changes
   to the twin and live workflow must land together through the maintainer lane.
   The separate `release-on-merge.yml` above remains inactive.
-- `assay-statusgen.yml` — the live board workflow plus the hourly `reconcile` job
-  (derived-board/04), landed as generated output per the ruling on assay#2688
-  (desk-tools/36): a `schedule:` trigger guarded to this repository (a fork's schedule
-  never runs it), a read-only token (`contents`, `pull-requests`, `issues`: read) for
-  the PR-witness reads, and any generated stream-README change landed DIRECTLY on the
-  default branch — one commit, fast-forward only, no pull request. The job runs in two
-  steps. The compute step runs `statusgen` holding only the read token and emits the
-  commit it made, parented on the main the tick fetched. The publish step runs no
-  `statusgen`; it pushes that commit to the default branch, and a main that moved
-  between the fetch and the push is a rejected push and a failed tick — the next
-  hourly tick recomputes. The board-writer App
-  token is minted only when there is a commit, narrowed to `contents` write, and
-  only the publish step's environment holds it. The job uses
-  the corroborate job's isolation: a job-local, checksum-verified Go toolchain and
-  caches, `GOENV=off` and `GOWORK=off`,
-  so no `go.work` left above `RUNNER_TEMP` chooses the source it builds, and it runs
-  no `gh` at all — no pull request is opened, read or edited through it. It also keeps no
-  state an earlier job on the runner could leave: no checkout into the workspace, but a
-  fresh clone of the default branch under `RUNNER_TEMP`, a git configuration of its own
-  with hooks off (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, a discovery ceiling at
-  `RUNNER_TEMP`), a job-local `GH_CONFIG_DIR`, a push to the forge URL by name, and a
-  credential helper bound to that host. Its
-  clone, compute and publish `run:` texts are tested end to end by
-  `statusgen/reconcilejob_test.go`, which extracts them from the staged YAML, runs them
-  in a rig that plants hooks, a push address and URL rewrites, and checks that a list of
-  edits to the job each turns a named test red, and the workflow-level wiring the job
-  depends on (the hourly cron, the scheduled runs' concurrency group, the lint step's test
-  selection and its `paths:` entries) is pinned the same way, and the board workflow's
-  PR lint job runs those tests. Two outcomes to expect: a tick that loses a race with a
-  concurrent push to main fails and the next tick recomputes on the new main; and a
-  tick on which nothing changed state pushes nothing at all. The same file holds every job that mints the App token to that
-  isolation, except `regen` and `model-autoflip`, which are live today without it and
-  are listed as exempt (the list may only shrink). The job pushes the default branch as its single-writer landing — the STATUS.md-regen pattern — and scheduled runs sit in their own concurrency group so they cannot displace a pending push regen. **Already live** — a maintainer
-  promoted it, and the manifest declares it `identical`: the job tests read the staged
-  copy, so the parity check is what keeps an edit made straight to the live file from
-  leaving them green. The conversion to this shape is serialized in
-  `docs/runsheets/reconcile-lane-hunk.diff` (desk-tools/36, assay#2688) with its
-  receipts on that thread; until the driver applies it, the staged and live job still
-  opens the `board/reconcile` draft PR under the standing rules. Once applied, the
-  board-writer App needs `Contents: write` for the push and its `Pull requests: write`
-  grant is no longer used (the conversion removes the PR step); keep that grant until
-  the apply lands, because the live job's token mint still requests it.
-  **Pending promotion (#2910):** the staged copy adds the classified board push to
-  the `regen` and `model-autoflip` push steps (credential preflight before the
-  commit and before every retry; only a non-fast-forward rejection retries or says
-  main moved; every credential class fails once with its own line; git output
-  masked), and a lint-job step running `statusgen/pushcred_test.go`, which executes
-  those steps against a stub forge. The manifest declares it `pending` until a
-  maintainer promotes it.
+- `assay-statusgen.yml`, `verify-gate-open.yml` and `verify-gate-close.yml` — the board workflows for
+  the rebuilt statusgen. Identical twins of the live files:
+  [the runsheet](../../docs/runsheets/reconcile-lane-hunk.md) says what a maintainer has to set for them.
+  - **Reads.** statusgen reads the forge through deskread alone, with the job's own token, whose
+    rights each job spells out: `contents`, `issues` and `pull-requests`, read only. No job hands
+    deskread a token that can write. A kind of read that fails as a whole ends the job red with exit
+    2, and each job says how many requests its reads took.
+  - **Lint.** The job `statusgen-lint` runs on every pull request, with no filter on paths, so that a
+    ruleset can require it. The slow tests of the jobs run inside it, only when the tool or its
+    workflows change.
+  - **Guards.** `corroborate` runs statusgen built from the base commit, for `--corroborate` and
+    `--decision-gate`.
+  - **Board.** `regen` writes STATUS.md and the status history on main. `reconcile` records every hour
+    what landed and which briefs a person signed off, and pushes one commit to main itself,
+    fast-forward only, with no pull request. Three more ticks an hour ask one question first (`due`)
+    and go on only when a sign-off card was closed, so a yes shows within about a quarter of an hour.
+    `model-autoflip` only lists what it would close until the repository variable
+    `ASSAY_AUTOFLIP_CLOSES` is `true`; `ASSAY_AUTOFLIP_STUCK_FAILS=true` makes it fail on a brief that
+    it had to leave open. In both, a lint problem keeps only the brief it is about off main and the
+    job summary names that brief; the rest lands (`statusgen/landing.sh`). A problem that may be of
+    any brief, or a source that could not be read, lands nothing, and the job is red. So does a commit
+    that does more than add records and bring the tables up to date. In a stream whose table is still
+    kept by hand, a problem of one brief leaves out every brief of that stream.
+  - **Sign-off.** `verify-gate-open` lets the board-writer App open a card for each brief that a
+    person's yes would finish. The gate counts a close on no other card. `verify-gate-close` answers
+    on the card: the close counts and the board job will record it, or why it does not. It holds no
+    credential of the App, because anybody who may close an issue can start it.
+  - **Who may write main.** Only a job that starts on a push to main or a version tag, on the clock,
+    or by hand (`TestOnlyMainAndTheClockReachMain`).
+  - **Pushes.** Every push goes through `statusgen/pushcred.sh`: a trial push before the commit, a
+    retry only when main moved, and one clear line for a credential that does not work.
+  - **Tests.** `statusgen/wiring` runs the jobs' own texts: `boardjob_test.go` every job from start
+    to end with the real statusgen against a forge that answers, refuses or is used up;
+    `reconcilejob_test.go` the reconcile with a list of edits that each must turn a test red;
+    `pushcred_test.go` the pushes. A job that mints the App token must be isolated from what an
+    earlier job left on the runner; `regen` and `model-autoflip` are exempt, and that list may only
+    shrink.
+
+- `main-rerun.yml` — the checks of delivered briefs, run again on main every night. Identical
+  twin of the live file. With the rebuilt statusgen a pass on record no longer goes stale when a file that its
+  check reads changes; this job finds out instead whether the check still passes.
+  - **What it runs.** For each brief that is implemented, verified or done and not archived, every
+    check whose last answer at its present text is a pass, in statusgen's closed sandbox: no network,
+    no file of the machine but its system folders, no variable of the job. statusgen decides which
+    checks need more than that, such as a login, a cluster, another machine or a person.
+  - **What it says.** A check that does not pass is run once more, and then on the same machine at the
+    commit where it passed last. If it passes there, main broke it: the job is red and names it with its
+    brief in the job summary and as an error (GitHub shows at most 10 errors a step; the summary has
+    all). One that was not reached in time is red too. Every night names it again until it is
+    repaired. If it does not pass there either, the cause is outside this repository, mostly a
+    program that the machine lacks: the summary lists it with both reasons, beside what else was left out.
+  - **What it may do.** Read this repository. It writes no record, no state, no issue and no comment.
+  - **Time.** Twelve parts, six at once, each up to four hours of checks. By the times on record all
+    checks together take about 35 hours of one runner, so six runners need about six hours. A check
+    without a time on record counts as 30 seconds. Set the number of parts by what the first nights show.
+  - **What it needs.** The converted records: without passes on record the job is red.
+    `medici-builder-public` must let a process make user and network namespaces
+    (`unshare --user --map-root-user --net --pid --mount --fork true`); where it does not, the job is red
+    at once and says so. The first run will name checks that the switch itself broke: two dozen read the text of a brief, a
+    stream's README or STATUS.md, whose tables look different now. Repair those first.
+  - **Tests.** `python3 -I .github/scripts/main-rerun.test.py`, with planted faults; `statusgen/wiring` runs it
+    with `--cases`, without them.
 
 ## Declared changes and drift guard
 

@@ -32,6 +32,62 @@ exec-tier-why: >-
   synthesis), and drift between any two silently misattributes evidence.
 version: 1
 id: 5692cc1a-d83b-4e36-8194-bd603acc348b
+files:
+    - qualgen/main.go
+    - qualgen/sweep.go
+    - qualgen/sweep_test.go
+    - qualgen/suspects.go
+    - qualgen/suspects_test.go
+    - qualgen/verifier/verifier.go
+    - qualgen/verifier/fixture.go
+    - qualgen/verifier/fixture_test.go
+    - qualgen/verdicts.go
+    - qualgen/verdicts_test.go
+    - qualgen/sweepreport.go
+    - qualgen/sweepreport_test.go
+    - qualgen/testdata/sweep/
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: sweep tests pass; no regression in mine/report/pr/check tests
+  - id: 3 (DEREFERENCE, flow)
+    class: host
+    run: cd qualgen && go test -run TestSweep_FixtureRepo_EndToEnd -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'full lane over the planted fixture (canned linter outputs + scripted verdicts): the rendered report NAMES the planted dead function''s file path and the linter rule that flagged it (proves legs 1→2→3 dereferenced the same evidence, not merely produced a well-formed document)'
+  - id: 4 (negative path — evidence enforcement)
+    class: host
+    run: cd qualgen && go test -run TestSweep_EvidenceFreeVerdictNotConfirmed -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a scripted verdict claiming `confirmed` with an EMPTY evidence pointer is reclassified `could-not-verify` and the report does NOT list the suspect as actionable
+  - id: 5 (standing-lane incrementality)
+    class: host
+    run: cd qualgen && go test -run TestSweep_RerunSkipsAdjudicated -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a second run over an unchanged tree sends ZERO previously-fingerprinted suspects to the verifier (fixture adapter's recorded call count == 0) and sections them `persistent`; a newly planted suspect is verified exactly once and sectioned `new`
+  - id: 6 (read-only posture)
+    class: host
+    run: cd qualgen && go test -run TestSweep_TargetTreeUnmodified -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the fixture target's tree hash is byte-identical before and after the sweep; all writes land under the temp `--out` dir
+  - id: 7 (three-state, config-driven)
+    class: host
+    run: cd qualgen && go test -run TestSweep_NoToolsConfigured_CouldNotMeasure -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: empty tool config yields a report whose every category is `could-not-measure`, NOT measured-zero (a hardcoded default tool set would fail this row)
 ---
 
 # Brief 16 — code-slop forensic sweep lane: deterministic suspects → agent verification → evidenced report
@@ -136,15 +192,6 @@ facts:
 6. Fixtures + tests under `qualgen/testdata/sweep/` per the Verify table.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./...` | exit 0 — sweep tests pass; no regression in mine/report/pr/check tests |
-| 3 (DEREFERENCE, flow) | `cd qualgen && go test -run TestSweep_FixtureRepo_EndToEnd -v` | exit 0 — full lane over the planted fixture (canned linter outputs + scripted verdicts): the rendered report NAMES the planted dead function's file path and the linter rule that flagged it (proves legs 1→2→3 dereferenced the same evidence, not merely produced a well-formed document) |
-| 4 (negative path — evidence enforcement) | `cd qualgen && go test -run TestSweep_EvidenceFreeVerdictNotConfirmed -v` | exit 0 — a scripted verdict claiming `confirmed` with an EMPTY evidence pointer is reclassified `could-not-verify` and the report does NOT list the suspect as actionable |
-| 5 (standing-lane incrementality) | `cd qualgen && go test -run TestSweep_RerunSkipsAdjudicated -v` | exit 0 — a second run over an unchanged tree sends ZERO previously-fingerprinted suspects to the verifier (fixture adapter's recorded call count == 0) and sections them `persistent`; a newly planted suspect is verified exactly once and sectioned `new` |
-| 6 (read-only posture) | `cd qualgen && go test -run TestSweep_TargetTreeUnmodified -v` | exit 0 — the fixture target's tree hash is byte-identical before and after the sweep; all writes land under the temp `--out` dir |
-| 7 (three-state, config-driven) | `cd qualgen && go test -run TestSweep_NoToolsConfigured_CouldNotMeasure -v` | exit 0 — empty tool config yields a report whose every category is `could-not-measure`, NOT measured-zero (a hardcoded default tool set would fail this row) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -153,15 +200,6 @@ facts:
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | cd qualgen && go build ./... && go vet ./... | 0 | clean build + vet | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | cd qualgen && go test ./... | 0 | all 11 packages ok (qualgen, adapters, attribution, consumers, dorajoin, filer, m4, reflex, riskscore, telemetry, verifier) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | cd qualgen && go test -run TestSweep_FixtureRepo_EndToEnd -v | 0 | PASS — report names planted dead-fn path + rule | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | cd qualgen && go test -run TestSweep_EvidenceFreeVerdictNotConfirmed -v | 0 | PASS — evidence-free verdict -> could-not-verify (never silent confirm) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | cd qualgen && go test -run TestSweep_RerunSkipsAdjudicated -v | 0 | PASS — rerun sends 0 to verifier | 2026-09-04 | opus-4.8[1m]-verifier |
-| 6 | cd qualgen && go test -run TestSweep_TargetTreeUnmodified -v | 0 | PASS — target tree byte-identical | 2026-09-04 | opus-4.8[1m]-verifier |
-| 7 | cd qualgen && go test -run TestSweep_NoToolsConfigured_CouldNotMeasure -v | 0 | PASS — empty config -> could-not-measure | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 7 Verify rows offline-clean; none unrun. Report-only lane (never auto-acts; a human re-adjudicates from verbatim evidence).
 

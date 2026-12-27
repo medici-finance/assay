@@ -12,12 +12,8 @@ identity and purpose survive; use withdrawal when its remaining plan is no longe
    lists `brief-v3`. Keep existing brief-v1/v2 records unchanged; their old prose
    `superseded-by` keys remain tolerated. Never bulk-convert them merely to green CI.
 2. Prepare the candidate board amendment. Only withdrawn briefs need brief-v3.
-   Preserve partial implementation and verification history. When a future-state
-   handoff governs the change, share its revision-bound `withdrawal-context` pointer
-   across affected briefs. Use context-handoff-v2 if its impacts include already
-   withdrawn work; v1 is deliberately unchanged. Product-target revision bindings
-   remain owned by statusgen/23, and continuing observations by continuing-operations;
-   this release adds no duplicate metric or portfolio taxonomy to brief frontmatter.
+   Preserve partial implementation and verification history. Say in `withdrawn-reason`
+   and `superseded-by` where surviving work went.
 3. Export the open PR snapshot with the authorized forge reader. For GitHub the
    fields are `number,headRefName,headRefOid,files` on `gh pr list --state open`.
    Set a limit that covers the queue and verify enumeration separately. Then run:
@@ -40,8 +36,7 @@ identity and purpose survive; use withdrawal when its remaining plan is no longe
    `reconcile` for a withdrawn owner, even when its branch is far behind main.
 5. Merge current main into affected open branches and run their actual required gates
    with the new readers. Fix schema/reader defects centrally; fix genuine stale plans
-   in their owning PRs. Keep execution/review/human gates intact. Missing provenance is
-   advisory in this rollout; malformed supplied provenance fails. Retiring scope is
+   in their owning PRs. Keep execution/review/human gates intact. Retiring scope is
    never a reason to erase failing evidence, weaken tests or treat unknown as passed.
 
 An older statusgen deliberately refuses brief-v3 and names the needed schema, its
@@ -54,7 +49,7 @@ capability evidence for that build, not evidence a consumer pin already supports
 
 Use the existing PR snapshot and audit report as the rollout worklist. Record only the
 selected treatment, owner acknowledgement and unresolved obligations in the existing
-handoff/workpad. No per-brief KPI, scheduled meeting, service or observation record is
+workpad. No per-brief KPI, scheduled meeting, service or observation record is
 required. This applies equally to the toolkit and software produced with it. Existing
 outcome/observation records remain their single owners; workflow throughput does not
 stand in for product benefit or settled verification debt.

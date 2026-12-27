@@ -43,6 +43,7 @@ const fixtureRoster = `# Test-fixture roster. It reproduces the values this tree
 # every pre-existing behavioural test asserts the SAME verdicts it always did —
 # that equivalence is the point (the golden property).
 # Test files may carry these literals; non-test source may not.
+ASSAY_HOME_REPO=example-org/tracker
 ASSAY_BLESS_LOGIN=ada:2001
 ASSAY_TRUSTED_LOGINS=ada:2001,shared-agent:2002
 ASSAY_TRUSTED_BOT_SLUGS=desk=assay-desk-app:300000001,intake-loop=assay-intake-loop-app:300000002,issue-loop=assay-issue-loop-app:300000003,reviewer=assay-reviewer-app:300000004,verifier=assay-verifier-app:300000005,worker=assay-worker-app:300000006

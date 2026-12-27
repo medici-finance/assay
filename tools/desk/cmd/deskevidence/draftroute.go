@@ -147,7 +147,7 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 	var res *deskkit.WriteFileResult
 	if !resumed {
 		var werr error
-		if res, werr = fg.WriteFile(fr, in); werr != nil {
+		if res, werr = landWrite(fg, fr, in); werr != nil {
 			return werr
 		}
 		if res.DefaultBranchNotWritable {

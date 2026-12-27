@@ -160,14 +160,14 @@
     {
       "name": "review B6 — GitLab reads only the first page of a pipeline's jobs",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tif resp == nil || resp.NextPage == 0 {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages",
-      "new": "\t\tif _ = resp; true {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages"
+      "old": "\t\t} else if last {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages",
+      "new": "\t\t} else if last || true {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages"
     },
     {
       "name": "review B6 — a GitLab job list past the page bound returns the pages read as the whole list",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tif resp == nil || resp.NextPage == 0 {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages",
-      "new": "\t\tif resp == nil || resp.NextPage == 0 {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn all, nil\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages"
+      "old": "\t\t} else if last {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages",
+      "new": "\t\t} else if last {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\tif all != nil {\n\t\treturn all, nil\n\t}\n\treturn nil, Unverifiable(fmt.Sprintf(\"could-not-check: pipeline %d on %s has more job pages"
     },
     {
       "name": "review B6 — a GitLab trace is read under the archive bound, not the per-part read bound",

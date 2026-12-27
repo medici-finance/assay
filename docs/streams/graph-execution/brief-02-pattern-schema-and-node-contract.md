@@ -35,6 +35,131 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md, pr-review-desk/SKILL.md, verify-desk/SKILL.md (the procedures the implementation pattern encodes): out-of-scope (the pattern file describes the existing procedure and changes none of it; a skill that later READS the pattern is graph-execution/05's report to propose)"
 version: 2
 id: ed7644f5-3b16-4050-955c-2e522e5dc257
+files:
+    - spec/workflow-pattern-v1.md
+    - spec/workflow-patterns/implementation-v1.yaml
+    - spec/workflow-patterns/research-v1.yaml
+    - spec/README.md
+    - schemas/workflow-pattern-v1.json
+    - statusgen/patterns.go
+    - statusgen/patterns_test.go
+    - statusgen/testdata/patterns/
+    - statusgen/main.go
+    - docs/lifecycle.md
+    - changelog/graph-execution-02-pattern-schema.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd workflow && GOWORK=off go test ./contract -count=1 -v -run '^(TestPatternsRoleEffectPermissionsCoversTopologyRoles|TestPatternsEmbeddedSchemaMatchesCommitted|TestPatternsGoodFixturesLintClean|TestPatternsShippedPatternsLintClean|TestPatternsEffectExceedsRoleIsProblem|TestPatternsEffectTargetNotOwnedIsProblem|TestPatternsReviewSameRoleIsProblem|TestPatternsJoinNotCheckIsProblem|TestPatternsRiskInputMissingVerdictIsProblem|TestPatternsLintReportsCouldNotCheckOnMissingRoot|TestPatternsNoVerbIsUsageRefusal|TestPatternsHumanFloorOutput|TestPatternsHumanRoleDecision|TestPatternsSignalInput|TestPatternsReplayMandatory|TestPatternsSignalAdmission|TestPatternsRemedySetClosed|TestPatternsJudgementDefault|TestPatternsCulpritRecord|TestPatternsDupClassOrder|TestPatternsDecisionOptions|TestPatternsContainmentSet)$'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsRoleEffectPermissionsCoversTopologyRoles \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsEmbeddedSchemaMatchesCommitted \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsGoodFixturesLintClean \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsShippedPatternsLintClean \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsEffectExceedsRoleIsProblem \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsEffectTargetNotOwnedIsProblem \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsReviewSameRoleIsProblem \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsJoinNotCheckIsProblem \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsRiskInputMissingVerdictIsProblem \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsLintReportsCouldNotCheckOnMissingRoot \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsNoVerbIsUsageRefusal \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsHumanFloorOutput \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsHumanRoleDecision \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsSignalInput \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsReplayMandatory \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsSignalAdmission \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsRemedySetClosed \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsJudgementDefault \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsCulpritRecord \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsDupClassOrder \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsDecisionOptions \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsContainmentSet \('}
+    text: Every test of the workflow patterns runs and passes, each named in the result
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; for f in implementation research; do test -s "spec/workflow-patterns/$f-v1.yaml" || { echo "$f is not shipped"; exit 1; }; done; "$T/awf" patterns --lint --root .); echo rc=$?
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^patterns: ([2-9]|[1-9][0-9]+) checked-clean, 0 checked-failed, 0 could-not-check \(([2-9]|[1-9][0-9]+) file\(s\) scanned\)$'}
+    text: '`rc=0` over the two shipped patterns'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd workflow || exit 3
+      over() { n=$1; shift; s=''; printf '{"Replace": {' > "$T/$n.json"; while [ $# -gt 0 ]; do printf '%s"%s": "%s"' "$s" "$PWD/$1" "$T/$2" >> "$T/$n.json"; s=', '; shift 2; done; echo '}}' >> "$T/$n.json"; }
+      try() { GOWORK=off go test -overlay="$T/$1.json" ./contract -count=1 -v -run '^(TestPatternsEffectExceedsRoleIsProblem)$'; }
+      change() { sed "$1" "$2" > "$T/$3" && ! cmp -s "$2" "$T/$3" || { echo "the change does not fit $2 any more"; exit 3; }; }
+      over now
+      try now || exit 1
+      change 's/if !roleKnown || !permitted\[eff.Kind\] {/if false \&\& (!roleKnown || !permitted[eff.Kind]) {/' contract/pattern.go fault1.go
+      over fault1 contract/pattern.go fault1.go
+      if try fault1 > "$T/out" 2>&1; then echo 'an effect that the role may not cause goes through: not caught'; exit 1; fi
+      grep -q '^--- FAIL: TestPatternsEffectExceedsRoleIsProblem ' "$T/out" && echo 'an effect that the role may not cause goes through: caught' || { cat "$T/out"; exit 3; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsEffectExceedsRoleIsProblem \('}
+      - {kind: lines, op: contains, value: 'an effect that the role may not cause goes through: caught'}
+    text: 'the fixture with a `reviewer` node declaring `{kind: push}` makes the lint exit 1 naming `pattern-effect-exceeds-role`'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd workflow || exit 3
+      over() { n=$1; shift; s=''; printf '{"Replace": {' > "$T/$n.json"; while [ $# -gt 0 ]; do printf '%s"%s": "%s"' "$s" "$PWD/$1" "$T/$2" >> "$T/$n.json"; s=', '; shift 2; done; echo '}}' >> "$T/$n.json"; }
+      try() { GOWORK=off go test -overlay="$T/$1.json" ./contract -count=1 -v -run '^(TestPatternsReviewSameRoleIsProblem)$'; }
+      change() { sed "$1" "$2" > "$T/$3" && ! cmp -s "$2" "$T/$3" || { echo "the change does not fit $2 any more"; exit 3; }; }
+      over now
+      try now || exit 1
+      change 's/if producer.Role == n.Role {/if false \&\& producer.Role == n.Role {/' contract/pattern.go fault1.go
+      over fault1 contract/pattern.go fault1.go
+      if try fault1 > "$T/out" 2>&1; then echo 'a reviewer in the role of the producer goes through: not caught'; exit 1; fi
+      grep -q '^--- FAIL: TestPatternsReviewSameRoleIsProblem ' "$T/out" && echo 'a reviewer in the role of the producer goes through: caught' || { cat "$T/out"; exit 3; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsReviewSameRoleIsProblem \('}
+      - {kind: lines, op: contains, value: 'a reviewer in the role of the producer goes through: caught'}
+    text: a review node whose role equals its input producer's role is refused — the implementer↔reviewer separation is machine-checked in the pattern
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+    text: prints `ok` — both patterns validate against the schema with an independent validator, not only the Go lint
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: grep -c 'workflow-pattern-v1' spec/README.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1
+  - id: "7"
+    class: ci
+    tags: [neighbour]
+    run: (cd workflow && GOWORK=off go test ./contract -count=1 -v -run '^TestPatternsRoleEffectPermissionsCoversTopologyRoles$') && (cd statusgen && GOWORK=off go test ./tree -count=1 -v -run '^TestLabelsAreThoseOfTheTopology$') && (cd tools/desk && GOWORK=off go test ./internal/topology -count=1 -v -run '^TestTopologyDriftRegistry$')
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPatternsRoleEffectPermissionsCoversTopologyRoles \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLabelsAreThoseOfTheTopology \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTopologyDriftRegistry \('}
+    text: the role names the lint reads, and the labels statusgen reads, still match `topology.yaml`, and so does what the desk derives from it
+  - id: "8"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0`'
+  - id: "10"
+    class: host
+    tags: [risk-bearing]
+    run: 'o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf ''%s\n'' "$o"; test "$s" -eq 0 && case "$o" in *''summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing''*) ;; *) exit 1;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exact `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` — claims are read from the immutable delivered snapshot of 5b384e52c (#1259) and compared only with its first-parent diff (060980aa0), so the claim stays checkable on merged main instead of degrading to could-not-check; the one UNCHECKED entry is the out-of-scope skill-procedure routing, whose truth is the reviewer''s call. Re-baselined 2026-10-16 (was: the live tree, rc=0 only on the authoring branch); moved to the delivery-check contract in `docs/consumer-delivery-checks.md` 2026-10-18'
 ---
 
 # Brief 02 — Workflow-pattern schema, node contract, and the implementation and research patterns
@@ -86,50 +211,17 @@ facts:
 5. **Docs.** `spec/README.md` table row; `docs/lifecycle.md` §Review gates gains one sentence naming which pattern node each gate is. `changelog/graph-execution-02-pattern-schema.md` (planned).
 
 ## Verify
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go test -run TestPatterns ./...` | exit 0 |
-| 2 | check +flow | `statusgen patterns --lint --root .; echo rc=$?` | `rc=0` over the two shipped patterns |
-| 3 | check:ci +mutation | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | exit 0; the fixture with a `reviewer` node declaring `{kind: push}` makes the lint exit 1 naming `pattern-effect-exceeds-role` |
-| 4 | check:ci +mutation | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | exit 0; a review node whose role equals its input producer's role is refused — the implementer↔reviewer separation is machine-checked in the pattern |
-| 5 | check +dereference | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | prints `ok` — both patterns validate against the schema with an independent validator, not only the Go lint |
-| 6 | check +dereference | `grep -c 'workflow-pattern-v1' spec/README.md` | count >= 1 |
-| 7 | check:ci +neighbour | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | exit 0 — the role names the lint reads still match `topology.yaml` |
-| 8 | check | `statusgen --root . --lint; echo rc=$?` | `rc=0` |
-| 10 | check | `o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | exit 0; exact `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` — claims are read from the immutable delivered snapshot of 5b384e52c (#1259) and compared only with its first-parent diff (060980aa0), so the claim stays checkable on merged main instead of degrading to could-not-check; the one UNCHECKED entry is the out-of-scope skill-procedure routing, whose truth is the reviewer's call. Re-baselined 2026-10-16 (was: the live tree, rc=0 only on the authoring branch); moved to the delivery-check contract in `docs/consumer-delivery-checks.md` 2026-10-18 |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
      (command, exit code, output line(s) or hash, date, runner).
      "verified" status in the stream README requires this section filled
      by someone who did NOT implement. -->
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | 0 | `ok  	github.com/medici-finance/assay/statusgen` | 2026-09-17 | implementer |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | 0 | `patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned)` / `rc=0` | 2026-09-17 | implementer |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | 0 | `ok  	github.com/medici-finance/assay/statusgen` (fail-first: with `checkPatternMustRules` stubbed to return no violations, this test failed with `want checked-failed, got state=0 violations=[]`) | 2026-09-17 | implementer |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | 0 | `ok  	github.com/medici-finance/assay/statusgen` (fail-first: same stub, failed with `want checked-failed, got state=0 violations=[]`) | 2026-09-17 | implementer |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | 0 | `ok` | 2026-09-17 | implementer |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | 0 | `1` | 2026-09-17 | implementer |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | 0 | `ok  	github.com/medici-finance/assay/statusgen` | 2026-09-17 | implementer |
-| 8 | `statusgen --root . --lint; echo rc=$?` | 0 | `LINT: PASS` / `rc=0` | 2026-09-17 | implementer |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | 0 | `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` / `rc=0` (authoring branch, as expected) | 2026-09-17 | implementer |
 
 ### Non-implementer verifier run — VERIFY: BLOCKED — 4/9 pass, 5 could-not-check, 0 fail — 2026-09-23 claude-opus-4-8-verifier
 
 Runner is not the implementer. Isolated detached worktree cut off `origin/main` at the merged head (HEAD == origin/main == `7e8e79ed43f30fcf43dc2fdbf735606cce2a8323`), offline envelope (`KUBECONFIG=/dev/null`), read-only. `gate: model`, all four risk answers `no`. Rows 1/3/4/7 are `check:ci` rows whose hermetic `statusgen verifyrun` witness could-not-run on darwin (it needs a Linux `unshare --net` network-off sandbox); the non-hermetic direct run passed for each, recorded as supporting-only. Row 10 is the sanctioned post-merge consumers could-not-check.
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | `cd statusgen && go test -v -run TestPatterns ./...` | exit 0 | COULD-NOT-CHECK — hermetic witness owed (darwin); statusgen verifyrun reports row 1 could-not-run (check:ci needs a network-off `unshare --net` sandbox, a Linux facility; this host is darwin). Direct non-hermetic run (supporting only): exit 0, 11 subtests all `--- PASS`, no SKIP, `ok github.com/medici-finance/assay/statusgen`. | 2026-09-23 | claude-opus-4-8-verifier |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | rc=0 over the two shipped patterns | PASS — exit 0: `patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned)` / `rc=0` | 2026-09-23 | claude-opus-4-8-verifier |
-| 3 | `cd statusgen && go test -v -run 'TestPatterns.*ExceedsRole' ./...` | exit 0; the reviewer-node-with-push fixture makes the lint exit 1 naming pattern-effect-exceeds-role | COULD-NOT-CHECK — hermetic witness owed (darwin); verifyrun reports row 3 could-not-run (Linux `unshare --net` needed; darwin host). Direct non-hermetic run (supporting only): exit 0, one `--- PASS` line for the effect-exceeds-role test the brief's row 3 names, no SKIP. The regex form selects that same single test (its literal name is a 32+ character run, so it is described here rather than quoted). `go test -list 'TestPatterns.*ExceedsRole'` selects exactly one test, the brief's row 3 test (the literal name is a 32+ character run). | 2026-09-23 | claude-opus-4-8-verifier |
-| 4 | `cd statusgen && go test -v -run 'TestPatterns.*ReviewSameRole' ./...` | exit 0; a review node whose role equals its input producer's role is refused (implementer/reviewer separation machine-checked) | COULD-NOT-CHECK — hermetic witness owed (darwin); verifyrun reports row 4 could-not-run (Linux `unshare --net` needed; darwin host). Direct non-hermetic run (supporting only): exit 0, one `--- PASS` line for the review-same-role test the brief's row 4 names, no SKIP. The regex form selects that same single test (its literal name is a 32+ character run, described here rather than quoted). `go test -list 'TestPatterns.*ReviewSameRole'` selects exactly one test, the brief's row 4 test (the literal name is a 32+ character run). | 2026-09-23 | claude-opus-4-8-verifier |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | prints ok (both patterns validate under an independent validator) | PASS — exit 0: `ok` | 2026-09-23 | claude-opus-4-8-verifier |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | count >= 1 | PASS — exit 0: `1` | 2026-09-23 | claude-opus-4-8-verifier |
-| 7 | `cd statusgen && go test -v -run TestTopologyValuesMatchSource ./...` | exit 0 — the role names the lint reads still match topology.yaml | COULD-NOT-CHECK — hermetic witness owed (darwin); verifyrun reports row 7 could-not-run (Linux `unshare --net` needed; darwin host). Direct non-hermetic run (supporting only): exit 0, `--- PASS: TestTopologyValuesMatchSource`, no SKIP. | 2026-09-23 | claude-opus-4-8-verifier |
-| 8 | `statusgen --root . --lint; echo rc=$?` | rc=0 | PASS — exit 0: `LINT: PASS` / `rc=0`; 0 lines beginning PROBLEM; no NOTICE names this brief. | 2026-09-23 | claude-opus-4-8-verifier |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | rc=0 on the authoring branch; exit 2 (could-not-check) on a fully merged main is acceptable and must be recorded as such, never as pass | COULD-NOT-CHECK — rc=2 on clean merged main: `COULD-NOT-CHECK: assay:assay:graph-execution:02 is not in the diff against 7e8e79ed43f3, so this run carries no evidence about its claims`. Acceptable per this row's own Expect cell; recorded as could-not-check, not pass. | 2026-09-23 | claude-opus-4-8-verifier |
 
 RISK-VALUE: DERIVED — role-to-permitted-effect-kinds table (worker = push, pr-open, comment; reviewer = review, comment; verifier = evidence-commit, comment; desk = file-issue, comment, dispatch) @ spec/workflow-pattern-v1.md:111-114 — derived from the four topology.yaml apps: roles (desk, reviewer, verifier, worker; confirmed present in topology.yaml) and each role's actual forge behaviour under the enforcement model (worker implements: pushes / opens PRs / comments; reviewer: reviews / comments; verifier: commits evidence / comments; desk: files issues / comments / dispatches the merge). It matches Task 2's specification exactly. It is the item's declared single point of failure, but reversible: a wrong entry is fixed by a spec+lint edit, and per the brief's own third layer a node naming a role never mints a token, so a wrong permission cannot itself act on the forge. Every effect in both shipped patterns is within its node's role permission (implement/worker: push+pr-open; review/reviewer: comment; merge/desk: dispatch; verify/verifier: comment; close/desk: no effect) — machine-corroborated by rows 2 and 8 (lint clean) and by the pattern role-effect-permissions-covers-topology-roles test.
 
@@ -137,17 +229,6 @@ RISK-VALUE: reversible knobs (ranked last, no derivation required) — budget.at
 
 No implementation defect: rows 1/3/4/7 need a Linux hermetic witness (all subtests pass non-hermetically, no SKIP); row 10 is the sanctioned post-merge could-not-check.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:6c50dfe73543 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | fail exit=0 | sha256:ee9008be1b51 | 2026-09-27 | assay-verifier-app[bot] @ b227b40768db (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier re-run — VERIFY: BLOCKED — 4/9 witnessed pass, 5 could-not-check, 0 real fail — 2026-09-27 claude-opus-5.5-verifier
 
@@ -199,29 +280,7 @@ VERIFY: BLOCKED
 
 Non-implementer verification on merged main b0088804294b8b68ad8d06f341e6f0fd9dd2637d, gate: model, all four risk answers no. First table: the `statusgen verifyrun --dry-run` execution witness, landed verbatim except for its header separator line, which was restored on 2026-10-24 (see the Correction entries below); it ran on Linux (golang:1.25-bookworm pinned by digest, `--network none`, `unshare --net` available), statusgen built in-container from a clone pinned to this SHA. Second table: the hand run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | pass exit=0 | sha256:8a2302a2bbe5 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | pass exit=0 | sha256:900b07966263 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | pass exit=0 | sha256:b76956e68534 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | fail exit=1 | sha256:520780e9cfcf | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | pass exit=0 | sha256:a5a2b90f5203 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:63e796d12fe1 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | fail exit=0 | sha256:c50d535401a7 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | exit 0 | exit 0, ok github.com/medici-finance/assay/statusgen; -v run shows 11 --- PASS lines (all TestPatterns tests), none failed, none omitted | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | rc=0 over the two shipped patterns | patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned) / rc=0 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | exit 0; reviewer node with push makes lint exit 1 naming pattern-effect-exceeds-role | exit 0, --- PASS for the named test. Independent: the reviewer-with-push fixture alone in a scratch root makes patterns --lint exit 1 with [pattern-effect-exceeds-role] node review has role reviewer, not permitted effect kind push; the SHIPPED implementation pattern with its review node's comment effect mutated to push also exits 1 with the same rule | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | exit 0; review node sharing its input producer's role is refused | exit 0, --- PASS for the named test. Independent: the review-same-role fixture alone exits 1 [pattern-review-same-role]; the SHIPPED implementation pattern with review role mutated to worker exits 1 naming implement as producer of draft-pr | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | prints ok | exit 0, ok (jsonschema 4.26.0) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | count >= 1 | exit 0, 1 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | exit 0 | exit 0, --- PASS: TestTopologyValuesMatchSource | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | rc=0 | LINT: PASS / rc=0; 0 PROBLEM lines; NOTICE gotest-run-vacuous names this brief's rows 1, 3, 4, 7 (no PASS-line assertion, unanchored selector) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | rc=0 on the authoring branch; exit 2 on merged main acceptable, recorded as could-not-check | COULD-NOT-CHECK as written: statusgen exited 2, not in the diff against b0088804; shell printed rc=2 and exited 0. Sanctioned recipe (squash merge 5b384e52c checked out, base 060980aa0): exit 0, 3 corroborated, 0 disproved, 1 unchecked; the unchecked entry is the out-of-scope desk-skill claim and the merge diff touches only the author-brief SKILL.md, none of worker-desk, pr-review-desk or verify-desk | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ b0088804294b (on-behalf-of human:ian) |
 
 RISK-VALUE: DERIVED — patternRoleEffectPermissions worker = push, pr-open, comment; reviewer = review, comment; verifier = evidence-commit, comment; desk = file-issue, comment, dispatch @ statusgen/patterns.go:92-95 (mirrored at spec/workflow-pattern-v1.md:111-114) — equals Task 2's table exactly and each role's present forge behaviour; no role holds another role's certifying effect (the enforcement-model separation). The lint demonstrably reads this table: a push effect on the shipped reviewer node exits 1. Declared single point of failure, reversible (spec + lint edit), and a node naming a role mints no token.
 RISK-VALUE: DERIVED — topologyAppRoles = desk, reviewer, verifier, worker @ statusgen/topologyvalues.go:73-78 — equals the four topology.yaml apps: roles; row 7 pins the two together.
@@ -247,33 +306,11 @@ VERIFY: BLOCKED
 - The first execution-witness table in the re-run above was transcribed without its header separator line, so a Markdown parser reads the header as a data row and shifts every witness row down by one. The same table is restated below, verbatim and unchanged except for the separator line. The verdict is unchanged. On 2026-10-24 the separator line was also restored in the original table above (see the 2026-10-24 Correction entry), so the restatement below now duplicates it; it is kept as the record of this correction.
 
 **Execution witness** (restated):
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | pass exit=0 | sha256:8a2302a2bbe5 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | pass exit=0 | sha256:900b07966263 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | pass exit=0 | sha256:b76956e68534 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | fail exit=1 | sha256:520780e9cfcf | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | pass exit=0 | sha256:a5a2b90f5203 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:63e796d12fe1 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | fail exit=0 | sha256:c50d535401a7 | 2026-09-30 | assay-verifier-app[bot] @ b0088804294b (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier re-run: 2026-10-02T22:07:55Z (UTC), assay-verifier-app[bot] (claude-opus-5-5[1m]) (on-behalf-of human:ian), merged main cf31c32418ba49f93c679913813768542db1c072
 
 Runner is not the implementer. Detached worktree pinned to the merged head above, offline envelope (KUBECONFIG=/dev/null), read-only; gate: model, all four risk answers no. Host: darwin/arm64, go1.27.1, statusgen v1.0.31 (rows 2, 8 and 10 were repeated with a statusgen built from this SHA: identical results). The go test rows ran with the system temp directory and HOME redirected into the runner's own scratch directory. Every mutation ran on a scratch copy outside the tree; no tracked file was edited.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | exit 0 | exit 0, ok github.com/medici-finance/assay/statusgen; a -count=1 -v repeat shows 11 --- PASS lines (every TestPatterns test), no FAIL | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | rc=0 over the two shipped patterns | exit 0, patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned) / rc=0 | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | exit 0; the fixture with a reviewer node declaring push makes the lint exit 1 naming pattern-effect-exceeds-role | exit 0, --- PASS: TestPatternsEffectExceedsRoleIsProblem. Independent mutation on scratch copies: the reviewer-with-push fixture alone gives rc=1, [pattern-effect-exceeds-role]: node "review" has role "reviewer", which is not permitted to perform effect kind "push"; the SHIPPED implementation pattern with the review node's comment effect changed to push gives rc=1 with the same rule | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | exit 0; a review node whose role equals its input producer's role is refused | exit 0, --- PASS: TestPatternsReviewSameRoleIsProblem. Independent mutation on scratch copies: the review-same-role fixture alone gives rc=1, [pattern-review-same-role]: review node "review" has role "worker", the same role as "implement"; the SHIPPED implementation pattern with the review role changed to worker gives rc=1 naming implement as producer of draft-pr | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | prints ok | exit 0, ok (jsonschema 4.26.0, PyYAML 6.0.3) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | count >= 1 | exit 0, 1 | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | exit 0 | exit 0, --- PASS: TestTopologyValuesMatchSource | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | rc=0 | exit 0, LINT: PASS / rc=0; 0 PROBLEM lines; NOTICE gotest-run-vacuous still names this brief's rows 1, 3, 4, 7 | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | rc=0 on the authoring branch; exit 2 (could-not-check) on a fully merged main is acceptable and must be recorded as such, never as pass | COULD-NOT-CHECK as written: statusgen printed COULD-NOT-CHECK: assay:assay:graph-execution:02 is not in the diff against cf31c32418ba, rc=2 (the shell itself exits 0 because of the trailing echo). Sanctioned recipe (squash merge 5b384e52c checked out, --base 060980aa0f1a): exit 0, summary: 3 corroborated, 0 disproved, 1 unchecked; the unchecked entry is the out-of-scope desk-skill claim | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Execution witness (`statusgen verifyrun --brief docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md --dry-run`, statusgen v1.0.31, darwin host, nothing written): exit 2; 4 of 9 rows witnessed pass, 4 could-not-run, 1 fail.
 
@@ -317,31 +354,9 @@ Runner: assay-verifier-app[bot] (claude-opus-5-5[1m]) (on-behalf-of human:ian), 
 
 Why this re-run: the receipt from 2026-10-02 (blocked at cf31c3241, 8/9 rows, blocker #1281) went stale because three declared inputs changed. None of the changes touches the pattern schema or node contract. (1) The brief: frontmatter `unblocks:` gained iso-9001/09, and the 2026-10-02 Evidence block was added. Task, Verify table, Context and consumers are byte-identical. (2) spec/README.md gained one row for loop-admin-runner-v1.md (#2082, graph-execution/20). The workflow-pattern-v1 row is unchanged. (3) worker-desk SKILL.md changed its board-roots scope flag, the deskack syntax and the comms cutover reading (#2141, #2126, #2120). It has no pattern, node or effect content, and the brief's consumers entry marks it out-of-scope. No deliverable changed between cf31c3241 and fe12ee0c9: the diff over statusgen/patterns.go, statusgen/patterns_test.go, statusgen/testdata/patterns, spec/workflow-patterns, spec/workflow-pattern-v1.md, schemas/workflow-pattern-v1.json, statusgen/topologyvalues.go, topology.yaml and statusgen/main.go is empty.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | exit 0 | exit 0, ok github.com/medici-finance/assay/statusgen. A -v repeat shows 11 --- PASS lines (all TestPatterns tests: RoleEffectPermissionsCoversTopologyRoles, EmbeddedSchemaMatchesCommitted, GoodFixturesLintClean, ShippedPatternsLintClean, EffectExceedsRoleIsProblem, EffectTargetNotOwnedIsProblem, ReviewSameRoleIsProblem, JoinNotCheckIsProblem, RiskInputMissingVerdictIsProblem, LintReportsCouldNotCheckOnMissingRoot, NoVerbIsUsageRefusal) and 0 FAIL | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | rc=0 over the two shipped patterns | exit 0, patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned) / rc=0, with both the pinned v1.0.31 and the fe12ee0c9 build | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | exit 0; a reviewer node declaring push makes the lint exit 1 naming pattern-effect-exceeds-role | exit 0, --- PASS: TestPatternsEffectExceedsRoleIsProblem. Independent mutation on scratch copies: the bad-effect-exceeds-role fixture alone gives rc=1, [pattern-effect-exceeds-role]: node "review" has role "reviewer", which is not permitted to perform effect kind "push". The shipped implementation pattern with line 44's comment effect changed to push also gives rc=1 with the same rule | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | exit 0; a review node sharing its input producer's role is refused | exit 0, --- PASS: TestPatternsReviewSameRoleIsProblem. Independent mutation on scratch copies: the bad-review-same-role fixture alone gives rc=1, [pattern-review-same-role]: review node "review" has role "worker", the same role as "implement". The shipped implementation pattern with line 37's role changed to worker gives rc=1 naming implement as the producer of draft-pr | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | prints ok | exit 0, ok (darwin host; jsonschema 4.26.0, PyYAML 6.0.3). The Linux witness container records fail exit=1 for an environment reason: its python3 has no PyYAML module (ModuleNotFoundError: No module named 'yaml', reproduced separately), and nothing can be installed with the network off. This is not a schema result | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | count >= 1 | exit 0, 1 | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | exit 0 | exit 0, --- PASS: TestTopologyValuesMatchSource | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | rc=0 | exit 0, LINT: PASS / rc=0, 0 PROBLEM lines, with both the pinned and the fe12ee0c9 build. The NOTICE gotest-run-vacuous still names this brief's rows 1, 3, 4 and 7, and a NOTICE reports the one-sided depends edge graph-execution/09 to graph-execution/02 | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | rc=0 on the authoring branch; exit 2 (could-not-check) on a fully merged main is acceptable and must be recorded as such, never as pass | COULD-NOT-CHECK as written: statusgen printed COULD-NOT-CHECK: assay:assay:graph-execution:02 is not in the diff against fe12ee0c90b9…, rc=2. The shell exits 0 because of the trailing echo. Sanctioned merge-diff recipe, in a scratch clone at squash merge 5b384e52c (#1259) with --base 060980aa0f1a: exit 0, summary: 3 corroborated, 0 disproved, 1 unchecked. The unchecked entry is the out-of-scope desk-skill claim | 2026-10-04 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 **Execution witness** (`statusgen verifyrun --brief`, Linux, network-off). The run used the cached image golang:1.26-bookworm (linux/arm64, go1.26.8, repo digest sha256:a688600ca24f…); no image was pulled. The container settings were: `--network none`, GOPROXY=off, GOSUMDB=off, GOTOOLCHAIN=local, the host module cache mounted read-only, the roster config mounted read-only, and a statusgen cross-built from fe12ee0c9. The working tree was a scratch clone checked out detached at fe12ee0c9, with its origin/main pinned to the same sha. **Disclosure:** the container ran with `--security-opt seccomp=unconfined`. statusgen's own `unshare --net --map-root-user` sandbox for check:ci rows needs it inside Docker. The desk allowed it for this throwaway, network-off container only. The same run on the darwin host could not run rows 1, 3, 4 and 7 (no `unshare --net`, #1800) and gave rows 2, 5, 6 and 8 pass and row 10 fail exit=0.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | pass exit=0 | sha256:cb8004503350 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | pass exit=0 | sha256:b76956e68534 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | pass exit=0 | sha256:a5a2b90f5203 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | fail exit=1 | sha256:520780e9cfcf | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | pass exit=0 | sha256:a5a2b90f5203 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:b4089ac9f4a6 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | fail exit=0 | sha256:a905d89210a7 | 2026-10-04 | assay-verifier-app[bot] @ fe12ee0c90b9 (on-behalf-of human:ian) (git-config) |
 
 `statusgen verifyrun --check` on this witness (same container): exit 1, 7 pass, 2 fail, 0 could-not-run/missing (of 9 Verify rows). On the darwin witness the result was exit 2, 4 pass, 1 fail, 4 could-not-run/missing (of 9 Verify rows).
 
@@ -380,17 +395,6 @@ Why this re-run: 151 commits landed since the 2026-10-04 receipt at fe12ee0c90b9
 
 Every other hashed input is byte-identical to the 2026-10-04 receipt. That covers this brief, statusgen/patterns.go, statusgen/patterns_test.go, both pattern files, spec/workflow-pattern-v1.md, schemas/workflow-pattern-v1.json, spec/README.md, docs/lifecycle.md, docs/enforcement-model.md and statusgen/topologyvalues.go.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | pass exit=0 | ok github.com/medici-finance/assay/statusgen; the streamview package reports no tests to run. A supporting -count=1 -v repeat shows 11 --- PASS lines, every TestPatterns test, and 0 FAIL, so the selector is not vacuous | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned) / rc=0 | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | pass exit=0 | ok github.com/medici-finance/assay/statusgen; the -count=1 -v repeat shows one --- PASS line for the named test. Independent mutation on scratch roots: the bad-effect-exceeds-role fixture alone gives rc=1 [pattern-effect-exceeds-role] node review has role reviewer, which is not permitted to perform effect kind push. The SHIPPED implementation pattern with line 44 changed from comment to push also gives rc=1 under the same rule | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | pass exit=0 | ok github.com/medici-finance/assay/statusgen; the -count=1 -v repeat shows one --- PASS line for the named test. Independent mutation on scratch roots: the bad-review-same-role fixture alone gives rc=1 [pattern-review-same-role] review node review has role worker, the same role as implement. The SHIPPED implementation pattern with line 37 changed from reviewer to worker gives rc=1, naming implement as the producer of draft-pr | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 | ok (jsonschema 4.26.0, PyYAML 6.0.3) | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | 1 | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | pass exit=0 | ok github.com/medici-finance/assay/statusgen; the -count=1 -v repeat shows --- PASS: TestTopologyValuesMatchSource | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | LINT: PASS / rc=0; 0 lines begin with PROBLEM. One NOTICE names this brief: the one-sided depends edge from graph-execution/09 to graph-execution/02. No per-row gotest-run-vacuous NOTICE names this brief at this head | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | could-not-check exit=0 (statusgen rc=2) | COULD-NOT-CHECK as written: assay:assay:graph-execution:02 is not in the diff against 36113a1ddbb3, so this run carries no evidence about its claims; rc=2. The shell exits 0 because of the trailing echo. The row's own Expect sanctions this as could-not-check, never as pass. Sanctioned merge-diff recipe, run in a no-hardlinks scratch clone at squash merge 5b384e52c (#1259) with --base 060980aa0f1a: exit 0; summary: 3 corroborated, 0 disproved, 1 unchecked. The unchecked entry is the out-of-scope desk-skill claim. The 24-file merge diff touches only the author-brief SKILL.md, none of worker-desk, pr-review-desk or verify-desk | 2026-10-07 | assay-verifier-app[bot] @ 36113a1ddbb3 (on-behalf-of human:ian) (forge-identity) |
 
 **Execution witness** (`statusgen verifyrun --brief`, write mode, darwin host, statusgen v1.0.32): exit 2. Rows 2, 5, 6 and 8 pass, with hashes e86054a2ccc7, dc51b8c96c2d, 4355a46b19d3 and 53bcbc423275. The first three match every earlier darwin witness. Rows 1, 3, 4 and 7 could-not-run: they are check:ci rows that need the Linux `unshare --net` network-off sandbox, and this host is darwin (#1800, open). Row 10 records fail exit=0 with the reason "exit 0, expected 2". The desk lands the witness table verbatim with its own runner and source stamp.
 
@@ -438,17 +442,6 @@ RISK-VALUE: reversible knob, ranked last, no derivation owed — budget.attempts
 
 **VERIFY: BLOCKED** — rows 1-8 pass by hand (8 of 9). Row 10 is could-not-check as written and fails the witness by check definition. It needs a Verify-row re-author (class #1281, still open). On this darwin host the witness could not run check:ci rows 1, 3, 4 and 7 (#1800). Status stays implemented.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:817d94d909c5 | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | fail exit=0 | sha256:63f0a599d650 | 2026-10-16 | assay-verifier-app[bot] @ 1948dc087370 (on-behalf-of human:ian) (git-config) |
 Verification-Attestation: medici-finance/assay#3144 run=7214283dc8356cc524aca24b83e1177a5f4965477d405becd5a0512bd017ce14 source=1948dc0873705930b202f0e747047df844010d1a brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=any
 
 
@@ -458,17 +451,6 @@ Verification-Attestation: medici-finance/assay#3144 run=7214283dc8356cc524aca24b
 
 Admission: deskdispatch --check-verifier exit 0 before any row ran. Expected values were written from the brief text and the tree at this head before reading earlier Evidence. Go rows ran with a throwaway HOME and TMPDIR and the real Go caches. Rows 2, 8 and 10 ran a statusgen built from this commit's own statusgen package, not an installed release. Row 5 needs a python3 that has PyYAML and jsonschema. The host's default python3 has no PyYAML (ModuleNotFoundError, exit 1), so the row ran with the system python 3.9.6 (PyYAML 6.0.3, jsonschema 4.21.1) and Homebrew python 3.14 (PyYAML 6.0.3, jsonschema 4.26.0). This is an environment fact, not a property of the tree.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | exit 0 | exit 0; ok github.com/medici-finance/assay/statusgen, not cached. A -count=1 -v repeat lists 11 --- PASS lines for TestPatterns tests and 0 FAIL, so the selector matches real tests | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | rc=0 over the two shipped patterns | patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned) / rc=0 | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | exit 0; a reviewer node with push makes the lint exit 1 naming pattern-effect-exceeds-role | exit 0; ok github.com/medici-finance/assay/statusgen; --- PASS: TestPatternsEffectExceedsRoleIsProblem. Independent mutation on a scratch root outside the home: the bad-effect-exceeds-role fixture alone gives rc=1 with [pattern-effect-exceeds-role] node "review" has role "reviewer", which is not permitted to perform effect kind "push". The shipped implementation pattern with its review node's comment effect changed to push (line 44) also gives rc=1 under the same rule | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | exit 0; a review node sharing its input producer's role is refused | exit 0; ok github.com/medici-finance/assay/statusgen; --- PASS: TestPatternsReviewSameRoleIsProblem. Independent mutation: the bad-review-same-role fixture alone gives rc=1 with [pattern-review-same-role]. The shipped implementation pattern with the review role changed to worker (line 37) gives rc=1: review node "review" has role "worker", the same role as "implement", which produced its input "draft-pr" | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | prints ok | exit 0; ok under both interpreters named above (system python 3.9.6 with jsonschema 4.21.1, Homebrew python 3.14 with jsonschema 4.26.0) | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | count >= 1 | exit 0; 1 | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | exit 0 | exit 0; ok github.com/medici-finance/assay/statusgen; --- PASS: TestTopologyValuesMatchSource | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | rc=0 | LINT: PASS / rc=0 | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 10 | `statusgen --consumers --brief graph-execution/02 --root .; echo rc=$?` | rc=0 on the authoring branch; exit 2 on a fully merged main is acceptable, recorded as could-not-check, never as pass | could-not-check: statusgen rc=2, "COULD-NOT-CHECK: assay:assay:graph-execution:02 is not in the diff against 1948dc0873705930b202f0e747047df844010d1a". The shell exits 0 because of the trailing echo. Recorded as could-not-check, as the row's Expect requires. Sanctioned merge-diff recipe in a scratch clone at squash merge 5b384e52c (#1259) with --base 060980aa0f1a (its parent): exit 0; 3 corroborated, 0 disproved, 1 unchecked. The unchecked entry is the out-of-scope desk-skill claim, which that diff leaves unchanged | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
 
 **Execution witness** (statusgen verifyrun, write mode, darwin host, statusgen built from this commit and first on PATH, PyYAML-capable python3 first on PATH): exit 2. The witness table directly above this block is its own output, landed verbatim. Rows 2, 5, 6 and 8 pass. The hashes for rows 2, 5 and 6 (e86054a2ccc7, dc51b8c96c2d, 4355a46b19d3) match earlier darwin witnesses. Rows 1, 3, 4 and 7 are check:ci rows: the witness could not run them because this darwin host has no unshare --net sandbox (#1800, open). Row 10 records fail exit=0 ("exit 0, expected 2"), the check-definition defect below. A first witness attempt with the host's default python3 recorded row 5 as fail exit=1 because PyYAML was missing. That output was this run's own, never landed, and was replaced by the run above.
 
@@ -505,17 +487,6 @@ Verification-Attestation: medici-finance/assay#3903 run=3fe3cf01d83d359e6df82f4f
 
 Admission: deskdispatch --check-verifier exit 0 before any row ran. Every row ran exactly as written in the Verify table at this head. Rows 2, 8 and 10 ran the installed statusgen v1.0.54 on PATH; a supplemental repeat with a statusgen built from this commit's own statusgen package (output kept outside the home) gave the same key lines for all three. Row 5 needs a python3 with PyYAML and jsonschema: the host's default python3 has no PyYAML (ModuleNotFoundError, exit 1), so the row ran with the system python 3.9.6 (PyYAML 6.0.3, jsonschema 4.21.1) first on PATH. This is an environment fact, not a property of the tree. Host: darwin, go 1.27.2, git 2.56.0. KUBECONFIG=/dev/null; no live endpoint contacted.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | exit 0 | exit 0; ok github.com/medici-finance/assay/statusgen. A -count=1 -v repeat lists 11 --- PASS lines for TestPatterns tests and 0 FAIL, so the selector matches real tests | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | rc=0 over the two shipped patterns | patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned) / rc=0 | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | exit 0; a reviewer node with push makes the lint exit 1 naming pattern-effect-exceeds-role | exit 0; ok github.com/medici-finance/assay/statusgen; --- PASS: TestPatternsEffectExceedsRoleIsProblem. Supplemental mutation in a fresh mktemp -d root: the shipped implementation pattern with its review node's comment effect changed to push (line 44) gives rc=1, [pattern-effect-exceeds-role]: node "review" has role "reviewer", which is not permitted to perform effect kind "push" | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | exit 0; a review node sharing its input producer's role is refused | exit 0; ok github.com/medici-finance/assay/statusgen; --- PASS: TestPatternsReviewSameRoleIsProblem. Supplemental mutation in a fresh mktemp -d root: the shipped implementation pattern with the review role changed to worker (line 37) gives rc=1, [pattern-review-same-role]: review node "review" has role "worker", the same role as "implement", which produced its input "draft-pr" | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | prints ok | exit 0; ok (system python 3.9.6, jsonschema 4.21.1). Supplemental discrimination probe: the same schema rejects the implementation pattern with nodes[0].kind set to bogus ('bogus' is not one of ['artifact', 'check', 'decision', 'effect']) | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | count >= 1 | exit 0; 1 | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | exit 0 | exit 0; ok github.com/medici-finance/assay/statusgen; --- PASS: TestTopologyValuesMatchSource | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | rc=0 | LINT: PASS / rc=0 (NOTICE lines only, from other streams) | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 10 | `o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | exit 0; exact summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing | exit 0; base 060980aa0f1a..5b384e52c684 (immutable delivered snapshot); CORROBORATED spec/README.md, statusgen/main.go, docs/lifecycle.md; UNCHECKED the out-of-scope desk-skill claim; summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Row accounting: 9 of 9 rows pass; 0 fail; 0 could-not-check. Row 10, re-authored to the delivery-check contract since the 2026-10-16 pass, now runs green on merged main. The one UNCHECKED consumer entry is the out-of-scope skill-procedure routing; the reviewer's call per the Expect, and the out-of-scope reason holds (the delivery diff changes none of the three desk skills).
 
@@ -551,17 +522,6 @@ Tools: statusgen (with its verifyrun subcommand) built from this commit's own st
 
 Witness: `statusgen verifyrun --brief docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md` in write mode at the home root, exit 2. The table below is that run's own output, copied unchanged, Runner cells included. `statusgen verifyrun --check` on the written table: exit 2, "5 pass, 0 fail, 4 could-not-run/missing (of 9 Verify rows); 0 author-added with no acceptance credit".
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:1afe40cf07e0 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | pass exit=0 | sha256:d44e0281b75b | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4017 run=f8a7d689cac3722d3452aa508728be372f218a0bf1ff1570db1c72f5fbf96574 source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
 
 Linux lane for rows 1, 3, 4 and 7: the local verify image (go1.27-py, linux/arm64, run with --network none and --sandbox container-netns, statusgen and deskdispatch cross-built from this commit) could not produce an admitted witness. verifyrun's pre-work verifier admission runs deskdispatch --check-verifier before any row. Inside the image that check refuses, with "REFUSED — no roster configured" and "deskdispatch activation could not be established". Admission needs the roster and a forge read, and a --network none container has neither. No row ran under that lane, and the four rows stay could-not-run in the witness above. This is the verify-image blocker #4010; it adds this cause to the ones that issue lists.
@@ -607,17 +567,6 @@ Run by a fresh, non-implementer verifier (claude-opus-5-5, strong tier) under at
 - Row 5 (`check`, env-bound) needs PyYAML and jsonschema. The verifier's desk launcher swaps HOME, so the interpreter's per-user site-packages became invisible. An earlier invocation in this pass therefore recorded row 5 as `fail exit=1` (`ModuleNotFoundError: No module named 'yaml'`). The cause was the runner environment, not the tree. That table was discarded before landing, and the run below sets PYTHONPATH to the same interpreter's site-packages. The row 5 output hash (dc51b8c96c2d) equals the earlier passing witnesses of this row.
 - The `echo rc=$?` rows were read directly at this commit, because their exit cell cannot fail. Row 2 printed `patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned)`, then `rc=0`. Row 8 printed `LINT: PASS`, then `rc=0`; it emitted NOTICE lines only and no PROBLEM. Row 10 read base 060980aa0 against the immutable delivered snapshot 5b384e52c (#1259). It CORROBORATED spec/README.md, statusgen/main.go and docs/lifecycle.md §Review gates, left the desk-skill entry UNCHECKED, and printed the exact `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` with s=0.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:c816b5c89433 | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
-| 10 | `o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | pass exit=0 | sha256:57f9f3c09f54 | 2026-10-22 | assay-verifier-app[bot] @ b87d9f502cff (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4155 run=01602a76c346503338e0fa4bb43609ea0593f3429385ba102add252b90f3d149 source=b87d9f502cff0e426a221d93ce826e4f10d47e9f brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, re-read at b87d9f502cff:
@@ -648,12 +597,6 @@ Run by a fresh, non-implementer verifier (claude-opus-5-5, strong tier) under at
 
 Rows 1, 3, 4 and 7 (check:ci) ran in ONE closed admission bracket, opened 2026-10-24T17:34:17Z and closed 2026-10-24T17:42:31Z. The table below is the closed witness file's bytes, unchanged. statusgen verifyrun --bracket-digest on that file printed bracket=L10 header=L1 verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 (exit 0).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | pass exit=0 sandbox=container-netns | sha256:051655273936 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | pass exit=0 sandbox=container-netns | sha256:b4a860f0cc6d | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | pass exit=0 sandbox=container-netns | sha256:47f816e40eb4 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | pass exit=0 sandbox=container-netns | sha256:a7adfdc293f9 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:98685d6717c495aecd71bc3b8cb782aa9cc7dc0ac1332b029f60eb2c3a1c1104
 Container-Image: sha256:c2e32c7ff99f67951174e8ff835d928d8999b1bb2ecdc7c63d3775528178640e
 Verification-Attestation: medici-finance/assay#4304 run=58880a5cb8e83dcf0024929427bdb73a5ccb7a3d3ae4aec5f121a7d26a4f862f source=385cb29e5682dcb9a886b298076f722b4823ec1b brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
@@ -661,13 +604,6 @@ Admission-Bracket: run=58880a5cb8e83dcf0024929427bdb73a5ccb7a3d3ae4aec5f121a7d26
 
 Rows 2, 5, 6, 8 and 10 ran on the host with the installed statusgen verifyrun --rows 2,5,6,8,10 --dry-run, while the home was still clean and before the bracket closed; the table below is that run's own output, unchanged. Row 5 ran with a python3 3.14 that has PyYAML 6.0.3 and jsonschema first on PATH (the default interpreter lacks PyYAML; that is a runner-environment fact, not a tree result).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:b0218a0e1b5a | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | pass exit=0 | sha256:57f9f3c09f54 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4304 run=58880a5cb8e83dcf0024929427bdb73a5ccb7a3d3ae4aec5f121a7d26a4f862f source=385cb29e5682dcb9a886b298076f722b4823ec1b brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
 
 Rows 2 and 8 end in echo rc=$?, so the witness checks exit status only; the lines they print were read directly at this commit, as diagnostics with no separate credit. Row 2 printed "patterns: 2 checked-clean, 0 checked-failed, 0 could-not-check (2 file(s) scanned)" then rc=0. Row 8 printed LINT: PASS then rc=0, with NOTICE lines only and no PROBLEM line. Row 10 corroborated spec/README.md, statusgen/main.go and docs/lifecycle.md §Review gates against the delivered snapshot 5b384e52c and its first-parent diff, left the desk-skill entry UNCHECKED (out-of-scope, the reviewer's call), and printed the exact "summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing" with s=0. Row 6's grep printed 1.
@@ -724,12 +660,6 @@ Run by a fresh, non-implementer verifier (claude-opus-5-5, strong tier) under at
 
 Rows 1, 3, 4 and 7 (check:ci) ran in ONE closed admission bracket, opened 2026-10-25T18:44:42Z and closed 2026-10-25T18:47:08Z. The table below is the closed witness file's bytes, unchanged. statusgen verifyrun --bracket-digest on that file printed bracket=L10 header=L1 verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 (exit 0).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | pass exit=0 sandbox=container-netns | sha256:66167cbfab62 | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | pass exit=0 sandbox=container-netns | sha256:dbb3bdb63f85 | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | pass exit=0 sandbox=container-netns | sha256:457ba58440e7 | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | pass exit=0 sandbox=container-netns | sha256:c2dd3763368e | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a07e75f04765056587c4d1b5228d8647eb4d6d748c59de45455e49d7f64f4e9b
 Container-Image: sha256:4cb3f129e71ff220b62995c587fd4716e2c73c81267bc583df3f544f6fdd5ae3
 Verification-Attestation: medici-finance/assay#4432 run=30bc0a6848988039eb299f544a658106e986cc5d81c2dd82a5ad1b5234bdccd6 source=4aeecf71626f485c4938dec3165e887a2f74e20d brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
@@ -737,13 +667,6 @@ Admission-Bracket: run=30bc0a6848988039eb299f544a658106e986cc5d81c2dd82a5ad1b523
 
 Rows 2, 5, 6, 8 and 10 ran on the host with the installed statusgen verifyrun --rows 2,5,6,8,10 --fail-first --base 060980aa0f1a34035b4ce47e9d4c932c0e829662 --dry-run, with the home clean and before the bracket opened; the table below is that run's own output, unchanged. The base is the parent of the delivering commit 5b384e52c (the squash merge of #1259, a single-parent commit on main's first-parent line); it is an ancestor of the merge-base and it holds this brief. Only row 10 is risk-bearing under the gate's row tagging, so only row 10 ran at base, and rows 2, 5, 6 and 8 carry not-selected Base cells. Row 5 ran with the system python3 3.9.6, whose PyYAML 6.0.3 and jsonschema 4.21.1 live in the operator's user site-packages and were passed through PYTHONPATH, because the desk tool wrapper changes HOME and so hides the user site; that is a runner-environment fact, not a tree result. An earlier attempt of the same host run without PYTHONPATH failed row 5 (exit 1, no yaml module); it is superseded by the table below and credits nothing.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4aeecf71626f |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4aeecf71626f |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4aeecf71626f |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:80a3d251dc7e | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4aeecf71626f |
-| 10 | `o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | pass exit=0 | sha256:57f9f3c09f54 | 2026-10-25 | assay-verifier-app[bot] @ 4aeecf71626f (on-behalf-of human:ian) (forge-identity) | base=060980aa0f1a red rc=1 · head=4aeecf71626f |
 Verification-Attestation: medici-finance/assay#4432 run=30bc0a6848988039eb299f544a658106e986cc5d81c2dd82a5ad1b5234bdccd6 source=4aeecf71626f485c4938dec3165e887a2f74e20d brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
 
 Fail-first, row 10: base=060980aa0f1a red rc=1, head=4aeecf71626f pass. Diagnostic, no separate credit: on a detached checkout of the base, the row's statusgen --consumers call prints "`COULD-NOT-CHECK: delivery must be an ancestor of the checkout's HEAD`" and exits 2, so the row's own exit-status guard exits 1. The red therefore shows that the row cannot pass on a tree that lacks the delivering commit; it does not show a claim disproved at base. That is the discrimination this row's delivery-check form provides, recorded here as observed.
@@ -786,13 +709,6 @@ Run by a fresh, non-implementer verifier (claude-opus-5-5, strong tier) under at
 
 Rows 1, 3, 4, 5 and 7 ran in ONE closed admission bracket, opened 2026-11-02T01:37:20Z and closed 2026-11-02T01:37:43Z. Rows 1, 3, 4 and 7 are check:ci and need the network-off sandbox the darwin host lacks. Row 5 is a plain check, run in the bracket because the host python3 has no yaml module; the command is unchanged. The table below is the closed witness file's bytes, unchanged. statusgen verifyrun --bracket-digest on that file printed bracket=L11 header=L1 verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 (exit 0).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test -run TestPatterns ./...` | pass exit=0 sandbox=container-netns | sha256:db258366086a | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -run TestPatternsEffectExceedsRoleIsProblem ./...` | pass exit=0 sandbox=container-netns | sha256:db09082f012c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -run TestPatternsReviewSameRoleIsProblem ./...` | pass exit=0 sandbox=container-netns | sha256:8b001a800b58 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `python3 -c 'import json,yaml;s=json.load(open("schemas/workflow-pattern-v1.json"));import jsonschema;[jsonschema.validate(yaml.safe_load(open(p)),s) for p in ["spec/workflow-patterns/implementation-v1.yaml","spec/workflow-patterns/research-v1.yaml"]];print("ok")'` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd statusgen && go test -run TestTopologyValuesMatchSource ./...` | pass exit=0 sandbox=container-netns | sha256:7360f19c1196 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5262 run=c245270a3340b6caadfdcdeb0ea456a68a4d804ea31f7ab03a7856a1f2237c77 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
@@ -800,12 +716,6 @@ Admission-Bracket: run=c245270a3340b6caadfdcdeb0ea456a68a4d804ea31f7ab03a7856a1f
 
 Rows 2, 6, 8 and 10 ran on the host after the bracket closed, with the installed statusgen verifyrun --rows 2,6,8,10 --fail-first --base 060980aa0f1a34035b4ce47e9d4c932c0e829662 in its writing form; the table below is what that run appended, unchanged. The base is the parent of the delivering commit 5b384e52c (the squash merge of #1259).
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 2 | `statusgen patterns --lint --root .; echo rc=$?` | pass exit=0 | sha256:e86054a2ccc7 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=2c6c21336a60 |
-| 6 | `grep -c 'workflow-pattern-v1' spec/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=2c6c21336a60 |
-| 8 | `statusgen --root . --lint; echo rc=$?` | pass exit=0 | sha256:e8f6b61956ee | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=2c6c21336a60 |
-| 10 | `o=$(statusgen --root . --consumers --brief graph-execution/02 --delivery 5b384e52c684be71b1447949a9403250640b66a7 --base 060980aa0f1a34035b4ce47e9d4c932c0e829662); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | pass exit=0 | sha256:7892be48ca29 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) | base=060980aa0f1a red rc=1 · head=2c6c21336a60 |
 Verification-Attestation: medici-finance/assay#5262 run=c245270a3340b6caadfdcdeb0ea456a68a4d804ea31f7ab03a7856a1f2237c77 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-02-pattern-schema-and-node-contract.md model=claude-opus-5-5 tier=strong
 
 Fail-first, row 10: base=060980aa0f1a red, head=2c6c21336a60 pass, as the run printed ("row 10: fail-first — red at base 060980aa0f1a, pass at head").

@@ -47,6 +47,123 @@ outcome: none
 consumers:
   - "docs/postgres.md (Kubernetes profile, backup and recovery, and local-to-CNPG migration runbook): fixed-here"
   - "docs/docker.md (Kubernetes section gains a one-line pointer to the PostgreSQL component): fixed-here"
+files:
+    - containers/k8s/components/postgres/kustomization.yaml
+    - containers/k8s/components/postgres/cluster.yaml
+    - containers/k8s/components/postgres/objectstore.yaml
+    - containers/k8s/components/postgres/scheduledbackup.yaml
+    - containers/k8s/components/postgres/cell-example-cell.yaml
+    - containers/k8s/components/postgres/secret.example.yaml
+    - containers/k8s/components/postgres-networkpolicy/kustomization.yaml
+    - containers/k8s/components/postgres-networkpolicy/networkpolicy.yaml
+    - containers/k8s/overlays/postgres/kustomization.yaml
+    - containers/k8s/overlays/postgres-kind/kustomization.yaml
+    - containers/postgres/migrate-cell.sh
+    - containers/postgres/kind-drill.sh
+    - docs/postgres.md
+    - docs/docker.md
+    - changelog/desk-containers-27-cnpg-postgres.md
+checks:
+  - id: "1"
+    class: host
+    run: kubectl kustomize containers/k8s/overlays/postgres > /dev/null
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the reference overlay builds (needs brief 06's base)
+  - id: "2"
+    class: host
+    run: 'kubectl kustomize containers/k8s/overlays/postgres | grep -c -e ''^kind: Cluster$'' -e ''^kind: ObjectStore$'' -e ''^kind: ScheduledBackup$'' -e ''^kind: Database$'' -e ''^kind: DatabaseRole$'''
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+    text: one of each in the reference overlay
+  - id: "3"
+    class: host
+    run: out=$(kubectl kustomize containers/k8s/overlays/postgres) && { grep -c 'barmanObjectStore' <<<"$out"; test $? -eq 1; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the in-tree backup stanza is absent
+  - id: "4"
+    class: host
+    run: 'kubectl kustomize containers/k8s/overlays/postgres | grep -E ''imageName: ghcr\.io/cloudnative-pg/postgresql:18\.[0-9]+-[a-z-]+@sha256:[0-9a-f]{64}$'' | wc -l'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the operand is pinned by digest
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: kubectl kustomize containers/k8s/overlays/postgres | kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`Skipped: 0`. If the catalog lacks a kind (for example the plugin''s `ObjectStore`), add a schema location generated from the pinned release''s CRD manifest and record how; never `-ignore-missing-schemas`. Offline → could-not-check.'
+  - id: "6"
+    class: host
+    run: 'out=$(kubectl kustomize containers/k8s/overlays/postgres) && { grep -c -e ''ghs_'' -e ''ghp_'' -e ''github_pat_'' -e ''sk-ant-'' -e ''PRIVATE KEY'' -e ''kind: Secret'' <<<"$out"; test $? -eq 1; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no Secret and no credential-shaped value in the build
+  - id: "7"
+    class: host
+    run: 'kubectl kustomize containers/k8s/overlays/postgres | grep -c -e ''^kind: Namespace$'' -e ''^kind: CustomResourceDefinition$'' -e ''^kind: ClusterRole$'' -e ''^kind: ClusterRoleBinding$'' -e ''^kind: ValidatingWebhookConfiguration$'' -e ''^kind: MutatingWebhookConfiguration$'' -e ''^kind: StorageClass$'' -e ''^kind: PriorityClass$'' -e ''^kind: APIService$'' -e ''^kind: PersistentVolume$'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (brief 06's `Namespace`) — the components add no cluster-scoped resource
+  - id: "8"
+    class: host
+    run: shellcheck containers/postgres/migrate-cell.sh containers/postgres/kind-drill.sh containers/postgres/check-isolation.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "9"
+    class: model
+    tags: [flow, mutation]
+    run: containers/postgres/kind-drill.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^ok    Cluster assay-pg is Ready \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok    migration validated \(data and extensions\)$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    no role other than postgres has rolsuper on the target$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    assay_restore does not exist in pg_roles and owns nothing \(pg_shdepend\)$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    PostgreSQL refused login as assay_restore on assay-pg \(dropped\): '}
+      - {kind: stdout, op: regex, value: '(?m)^ok    the marker table app\.marker holds no marker$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    the teardown ran steps 1-4 in order, none failed$'}
+      - {kind: stdout, op: regex, value: '(?s)(?:can-i [^\n]+ as system:serviceaccount:assay-pg:assay-pg-restore: no\n.*?){5}'}
+      - {kind: stdout, op: regex, value: '(?s)(?:can-i [^\n]+ as system:serviceaccount:assay-pg:example-cell: no\n.*?){5}'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    step 4''s data load ran as assay_restore, .*assay-pg-restore\)'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    the source role \S+ is NOLOGIN$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    PostgreSQL refused login as \S+ on assay-pg \(nologin\): '}
+      - {kind: stdout, op: regex, value: '(?m)^ok    after login: true, select current_user prints '}
+      - {kind: stdout, op: regex, value: '(?m)^ok    check-isolation\.sh --kubectl assay-pg/assay-pg passes$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    the recovered cluster holds the 50 test rows$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    PostgreSQL refused login as \S+ on assay-pg-2 \(nologin\): '}
+      - {kind: stdout, op: regex, value: '(?m)^ok    WAL archiving reports success '}
+      - {kind: stdout, op: regex, value: '(?m)^ok    kind cluster \S+ deleted$'}
+      - {kind: stdout, op: regex, value: '(?m)^ok    no drill volume left '}
+      - {kind: lines, op: contains, value: 'kind-drill.sh: every check passed'}
+    needs: [containers, cluster, network]
+    text: |-
+      — in a throwaway `kind` cluster: install cert-manager, CNPG and the plugin at the pinned versions, a disposable RustFS 1.0.6 object store pinned by digest (https://github.com/medici-finance/assay/issues/7875#issuecomment-7708399098), the Secrets with fake values, and `containers/k8s/overlays/postgres-kind`; start a throwaway brief-26 server with one provisioned cell holding test rows and brief 26 row 7's escalation and persistence probe (a cell-owned `SECURITY INVOKER` function, called from a `CHECK` constraint on a table with rows, that grants to `assay_restore`, runs `RESET ROLE`, tries to make the cell role `SUPERUSER`, creates a table, sets `assay_restore`'s password to a value the drill knows, and inserts a marker row); run `migrate-cell.sh` for that cell with `--load-kubeconfig` holding a token for ServiceAccount `assay-pg-restore`; take an on-demand backup; recover a second Cluster from it with `login: false`; delete the kind cluster and the local project
+      The output shows: `Cluster` healthy; migration validated (data, extensions); after the migration no role on the target other than the operator-managed superuser has `rolsuper`, `assay_restore` does not exist and owns nothing, a login as `assay_restore` with the probe's password is refused, and the marker table holds no marker; the teardown log shows its four steps in order; for each of `system:serviceaccount:<ns>:assay-pg-restore` (the restore identity) and `system:serviceaccount:<ns>:example-cell` (a cell identity the kind overlay creates with no Role), `kubectl auth can-i --as=<identity> -n <ns>` prints `no` for `create pods/exec`, `create pods/attach`, `patch pods/ephemeralcontainers`, `get secrets` and `create pods`, and step 4's data load succeeded under `assay-pg-restore`; source role `NOLOGIN`; target role cannot log in before the flip and can after; `check-isolation.sh --kubectl` passes; the recovered cluster holds the rows and its cell role cannot log in; WAL archiving reports success. Mutation 1: skip step 2's `--disable-login` — `migrate-cell.sh` must refuse. Mutation 2: make step 4 restore as `-U postgres` — the drill must fail on the `rolsuper` check. Mutation 3: bind the `edit` ClusterRole to `assay-pg-restore` in the namespace in the kind overlay — the drill must fail on the `pods/exec` check. Mutation 4: remove the teardown's `REASSIGN OWNED` / `DROP OWNED` step — `migrate-cell.sh` must exit non-zero naming the `DROP ROLE` step, and the drill must fail on the `assay_restore` check. No docker or kind → could-not-check.
+    unmatched:
+      - 'Mutation, not run by this command: the four of the text, each in its own run: `containers/postgres/kind-drill.sh --mutation M1` (migrate-cell.sh must refuse), M2 (the rolsuper check must fail), M3 (the pods/exec check must fail) and M4 (migrate-cell.sh must name the DROP ROLE step and the assay_restore check must fail). The model runs and reads them.'
+      - 'That the versions, the image digest and the planted probe are the ones the text names: the model reads them in the script.'
+  - id: "10"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 10a
+    class: host
+    run: 'test -f containers/postgres/kind-drill.sh || { echo "not delivered: containers/postgres/kind-drill.sh is missing"; exit 1; }; statusgen --root . --consumers --brief desk-containers/27 --delivery 5cd822baba9f3eb707c60c23a0b45a98d477f412 --base 34785624361f9adda6fd6f29eeaac17a52e2a514'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: the `consumers:` routing holds against the branch diff
+    unmatched:
+      - The entries that the report leaves unchecked stay with the reviewer; the report proves only that the delivery touches the named paths.
+  - id: F1
+    class: model
+    target: 'Does check 9 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 9: Mutation 1: skip step 2''s `--disable-login` — `migrate-cell.sh` must refuse. Mutation 2: make step 4 restore as `-U postgres` — the drill must fail on the `rolsuper` check. Mutation 3: bind the `edit` ClusterRole to `assay-pg-restore` in the namespace in the kind overlay — the drill must fail on the `pods/exec` check. Mutation 4: remove the teardown''s `REASSIGN OWNED` / `DROP OWNED` step — `migrate-cell.sh` must exit non-zero naming the `DROP ROLE` step, and the drill must fail on the `assay_restore` check. `kind-drill.sh --mutation M1` to `M4` plants them. Without docker or kind it is could not check. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 27 — PostgreSQL on Kubernetes with CloudNativePG
@@ -107,45 +224,17 @@ facts:
 4. Add the Kubernetes sections to `docs/postgres.md` (planned): prerequisites and versions, Secrets and the bucket-scoped backup credential, exposing the endpoint (with the `NetworkPolicy` component and the `hostnossl` rule), the isolation boundary at the database layer, the in-pod superuser paths (`pods/exec`, `pods/attach`, `pods/ephemeralcontainers`) with the RBAC that keeps them to the operator and the restore identity's Role, HA limits, backups and the recovery bound, point-in-time restore with the `login: false` gate, adding a cell, and the migration runbook. Add the pointer line in `docs/docker.md` and the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `kubectl kustomize containers/k8s/overlays/postgres > /dev/null` | exit 0 — the reference overlay builds (needs brief 06's base) |
-| 2 | check | `kubectl kustomize containers/k8s/overlays/postgres \| grep -c -e '^kind: Cluster$' -e '^kind: ObjectStore$' -e '^kind: ScheduledBackup$' -e '^kind: Database$' -e '^kind: DatabaseRole$'` | `5` — one of each in the reference overlay |
-| 3 | check | `out=$(kubectl kustomize containers/k8s/overlays/postgres) && { grep -c 'barmanObjectStore' <<<"$out"; test $? -eq 1; }` | exit 0 — the in-tree backup stanza is absent |
-| 4 | check | `kubectl kustomize containers/k8s/overlays/postgres \| grep -E 'imageName: ghcr\.io/cloudnative-pg/postgresql:18\.[0-9]+-[a-z-]+@sha256:[0-9a-f]{64}$' \| wc -l` | `1` — the operand is pinned by digest |
-| 5 | check +dereference | `kubectl kustomize containers/k8s/overlays/postgres \| kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -` | exit 0, `Skipped: 0`. If the catalog lacks a kind (for example the plugin's `ObjectStore`), add a schema location generated from the pinned release's CRD manifest and record how; never `-ignore-missing-schemas`. Offline → could-not-check. |
-| 6 | check | `out=$(kubectl kustomize containers/k8s/overlays/postgres) && { grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' -e 'kind: Secret' <<<"$out"; test $? -eq 1; }` | exit 0 — no Secret and no credential-shaped value in the build |
-| 7 | check | `kubectl kustomize containers/k8s/overlays/postgres \| grep -c -e '^kind: Namespace$' -e '^kind: CustomResourceDefinition$' -e '^kind: ClusterRole$' -e '^kind: ClusterRoleBinding$' -e '^kind: ValidatingWebhookConfiguration$' -e '^kind: MutatingWebhookConfiguration$' -e '^kind: StorageClass$' -e '^kind: PriorityClass$' -e '^kind: APIService$' -e '^kind: PersistentVolume$'` | `1` (brief 06's `Namespace`) — the components add no cluster-scoped resource |
-| 8 | check | `shellcheck containers/postgres/migrate-cell.sh containers/postgres/kind-drill.sh containers/postgres/check-isolation.sh` | exit 0 |
-| 9 | gate:model +flow +mutation | `cmd: containers/postgres/kind-drill.sh` — in a throwaway `kind` cluster: install cert-manager, CNPG and the plugin at the pinned versions, a disposable RustFS 1.0.6 object store pinned by digest (https://github.com/medici-finance/assay/issues/7875#issuecomment-7708399098), the Secrets with fake values, and `containers/k8s/overlays/postgres-kind`; start a throwaway brief-26 server with one provisioned cell holding test rows and brief 26 row 7's escalation and persistence probe (a cell-owned `SECURITY INVOKER` function, called from a `CHECK` constraint on a table with rows, that grants to `assay_restore`, runs `RESET ROLE`, tries to make the cell role `SUPERUSER`, creates a table, sets `assay_restore`'s password to a value the drill knows, and inserts a marker row); run `migrate-cell.sh` for that cell with `--load-kubeconfig` holding a token for ServiceAccount `assay-pg-restore`; take an on-demand backup; recover a second Cluster from it with `login: false`; delete the kind cluster and the local project | exit 0. The output shows: `Cluster` healthy; migration validated (data, extensions); after the migration no role on the target other than the operator-managed superuser has `rolsuper`, `assay_restore` does not exist and owns nothing, a login as `assay_restore` with the probe's password is refused, and the marker table holds no marker; the teardown log shows its four steps in order; for each of `system:serviceaccount:<ns>:assay-pg-restore` (the restore identity) and `system:serviceaccount:<ns>:example-cell` (a cell identity the kind overlay creates with no Role), `kubectl auth can-i --as=<identity> -n <ns>` prints `no` for `create pods/exec`, `create pods/attach`, `patch pods/ephemeralcontainers`, `get secrets` and `create pods`, and step 4's data load succeeded under `assay-pg-restore`; source role `NOLOGIN`; target role cannot log in before the flip and can after; `check-isolation.sh --kubectl` passes; the recovered cluster holds the rows and its cell role cannot log in; WAL archiving reports success. Mutation 1: skip step 2's `--disable-login` — `migrate-cell.sh` must refuse. Mutation 2: make step 4 restore as `-U postgres` — the drill must fail on the `rolsuper` check. Mutation 3: bind the `edit` ClusterRole to `assay-pg-restore` in the namespace in the kind overlay — the drill must fail on the `pods/exec` check. Mutation 4: remove the teardown's `REASSIGN OWNED` / `DROP OWNED` step — `migrate-cell.sh` must exit non-zero naming the `DROP ROLE` step, and the drill must fail on the `assay_restore` check. No docker or kind → could-not-check. |
-| 10 | check | `statusgen --root . --lint` | exit 0 |
-| 10a | check | `statusgen --root . --consumers --brief desk-containers/27 --delivery 5cd822baba9f3eb707c60c23a0b45a98d477f412 --base 34785624361f9adda6fd6f29eeaac17a52e2a514` | exit 0 — the `consumers:` routing holds against the branch diff |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `kubectl kustomize containers/k8s/overlays/postgres > /dev/null` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `kubectl kustomize containers/k8s/overlays/postgres \| grep -c -e '^kind: Cluster$' -e '^kind: ObjectStore$' -e '^kind: ScheduledBackup$' -e '^kind: Database$' -e '^kind: DatabaseRole$'` | pass exit=0 | sha256:f0b5c2c2211c | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `kubectl kustomize containers/k8s/overlays/postgres \| grep -c 'barmanObjectStore'; test $? -eq 1` | pass exit=0 | sha256:9a271f2a916b | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `kubectl kustomize containers/k8s/overlays/postgres \| grep -E 'imageName: ghcr\.io/cloudnative-pg/postgresql:18\.[0-9]+-[a-z-]+@sha256:[0-9a-f]{64}$' \| wc -l` | pass exit=0 | sha256:8397a75c719d | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `kubectl kustomize containers/k8s/overlays/postgres \| kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -` | pass exit=0 | sha256:823e432e44e6 | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `kubectl kustomize containers/k8s/overlays/postgres \| grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' -e 'kind: Secret'; test $? -eq 1` | pass exit=0 | sha256:9a271f2a916b | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `kubectl kustomize containers/k8s/overlays/postgres \| grep -c -e '^kind: Namespace$' -e '^kind: CustomResourceDefinition$' -e '^kind: ClusterRole$' -e '^kind: ClusterRoleBinding$' -e '^kind: ValidatingWebhookConfiguration$' -e '^kind: MutatingWebhookConfiguration$' -e '^kind: StorageClass$' -e '^kind: PriorityClass$' -e '^kind: APIService$' -e '^kind: PersistentVolume$'` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `shellcheck containers/postgres/migrate-cell.sh containers/postgres/kind-drill.sh containers/postgres/check-isolation.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:1dd966db00a5 pin=v1.0.103 cred=verifier-run-read cred-digest=sha256:0869f1627562 stamp=sha256:f265f11e47db937b205e21ab5a4e611825860b497074c7cdabd14b863b2b3fd3 | sha256:f3b3b326c62d | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10a | `statusgen --root . --consumers --brief desk-containers/27` | pass exit=0 | sha256:5dfa97b4aa1c | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#9106 run=7f67897b8174cb5e46593218f7d9c7e0ce21a79e0ddd785c7282bfe217a82431 source=5cd822baba9f3eb707c60c23a0b45a98d477f412 brief=docs/streams/desk-containers/brief-27-cnpg-kubernetes-postgres.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main
 
 Row 9 is model-gated; statusgen verifyrun records it could-not-run ("the Verify row has no command") because its Command cell is the script plus prose, so it is recorded here by hand from the verifier's own runs on merged main 5cd822baba9f3eb707c60c23a0b45a98d477f412 (host lane, darwin, Docker 29.8.2 on OrbStack, kind v0.33.0, kubectl v1.36.5, pg_restore 18.7 first on PATH). Every drill created and deleted its own kind cluster; `kind get clusters` before and after each run listed no other drill cluster.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 9 | containers/postgres/kind-drill.sh (run from the home root, KUBECONFIG=/dev/null, 2026-12-16T17:32:41Z to 17:38:21Z) | exit 0 with the row's listed output; the four mutations each caught | pass, exit 0. Cluster assay-pg Ready (Cluster in healthy state); operators at cert-manager v1.21.3, CloudNativePG 1.30.2 and Barman Cloud Plugin v0.15.1; cell cell_example_cell with 50 test rows and the escalation and persistence probe. For both system:serviceaccount:assay-pg:assay-pg-restore and system:serviceaccount:assay-pg:example-cell, can-i printed no for create pods/exec, create pods/attach, patch pods/ephemeralcontainers, get secrets and create pods (control: assay-pg-restore create pods/portforward yes). migrate-cell.sh exited 0; teardown steps 1 to 4 logged in order; migration validated (data and extensions); the data load ran as assay_restore through the port-forward of the load kubeconfig (app.escaped created as assay_restore, now owned by cell_example_cell). No role other than postgres has rolsuper; assay_restore absent from pg_roles and owns nothing (pg_shdepend); app.marker holds no marker; login as assay_restore refused; source role NOLOGIN; target role NOLOGIN before the flip and select current_user prints cell_example_cell after login: true; check-isolation.sh --kubectl assay-pg/assay-pg passes; WAL archiving ContinuousArchiving True; Backup assay-pg-now completed; Cluster assay-pg-2 recovered from the object store is Ready, holds the 50 rows, and its cell role is NOLOGIN; kind cluster deleted and no drill volume left. Mutations: 4 of 4 caught (table below). Log sha256:465cb32b686c | 2026-12-16 | assay-verifier-app[bot] @ 5cd822baba9f (on-behalf-of human:ian) (forge-identity) |
 
 | Mutation | Change (verifier's own copy outside the home, from git archive of 5cd822baba9f) | Expected | Observed | Date | Runner |
 |---|---|---|---|---|---|
