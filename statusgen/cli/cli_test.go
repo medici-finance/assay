@@ -108,7 +108,11 @@ func (r repo) ask(_ context.Context, name string, args ...string) ([]byte, error
 		return nil, errors.New("no credential")
 	}
 	login, _, _ := strings.Cut(rest, "@")
-	return fmt.Appendf(nil, `{"schema":1,"repos":[{"repo":%q,"self":{"login":%q,"id":%s,"type":"Bot"}}]}`, args[2], login, id), nil
+	kind := "User"
+	if strings.HasSuffix(login, "[bot]") {
+		kind = "Bot"
+	}
+	return fmt.Appendf(nil, `{"schema":1,"repos":[{"repo":%q,"self":{"login":%q,"id":%s,"type":%q}}]}`, args[2], login, id, kind), nil
 }
 
 func brief(num, extra string) string {

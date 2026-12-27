@@ -115,14 +115,14 @@ func (c *Call) flips(t *tree.Tree, events []fact.Event) {
 					n++
 				}
 			}
-			c.say("  checked:         %d of %d checks pass at %.9s, %s, by %s", n, len(b.Checks), r.Commit, r.At.Format("2006-01-02"), r.By.Login)
+			c.say("  checked:         %d of %d checks pass at %.9s, %s, by %s", n, len(b.Checks), r.Commit, r.At.Format("2006-01-02"), r.By.Called())
 		}
 		if note[id] != "" {
 			c.say("  note:            %s", oneLine(note[id]))
 		}
 		for _, r := range reviews[id] {
 			known[r.Approval.Issue] = true
-			c.say("  approved:        #%d, %s, by %s", r.Approval.Issue, r.At.Format("2006-01-02"), r.By.Login)
+			c.say("  approved:        #%d, %s, by %s", r.Approval.Issue, r.At.Format("2006-01-02"), r.By.Called())
 		}
 		for _, m := range alsoChanged(t, id, known) {
 			c.say("  also changed by: %s; %s", landed(t, m), c.inRun(t, m, runs))
