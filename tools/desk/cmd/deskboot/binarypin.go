@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -30,15 +28,6 @@ var (
 	binaryPinForge = deskkit.ActiveHotfixForge
 	binaryPinClock = time.Now
 	binaryPinOS    = runtime.GOOS
-)
-
-// shimExecPath finds the absolute binary paths a generated cell shim execs: the ordinary
-// shim's `"<bin>" "$@"` lines, and a hotfix shim's two assignments.
-var (
-	shimExecLine   = regexp.MustCompile(`(?m)"(/[^"\n]+)" "\$@"`)
-	shimHotfixBin  = regexp.MustCompile(`(?m)^hotfix_bin="([^"\n]+)"`)
-	shimPinnedBin  = regexp.MustCompile(`(?m)^pinned_bin="([^"\n]+)"`)
-	shimSizeCapMax = int64(1 << 20)
 )
 
 // cellShimDirs are the cell shim directories this session runs behind: the ASSAY_CELL
@@ -68,78 +57,6 @@ func cellShimDirs() []string {
 	return out
 }
 
-// shimTargets returns every binary path the shim at p execs (a hotfix shim's overlay and
-// pinned paths both). A symlink shim is resolved: one landing in the pinned or hotfix dir is
-// that binary; one landing on a wrapper script in the shim's own cell bin directory (a
-// scrubbed cell links <cell>/shim/<tool> to <cell>/bin/<tool>) is read as a shim and
-// classified by the paths IT execs, never by its own location. A symlink landing anywhere
-// else returns the resolved path, which the caller refuses as outside the pinned and hotfix
-// dirs. Only one hop is followed: the wrapper's own exec targets are classified as they are.
-func shimTargets(p, pinDir, overlay string) (paths []string, err error) {
-	fi, err := os.Lstat(p)
-	if err != nil {
-		return nil, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		r, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			return nil, err
-		}
-		cellBin := filepath.Join(filepath.Dir(filepath.Dir(p)), "bin")
-		if deskkit.WithinDir(r, pinDir) || deskkit.WithinDir(r, overlay) || !deskkit.WithinDir(r, cellBin) {
-			return []string{r}, nil
-		}
-		return shimFileTargets(r)
-	}
-	return shimFileTargets(p)
-}
-
-// shimFileTargets reads the regular shim script at p and returns the binary paths it execs.
-// Anything that is not a bounded `#!` script naming at least one exec target is refused.
-func shimFileTargets(p string) (paths []string, err error) {
-	fi, err := os.Lstat(p)
-	if err != nil {
-		return nil, err
-	}
-	if !fi.Mode().IsRegular() || fi.Size() > shimSizeCapMax {
-		return nil, fmt.Errorf("%s is not a regular shim file", p)
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.HasPrefix(b, []byte("#!")) {
-		return nil, fmt.Errorf("%s is not a shim script (no #! line)", p)
-	}
-	if m := shimHotfixBin.FindSubmatch(b); m != nil {
-		paths = append(paths, string(m[1]))
-		if pm := shimPinnedBin.FindSubmatch(b); pm != nil {
-			paths = append(paths, string(pm[1]))
-		}
-		return paths, nil
-	}
-	for _, m := range shimExecLine.FindAllSubmatch(b, -1) {
-		paths = append(paths, string(m[1]))
-	}
-	if len(paths) == 0 {
-		return nil, fmt.Errorf("%s names no binary it execs", p)
-	}
-	return paths, nil
-}
-
-// shimNotRunnable reports a shim-directory entry that PATH lookup can never run as a command:
-// a directory reached through a symlink (a scrubbed cell's `hooks` link) or a file with no
-// execute bit at all (a stale install receipt). It follows the symlink, because PATH lookup
-// does. An entry that cannot be stat'ed (a dangling link) is NOT skipped: it is classified and
-// refused like any other shim the check cannot prove.
-func shimNotRunnable(p string) bool {
-	st, err := os.Stat(p)
-	if err != nil {
-		return false
-	}
-	return st.IsDir() || (st.Mode().IsRegular() && st.Mode().Perm()&0o111 == 0)
-}
-
 // binaryPinCheck is boot step `binary-pin`. It returns the lines to print (one per hotfix, or
 // the single `all pinned` line) and whether any hotfix is running.
 func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
@@ -167,19 +84,19 @@ func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
 			if os.IsNotExist(rerr) {
 				continue
 			}
-			return nil, false, binaryPinShimRefusal("", pinDir, "shim directory %s unreadable: %v", dir, rerr)
+			return nil, false, binaryPinShimRefusal("", "", pinDir, "shim directory %s unreadable: %v", dir, rerr)
 		}
 		for _, en := range es {
 			if en.IsDir() || strings.HasPrefix(en.Name(), ".") {
 				continue
 			}
 			tool, shim := en.Name(), filepath.Join(dir, en.Name())
-			if shimNotRunnable(shim) {
+			if deskkit.CellShimNotRunnable(shim) {
 				continue
 			}
-			paths, terr := shimTargets(shim, pinDir, overlay)
+			paths, terr := deskkit.CellShimTargets(shim, pinDir, overlay)
 			if terr != nil {
-				return nil, false, binaryPinShimRefusal(tool, pinDir, "shim target outside the pinned and hotfix dirs: %v", terr)
+				return nil, false, binaryPinShimRefusal(tool, shim, pinDir, "shim target outside the pinned and hotfix dirs: %v", terr)
 			}
 			isHot := false
 			for _, p := range paths {
@@ -192,7 +109,7 @@ func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
 					}
 				case deskkit.WithinDir(p, pinDir):
 				default:
-					return nil, false, binaryPinShimRefusal(tool, pinDir, "shim target outside the pinned and hotfix dirs: %s targets %s (pinned dir %s, hotfix dir %s)",
+					return nil, false, binaryPinShimRefusal(tool, shim, pinDir, "shim target outside the pinned and hotfix dirs: %s targets %s (pinned dir %s, hotfix dir %s)",
 						shim, p, pinDir, overlay)
 				}
 			}
@@ -288,16 +205,30 @@ func binaryPinRefusal(tool, format string, a ...any) error {
 // this window: a directory that cannot be read, or a target in neither the pinned nor the hotfix
 // directory. No hotfix is in use for that tool, so the remedy never points at `hotfix clear`: the
 // usual cause is a window whose DESK_TOOLS_BIN differs from the one the shims were generated
-// against, and relaunching the desk regenerates them against this window's value.
-func binaryPinShimRefusal(tool, pinDir, format string, a ...any) error {
+// against, and relaunching the desk regenerates them against this window's value. Two cases need
+// more than that. A link into the cell's own bin directory is one an older cellctl made (this
+// release's leaves it out and clears it), so a relaunch with that older cellctl only makes it
+// again. An entry cellctl never wrote is not regenerated by any relaunch: it has to be moved out.
+// shim is the refused entry, or "" when the directory itself could not be read.
+func binaryPinShimRefusal(tool, shim, pinDir, format string, a ...any) error {
 	who := ""
 	if tool != "" {
 		who = " (tool " + tool + ")"
 	}
+	if shim != "" && deskkit.CellShimLinksCellBin(shim) {
+		return deskkit.Unverifiable(fmt.Sprintf("step %s: %s%s. %s is a link to the cell's own copy, and only the desk tools pinned in %s are run from there: "+
+			"relaunch the desk with `cellctl desk`, which removes the link and leaves the file it points to alone, then re-run deskboot. "+
+			"If the relaunch puts the link back, that cellctl is older than this deskboot: install the pinned desk-tools release first. `cellctl check` lists every such entry.",
+			stepBinaryPin, fmt.Sprintf(format, a...), who, shim, pinDir), nil)
+	}
+	again := ""
+	if shim != "" {
+		again = fmt.Sprintf(" If it is refused again after a relaunch, cellctl did not write it: move %s out of that directory.", shim)
+	}
 	return deskkit.Unverifiable(fmt.Sprintf("step %s: %s%s. A shim aimed outside the pinned directory is not run: "+
 		"this window's %s resolves to %s; relaunch the desk with `cellctl desk` so the shims regenerate against it "+
-		"(set %s in one place, the cell config or the launching shell, not both), then re-run deskboot.",
-		stepBinaryPin, fmt.Sprintf(format, a...), who, deskkit.DeskToolsBinEnv, pinDir, deskkit.DeskToolsBinEnv), nil)
+		"(set %s in one place, the cell config or the launching shell, not both), then re-run deskboot.%s",
+		stepBinaryPin, fmt.Sprintf(format, a...), who, deskkit.DeskToolsBinEnv, pinDir, deskkit.DeskToolsBinEnv, again), nil)
 }
 
 // ownTagVerdict classifies this deskboot's own release tag against the worktree's pin:

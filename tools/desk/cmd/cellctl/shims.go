@@ -128,9 +128,12 @@ func (c *Cell) shimTemplateFor() string {
 }
 
 // genShims writes one wrapper per installed desk verb into <cell>/shim, the cell's `gh` wrapper
-// into <cell>/shim-gh, plus a symlink per binary in <cell>/bin so the cell's own deskd/deskcli
-// come first on PATH too. Substitution is by plain replacement, never sed: a bin path or CELL
-// name containing `&` or a regex metacharacter would otherwise corrupt it.
+// into <cell>/shim-gh, plus a symlink per entry of <cell>/bin that deskboot admits there (a
+// wrapper script for a pinned tool, a hooks directory). A program of the cell's own, such as the
+// deskd/deskcli an operator builds, is left out and named once: deskboot starts no desk while
+// one is in <cell>/shim, and nothing cellctl runs looks for it there. Substitution is by plain
+// replacement, never sed: a bin path or CELL name containing `&` or a regex metacharacter would
+// otherwise corrupt it.
 func (c *Cell) genShims() {
 	shimDir := filepath.Join(c.Dir, "shim")
 	ghWrapDir := filepath.Join(c.Dir, "shim-gh")
@@ -160,7 +163,13 @@ func (c *Cell) genShims() {
 			if ch := c.hotfixShimChoice(en.Name(), bin, os.Stderr); ch.Hotfix {
 				body = hotfixShimBody(c, ghWrapDir, ch)
 			}
-			if werr := os.WriteFile(filepath.Join(shimDir, en.Name()), []byte(body), 0o755); werr != nil {
+			dst := filepath.Join(shimDir, en.Name())
+			// A link an earlier launch left here is replaced, never written through: its target
+			// is the cell's own file.
+			if isSymlink(dst) {
+				_ = os.Remove(dst)
+			}
+			if werr := os.WriteFile(dst, []byte(body), 0o755); werr != nil {
 				die("desk: cannot write shim %s: %v", en.Name(), werr)
 			}
 		}
@@ -180,14 +189,14 @@ func (c *Cell) genShims() {
 		}
 	}
 	cellBin := filepath.Join(c.Dir, "bin")
-	if es, berr := os.ReadDir(cellBin); berr == nil {
-		for _, en := range es {
-			target := filepath.Join(cellBin, en.Name())
-			link := filepath.Join(shimDir, en.Name())
-			_ = os.Remove(link)
-			_ = os.Symlink(target, link)
-		}
+	linked, left := c.cellBinShims()
+	for _, name := range linked {
+		link := filepath.Join(shimDir, name)
+		_ = os.Remove(link)
+		_ = os.Symlink(filepath.Join(cellBin, name), link)
 	}
+	c.clearRefusedShims(os.Stderr)
+	c.noticeLeftOut(left, os.Stderr)
 }
 
 // ensureCodexResidentRules keeps the resident-rules block in the WORKTREE's AGENTS.md current

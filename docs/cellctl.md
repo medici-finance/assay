@@ -210,6 +210,16 @@ and `CLAUDE_CONFIG_DIR`; every desk verb it invokes resolves the cell's roster a
 The split is exact: identity for the tools that write, the operator's own environment for the harness
 that hosts them.
 
+An entry of the cell's own `bin/` is linked into `shim/` too, but only one that `deskboot`'s
+`binary-pin` step admits there: a wrapper script whose exec lines name the pinned desk tools, or
+something that is not a command at all (a `hooks` directory). A program of the cell's own, such as
+the `bin/deskd` and `bin/deskcli` you build, is left out, because no desk starts while `shim/`
+holds one. The launch names what it left out in one `cellctl NOTICE` line. The files stay in `bin/`,
+where `cellctl deskd` (with `--setup` too) runs `deskd` directly; no desk verb or skill looks for
+either on a desk's `PATH`. Each launch also clears links and shims an earlier launch left in `shim/`
+that the step would refuse. A scrubbed cell's `bin/` is linked whole, as its window is not checked
+by that step.
+
 For Codex command subprocesses, `cellctl` composes the cell `HOME`, `USERPROFILE`
 and `ASSAY_CONFIG_HOME` directly. It first records the independently resolved
 operator config path in `CELLCTL_OPERATOR_CONFIG_HOME`; nested launches preserve
@@ -362,6 +372,7 @@ states who the cell trusts — custody acts, which are the ones a human should p
    one, rather than guessing.
 3. **`bin/deskd` and `bin/deskcli`** — build them from the desk console (its `cmd/deskd` and
    `cmd/deskcli`), or take them from the release tarball if your distribution channel ships them.
+   They stay in `bin/`; `cellctl` does not put them on a desk's `PATH` (above).
 4. **`cells-<cell>.yaml`** — the cell's slice of `cells.yaml` and nothing else. It must validate on
    its own, and no other cell's repos may appear in it. A slice that still carries the fleet's repos
    makes `deskd` read repos this cell has no installation on, which surfaces as owner-level `404`s
@@ -902,6 +913,12 @@ own run re-verify every file at each launch, so a removed or re-moded file refus
 each launch appends a receipt (launch time, cell, role, project, service, path, file modification
 time — never a value or a hash of one) to `<cell>/state/role-secrets.receipts`. See
 [`containers/secrets.md`](../containers/secrets.md) §Project role secrets.
+
+**Desk shim rows** — only when there is something to say about `shim/` (scrubbed and container
+cells print none): `n/a` for each `bin/` entry a launch leaves out, with the reason; `warn` for an
+entry an earlier launch left that the next launch clears or replaces; and a `MISS` for one `cellctl`
+did not put there, which stops every desk of the cell at `deskboot`'s `binary-pin` step until you
+move it out.
 
 Run it after `new`, and again after any key or token rotation.
 

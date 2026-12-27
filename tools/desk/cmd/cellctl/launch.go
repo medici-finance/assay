@@ -211,6 +211,9 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// their existing shim contract, including the separate scrubbed path.
 	if harness != "codex" || c.Kind == "scrubbed" {
 		c.genShims()
+	} else {
+		// The window uses none of the shims, but deskboot still reads the directory.
+		c.clearRefusedShims(os.Stderr)
 	}
 	if harness == "codex" {
 		c.ensureCodexResidentRules(wt)

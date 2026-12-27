@@ -4321,7 +4321,10 @@ and is moved with `DESK_TOOLS_BIN`, read from the launching shell or the cell co
 it launches, so layer 3 reads the directory the shims were made for. A shim aimed outside the
 pinned and hotfix directories, in a cell with no hotfix, is refused with a remedy that names
 this window's `DESK_TOOLS_BIN` and asks for a relaunch so the shims regenerate; it never
-points at `hotfix clear`. The release pipeline, `make desk-install`
+points at `hotfix clear`. `cellctl` reads a cell's own `bin/` entries with the same functions
+layer 3 uses and leaves out of `shim/` any that layer 3 would refuse, so a relaunch also clears a
+link an older `cellctl` made; an entry `cellctl` never wrote has to be moved out by hand, and
+the refusal says so. The release pipeline, `make desk-install`
 and its sha256 refusal, and `.assay-versions` are unchanged: an overlay never enters the pinned
 install, a release, or CI.
 
