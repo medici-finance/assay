@@ -128,12 +128,16 @@ type auditCmd struct {
 	forwarded bool // the verifier credential is in this child's environment
 }
 
-// refusedReadRe matches statusgen's report of an HTTP 401 on the comment or issue a
-// recorded human approval lives on: the acceptance-transition and evidence-repair wording,
-// and the ruling-link refusal. The wording before the address is required, so content that
-// only mentions a 401 is not mistaken for one.
-var refusedReadRe = regexp.MustCompile(`(?:could-not-check human authority: |human approval could not be corroborated: |` +
-	`unresolvable-link(?:: | — ))(?:comment [0-9]+ on [^\s:]+|issue [^\s:#]+#[0-9]+): HTTP 401\b`)
+// refusedReadRe matches statusgen's report that the forge answered 401 where an approval, a
+// review or a delivery is read. The answer is worded by deskkit.ForgeAPIError, which deskread
+// hands to statusgen; behind it stands the reason of the gate, as the rule that ends a lint line
+// (`: could-not-check: … forge API POST /graphql returned HTTP 401 [gate-forge-unread]`) or in
+// brackets with the one whose turn it is (`… HTTP 401 (card-unread, operator)`). Both are
+// required, so content that only mentions a 401 is not mistaken for one.
+var refusedReadRe = regexp.MustCompile(`: could-not-check: .*` + refusedAnswer + `.* \[gate-[a-z-]+\]\s*$|` +
+	refusedAnswer + `[^()]* \([a-z]+(?:-[a-z]+)+, operator\)`)
+
+const refusedAnswer = `\bforge API [A-Z]+ [^\s:]+ returned HTTP 401\b`
 
 func (c *auditCmd) refusedRead(outputs ...[]byte) error {
 	if !c.forwarded {
@@ -144,7 +148,7 @@ func (c *auditCmd) refusedRead(outputs ...[]byte) error {
 			if refusedReadRe.Match(line) {
 				// No wrapped cause: the child's exit status must not read as a verdict.
 				return deskkit.Unverifiable("could-not-check: the verifier App installation credential was refused "+
-					"on a human-approval read, so this audit is incomplete and none of its lines are counted as "+
+					"on a read that approvals depend on, so this audit is incomplete and none of its lines are counted as "+
 					"findings. Re-run; if a fresh credential is refused too, check the verifier App installation. "+
 					"statusgen said: "+string(bytes.TrimSpace(line)), nil)
 			}
