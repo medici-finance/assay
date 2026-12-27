@@ -46,6 +46,104 @@ consumers:
   - "docs/streams/milestone-support/brief-03-load-and-validate-versioned-milestone-records.md: follow-up milestone-support/03 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-04-add-negotiated-brief-schema-and-prefixed-authoring.md: follow-up milestone-support/04 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-08-normalize-pr-trailers-and-claims-through-the-shared-resolver.md: follow-up milestone-support/08 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - statusgen/workref/
+    - statusgen/contexthandoff/ids.go
+    - statusgen/contexthandoff/ids_test.go
+    - tools/desk/internal/deskkit/trailer.go
+    - tools/desk/internal/deskkit/trailer_test.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/milestone-support-01.md
+    - statusgen/testdata/milestone-support/01-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run ''^TestWorkrefGrammarAndAliases$'' ./workref/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestWorkrefGrammarAndAliases '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; mixed colon/slash aliases yield one identity, exact revision survives, wrong kind/whitespace/unknown root/overflow fail; remove alias context or classify a prefix-shaped stream as the kind and the test fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: |-
+      T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && cd statusgen || exit 3
+      cat > "$T/row_test.go" <<'EOF'
+      package workref_test
+
+      import (
+      	"testing"
+
+      	"github.com/medici-finance/assay/statusgen/workref"
+      )
+
+      func TestRowLegacyReferences(t *testing.T) {
+      	resolve := func(ref string, ctx *workref.Context) (string, error) {
+      		r, err := workref.Resolve(ref, ctx, workref.Registry{}, workref.LegacyQualified)
+      		return r.Cell + ":" + r.Repo + ":" + r.Stream + ":" + r.Number, err
+      	}
+      	ctx := &workref.Context{Cell: "example", Repo: "tools"}
+      	for ref, want := range map[string]string{
+      		"build:00": "example:tools:build:00", "build:11a": "example:tools:build:11a",
+      		"other:build:1234z": "example:other:build:1234z", "cell:repo:build:11": "cell:repo:build:11",
+      		"m-stream:11": "example:tools:m-stream:11", "b-stream:12": "example:tools:b-stream:12",
+      	} {
+      		if got, err := resolve(ref, ctx); err != nil || got != want {
+      			t.Errorf("%s = %s, %v", ref, got, err)
+      		}
+      	}
+      	for _, ref := range []string{"build/11", "build:b-11", "build:m-03@1", "build:11@1", "example:tools:build/b-11", "build:1", "build:12345", "Build:11", "build:11A", "#11", "a:b:c:build:11", " build:11", "build:11\t", "build:11\u00a0", ":build:11"} {
+      		if got, err := resolve(ref, ctx); err == nil {
+      			t.Errorf("the old form got wider: %q = %s", ref, got)
+      		}
+      	}
+      	if _, err := resolve("build:11", nil); err == nil {
+      		t.Error("a short form without its place was accepted")
+      	}
+      	if got, err := resolve("example:unregistered:build:11", nil); err != nil || got != "example:unregistered:build:11" {
+      		t.Errorf("the old form asks a register: %s, %v", got, err)
+      	}
+      	if got, err := resolve("build:11", &workref.Context{Cell: "Legacy", Repo: "legacy_repo"}); err != nil || got != "Legacy:legacy_repo:build:11" {
+      		t.Errorf("the place that was given is not copied: %s, %v", got, err)
+      	}
+      }
+      EOF
+      over() { n=$1; shift; s=''; printf '{"Replace": {' > "$T/$n.json"; while [ $# -gt 0 ]; do printf '%s"%s": "%s"' "$s" "$PWD/$1" "$T/$2" >> "$T/$n.json"; s=', '; shift 2; done; echo '}}' >> "$T/$n.json"; }
+      try() { GOWORK=off go test -overlay="$T/$1.json" ./workref -count=1 -v -run '^(TestRowLegacyReferences)$'; }
+      change() { sed "$1" "$2" > "$T/$3" && ! cmp -s "$2" "$T/$3" || { echo "the change does not fit $2 any more"; exit 3; }; }
+      over now workref/zz_row_test.go row_test.go
+      try now || exit 1
+      change 's/if !BriefNumber(nn) {/if nn = strings.TrimPrefix(nn, "b-"); !BriefNumber(nn) {/' workref/legacy.go fault1.go
+      over fault1 workref/zz_row_test.go row_test.go workref/legacy.go fault1.go
+      if try fault1 > "$T/out" 2>&1; then echo 'a prefix before the number is let in: not caught'; exit 1; fi
+      grep -q '^--- FAIL: TestRowLegacyReferences ' "$T/out" && echo 'a prefix before the number is let in: caught' || { cat "$T/out"; exit 3; }
+      change 's/^\tnn := segs\[len(segs)-1\]$/\tnn, _, _ := strings.Cut(segs[len(segs)-1], "@")/' workref/legacy.go fault2.go
+      over fault2 workref/zz_row_test.go row_test.go workref/legacy.go fault2.go
+      if try fault2 > "$T/out" 2>&1; then echo 'a revision after the number is let in: not caught'; exit 1; fi
+      grep -q '^--- FAIL: TestRowLegacyReferences ' "$T/out" && echo 'a revision after the number is let in: caught' || { cat "$T/out"; exit 3; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRowLegacyReferences \('}
+      - {kind: lines, op: contains, value: 'a prefix before the number is let in: caught'}
+      - {kind: lines, op: contains, value: 'a revision after the number is let in: caught'}
+    text: the old form of a brief reference still refuses prefixes, slashes and revision selectors, while valid old references keep their meaning; broadening the legacy profile fails.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run ''^TestSharedWorkrefTrailerParity$'' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestSharedWorkrefTrailerParity '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual trailer parser delegates and preserves existing outputs; a divergent alias interpretation or dropped revision in the new explicit adapter fails.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run ''^TestWorkrefPublicImportBoundary$'' ./workref/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestWorkrefPublicImportBoundary '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; both module-consumer fixtures import the public package with GOWORK=off; planted tools/desk/internal, net/http, os/exec or credential dependency fails.
 ---
 
 # Brief 01 — Extract one shared typed work-reference resolver
@@ -181,12 +279,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestWorkrefGrammarAndAliases$' ./workref/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestWorkrefGrammarAndAliases ' "$milestone_verify_out")` | exit 0 and named PASS; mixed colon/slash aliases yield one identity, exact revision survives, wrong kind/whitespace/unknown root/overflow fail; remove alias context or classify a prefix-shaped stream as the kind and the test fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestLegacyQIDParity$' ./contexthandoff/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestLegacyQIDParity ' "$milestone_verify_out")` | exit 0 and named PASS; actual legacy API still refuses prefixes/slashes/revision selectors while valid old QIDs preserve meaning; broadening the legacy profile fails. |
-| 3 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestSharedWorkrefTrailerParity$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestSharedWorkrefTrailerParity ' "$milestone_verify_out")` | exit 0 and named PASS; actual trailer parser delegates and preserves existing outputs; a divergent alias interpretation or dropped revision in the new explicit adapter fails. |
-| 4 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestWorkrefPublicImportBoundary$' ./workref/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestWorkrefPublicImportBoundary ' "$milestone_verify_out")` | exit 0 and named PASS; both module-consumer fixtures import the public package with GOWORK=off; planted tools/desk/internal, net/http, os/exec or credential dependency fails. |
 
 ## Pre-mortem and dispatch check
 
@@ -198,12 +290,6 @@ The wrong-but-plausible delivery is the mutation named in each Verify row. Each 
 
 ### Independent run 2026-10-24 (claude-opus-5-5, strong) — container-netns admission bracket
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestWorkrefGrammarAndAliases$' ./workref/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestWorkrefGrammarAndAliases ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-24 | assay-verifier-app[bot] @ cb17e8f99a55 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestLegacyQIDParity$' ./contexthandoff/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestLegacyQIDParity ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-24 | assay-verifier-app[bot] @ cb17e8f99a55 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestSharedWorkrefTrailerParity$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestSharedWorkrefTrailerParity ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-24 | assay-verifier-app[bot] @ cb17e8f99a55 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -timeout=160s -v -run '^TestWorkrefPublicImportBoundary$' ./workref/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestWorkrefPublicImportBoundary ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-24 | assay-verifier-app[bot] @ cb17e8f99a55 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:02c3cffe5a0ce6e37a9c7ddda5941024f04ab4eba05b05c2549c10a2d595f40c
 Container-Image: sha256:be2d252957e0a5f152b42cd21860c13ed02c63d4bb98ad4234ca3e1d5e800204
 Verification-Attestation: medici-finance/assay#4253 run=ba4b7302fd2f6d1b9b585a1a1b825196ef650a30982af23502990ae516afea1c source=cb17e8f99a550ce4b08a6d61030c3f9d0d1f310a brief=docs/streams/milestone-support/brief-01-extract-one-shared-typed-work-reference-resolver.md model=claude-opus-5-5 tier=strong

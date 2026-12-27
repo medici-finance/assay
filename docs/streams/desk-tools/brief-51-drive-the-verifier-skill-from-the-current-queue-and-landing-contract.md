@@ -34,6 +34,51 @@ consumers:
   - "tools/desk/cmd/verifyloop/main.go: follow-up desk-tools/51 (this implementation brief)"
   - "tools/desk/README.md: follow-up desk-tools/51 (this implementation brief)"
   - "changelog/verifier-lane-actions.md: follow-up desk-tools/51 (this implementation brief)"
+files:
+    - tools/desk/cmd/verifyloop/repair.go
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - tools/desk/cmd/deskdispatch/references/verifier-prompt.md
+    - tools/desk/cmd/verifyloop/main.go
+    - tools/desk/README.md
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - changelog/verifier-lane-actions.md
+    - tools/desk/cmd/verifyloop/flow_51_test.go
+    - tools/desk/internal/deskclient/
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowSkill$" -count=1 -v > "${TMPDIR:-/tmp}/flow-51-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowSkill " "${TMPDIR:-/tmp}/flow-51-tools-desk-cmd-verifyloop.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Cases: each fixture plan resolves to an existing supported action; human/Evidence-only cases never suggest a model flip; stale prerequisite and missing release capability yield a hold'
+  - id: "2"
+    class: host
+    tags: [flow, dereference]
+    run: test -f tools/desk/cmd/verifyloop/flow_51_test.go && git cat-file -e "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-51-drive-the-verifier-skill-from-the-current-queue-and-landing-contract.md" && echo "follow-ups=$(git show "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-51-drive-the-verifier-skill-from-the-current-queue-and-landing-contract.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/51 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 8 corroborated, 0 disproved, 0 unchecked\b'}
+    text: exact delivering head/base, no deferred route, and all 8 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass
+  - id: "3"
+    class: ci
+    tags: [mutation, dereference]
+    run: cd statusgen && GOWORK=off go test ./cli -run '^TestConsumers$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestConsumers \('}
+    text: 'named PASS. Negative control: a consumer that is claimed as fixed here and exists, but is absent from the change, is disproved and the command exits 1; a claimed consumer that is in the change exits 0'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestVerifyDriverPlan$'' ./... > "$o" && grep -F -- ''--- PASS: TestVerifyDriverPlan '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. prose recipe and current verifyloop CLI consume one equal plan, including repair work and second-root candidates. graph-execution/27 subsequently accepts the discrete binding; this test does not depend on that later driver. Owned Evidence PR inventory, changed head, review/check/mergeability and correction routing execute through the production repair reader with fake transport; missing inventory stays unknown and bypassing repair discovery fails. Four roots sharing blocker keys read each distinct key once per pass; moved held-head and partial coverage still block. A repeated single-root sweep or skipped final check fails.
+  - id: F2
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: bypassing repair discovery fails. Four roots sharing blocker keys read each distinct key once per pass; moved held-head and partial coverage still block. A repeated single-root sweep or skipped final check fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 51 — Drive the verifier skill from the current queue and landing contract
@@ -176,12 +221,6 @@ New test names below are planned contracts. The named PASS assertion must fail i
 
 Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVERY_BASE` from this brief's actual delivering PR; the base is its reviewed merge-base, not whichever main happens to be current. Record both SHAs and the command output in Evidence. After merge, use the delivery merge's second parent as the head and the merge-base of its two parents as the base, as described in `docs/brief-rules.md`. Run the consumer row in a separate checkout at that exact head, with those variables set; never move an already admitted verifier home to satisfy it. An absent delivery binding or empty/unrelated diff is could-not-check, never acceptance. The literal coverage summary accounts for every entry; no unchecked residue is accepted by this authored contract.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowSkill$" -count=1 -v > "${TMPDIR:-/tmp}/flow-51-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowSkill " "${TMPDIR:-/tmp}/flow-51-tools-desk-cmd-verifyloop.log"` | exit 0; output contains the named PASS line. Cases: each fixture plan resolves to an existing supported action; human/Evidence-only cases never suggest a model flip; stale prerequisite and missing release capability yield a hold | check:ci +mutation +flow +dereference |
-| 2 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-51-drive-the-verifier-skill-from-the-current-queue-and-landing-contract.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/51 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 8 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; exact delivering head/base, no deferred route, and all 8 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
-| 3 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-51-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-51-consumer-negative.log"` | exit 0; named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0 | check:ci +mutation +dereference |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestVerifyDriverPlan$' ./... > "$o" && grep -F -- '--- PASS: TestVerifyDriverPlan ' "$o")` | exit 0; named PASS. prose recipe and current verifyloop CLI consume one equal plan, including repair work and second-root candidates. graph-execution/27 subsequently accepts the discrete binding; this test does not depend on that later driver. Owned Evidence PR inventory, changed head, review/check/mergeability and correction routing execute through the production repair reader with fake transport; missing inventory stays unknown and bypassing repair discovery fails. Four roots sharing blocker keys read each distinct key once per pass; moved held-head and partial coverage still block. A repeated single-root sweep or skipped final check fails. | check:ci +flow +mutation |
 
 
 ## Evidence

@@ -60,6 +60,211 @@ consumers:
   - "docs/contracts.md: fixed-here"
   - "statusgen/domain/assess.go: out-of-scope (a fourth library entry, imported only by tests; it passes its own coverage input, and the library's go-run rule in Task step 6 makes it fail closed without an edit)"
   - "statusgen/evaluation/coverage_inputs.go: out-of-scope (the command-text parser stays until the measurement in Task step 10 shows it releases nothing on its own; its retirement is a later brief)"
+files:
+    - statusgen/verifyrun.go
+    - statusgen/readset_linux.go
+    - statusgen/readset_other.go
+    - statusgen/readset_platform.go
+    - statusgen/coverage.go
+    - statusgen/autoflip.go
+    - statusgen/reconcilefold.go
+    - statusgen/evaluation/coverage.go
+    - statusgen/evaluation/coverage_api.go
+    - tools/desk/cmd/deskevidence/main.go
+    - docs/contracts.md
+    - statusgen/evaluation/readset_test.go
+    - statusgen/readset_test.go
+    - statusgen/readset_linux_test.go
+    - tools/desk/cmd/deskevidence/readset_test.go
+checks:
+  - id: "1"
+    class: ci
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetReleasesUnreadPathChange$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetReleasesUnreadPathChange \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a witness whose read set omits `.claude-plugin/marketplace.json`, `.assay-surfaces` and `.gitattributes` is released (claim `pass`) when the item differs from the witness only in those three paths
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetRefusesChangedDependency$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetRefusesChangedDependency \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts that, with the row-1 unrelated-path release in place, a one-line change to a recorded file of a depended-on package leaves the claim `wrong-revision` with a reason containing `differs between the witness's tree and the item's and the witness speaks for it` and naming that file
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetFloorCatchesUnderRecordedGoInput$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetFloorCatchesUnderRecordedGoInput \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: 'output is `1` — LOWER layer with the UPPER bypassed: the read set deliberately omits a depended-on Go file and only that file changed, so the tree-wise comparison alone would release; the test asserts the claim is refused with the reason `the recorded read set omits a file the go toolchain compiles for this row`'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetMissingFailsClosed$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetMissingFailsClosed \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a read-set token whose file is absent, and one whose file has a different digest, each give claim `could-not-check` with the reason `the witness's recorded read set cannot be read or does not match its digest`, and never `pass`
+  - id: "5"
+    class: ci
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetDirtyWitnessStillRefuses$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetDirtyWitnessStillRefuses \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a `+dirty` witness carrying a valid read set, with only an unrecorded path changed, stays `wrong-revision` with a reason containing `uncommitted edits (+dirty)`
+  - id: "6"
+    class: ci
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetEditedRowStillRefuses$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetEditedRowStillRefuses \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a witness with a valid read set whose row Command was edited after the run is refused with a reason containing `the witness records a different command than the Verify row now carries`
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetHistoryReadNeedsExactRevision$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetHistoryReadNeedsExactRevision \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a read set with a `history` entry is refused at any other revision with the reason `the row read repository history (.git), so only a witness at the item's exact revision speaks for it`, and released at the exact revision
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetNegativeInputsRefuse$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetNegativeInputsRefuse \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: 'output is `1` — the test asserts two refusals: a file added to a directory the row listed, and a file appearing at a path the row looked up and found absent; each leaves the claim `wrong-revision`'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetContentAttributeChangeRefuses$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetContentAttributeChangeRefuses \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a `.gitattributes` change that sets `eol` on a recorded path refuses the claim, while one that touches no recorded path releases
+  - id: "10"
+    class: ci
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestLegacyWitnessKeepsConservativeScope$'' -count=1 -v | grep -c -E ''^--- PASS: TestLegacyWitnessKeepsConservativeScope \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a witness with no read-set token, and one with a `could-not-check` token, whose row is `cd tools/x && go test ./...` each stay `wrong-revision` when only `.claude-plugin/marketplace.json` changed
+  - id: "11"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd statusgen && go test . -run ''^TestCoverageCallersApplyFloor$'' -count=1 -v | grep -c -E ''^--- PASS: TestCoverageCallersApplyFloor \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — over one fixture repository the test asserts the auto-flip dry run flips the brief, the reconcile fold folds it, and `--coverage` reports it released for one recorded witness; then, with a compiled file planted missing from the record and only that file changed, all three refuse with the floor reason, the floor computed by `coverageOptionsFor` and not injected
+  - id: "12"
+    class: host
+    run: '! grep -n -F ''coverageOptions{}'' statusgen/autoflip.go statusgen/reconcilefold.go statusgen/coverage.go'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no caller builds an empty manifest; all three go through `coverageOptionsFor`
+  - id: "13"
+    class: ci
+    run: 'cd statusgen && go test . -run ''^TestGoFloorFromWitnessTree$'' -count=1 -v | grep -c -E ''^--- PASS: TestGoFloorFromWitnessTree \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — over a fixture module with a cgo file, an embedded file, a build-tag-excluded file and an x-test file, the test asserts the floor lists all four and `go.mod`; that a recorded `-tags` value and package argument reach `go list`; and with a dependency missing from the module cache it asserts `could-not-check`
+  - id: "14"
+    class: ci
+    tags: [dereference]
+    run: 'test "$(uname -s)" = Linux && cd statusgen && go test . -run ''^TestVerifyrunRecordsReadSet$'' -count=1 -v | grep -c -E ''^--- PASS: TestVerifyrunRecordsReadSet \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test runs a row that reads a fixture file through a child process, execs an in-tree script, follows an in-tree symbolic link, opens a file relative to a directory descriptor, lists a directory, stats a file and probes an absent path, and asserts each appears in the written read set (the link and its target both), the Runner cell's token digest matches the file, and the file's header names the full witness commit and the command digest
+  - id: "15"
+    class: model
+    run: M=$(git log --first-parent --diff-filter=A --format=%H -1 -- statusgen/evaluation/readset_test.go) && T=$(mktemp -d) && git worktree add --detach "$T/at" "$M" && mkdir -p "$T/base" && git archive "$M^1" | tar -x -C "$T/base" && (cd "$T/at/statusgen" && go build -buildvcs=false -o "$T/sg-new" .) && (cd "$T/base/statusgen" && go build -buildvcs=false -o "$T/sg-old" .) && a=$("$T/sg-new" --root "$T/at" --auto-flip-model --dry-run | grep -c 'REFUSED (stays verified)'); b=$("$T/sg-old" --root "$T/at" --auto-flip-model --dry-run | grep -c 'REFUSED (stays verified)'); git worktree remove --force "$T/at"; echo "new=$a old=$b"
+    text: 'one line `new=<n> old=<n>` with the two numbers equal: at the implementation merge, a statusgen built from it and one built from its first parent refuse the same briefs, because no existing witness yet carries a read set. Both numbers are recorded in Evidence beside before-measurement 2 (36 at 5ddf5a317)'
+  - id: "16"
+    class: ci
+    tags: [mutation]
+    run: 'test "$(uname -s)" = Linux && cd statusgen && go test . -run ''^TestVerifyrunUntraceableReadOmitsReadSet$'' -count=1 -v | grep -c -E ''^--- PASS: TestVerifyrunUntraceableReadOmitsReadSet \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: 'output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test asserts each of these writes no read set and a Runner token starting `reads could-not-check:`, never an empty set: a non-loopback connect; a connect to a local socket no traced process listens on; an `unshare`; an `open_by_handle_at`; an out-of-tree read outside the environment set; an exec of a binary built by an earlier row; an exec of a copy of a tree tool placed in `/usr/local/bin`; an exec of a binary in an allowed prefix whose name matches a tree `main` package (both copies planted in a private mount namespace the test sets up before tracing begins); a `process_vm_readv` of an untraced process; a read of a `GOCACHE` file by a process that is not the go tool; and a read of a `$HOME/.config/git` file modified after the session began'
+  - id: "17"
+    class: host
+    run: grep -E '^[|] S-evidence-coverage [|]' docs/contracts.md | grep -c -F 'compile-input floor'
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the S-row itself, anchored at the line start, names the new independent layer; an R-row that names S-evidence-coverage as its owner does not match
+  - id: "18"
+    class: host
+    run: T=$(mktemp -d) && (cd statusgen && go build -buildvcs=false -o "$T/sg" .) && "$T/sg" --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM line names `build-less-brittle/15`
+  - id: "19"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetAddedAfterWitnessIgnored$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetAddedAfterWitnessIgnored \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: 'output is `1` — the test asserts four cases keep today''s scope and stay `wrong-revision` when only an unrecorded path changed: a read-set token and its file added together by one later commit to a witness row an earlier commit introduced (identity key per Task step 5); a read-set file first committed after the row; a file whose header names another row or commit; and a read set holding only exempt paths'
+  - id: "20"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetStatComparesContent$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetStatComparesContent \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a tracked file the row only stat-ed, changed in content with the same size and mode, leaves the claim `wrong-revision` naming that file
+  - id: "21"
+    class: ci
+    run: 'test "$(uname -s)" = Linux && cd statusgen && go test . -run ''^TestVerifyrunCachedGoTestRecordsFixtures$'' -count=1 -v | grep -c -E ''^--- PASS: TestVerifyrunCachedGoTestRecordsFixtures \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test runs a go test that opens a fixture file twice with a shared build cache, the second run served from the test cache, and asserts the second read set still lists the fixture
+  - id: "22"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetGoRunWithoutFloorCouldNotCheck$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetGoRunWithoutFloorCouldNotCheck \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts a read set with a `go-run test` entry evaluated with no floor observation is `could-not-check` with the reason `the read set records a go build but no compile-input floor was supplied`, through `EvaluateCoverage` directly as `statusgen/domain/assess.go` calls it
+  - id: "23"
+    class: ci
+    tags: [mutation]
+    run: 'test "$(uname -s)" = Linux && cd statusgen && go test . -run ''^TestVerifyrunHistoryReadInLinkedWorktree$'' -count=1 -v | grep -c -E ''^--- PASS: TestVerifyrunHistoryReadInLinkedWorktree \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — in a primary checkout and in a linked worktree whose git directory is outside the tree, the test runs a `git log` row and asserts the read set carries a `history` entry and is not dropped by the untracked or out-of-tree rules
+  - id: "24"
+    class: ci
+    run: 'cd statusgen && go test ./evaluation/ -run ''^TestReadSetExemptPathsSubtracted$'' -count=1 -v | grep -c -E ''^--- PASS: TestReadSetExemptPathsSubtracted \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — the test asserts recorded reads of the brief's own file, a `docs/streams/` file and `STATUS.md` do not hold the claim when they change, that the reason states the exempt count, and that a non-exempt recorded path still does
+  - id: "25"
+    class: ci
+    run: 'test "$(uname -s)" = Linux && cd statusgen && go test . -run ''^TestVerifyrunReadSetFilesAndDirty$'' -count=1 -v | grep -c -E ''^--- PASS: TestVerifyrunReadSetFilesAndDirty \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test asserts a resumed run of a brief over its own uncommitted Evidence and read-set files writes a clean tree token, and a run with another brief's uncommitted read-set file writes `+dirty`
+  - id: "26"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskevidence/ -run ''^TestDeskevidenceLandsReadSetWithRow$'' -count=1 -v | grep -c -E ''^--- PASS: TestDeskevidenceLandsReadSetWithRow \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: output is `1` — against a fake forge the test asserts one commit carries both the Evidence row and its read-set file, and that the file is taken from the run's state directory `<git dir>/assay-read-sets/` (the verifier home's source closure refuses untracked files, so the recorder never writes into the worktree), and that a row whose read-set file is absent there, or has another digest, is refused before any write
+  - id: "27"
+    class: host
+    run: awk '/^## Batch re-witness/{f=1} f' docs/streams/build-less-brittle/README.md | grep -c -F -e 'One fresh detached worktree per brief' -e 'Nothing lands until the pre-landing checks pass'
+    expect:
+      - {kind: lines, op: contains, value: "2"}
+    text: output is `2` — the README's batch section requires a clean per-brief tree and holds every landing until the dry-run count and the sampled re-run pass over the whole batch, each phrase on its own line
+  - id: "28"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestRecorderOffLinuxWritesCouldNotCheck$'' -count=1 -v | grep -c -E ''^--- PASS: TestRecorderOffLinuxWritesCouldNotCheck \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: 'output is `1` on any host — off Linux the test runs a row through verifyrun and asserts its Runner token is `reads could-not-check: recorder is Linux-only (<os>)` and that no read-set file is written; on Linux it asserts the same through the platform-neutral function `readset_other.go` calls, given a non-Linux OS name'
+  - id: "29"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestBrief15RecorderRowsNeverPassWithoutRecorder$'' -count=1 -v | grep -c -E ''^--- PASS: TestBrief15RecorderRowsNeverPassWithoutRecorder \('''
+    expect:
+      - {kind: lines, op: contains, value: "1"}
+    text: 'output is `1` — the test reads this brief''s Verify table from the repository and feeds the Expect cells of rows 14, 16, 21, 23 and 25 through verifyrun''s own `parseExpect` and `verdict`: a run that exits non-zero with no output (the uname guard) and one that exits non-zero printing `0` (the skip) are each not `pass`, and a run that exits 0 printing `1` is `pass`; for row 27 a run printing `1` is not `pass` and one printing `2` is'
 ---
 
 # Brief 15 — Witness inputs are recorded, not parsed
@@ -486,37 +691,6 @@ as `could-not-check` for the recorder, citing the empty output or the test's `SK
 ever a `pass`, and row 29 checks that mechanically against these cells. Row 28, which runs on
 every host, proves the non-Linux token itself.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetReleasesUnreadPathChange$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetReleasesUnreadPathChange \('` | output is `1` — the test asserts a witness whose read set omits `.claude-plugin/marketplace.json`, `.assay-surfaces` and `.gitattributes` is released (claim `pass`) when the item differs from the witness only in those three paths | check:ci |
-| 2 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetRefusesChangedDependency$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetRefusesChangedDependency \('` | output is `1` — the test asserts that, with the row-1 unrelated-path release in place, a one-line change to a recorded file of a depended-on package leaves the claim `wrong-revision` with a reason containing `differs between the witness's tree and the item's and the witness speaks for it` and naming that file | check:ci +mutation |
-| 3 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetFloorCatchesUnderRecordedGoInput$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetFloorCatchesUnderRecordedGoInput \('` | output is `1` — LOWER layer with the UPPER bypassed: the read set deliberately omits a depended-on Go file and only that file changed, so the tree-wise comparison alone would release; the test asserts the claim is refused with the reason `the recorded read set omits a file the go toolchain compiles for this row` | check:ci +mutation |
-| 4 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetMissingFailsClosed$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetMissingFailsClosed \('` | output is `1` — the test asserts a read-set token whose file is absent, and one whose file has a different digest, each give claim `could-not-check` with the reason `the witness's recorded read set cannot be read or does not match its digest`, and never `pass` | check:ci +mutation |
-| 5 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetDirtyWitnessStillRefuses$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetDirtyWitnessStillRefuses \('` | output is `1` — the test asserts a `+dirty` witness carrying a valid read set, with only an unrecorded path changed, stays `wrong-revision` with a reason containing `uncommitted edits (+dirty)` | check:ci |
-| 6 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetEditedRowStillRefuses$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetEditedRowStillRefuses \('` | output is `1` — the test asserts a witness with a valid read set whose row Command was edited after the run is refused with a reason containing `the witness records a different command than the Verify row now carries` | check:ci |
-| 7 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetHistoryReadNeedsExactRevision$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetHistoryReadNeedsExactRevision \('` | output is `1` — the test asserts a read set with a `history` entry is refused at any other revision with the reason `the row read repository history (.git), so only a witness at the item's exact revision speaks for it`, and released at the exact revision | check:ci +mutation |
-| 8 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetNegativeInputsRefuse$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetNegativeInputsRefuse \('` | output is `1` — the test asserts two refusals: a file added to a directory the row listed, and a file appearing at a path the row looked up and found absent; each leaves the claim `wrong-revision` | check:ci +mutation |
-| 9 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetContentAttributeChangeRefuses$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetContentAttributeChangeRefuses \('` | output is `1` — the test asserts a `.gitattributes` change that sets `eol` on a recorded path refuses the claim, while one that touches no recorded path releases | check:ci +mutation |
-| 10 | `cd statusgen && go test ./evaluation/ -run '^TestLegacyWitnessKeepsConservativeScope$' -count=1 -v \| grep -c -E '^--- PASS: TestLegacyWitnessKeepsConservativeScope \('` | output is `1` — the test asserts a witness with no read-set token, and one with a `could-not-check` token, whose row is `cd tools/x && go test ./...` each stay `wrong-revision` when only `.claude-plugin/marketplace.json` changed | check:ci |
-| 11 | `cd statusgen && go test . -run '^TestCoverageCallersApplyFloor$' -count=1 -v \| grep -c -E '^--- PASS: TestCoverageCallersApplyFloor \('` | output is `1` — over one fixture repository the test asserts the auto-flip dry run flips the brief, the reconcile fold folds it, and `--coverage` reports it released for one recorded witness; then, with a compiled file planted missing from the record and only that file changed, all three refuse with the floor reason, the floor computed by `coverageOptionsFor` and not injected | check:ci +flow +mutation |
-| 12 | `! grep -n -F 'coverageOptions{}' statusgen/autoflip.go statusgen/reconcilefold.go statusgen/coverage.go` | exit 0 — no caller builds an empty manifest; all three go through `coverageOptionsFor` | check |
-| 13 | `cd statusgen && go test . -run '^TestGoFloorFromWitnessTree$' -count=1 -v \| grep -c -E '^--- PASS: TestGoFloorFromWitnessTree \('` | output is `1` — over a fixture module with a cgo file, an embedded file, a build-tag-excluded file and an x-test file, the test asserts the floor lists all four and `go.mod`; that a recorded `-tags` value and package argument reach `go list`; and with a dependency missing from the module cache it asserts `could-not-check` | check:ci |
-| 14 | `test "$(uname -s)" = Linux && cd statusgen && go test . -run '^TestVerifyrunRecordsReadSet$' -count=1 -v \| grep -c -E '^--- PASS: TestVerifyrunRecordsReadSet \('` | output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test runs a row that reads a fixture file through a child process, execs an in-tree script, follows an in-tree symbolic link, opens a file relative to a directory descriptor, lists a directory, stats a file and probes an absent path, and asserts each appears in the written read set (the link and its target both), the Runner cell's token digest matches the file, and the file's header names the full witness commit and the command digest | check:ci +dereference |
-| 15 | `M=$(git log --first-parent --diff-filter=A --format=%H -1 -- statusgen/evaluation/readset_test.go) && T=$(mktemp -d) && git worktree add --detach "$T/at" "$M" && mkdir -p "$T/base" && git archive "$M^1" \| tar -x -C "$T/base" && (cd "$T/at/statusgen" && go build -buildvcs=false -o "$T/sg-new" .) && (cd "$T/base/statusgen" && go build -buildvcs=false -o "$T/sg-old" .) && a=$("$T/sg-new" --root "$T/at" --auto-flip-model --dry-run \| grep -c 'REFUSED (stays verified)'); b=$("$T/sg-old" --root "$T/at" --auto-flip-model --dry-run \| grep -c 'REFUSED (stays verified)'); git worktree remove --force "$T/at"; echo "new=$a old=$b"` | one line `new=<n> old=<n>` with the two numbers equal: at the implementation merge, a statusgen built from it and one built from its first parent refuse the same briefs, because no existing witness yet carries a read set. Both numbers are recorded in Evidence beside before-measurement 2 (36 at 5ddf5a317) | gate:model |
-| 16 | `test "$(uname -s)" = Linux && cd statusgen && go test . -run '^TestVerifyrunUntraceableReadOmitsReadSet$' -count=1 -v \| grep -c -E '^--- PASS: TestVerifyrunUntraceableReadOmitsReadSet \('` | output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test asserts each of these writes no read set and a Runner token starting `reads could-not-check:`, never an empty set: a non-loopback connect; a connect to a local socket no traced process listens on; an `unshare`; an `open_by_handle_at`; an out-of-tree read outside the environment set; an exec of a binary built by an earlier row; an exec of a copy of a tree tool placed in `/usr/local/bin`; an exec of a binary in an allowed prefix whose name matches a tree `main` package (both copies planted in a private mount namespace the test sets up before tracing begins); a `process_vm_readv` of an untraced process; a read of a `GOCACHE` file by a process that is not the go tool; and a read of a `$HOME/.config/git` file modified after the session began | check:ci +mutation |
-| 17 | `grep -E '^[\|] S-evidence-coverage [\|]' docs/contracts.md \| grep -c -F 'compile-input floor'` | output is `1` — the S-row itself, anchored at the line start, names the new independent layer; an R-row that names S-evidence-coverage as its owner does not match | check |
-| 18 | `T=$(mktemp -d) && (cd statusgen && go build -buildvcs=false -o "$T/sg" .) && "$T/sg" --root . --lint` | exit 0; no PROBLEM line names `build-less-brittle/15` | check |
-| 19 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetAddedAfterWitnessIgnored$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetAddedAfterWitnessIgnored \('` | output is `1` — the test asserts four cases keep today's scope and stay `wrong-revision` when only an unrecorded path changed: a read-set token and its file added together by one later commit to a witness row an earlier commit introduced (identity key per Task step 5); a read-set file first committed after the row; a file whose header names another row or commit; and a read set holding only exempt paths | check:ci +mutation |
-| 20 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetStatComparesContent$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetStatComparesContent \('` | output is `1` — the test asserts a tracked file the row only stat-ed, changed in content with the same size and mode, leaves the claim `wrong-revision` naming that file | check:ci +mutation |
-| 21 | `test "$(uname -s)" = Linux && cd statusgen && go test . -run '^TestVerifyrunCachedGoTestRecordsFixtures$' -count=1 -v \| grep -c -E '^--- PASS: TestVerifyrunCachedGoTestRecordsFixtures \('` | output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test runs a go test that opens a fixture file twice with a shared build cache, the second run served from the test cache, and asserts the second read set still lists the fixture | check:ci |
-| 22 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetGoRunWithoutFloorCouldNotCheck$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetGoRunWithoutFloorCouldNotCheck \('` | output is `1` — the test asserts a read set with a `go-run test` entry evaluated with no floor observation is `could-not-check` with the reason `the read set records a go build but no compile-input floor was supplied`, through `EvaluateCoverage` directly as `statusgen/domain/assess.go` calls it | check:ci +mutation |
-| 23 | `test "$(uname -s)" = Linux && cd statusgen && go test . -run '^TestVerifyrunHistoryReadInLinkedWorktree$' -count=1 -v \| grep -c -E '^--- PASS: TestVerifyrunHistoryReadInLinkedWorktree \('` | output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — in a primary checkout and in a linked worktree whose git directory is outside the tree, the test runs a `git log` row and asserts the read set carries a `history` entry and is not dropped by the untracked or out-of-tree rules | check:ci +mutation |
-| 24 | `cd statusgen && go test ./evaluation/ -run '^TestReadSetExemptPathsSubtracted$' -count=1 -v \| grep -c -E '^--- PASS: TestReadSetExemptPathsSubtracted \('` | output is `1` — the test asserts recorded reads of the brief's own file, a `docs/streams/` file and `STATUS.md` do not hold the claim when they change, that the reason states the exempt count, and that a non-exempt recorded path still does | check:ci |
-| 25 | `test "$(uname -s)" = Linux && cd statusgen && go test . -run '^TestVerifyrunReadSetFilesAndDirty$' -count=1 -v \| grep -c -E '^--- PASS: TestVerifyrunReadSetFilesAndDirty \('` | output is `1` on a Linux runner with the recorder facility (elsewhere the row cannot pass; see "Linux rows" above) — the test asserts a resumed run of a brief over its own uncommitted Evidence and read-set files writes a clean tree token, and a run with another brief's uncommitted read-set file writes `+dirty` | check:ci |
-| 26 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestDeskevidenceLandsReadSetWithRow$' -count=1 -v \| grep -c -E '^--- PASS: TestDeskevidenceLandsReadSetWithRow \('` | output is `1` — against a fake forge the test asserts one commit carries both the Evidence row and its read-set file, and that the file is taken from the run's state directory `<git dir>/assay-read-sets/` (the verifier home's source closure refuses untracked files, so the recorder never writes into the worktree), and that a row whose read-set file is absent there, or has another digest, is refused before any write | check:ci +flow |
-| 27 | `awk '/^## Batch re-witness/{f=1} f' docs/streams/build-less-brittle/README.md \| grep -c -F -e 'One fresh detached worktree per brief' -e 'Nothing lands until the pre-landing checks pass'` | output is `2` — the README's batch section requires a clean per-brief tree and holds every landing until the dry-run count and the sampled re-run pass over the whole batch, each phrase on its own line | check |
-| 28 | `cd statusgen && go test . -run '^TestRecorderOffLinuxWritesCouldNotCheck$' -count=1 -v \| grep -c -E '^--- PASS: TestRecorderOffLinuxWritesCouldNotCheck \('` | output is `1` on any host — off Linux the test runs a row through verifyrun and asserts its Runner token is `reads could-not-check: recorder is Linux-only (<os>)` and that no read-set file is written; on Linux it asserts the same through the platform-neutral function `readset_other.go` calls, given a non-Linux OS name | check:ci +mutation |
-| 29 | `cd statusgen && go test . -run '^TestBrief15RecorderRowsNeverPassWithoutRecorder$' -count=1 -v \| grep -c -E '^--- PASS: TestBrief15RecorderRowsNeverPassWithoutRecorder \('` | output is `1` — the test reads this brief's Verify table from the repository and feeds the Expect cells of rows 14, 16, 21, 23 and 25 through verifyrun's own `parseExpect` and `verdict`: a run that exits non-zero with no output (the uname guard) and one that exits non-zero printing `0` (the skip) are each not `pass`, and a run that exits 0 printing `1` is `pass`; for row 27 a run printing `1` is not `pass` and one printing `2` is | check:ci +mutation |
 
 <!--
 Pre-mortem → detection map (author-brief B5)

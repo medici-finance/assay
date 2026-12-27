@@ -30,6 +30,57 @@ exec-tier-why: >-
   the cross-cutting rule that some reds (leak-sweep) must never be classed mechanical.
 version: 1
 id: 2e97241c-23a2-4269-9e1e-a5eb081680c6
+files:
+    - tools/autotriage/
+    - tools/autotriage/testdata/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/autotriage && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/autotriage && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all tests green
+  - id: "3"
+    class: host
+    run: cd tools/autotriage && go test -run TestClassifyGofmtFixture -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output shows the parsed `check`, the exact `file:line` from the fixture, and `class=mechanical` — dereferences the classifier against a real gofmt-failure fixture (not a presence count)
+  - id: "4"
+    class: host
+    run: cd tools/autotriage && go test -run TestLeakSweepNeverMechanical -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the leak-sweep fixture classifies `judgement` with `file` null, and the test asserts the classifier returns non-mechanical for it — the negative-path row proving the opaque-red rule holds
+  - id: "5"
+    class: host
+    run: cd tools/autotriage && go test -run TestClassifyFlakeFixture -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the #612-style timing-flake fixture classifies `judgement` (a wrong-but-plausible classifier that called it `mechanical` fails this row)'
+  - id: "6"
+    class: host
+    run: cd tools/autotriage && go test -run TestUnresolvedDefaultsJudgement -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an unparseable/unknown red defaults to `judgement`, proving the conservative default
+  - id: "7"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesPullRequestTriggeredRun -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a well-formed, otherwise-cleanly-parseable gofmt-diagnostic input whose `origin.trigger` is `pull_request` produces NO `Culprit` at all — proves the identifier refuses on PROVENANCE, independent of how cleanly the content parses (a classifier that trusted content over origin fails this row)
+  - id: "8"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesPushToNonMainRef -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a well-formed, otherwise-cleanly-parseable gofmt-diagnostic input whose `origin.trigger` is `push` but whose `origin.ref` is a non-`main` branch (e.g. a feature branch) produces NO `Culprit` at all — proves the identifier gates on `ref` as well as `trigger`; a classifier that accepts any push regardless of ref fails this row
 ---
 
 # Brief 01 — culprit identifier
@@ -118,16 +169,6 @@ facts:
    classified output.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/autotriage && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd tools/autotriage && go test ./...` | exit 0; all tests green |
-| 3 | `cd tools/autotriage && go test -run TestClassifyGofmtFixture -v` | exit 0; output shows the parsed `check`, the exact `file:line` from the fixture, and `class=mechanical` — dereferences the classifier against a real gofmt-failure fixture (not a presence count) |
-| 4 | `cd tools/autotriage && go test -run TestLeakSweepNeverMechanical -v` | exit 0; the leak-sweep fixture classifies `judgement` with `file` null, and the test asserts the classifier returns non-mechanical for it — the negative-path row proving the opaque-red rule holds |
-| 5 | `cd tools/autotriage && go test -run TestClassifyFlakeFixture -v` | exit 0; the #612-style timing-flake fixture classifies `judgement` (a wrong-but-plausible classifier that called it `mechanical` fails this row) |
-| 6 | `cd tools/autotriage && go test -run TestUnresolvedDefaultsJudgement -v` | exit 0; an unparseable/unknown red defaults to `judgement`, proving the conservative default |
-| 7 | `cd tools/autotriage && go test -run TestRefusesPullRequestTriggeredRun -v` | exit 0; a well-formed, otherwise-cleanly-parseable gofmt-diagnostic input whose `origin.trigger` is `pull_request` produces NO `Culprit` at all — proves the identifier refuses on PROVENANCE, independent of how cleanly the content parses (a classifier that trusted content over origin fails this row) |
-| 8 | `cd tools/autotriage && go test -run TestRefusesPushToNonMainRef -v` | exit 0; a well-formed, otherwise-cleanly-parseable gofmt-diagnostic input whose `origin.trigger` is `push` but whose `origin.ref` is a non-`main` branch (e.g. a feature branch) produces NO `Culprit` at all — proves the identifier gates on `ref` as well as `trigger`; a classifier that accepts any push regardless of ref fails this row |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

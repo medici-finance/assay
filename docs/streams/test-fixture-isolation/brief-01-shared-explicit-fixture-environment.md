@@ -29,6 +29,56 @@ consumers:
   - "statusgen/: follow-up test-fixture-isolation/02 (named fixture consumers only)"
   - "tools/desk/cmd/: follow-up test-fixture-isolation/03 (named fixture consumers only)"
   - "tools/desk/internal/regression/fixtureenv.go: follow-up test-fixture-isolation/01 (compatibility rationale; existing wrappers kept deliberately)"
+files:
+    - gitcore/testenv/environment.go
+    - gitcore/testenv/environment_test.go
+    - gitcore/testenv/imports_test.go
+    - tools/desk/internal/regression/fixtureenv.go
+    - tools/desk/internal/regression/gitenv_test.go
+    - .github/workflows/ci.yml
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - changelog/explicit-fixture-environment.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureEnvironment$' ./testenv
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all environment, restoration and overlay subtests pass
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureVictimUnchanged$' ./testenv
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a deliberately unsanitized control reaches the disposable victim while the helper does not; victim content and config unchanged after helper use
+  - id: "3"
+    class: ci
+    run: cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureImportBoundary$' ./testenv
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: production import plant is rejected and actual imports are test-only
+  - id: "4"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -run '^TestFloorExecEnv$' ./internal/regression
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: compatibility floor retains its intentionally different existing semantics
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run ''^(TestCrossModuleTestsAreTriggeredByWhatTheyRead|TestCrossModuleReaderRegistryIsNotSilentlyStale|TestGitcoreConsumerCI|TestCI.*)$'' ./internal/deskkit) > "$o" 2>&1 && grep -F -- ''--- PASS: TestGitcoreConsumerCI'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestGitcoreConsumerCI passes with every gitcore/testenv cross-module reader in its enforced set, so deleting one of those registry rows or its ci.yml trigger path turns the row red; the two general registry tests may skip only on their registered known-absent legacy workflow fixture
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureEnvironment(LifetimeCost|ParallelRefusal|AbsentPath)$' ./testenv
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "1"}
+    text: 000 real fixture lifetimes retain bounded environment-copy cost, parallel refusal and absent PATH restore parent state
 ---
 
 # Brief 01 — Shared explicit fixture environment
@@ -72,14 +122,6 @@ layering: a flat test-support package owns environment construction and scoped p
 
 Tests are planned names to implement, not existing coverage claims. Run from the repository root.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureEnvironment$' ./testenv` | exit 0; all environment, restoration and overlay subtests pass |
-| 2 | check:ci +mutation | `cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureVictimUnchanged$' ./testenv` | exit 0; a deliberately unsanitized control reaches the disposable victim while the helper does not; victim content and config unchanged after helper use |
-| 3 | check:ci | `cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureImportBoundary$' ./testenv` | exit 0; production import plant is rejected and actual imports are test-only |
-| 4 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -run '^TestFloorExecEnv$' ./internal/regression` | exit 0; compatibility floor retains its intentionally different existing semantics |
-| 5 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^(TestCrossModuleTestsAreTriggeredByWhatTheyRead\|TestCrossModuleReaderRegistryIsNotSilentlyStale\|TestGitcoreConsumerCI\|TestCI.*)$' ./internal/deskkit) > "$o" 2>&1 && grep -F -- '--- PASS: TestGitcoreConsumerCI' "$o"` | exit 0; TestGitcoreConsumerCI passes with every gitcore/testenv cross-module reader in its enforced set, so deleting one of those registry rows or its ci.yml trigger path turns the row red; the two general registry tests may skip only on their registered known-absent legacy workflow fixture |
-| 6 | check:ci +mutation | `cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureEnvironment(LifetimeCost\|ParallelRefusal\|AbsentPath)$' ./testenv` | exit 0; 1,000 real fixture lifetimes retain bounded environment-copy cost, parallel refusal and absent PATH restore parent state |
 
 ## Evidence
 

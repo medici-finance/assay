@@ -37,6 +37,72 @@ consumers:
 - 'adopting cohorts: out-of-scope (live qualification and model choice require owner authorization)'
 version: 5
 id: 97c5ef2b-7f1c-4d7b-9484-dcfc042926d1
+files:
+    - loopadmin/adapters/localharness/
+    - loopadmin/testdata/localharness/
+    - loopadmin/README.md
+    - docs/workflow-runner-qualification.md
+    - changelog/graph-execution-22-local-harness-adapter.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessConformance$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessConformance " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; one fixture process executes a scoped attempt and preserves actual runner/model identity; mutation: record the requested model instead of the actual runner/model identity — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessUnknownCancel$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessUnknownCancel " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; lost acknowledgment or unconfirmed cancellation holds instead of relaunching; mutation: treat a cancel request as a confirmed stop — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessUntrustedArgvAndSecrets$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessUntrustedArgvAndSecrets " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; task-supplied argv and secret leakage are refused at the launcher boundary, which launches only the supplied approved profile argv; mutation: append task-supplied argv to the approved profile argv — the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessBothCallers$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessBothCallers " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; desk and workflow clients use the same adapter and pinned model controls; session continuity cannot cross roles and unsupported resume holds in both modes; mutation: key session continuity by caller only, not by role — the named test must fail'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLocalHarnessCodexAndClaudeProfiles$'' ./... > "$o" && grep -F -- ''--- PASS: TestLocalHarnessCodexAndClaudeProfiles '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. The actual adapter consumes both approved builders and frozen protocol fixtures; neither profile can fall back to the other, and unsupported capabilities hold. Mutation: omit the Codex fixture/profile branch while leaving Claude green; the named test fails.'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLocalHarnessCodexBoundedNoGoalLoop$'' ./... > "$o" && grep -F -- ''--- PASS: TestLocalHarnessCodexBoundedNoGoalLoop '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Codex fixture argv retain Goals-disabled bounded execution and completion receipts; repeated idle observation starts no process. Mutation: restore automatic Goal continuation for the bounded profile; the named test fails.'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLocalHarnessProfileBoundary$'' ./... > "$o" && grep -F -- ''--- PASS: TestLocalHarnessProfileBoundary '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Runs the launcher boundary against the Codex and the Claude fixture profile, each separately: task-supplied argv is refused; a sentinel credential variable planted in the parent environment is absent from the child environment; a Codex profile whose argv carries `--sandbox danger-full-access` with no control gap recorded in the capability manifest is refused qualification. Mutation: pass the inherited parent environment through for the Codex profile only; the named test fails. Second mutation: accept a `danger-full-access` Codex profile with no recorded control gap; the named test fails.'
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLocalWritePolicy$'' ./adapters/localharness > "$out" && grep -q ''^--- PASS: TestLocalWritePolicy '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: actual adapter and shared evaluator agree on independently expected owned/protected writes, owned staged commit and foreign-ref/config refusal; missing/stale/foreign bindings launch no effect; supported real sandbox also refuses with the hook bypassed; unavailable support remains could-not-check. Production mutation skipping the evaluator/binding or broadening write roots must fail.
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5, 6, 7 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: record the requested model instead of the actual runner/model identity — the named test must fail. Check 2: mutation: treat a cancel request as a confirmed stop — the named test must fail. Check 3: mutation: append task-supplied argv to the approved profile argv — the named test must fail. Check 4: mutation: key session continuity by caller only, not by role — the named test must fail. Check 5: Mutation: omit the Codex fixture/profile branch while leaving Claude green; the named test fails. Check 6: Mutation: restore automatic Goal continuation for the bounded profile; the named test fails. Check 7: Mutation: pass the inherited parent environment through for the Codex profile only; the named test fails. Second mutation: accept a `danger-full-access` Codex profile with no recorded control gap; the named test fails. Check 8: Production mutation skipping the evaluator/binding or broadening write roots must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 22 — Shared local harness adapter with Codex and Claude qualification
@@ -131,16 +197,6 @@ Caller/invocation/subject and validated actor capability enter; typed state, evi
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessConformance$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessConformance " "$routing_out")` | exit 0; named PASS; one fixture process executes a scoped attempt and preserves actual runner/model identity; mutation: record the requested model instead of the actual runner/model identity — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessUnknownCancel$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessUnknownCancel " "$routing_out")` | exit 0; named PASS; lost acknowledgment or unconfirmed cancellation holds instead of relaunching; mutation: treat a cancel request as a confirmed stop — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessUntrustedArgvAndSecrets$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessUntrustedArgvAndSecrets " "$routing_out")` | exit 0; named PASS; task-supplied argv and secret leakage are refused at the launcher boundary, which launches only the supplied approved profile argv; mutation: append task-supplied argv to the approved profile argv — the named test must fail |
-| 4 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalHarnessBothCallers$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLocalHarnessBothCallers " "$routing_out")` | exit 0; named PASS; desk and workflow clients use the same adapter and pinned model controls; session continuity cannot cross roles and unsupported resume holds in both modes; mutation: key session continuity by caller only, not by role — the named test must fail |
-| 5 | check:ci +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLocalHarnessCodexAndClaudeProfiles$' ./... > "$o" && grep -F -- '--- PASS: TestLocalHarnessCodexAndClaudeProfiles ' "$o")` | exit 0; named PASS. The actual adapter consumes both approved builders and frozen protocol fixtures; neither profile can fall back to the other, and unsupported capabilities hold. Mutation: omit the Codex fixture/profile branch while leaving Claude green; the named test fails. |
-| 6 | check:ci +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLocalHarnessCodexBoundedNoGoalLoop$' ./... > "$o" && grep -F -- '--- PASS: TestLocalHarnessCodexBoundedNoGoalLoop ' "$o")` | exit 0; named PASS. Codex fixture argv retain Goals-disabled bounded execution and completion receipts; repeated idle observation starts no process. Mutation: restore automatic Goal continuation for the bounded profile; the named test fails. |
-| 7 | check:ci +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLocalHarnessProfileBoundary$' ./... > "$o" && grep -F -- '--- PASS: TestLocalHarnessProfileBoundary ' "$o")` | exit 0; named PASS. Runs the launcher boundary against the Codex and the Claude fixture profile, each separately: task-supplied argv is refused; a sentinel credential variable planted in the parent environment is absent from the child environment; a Codex profile whose argv carries `--sandbox danger-full-access` with no control gap recorded in the capability manifest is refused qualification. Mutation: pass the inherited parent environment through for the Codex profile only; the named test fails. Second mutation: accept a `danger-full-access` Codex profile with no recorded control gap; the named test fails. |
-| 8 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestLocalWritePolicy$' ./adapters/localharness > "$out" && grep -q '^--- PASS: TestLocalWritePolicy ' "$out")` | exit 0; actual adapter and shared evaluator agree on independently expected owned/protected writes, owned staged commit and foreign-ref/config refusal; missing/stale/foreign bindings launch no effect; supported real sandbox also refuses with the hook bypassed; unavailable support remains could-not-check. Production mutation skipping the evaluator/binding or broadening write roots must fail. |
 
 ## Pre-mortem and dispatch checks
 

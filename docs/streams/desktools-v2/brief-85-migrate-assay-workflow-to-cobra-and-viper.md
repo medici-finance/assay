@@ -38,6 +38,67 @@ consumers:
   - "spec/workflow-pattern-v1.md: follow-up desktools-v2/85 (legacy invocation forms kept)"
   - "spec/workflow-instance-v1.md: follow-up desktools-v2/85 (legacy invocation forms kept)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/85 (owned row flips to migrated)"
+files:
+    - workflow/cmd/assay-workflow
+    - workflow/cmd/assay-workflow/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-85.json
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/cli-assay-workflow.md
+    - workflow/contract/
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run ''^TestCLIHelpOffline$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIHelpOffline PASS; root and nested help read no file
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run ''^TestCLIConfigFlow$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIConfigFlow PASS; each flag reaches its check with the value given, a repeated `--root` keeps every value, and no environment variable changes a result
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run ''^TestCLILegacyForms$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLILegacyForms PASS; every documented form still works, a broken rule gives code `1`, and an unknown verb, an unknown flag and a missing required flag give code `2`
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-85.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after a file read, a repeated `--root` keeping only its last value, one legacy flag form dropped, and a missing `--adapters` reported as a broken rule; each reddens the owner tests; the command compares muhar''s last line itself (`n` is the spec''s mutation count), because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "5"
+    class: host
+    run: cd workflow && go test -count=1 ./cmd/... ./contract/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every pre-existing test of the command and the rules still passes
+  - id: "6"
+    class: host
+    run: cd workflow && GOOS=windows go vet ./cmd/assay-workflow
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the command compiles for Windows
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/85 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIOwnerMigrated PASS; the owned row is migrated and the registry validates
+  - id: "8"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
 ---
 
 # Brief 85 — Migrate assay-workflow to Cobra and Viper
@@ -85,16 +146,6 @@ deliverables, not claims that they already exist.
 5. Add TestCLIHelpOffline, TestCLIConfigFlow and TestCLILegacyForms, then flip the registry row to migrated.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; TestCLIHelpOffline PASS; root and nested help read no file |
-| 2 | check +flow | `f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; TestCLIConfigFlow PASS; each flag reaches its check with the value given, a repeated `--root` keeps every value, and no environment variable changes a result |
-| 3 | check +flow | `f=$(mktemp) && cd workflow && go test -count=1 -v ./cmd/assay-workflow -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; TestCLILegacyForms PASS; every documented form still works, a broken rule gives code `1`, and an unknown verb, an unknown flag and a missing required flag give code `2` |
-| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-85.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after a file read, a repeated `--root` keeping only its last value, one legacy flag form dropped, and a missing `--adapters` reported as a broken rule; each reddens the owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
-| 5 | check | `cd workflow && go test -count=1 ./cmd/... ./contract/...` | exit 0; every pre-existing test of the command and the rules still passes |
-| 6 | check | `cd workflow && GOOS=windows go vet ./cmd/assay-workflow` | exit 0; the command compiles for Windows |
-| 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/85 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; the owned row is migrated and the registry validates |
-| 8 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
 
 ## Pre-mortem
 

@@ -54,6 +54,175 @@ consumers:
   - ".cursor/skills/: follow-up desk-tools/66 (this brief; generated copies of the skill bodies, regenerated from the sources above)"
   - "docs/adopting-assay.md: follow-up desk-tools/66 (this brief; the install step states the rule and, under options 1 and 2, lists the new Actions variable beside the roster variables)"
 id: 78505216-2312-490f-a7b2-a8412bbc55cd
+files:
+    - .github/workflows/changelog-check.yml
+    - tools/changelog/changelog-check.yml
+    - tools/changelog/check.sh
+    - tools/changelog/check_test.sh
+    - changelog/README.md
+    - tools/changelog/README.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/author-brief/SKILL.md
+    - plugins/assay/skills/pr-shepherd/SKILL.md
+    - plugins/assay/skills/review-desk/references/verdict-format.md
+    - tools/desk/cmd/deskdispatch/references/worker-prompt.md
+    - tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md
+    - .cursor/skills/
+    - tools/desk/cmd/deskboard/board.go
+    - docs/adopting-assay.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh maintainer-label
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1, 2 and 3. . Red at base: the script does not exist. Green after delivery: a label applied by a maintain or admin user greens the check'
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh non-maintainer-label unlisted-app-label
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: non-maintainer-label}
+      - {kind: stdout, op: contains, value: unlisted-app-label}
+    text: 'Applies under options 1, 2 and 3. Exit 0 only when the check stays RED in both cases. Red at base: the script does not exist (and the old gate would green on the label alone). Green after delivery: a label from a user without the role, and from an App the ruled rule does not name, stays red'
+    unmatched:
+      - 'That each case really stayed red in both workflow files: that is inside the script, and row mutations of the brief test it.'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh unreadable-event unreadable-role
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: unreadable-event}
+      - {kind: stdout, op: contains, value: unreadable-role}
+    text: 'Applies under options 1, 2 and 3. Exit 0 only when the check stays RED in both cases. Red at base: the script does not exist. Green after delivery: an applier or role that cannot be read is could-not-check and the label does not count'
+    unmatched:
+      - 'That each case really stayed red in both workflow files: that is inside the script, and row mutations of the brief test it.'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh path-waiver-desk-briefs
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under option 1 only; not applicable under options 2 and 3. . Red at base: the script does not exist. Green after delivery: a briefs-only PR from a named author greens with no label'
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh path-waiver-not-briefs-only path-waiver-workflow-file path-waiver-other-author path-waiver-unset path-waiver-unreadable-files path-waiver-listed-label-not-briefs-only path-waiver-listed-label-other-author
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: path-waiver-not-briefs-only}
+      - {kind: stdout, op: contains, value: path-waiver-workflow-file}
+      - {kind: stdout, op: contains, value: path-waiver-other-author}
+      - {kind: stdout, op: contains, value: path-waiver-unset}
+      - {kind: stdout, op: contains, value: path-waiver-unreadable-files}
+      - {kind: stdout, op: contains, value: path-waiver-listed-label-not-briefs-only}
+      - {kind: stdout, op: contains, value: path-waiver-listed-label-other-author}
+    text: 'Applies under option 1 only; not applicable under options 2 and 3. Exit 0 only when the check stays RED in all seven cases. Red at base: the script does not exist. Green after delivery: a PR that also changes code or a workflow file, an author who is not named, an unset variable and an unreadable file list each leave the gate in force, and a named identity''s label does not count'
+    unmatched:
+      - 'That each case really stayed red in both workflow files: that is inside the script, and row mutations of the brief test it.'
+      - Applies under option 1 only; under options 2 and 3 the row must be removed, not passed.
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh desk-label-briefs
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under option 2 only; not applicable under options 1 and 3. . Red at base: the script does not exist. Green after delivery: the named App''s label on a briefs-only PR greens the check'
+  - id: "7"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh desk-label-not-briefs-only desk-label-workflow-file desk-label-unset desk-label-unreadable-files desk-no-label
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: desk-label-not-briefs-only}
+      - {kind: stdout, op: contains, value: desk-label-workflow-file}
+      - {kind: stdout, op: contains, value: desk-label-unset}
+      - {kind: stdout, op: contains, value: desk-label-unreadable-files}
+      - {kind: stdout, op: contains, value: desk-no-label}
+    text: 'Applies under option 2 only; not applicable under options 1 and 3. Exit 0 only when the check stays RED in all five cases. Red at base: the script does not exist (and the old gate would green on the label alone). Green after delivery: the named App''s label on a PR that also changes code or a workflow file, with the variable unset, or with an unreadable file list, stays red, and a named author''s briefs-only PR with no label stays red'
+    unmatched:
+      - 'That each case really stayed red in both workflow files: that is inside the script, and row mutations of the brief test it.'
+      - Applies under option 2 only; under options 1 and 3 the row must be removed, not passed.
+  - id: "8"
+    class: ci
+    tags: [neighbour]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/check_test.sh && bash tools/changelog/reconcile_test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1, 2 and 3. . Red at base: the first test cannot pass because the script does not exist. Green after delivery: the existing fragment, proxy, Unreleased and board-reconciliation cases still pass'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && test -f tools/changelog/labeler-mutations.json && cd tools/desk && go run ./cmd/muhar -spec ../changelog/labeler-mutations.json > "$O" 2>&1 && grep -e ''Totals: [2-9] caught, 0 NOT CAUGHT, 0 could-not-mutate[.]'' -e ''Totals: [1-9][0-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate[.]'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1, 2 and 3. . Red at base: no mutation spec. Green after delivery: every mutant is caught and none is left uncaught or unmutated. The spec holds 2 mutants under option 3 and 5 under options 1 and 2, each paired with the case that catches it; the review counts them, since the row''s pattern only floors the count'
+  - id: "10"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: 's() { awk -v k="$2" ''index($0, "- name: " k) {p=1; print; next} p && /^      - name:/ {exit} p'' "$1"; }; k=''Classify - who applied changelog:skip''; a=$(s .github/workflows/changelog-check.yml "$k") && b=$(s tools/changelog/changelog-check.yml "$k") && test -n "$a" && test "$a" = "$b"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1, 2 and 3. . Red at base: neither copy has the step, so the extract is empty. Green after delivery: the applier step is byte-identical in the live workflow and the staged copy. Only this step is compared; the rest of the two bodies already differs (see facts)'
+  - id: "11"
+    class: host
+    tags: [dereference]
+    run: 's() { awk -v k="$2" ''index($0, "- name: " k) {p=1; print; next} p && /^      - name:/ {exit} p'' "$1"; }; k=''Classify - is this a briefs-only PR''; a=$(s .github/workflows/changelog-check.yml "$k") && b=$(s tools/changelog/changelog-check.yml "$k") && test -n "$a" && test "$a" = "$b"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1 and 2; not applicable under option 3. . Red at base: neither copy has the step. Green after delivery: the briefs-only step is byte-identical in both copies'
+  - id: "12"
+    class: host
+    tags: [dereference]
+    run: t=$(mktemp) && trap 'rm -f "$t"' 0 && for f in plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/author-brief/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/pr-review-desk/references/verdict-format.md tools/desk/cmd/deskdispatch/references/worker-prompt.md tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md .cursor/skills/worker-desk/SKILL.md .cursor/skills/author-brief/SKILL.md .cursor/skills/pr-shepherd/SKILL.md .cursor/skills/pr-review-desk/references/verdict-format.md; do if ! test -f "$f"; then exit 1; fi; tr -s '[:space:]' ' ' < "$f" > "$t"; if grep -q -e 'applied by the desk or a human' -e 'leaves the .changelog:skip. waiver to the desk or a human' -e 'that label is the desk.s or a human.s' -e 'a human applies .changelog:skip.' -e 'label the desk or a human applies' "$t"; then echo "old rule in $f"; exit 1; fi; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1, 2 and 3. . Red at base: every one of the ten files still carries its old sentence, listed under facts. Green after delivery: none of the five old wordings survives in any file, read with whitespace collapsed so a line wrap cannot hide one. The row checks that the old text is gone; the review reads that each file now states the ruled rule'
+  - id: "13"
+    class: host
+    tags: [flow]
+    run: for f in docs/adopting-assay.md .github/workflows/changelog-check.yml tools/changelog/changelog-check.yml; do if ! grep -q -F -e 'ASSAY_BRIEFS_ONLY_ACTORS' "$f"; then exit 1; fi; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1 and 2; not applicable under option 3. . Red at base: the variable appears nowhere. Green after delivery: it appears in the install doc and in both workflow copies, each of them checked on its own'
+  - id: "14"
+    class: host
+    tags: [flow]
+    run: grep -q -F -e 'changelog:skip' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1, 2 and 3. . Red at base: the install doc does not mention the label. Green after delivery: it states what the gate requires of the applier, and under options 1 and 2 that an unset variable names nobody'
+  - id: "15"
+    class: host
+    tags: [flow, dereference]
+    run: test -f tools/changelog/labeler_test.sh && git cat-file -e "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-66-changelog-skip-labeler-allow-list.md" && echo "follow-ups=$(git show "$ASSAY_DELIVERY_SHA:docs/streams/desk-tools/brief-66-changelog-skip-labeler-allow-list.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/66 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked\b'}
+    text: 'Applies under options 1, 2 and 3. . Red at base: the consumers are not in a delivering diff, and the frontmatter still routes each to a follow-up. Green after delivery: the delivery flips every entry to fixed-here and every consumer is in the delivering diff.'
+  - id: "16"
+    class: ci
+    tags: [flow]
+    run: test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh status-quo-no-label status-quo-listed-app-label
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: status-quo-no-label}
+      - {kind: stdout, op: contains, value: status-quo-listed-app-label}
+    text: 'Applies under option 3 only; not applicable under options 1 and 2. Exit 0 only when the check stays RED in both cases. Red at base: the script does not exist. Green after delivery: with the variable set in the fixture, a briefs-only PR with no label and an App''s label both stay red'
+    unmatched:
+      - 'That each case really stayed red in both workflow files: that is inside the script, and row mutations of the brief test it.'
+      - Applies under option 3 only; under options 1 and 2 the row must be removed, not passed.
+  - id: "17"
+    class: host
+    tags: [flow, dereference, risk-bearing]
+    run: 'f=.github/workflows/changelog-check.yml; for s in ''Classify - who applied changelog:skip'' ''pull-requests: read'' ''id: evidence'' "steps.evidence.outputs.evidence == ''true''" "github.event.label.name == ''changelog:skip''"; do if ! grep -q -F -e "$s" "$f"; then echo "missing: $s"; exit 1; fi; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Applies under options 1, 2 and 3. . Red at base: the live workflow has no applier step. Green after delivery: the live workflow has the step and keeps the Evidence lane, `pull-requests: read` and the label-aware cancel rule'
 ---
 
 # Brief 66 — Let the coordinator desk waive the changelog check on briefs-only PRs
@@ -311,25 +480,6 @@ The risk answer is yes, so every row is fail-first: each names the red it shows 
 each with `verifyrun --fail-first` against that parent. Rows 2, 3, 5, 7 and 16 are negative: they
 pass only when the check stays red. Each Expect cell opens with the options the row applies to.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh maintainer-label` | Applies under options 1, 2 and 3. Exit 0. Red at base: the script does not exist. Green after delivery: a label applied by a maintain or admin user greens the check |
-| 2 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh non-maintainer-label unlisted-app-label` | Applies under options 1, 2 and 3. Exit 0 only when the check stays RED in both cases. Red at base: the script does not exist (and the old gate would green on the label alone). Green after delivery: a label from a user without the role, and from an App the ruled rule does not name, stays red |
-| 3 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh unreadable-event unreadable-role` | Applies under options 1, 2 and 3. Exit 0 only when the check stays RED in both cases. Red at base: the script does not exist. Green after delivery: an applier or role that cannot be read is could-not-check and the label does not count |
-| 4 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh path-waiver-desk-briefs` | Applies under option 1 only; not applicable under options 2 and 3. Exit 0. Red at base: the script does not exist. Green after delivery: a briefs-only PR from a named author greens with no label |
-| 5 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh path-waiver-not-briefs-only path-waiver-workflow-file path-waiver-other-author path-waiver-unset path-waiver-unreadable-files path-waiver-listed-label-not-briefs-only path-waiver-listed-label-other-author` | Applies under option 1 only; not applicable under options 2 and 3. Exit 0 only when the check stays RED in all seven cases. Red at base: the script does not exist. Green after delivery: a PR that also changes code or a workflow file, an author who is not named, an unset variable and an unreadable file list each leave the gate in force, and a named identity's label does not count |
-| 6 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh desk-label-briefs` | Applies under option 2 only; not applicable under options 1 and 3. Exit 0. Red at base: the script does not exist. Green after delivery: the named App's label on a briefs-only PR greens the check |
-| 7 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh desk-label-not-briefs-only desk-label-workflow-file desk-label-unset desk-label-unreadable-files desk-no-label` | Applies under option 2 only; not applicable under options 1 and 3. Exit 0 only when the check stays RED in all five cases. Red at base: the script does not exist (and the old gate would green on the label alone). Green after delivery: the named App's label on a PR that also changes code or a workflow file, with the variable unset, or with an unreadable file list, stays red, and a named author's briefs-only PR with no label stays red |
-| 8 | check:ci +neighbour | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/check_test.sh && bash tools/changelog/reconcile_test.sh` | Applies under options 1, 2 and 3. Exit 0. Red at base: the first test cannot pass because the script does not exist. Green after delivery: the existing fragment, proxy, Unreleased and board-reconciliation cases still pass |
-| 9 | check:ci +mutation | `O=$(mktemp) && trap 'rm -f "$O"' 0 && test -f tools/changelog/labeler-mutations.json && cd tools/desk && go run ./cmd/muhar -spec ../changelog/labeler-mutations.json > "$O" 2>&1 && grep -e 'Totals: [2-9] caught, 0 NOT CAUGHT, 0 could-not-mutate[.]' -e 'Totals: [1-9][0-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate[.]' "$O"` | Applies under options 1, 2 and 3. Exit 0. Red at base: no mutation spec. Green after delivery: every mutant is caught and none is left uncaught or unmutated. The spec holds 2 mutants under option 3 and 5 under options 1 and 2, each paired with the case that catches it; the review counts them, since the row's pattern only floors the count |
-| 10 | check +dereference | `s() { awk -v k="$2" 'index($0, "- name: " k) {p=1; print; next} p && /^      - name:/ {exit} p' "$1"; }; k='Classify - who applied changelog:skip'; a=$(s .github/workflows/changelog-check.yml "$k") && b=$(s tools/changelog/changelog-check.yml "$k") && test -n "$a" && test "$a" = "$b"` | Applies under options 1, 2 and 3. Exit 0. Red at base: neither copy has the step, so the extract is empty. Green after delivery: the applier step is byte-identical in the live workflow and the staged copy. Only this step is compared; the rest of the two bodies already differs (see facts) |
-| 11 | check +dereference | `s() { awk -v k="$2" 'index($0, "- name: " k) {p=1; print; next} p && /^      - name:/ {exit} p' "$1"; }; k='Classify - is this a briefs-only PR'; a=$(s .github/workflows/changelog-check.yml "$k") && b=$(s tools/changelog/changelog-check.yml "$k") && test -n "$a" && test "$a" = "$b"` | Applies under options 1 and 2; not applicable under option 3. Exit 0. Red at base: neither copy has the step. Green after delivery: the briefs-only step is byte-identical in both copies |
-| 12 | check +dereference | `t=$(mktemp) && trap 'rm -f "$t"' 0 && for f in plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/author-brief/SKILL.md plugins/assay/skills/pr-shepherd/SKILL.md plugins/assay/skills/pr-review-desk/references/verdict-format.md tools/desk/cmd/deskdispatch/references/worker-prompt.md tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md .cursor/skills/worker-desk/SKILL.md .cursor/skills/author-brief/SKILL.md .cursor/skills/pr-shepherd/SKILL.md .cursor/skills/pr-review-desk/references/verdict-format.md; do if ! test -f "$f"; then exit 1; fi; tr -s '[:space:]' ' ' < "$f" > "$t"; if grep -q -e 'applied by the desk or a human' -e 'leaves the .changelog:skip. waiver to the desk or a human' -e 'that label is the desk.s or a human.s' -e 'a human applies .changelog:skip.' -e 'label the desk or a human applies' "$t"; then echo "old rule in $f"; exit 1; fi; done` | Applies under options 1, 2 and 3. Exit 0. Red at base: every one of the ten files still carries its old sentence, listed under facts. Green after delivery: none of the five old wordings survives in any file, read with whitespace collapsed so a line wrap cannot hide one. The row checks that the old text is gone; the review reads that each file now states the ruled rule |
-| 13 | check +flow | `for f in docs/adopting-assay.md .github/workflows/changelog-check.yml tools/changelog/changelog-check.yml; do if ! grep -q -F -e 'ASSAY_BRIEFS_ONLY_ACTORS' "$f"; then exit 1; fi; done` | Applies under options 1 and 2; not applicable under option 3. Exit 0. Red at base: the variable appears nowhere. Green after delivery: it appears in the install doc and in both workflow copies, each of them checked on its own |
-| 14 | check +flow | `grep -q -F -e 'changelog:skip' docs/adopting-assay.md` | Applies under options 1, 2 and 3. Exit 0. Red at base: the install doc does not mention the label. Green after delivery: it states what the gate requires of the applier, and under options 1 and 2 that an unset variable names nobody |
-| 15 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-66-changelog-skip-labeler-allow-list.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/66 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | Applies under options 1, 2 and 3. Exit 0. Red at base: the consumers are not in a delivering diff, and the frontmatter still routes each to a follow-up. Green after delivery: the delivery flips every entry to fixed-here and every consumer is in the delivering diff. |
-| 16 | check:ci +flow | `test -f tools/changelog/labeler_test.sh && bash tools/changelog/labeler_test.sh status-quo-no-label status-quo-listed-app-label` | Applies under option 3 only; not applicable under options 1 and 2. Exit 0 only when the check stays RED in both cases. Red at base: the script does not exist. Green after delivery: with the variable set in the fixture, a briefs-only PR with no label and an App's label both stay red |
-| 17 | check +flow +dereference | `f=.github/workflows/changelog-check.yml; for s in 'Classify - who applied changelog:skip' 'pull-requests: read' 'id: evidence' "steps.evidence.outputs.evidence == 'true'" "github.event.label.name == 'changelog:skip'"; do if ! grep -q -F -e "$s" "$f"; then echo "missing: $s"; exit 1; fi; done` | Applies under options 1, 2 and 3. Exit 0. Red at base: the live workflow has no applier step. Green after delivery: the live workflow has the step and keeps the Evidence lane, `pull-requests: read` and the label-aware cancel rule |
 
 Rows 10 and 11 compare the steps this brief adds, not the whole workflow bodies, because the live
 and staged files already differ beyond their banners (see facts). If the implementation PR changes

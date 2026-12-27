@@ -73,7 +73,7 @@ briefs keep their existing dependency graph.
 | 05 | [Package the deskd image and generic Kubernetes service profile](brief-05-package-the-deskd-image-and-generic-kubernetes-service-profile.md) | 16 | M | todo | — | — |
 | 06 | [Bind the in-cluster cellctl operator to the public service](brief-06-bind-the-in-cluster-cellctl-operator-to-the-public-service.md) | 17 | M | todo | — | — |
 | 07 | [Qualify handover rollback and last-consumer retirement](brief-07-qualify-handover-rollback-and-last-consumer-retirement.md) | 18 | M | todo | — | — |
-| 08 | [Build the deskd binary and image from public source through the Makefile](brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md) | 0 | M | verified | 2026-11-06 assay-verifier-app[bot] @ 7ded00183785 (forge-identity) | — |
+| 08 | [Build the deskd binary and image from public source through the Makefile](brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md) | 0 | M | verified | 2026-11-06 assay-verifier-app[bot] @ 7ded00183785 (claude-opus-5-5) | — |
 | 09 | [Publish the deskd image through the assay release](brief-09-publish-the-deskd-image-through-the-assay-release.md) | 1 | M | implemented | — | — |
 | 10 | [Serve deskd roadmap and portfolio reads from the board library](brief-10-serve-deskd-roadmap-and-portfolio-reads-from-the-board-library.md) | 4 | M | todo | — | — |
 | 11 | [Qualify the Kubernetes worker-desk mirror caller](brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md) | 4 | M | todo | — | — |

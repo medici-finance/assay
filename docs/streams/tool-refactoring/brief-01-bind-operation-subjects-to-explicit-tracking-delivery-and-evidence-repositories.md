@@ -38,6 +38,49 @@ consumers:
   - "tools/desk/internal/deskkit/workselection.go: fixed-here (OperationBrief copies the selected subject)"
   - "tools/desk/internal/deskkit/operationcontext.go: fixed-here (the observation adapter)"
   - "tools/desk/internal/deskkit/operationcontext_test.go: fixed-here (adapter flow and census)"
+files:
+    - statusgen/domain/operation.go
+    - statusgen/domain/operation_test.go
+    - tools/desk/internal/deskkit/workselection.go
+    - tools/desk/internal/deskkit/operationcontext.go
+    - tools/desk/internal/deskkit/operationcontext_test.go
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/feat-assay--tool-refactoring--01.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectMatrix$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOperationSubjectMatrix'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestOperationSubjectMatrix"; subject matrix'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectClassGuard$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOperationSubjectClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestOperationSubjectClassGuard"; class guard and planted wrong-repository caller'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestOperationContextAdapterFlow$' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOperationContextAdapterFlow'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestOperationContextAdapterFlow"; real observation adapter flow'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: statusgen --root . --consumers --brief tool-refactoring/01 --delivery 7ee2c936c0ca36727de3aaa8c7aef0cc884ccb11 --base 24613d8d998c6cee5482da529ad74f2e25c3c320
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked'}
+    text: zero disproved and zero unchecked consumer routes for the delivered brief
 ---
 
 # Brief 01 — Bind operation subjects to explicit tracking, delivery and evidence repositories
@@ -115,12 +158,6 @@ Row 4 runs only in a clean isolated checkout of the independently resolved imple
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectMatrix$' -count=1` | exit 0; output contains "--- PASS: TestOperationSubjectMatrix"; subject matrix | check:ci +dereference |
-| 2 | `cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectClassGuard$' -count=1` | exit 0; output contains "--- PASS: TestOperationSubjectClassGuard"; class guard and planted wrong-repository caller | check:ci +mutation +neighbour |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestOperationContextAdapterFlow$' -count=1` | exit 0; output contains "--- PASS: TestOperationContextAdapterFlow"; real observation adapter flow | check:ci +flow |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/01 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | exit 0; zero disproved and zero unchecked consumer routes for the delivered brief | check:ci +flow |
 
 ## Definition of Done
 
@@ -144,16 +181,6 @@ Attempts. A first container try at 2026-11-21T19:15:53Z ran zero rows: docker re
 
 Rows S1-S8 are supplemental and carry no acceptance credit. S1-S3 ran each row's command against a tracked-file snapshot of 24613d8d998c outside the home. S4-S7 ran on the host from this home's root. S8 ran the brief's mutation manifest from a scratch directory outside the home; the manifest copies the tree before planting. The home was clean after each.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | row 1's go test command at the 24613d8d998c snapshot | the named test is absent, so no "--- PASS" line | exit 0; "testing: warning: no tests to run"; "ok github.com/medici-finance/assay/statusgen/domain [no tests to run]"; zero "--- PASS" lines (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
-| S2 | row 2's go test command at the 24613d8d998c snapshot | the named test is absent, so no "--- PASS" line | exit 0; "testing: warning: no tests to run"; "[no tests to run]"; zero "--- PASS" lines (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
-| S3 | row 3's go test command at the 24613d8d998c snapshot | the named test is absent, so no "--- PASS" line | exit 0; "testing: warning: no tests to run"; "ok github.com/medici-finance/assay/tools/desk/internal/deskkit [no tests to run]"; zero "--- PASS" lines (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
-| S4 | row 1's go test command at 995d1308d7f7 | exit 0 and the named PASS line | exit 0; "--- PASS: TestOperationSubjectMatrix (0.00s)" (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
-| S5 | row 2's go test command at 995d1308d7f7 | exit 0 and the named PASS line | exit 0; "--- PASS: TestOperationSubjectClassGuard (0.01s)" (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
-| S6 | row 3's go test command at 995d1308d7f7 | exit 0 and the named PASS line | exit 0; "--- PASS: TestOperationContextAdapterFlow (0.55s)" (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
-| S7 | statusgen --root . --consumers --brief tool-refactoring/01 --delivery 7ee2c936c0ca36727de3aaa8c7aef0cc884ccb11 --base 24613d8d998c6cee5482da529ad74f2e25c3c320 | zero disproved and zero unchecked routes | exit 0; "summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" over operation.go, operation_test.go, workselection.go, operationcontext.go and operationcontext_test.go; it also printed "PRODUCER-DELIVERY: COULD-NOT-CHECK" (producer identity is not evaluated) (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
-| S8 | python3 -I statusgen/domain/mutate.py | every manifest plant turns a named test red | exit 0; "PASS unmutated snapshot", then 37 of 37 cases printed KILLED, among them six operation cases: operation-decision-in-delivery, operation-path-locator, operation-alias-override and operation-second-consumer against TestOperationSubjectClassGuard, and operation-decision-fallback and operation-shared-candidate against TestOperationSubjectMatrix (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
 
 Risk-bearing values. Enumerated over every non-test file in the diff of 24613d8d998c..7ee2c936c0ca (statusgen/domain/operation.go, tools/desk/internal/deskkit/operationcontext.go, tools/desk/internal/deskkit/workselection.go, statusgen/domain/mutate.py; the rest is docs, the changelog fragment and the decision record). workselection.go adds a field copy and no literal. Literals found:
 
@@ -175,12 +202,6 @@ The repository and commit grammars this file applies (repoRE and objectRE) are p
 - RISK-VALUE: DERIVED — could-not-check to Unverifiable (exit 6), else Refused (exit 5) @ tools/desk/internal/deskkit/operationcontext.go:87 — the Interface contract forbids changing a numeric exit contract, and these are the existing ExitRefused = 5 and ExitUnverifiable = 6 in tools/desk/internal/deskkit/exitcodes.go:51,55, keeping the unavailable outcome distinct from a refusal.
 - RISK-VALUE: DERIVED — operationUUID @ statusgen/domain/operation.go:93 — Task 1 reuses the existing BriefSubject identity rather than minting another; the pattern is the canonical lower-case UUID form, and a non-matching identity yields the unknown state brief-revision-unavailable rather than a refusal.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectMatrix$' -count=1` | pass exit=0 sandbox=container-netns | sha256:9aaac2ea1b74 | 2026-11-21 | assay-verifier-app[bot] @ 995d1308d7f7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=24613d8d998c green rc=0 · head=995d1308d7f7 · delivering=7ee2c936c0ca |
-| 2 | `cd statusgen && GOWORK=off go test -v ./domain -run '^TestOperationSubjectClassGuard$' -count=1` | pass exit=0 sandbox=container-netns | sha256:0f7e8eec377b | 2026-11-21 | assay-verifier-app[bot] @ 995d1308d7f7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=24613d8d998c green rc=0 · head=995d1308d7f7 · delivering=7ee2c936c0ca |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./internal/deskkit -run '^TestOperationContextAdapterFlow$' -count=1` | pass exit=0 sandbox=container-netns | sha256:985a3a8b491e | 2026-11-21 | assay-verifier-app[bot] @ 995d1308d7f7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=24613d8d998c green rc=0 · head=995d1308d7f7 · delivering=7ee2c936c0ca |
-| 4 | `statusgen --root . --consumers --brief tool-refactoring/01 --delivery "$(git rev-parse HEAD)" --base "$(git rev-parse HEAD^)"` | fail exit=2 sandbox=container-netns | sha256:f84dba80ef63 | 2026-11-21 | assay-verifier-app[bot] @ 995d1308d7f7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=24613d8d998c red rc=2 · head=995d1308d7f7 · delivering=7ee2c936c0ca |
 Tree-Digest: sha256:66d83da105e38041f45a39e5d75dc9234f0f6358f0accbb3cc85ce2681a6312a
 Container-Image: sha256:4e8e3c80a075c552de0966c886784c6020153c27e624f8a1ce988aa3b0590217
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

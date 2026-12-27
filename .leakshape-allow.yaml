@@ -71,7 +71,17 @@ allow:
     sha256:
       - fe0d1e407b55ba2360d6e7ac5e46fd96e43c68745513791534319949cd34c860
     reason: *ctr-home
+  - path: docs/streams/derived-board/records/08/import.jsonl
+    shape: noreply-id-email
+    sha256:
+      - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
+    reason: *ci-mail
   - path: docs/streams/derived-board/brief-08-witness-ledger.md
+    shape: noreply-id-email
+    sha256:
+      - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
+    reason: *ci-mail
+  - path: docs/streams/derived-board/records/09/import.jsonl
     shape: noreply-id-email
     sha256:
       - 43c1a2f3f3b553e2dc1da93dc864a0ee45e9958087ff09a2397cc12a6af154a6
@@ -86,10 +96,10 @@ allow:
     sha256:
       - de68d7bc19602fe8033d11b1a779790f806cdf0658b64ec4e4f6f6243da6dad9
     reason: &doc-mail "placeholder noreply address in a design brief; the id and login are examples"
-  - path: docs/streams/windows-port/brief-06-manifest-driven-bootstrap.md
+  - path: docs/streams/windows-port/records/06/import.jsonl
     shape: home-path
     sha256:
-      - 2ff4d2b040deca50e7a6a58916dcadcc0bfdcd67ea91a843fc25b525d213ceb5
+      - df2796e7396e01ec4402caf2b7c778439317faa746dea72719224cd2dfe783bb
     reason: &win-home "the hosted Windows runner's default account directory, cited as the environment the brief targets"
   - path: images/assay-harness/Dockerfile
     shape: home-path

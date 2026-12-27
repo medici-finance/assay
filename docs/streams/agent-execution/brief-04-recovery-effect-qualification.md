@@ -19,6 +19,56 @@ outcome: "none"
 consumers: ["workflow/executionqualification: follow-up agent-execution/04 (this brief; flips to fixed-here when the implementation edits the path)", "workflow/controller: out-of-scope (implementation remains graph-execution/21; exercised through its public interface)", "workflow/publication: out-of-scope (implementation remains graph-execution/25; exercised through its public interface)", "loopadmin/supervisor: out-of-scope (implementation remains graph-execution/26; exercised through its public interface)", "tools/desk/internal/cellop: follow-up agent-execution/05"]
 version: 3
 id: "6edf4528-9b57-4291-82ac-098d25c57c1a"
+files:
+    - workflow/executionqualification/
+    - workflow/testdata/executionqualification/
+    - workflow/testdata/mutations.json
+    - docs/reports/agent-execution/recovery.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd workflow && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionRestoreLostPublishReply$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionRestoreLostPublishReply " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; real controller/publication and supervisor retain one logical effect after provider commit plus lost reply; mutation: retry publication with a fresh logical effect key — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionRestoreStaleOwnerBypass$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionRestoreStaleOwnerBypass " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; a restored stale owner is rejected at the executor even with controller validation bypassed; mutation: skip the executor generation check — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionRestoreStopBudgetAndMissingState$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionRestoreStopBudgetAndMissingState " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; unconfirmed stop, paused work and missing preserved state hold; known spend remains charged and unknown usage remains unknown; mutation: reset cumulative spend when the process is recreated — the named test must fail'
+  - id: "4"
+    class: ci
+    run: statusgen --consumers --brief agent-execution/04 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./... -run ''^TestDeskReplaceRecovery$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskReplaceRecovery '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskReplaceRecovery \('}
+    text: 'Named test executes (zero matching tests is not a pass); Faults before/after successor start, lost external acknowledgment and backup rollback produce at most one successor and no duplicated effect, reset safety budget or implicit resume; pacing estimates refresh best-effort. Mutation: release unknown predecessor ownership makes the test fail at the fake provider boundary.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: faults before and after successor start, a lost external acknowledgment and a backup rollback give at most one successor and no duplicated effect, reset safety budget or implicit resume; pacing estimates refresh best-effort'
+      - 'Mutation, not run by this command: release unknown predecessor ownership; the test must fail at the fake provider boundary'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: release unknown predecessor ownership makes the test fail at the fake provider boundary. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: retry publication with a fresh logical effect key — the named test must fail. Check 2: mutation: skip the executor generation check — the named test must fail. Check 3: mutation: reset cumulative spend when the process is recreated — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 04 — Qualify restored execution against ownership and external effects
@@ -72,13 +122,6 @@ A pinned caller/invocation, profile and externally validated ownership enter. Ty
 
 These named tests, fixtures and mutations are deliverables of this brief; they have not been run at authoring time. Each row must exercise the production path and fail under its named mutation, rather than merely checking a file exists. Reports use the resulting evidence; independent review owns design adequacy. The consumer row runs on the delivery branch against its pre-merge base; post-merge verification uses that retained branch/base, not an empty main-to-main diff.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd workflow && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionRestoreLostPublishReply$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionRestoreLostPublishReply " "$execution_out")` | exit 0; named PASS; real controller/publication and supervisor retain one logical effect after provider commit plus lost reply; mutation: retry publication with a fresh logical effect key — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd workflow && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionRestoreStaleOwnerBypass$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionRestoreStaleOwnerBypass " "$execution_out")` | exit 0; named PASS; a restored stale owner is rejected at the executor even with controller validation bypassed; mutation: skip the executor generation check — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd workflow && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionRestoreStopBudgetAndMissingState$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionRestoreStopBudgetAndMissingState " "$execution_out")` | exit 0; named PASS; unconfirmed stop, paused work and missing preserved state hold; known spend remains charged and unknown usage remains unknown; mutation: reset cumulative spend when the process is recreated — the named test must fail |
-| 4 | check:ci | `statusgen --consumers --brief agent-execution/04 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./... -run '^TestDeskReplaceRecovery$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskReplaceRecovery ' "$o")` | Named test executes (zero matching tests is not a pass); Faults before/after successor start, lost external acknowledgment and backup rollback produce at most one successor and no duplicated effect, reset safety budget or implicit resume; pacing estimates refresh best-effort. Mutation: release unknown predecessor ownership makes the test fail at the fake provider boundary. |
 
 ## Pre-mortem and dispatch checks
 

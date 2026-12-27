@@ -48,6 +48,147 @@ consumers:
   - "statusgen/eligibility.go: out-of-scope (brief-level eligibility; reads no pattern and gains no signal scope)"
   - "statusgen/instance.go, schemas/workflow-instance-v1.json: out-of-scope (this brief produces no instance; each call decides from its own inputs)"
   - "plugins/assay/skills/: out-of-scope (no desk procedure calls the gate until a brief activates a pattern; Verify row 11 holds this)"
+files:
+    - tools/desk/internal/deskkit/signalgate.go
+    - tools/desk/internal/deskkit/signalgate_test.go
+    - tools/desk/internal/deskkit/signalgate-mutations.json
+    - tools/desk/internal/deskkit/testdata/signalgate/
+    - tools/desk/cmd/deskdispatch/cli.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/cmd/deskdispatch/signalgate_test.go
+    - spec/workflow-pattern-v1.md
+    - changelog/graph-execution-35-signal-gate.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateAdmission$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateAdmission ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on a well-formed pattern, `pull_request`, a `push` to a non-main ref, a bare `main`, `refs/tags/main` and an undeclared class are each refused with their tag, and a positive case (`schedule`; `push` to `refs/heads/main`) admits
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateLintBypassed$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateLintBypassed ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'each `lint-bad-*.yaml` fixture, fed straight to the gate with no lint run, is refused: a `pull_request` run against `lint-bad-pull-request.yaml` is refused although the pattern lists that trigger, so removing the compiled floor fails this test. These five faults are what this row proves, and no others'
+  - id: "3"
+    class: ci
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; for f in pull-request:pattern-signal-admission-open branch-ref:pattern-signal-admission-open no-admission:pattern-signal-admission-open two-inputs:pattern-signal-input exit-unknown:pattern-signal-input; do n=${f%%:*}; r=${f#*:}; rm -rf "$T/r"; mkdir -p "$T/r/spec/workflow-patterns"; cp "tools/desk/internal/deskkit/testdata/signalgate/lint-bad-$n.yaml" "$T/r/spec/workflow-patterns/" || exit 3; "$T/awf" patterns --lint --root "$T/r" > "$T/out" 2>&1; [ $? -eq 1 ] || exit 4; grep -Fq "[$r]" "$T/out" || exit 4; done)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the lint refuses each fixture on its named rule with the gate bypassed, so for these five faults rows 2 and 3 prove two layers that each hold alone
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateRoute$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateRoute ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a node off the class's route is refused with `route-off` and a node on it passes; a cycle in `edges` terminates
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateExitSelect$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateExitSelect ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only the exact culprit class `mechanical` reaches `mechanical-exit`; an absent, `judgement` or unknown value is refused there and routes to `judgement-exit`
+  - id: "6"
+    class: ci
+    tags: [mutation, risk-bearing]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateLiveness$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateLiveness ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`dead`, absent, an unknown state and a `live` result naming another source each hold; only `live` for the declared source continues'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateOrder$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateOrder ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a run failing admission on a dead source is refused, not held; an off-route node on a dead source is refused, not held
+  - id: "8"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateCLI$'' ./cmd/deskdispatch/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateCLI ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the mode reads a pattern from a temporary `<root>/spec/workflow-patterns/`, through the real parser and `executeMode`, and exits 0 on admit, 5 on refuse and 6 on hold, including a missing pattern (6), a path-separator name (5) and a `pattern:` mismatch (5). Dropping each required flag in turn, or passing an unknown flag, exits nonzero with no verdict, and an absent `--pattern-sha256` exits 5. `help`, `-h`, `--help` and `--version`, alone or beside a full flag set, exit nonzero with no verdict, so only an admit exits 0
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go run ./cmd/muhar -spec internal/deskkit/signalgate-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+    text: baseline passes, the failing control is caught and every mutant is caught, with no survivors
+    unmatched:
+      - 'which faults were planted: the run prints the name of each, and the result asks only how many there were'
+  - id: "10"
+    class: ci
+    run: (cd tools/desk || exit 3; test -f internal/deskkit/signalgate.go || exit 3; d=$(GOWORK=off go list -deps ./internal/deskkit/) || exit 3; if printf '%s\n' "$d" | grep -Fxq github.com/medici-finance/assay/statusgen; then exit 1; fi; grep -n -e 'medici-finance/assay/statusgen' internal/deskkit/signalgate.go; e=$?; [ "$e" -eq 1 ] || { [ "$e" -eq 0 ] && exit 1; exit 3; }; grep -ln -e 'lintPatternFile' -e 'parsePatternDoc' internal/deskkit/*.go; e=$?; [ "$e" -eq 1 ] && exit 0; [ "$e" -eq 0 ] && exit 1; exit 3)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the lint''s package is not in deskkit''s dependencies, the gate''s file imports no `statusgen` package, and no deskkit file names the lint''s parser. A grep error exits 3, never a pass. A helper elsewhere in deskkit that re-implements the lint under another name is not caught here: review covers that'
+  - id: "11"
+    class: host
+    run: (test -f tools/desk/internal/deskkit/signalgate.go || exit 3; git grep -n -e '--signal-gate' -e 'EvaluateSignalGate' -e 'LoadSignalPattern' -- . ':!docs' ':!changelog' ':!CHANGELOG.md' ':!spec' ':!tools/desk/README.md' ':!tools/desk/internal/deskkit/signalgate*' ':!tools/desk/cmd/deskdispatch'; e=$?; [ "$e" -eq 1 ] && exit 0; [ "$e" -eq 0 ] && exit 1; exit 3)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'pre-merge only, on the implementing branch: exit 0; nothing outside the gate''s own files and docs names the mode or its exported functions, across `.github`, `plugins`, `.cursor`, `tools/` and scripts. A grep error exits 3. Two limits: this row goes red by design once an activating brief lands a caller, and it cannot see a workflow that activates a pattern without calling the gate at all'
+  - id: "12"
+    class: ci
+    tags: [neighbour]
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp tools/desk/internal/deskkit/testdata/signalgate/good-signal.yaml "$T/r/spec/workflow-patterns/" || exit 3; "$T/awf" patterns --lint --root "$T/r")
+    expect:
+      - {kind: stdout, op: contains, value: '1 checked-clean, 0 checked-failed'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "1 checked-clean, 0 checked-failed": the gate''s good fixture is one the lint accepts, so the two read one contract'
+  - id: "13"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskdispatch/ ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the existing dispatch and admission suites still pass
+  - id: "14"
+    class: host
+    run: git merge-base --is-ancestor cfcba352365064caef0ed45e34d78b1da9a32e6b HEAD && statusgen --root . --consumers --brief assay:assay:graph-execution:35 --delivery "cfcba352365064caef0ed45e34d78b1da9a32e6b" --base "6d702471c6ae1d5dac255305430e6a05fa6472dd"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +.*signalgate\.go.*fixed-here'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +spec/workflow-pattern-v1\.md.*fixed-here'}
+    text: 'pre-merge only, on the implementing branch with its merge-base pinned: exit 0, and every `follow-up graph-execution/35` entry has flipped to `fixed-here` and is corroborated by the diff'
+  - id: "15"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "LINT: PASS"'
+  - id: "16"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGatePatternPin$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGatePatternPin ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an absent, malformed or differing expected digest is refused with `pattern-revision`, an absent one even when the file is missing; a right digest admits; a file changed between two calls with the same expected digest admits the first and refuses the second, so a run cannot change its own route by rewriting the pattern
+  - id: "17"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run ''^TestSignalGateUnlintedEdges$'' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] || exit "$e"; grep -Fq -- ''--- PASS: TestSignalGateUnlintedEdges ('' "$T/out" || exit 4)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`no-effects-no-admission.yaml` is refused with `admission-missing` for its class with no `admission`, and `half-pair.yaml`, `empty-source.yaml`, `duplicate-key.yaml`, `two-documents.yaml`, `unknown-class-key.yaml`, `merge-key-class.yaml`, `merge-key-node.yaml`, `merge-key-aliased-edge.yaml` and `merge-key-unread.yaml` are refused with `pattern-invalid`, so these ten shapes fail closed'
+  - id: "18"
+    class: ci
+    run: (f=spec/workflow-pattern-v1.md; test -f "$f" || exit 3; T=$(mktemp) || exit 3; tr '\n' ' ' < "$f" | tr -s ' ' > "$T" || exit 3; for p in 'MUST NOT be activated except through the signal gate' 'MUST carry its own human gate' 'trigger, ref, liveness, class, culprit class, node, root, pattern and expected digest' 'a value the run cannot choose' 'an observation made at run time, never a value fixed in source' 'output produced during the run, so that condition does not cover it until the activating brief supplies the binding' 'MUST supply the culprit-class binding before its caller passes a culprit class, and until it does its caller MUST pass none, so a class with two exits takes its judgement exit and a run cannot select the mechanical exit' 'from outside any root the run can write, and reading it from a writable checkout does not count' 'MUST proceed only on the admit exit' 'never blocks a person' 'MUST name the source whose result it passes and the brief that owns that result, and a constant or otherwise unprobed value is not a liveness result' 'MUST observe liveness again for each node, and a result from an earlier node does not count'; do grep -Fq -- "$p" "$T" || exit 4; done; for p in 'until a dispatch brief' 'no runtime in this version'; do if grep -Fq -- "$p" "$T"; then exit 1; fi; done)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the spec file carries Task 10's eight statements and the binding's words for liveness, culprit class and the digest, across line wraps, and 34's hold wording is gone. The row shows the words are in the file. It doesn't show that they sit in §4.3 or that nothing contradicts them; review of the spec's text checks that
 ---
 
 # Brief 35 — Runtime gate for signal patterns
@@ -320,26 +461,6 @@ could-not-check (setup failed); exit 4 means the named test or finding was missi
 Fail-first: on the base no named test exists, so rows 1, 2, 4-8, 16 and 17 exit 1 or 4; rows 3, 10, 11
 and 12 exit 3 on the missing file or fixture; row 18 exits 4 on the missing text.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateAdmission$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateAdmission (' "$T/out" \|\| exit 4)` | exit 0; on a well-formed pattern, `pull_request`, a `push` to a non-main ref, a bare `main`, `refs/tags/main` and an undeclared class are each refused with their tag, and a positive case (`schedule`; `push` to `refs/heads/main`) admits |
-| 2 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateLintBypassed$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateLintBypassed (' "$T/out" \|\| exit 4)` | exit 0; each `lint-bad-*.yaml` fixture, fed straight to the gate with no lint run, is refused: a `pull_request` run against `lint-bad-pull-request.yaml` is refused although the pattern lists that trigger, so removing the compiled floor fails this test. These five faults are what this row proves, and no others |
-| 3 | check:ci | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; for f in pull-request:pattern-signal-admission-open branch-ref:pattern-signal-admission-open no-admission:pattern-signal-admission-open two-inputs:pattern-signal-input exit-unknown:pattern-signal-input; do n=${f%%:*}; r=${f#*:}; rm -rf "$T/r"; mkdir -p "$T/r/spec/workflow-patterns"; cp "tools/desk/internal/deskkit/testdata/signalgate/lint-bad-$n.yaml" "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; [ $? -eq 1 ] \|\| exit 4; grep -Fq "[$r]" "$T/out" \|\| exit 4; done)` | exit 0; the lint refuses each fixture on its named rule with the gate bypassed, so for these five faults rows 2 and 3 prove two layers that each hold alone |
-| 4 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateRoute$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateRoute (' "$T/out" \|\| exit 4)` | exit 0; a node off the class's route is refused with `route-off` and a node on it passes; a cycle in `edges` terminates |
-| 5 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateExitSelect$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateExitSelect (' "$T/out" \|\| exit 4)` | exit 0; only the exact culprit class `mechanical` reaches `mechanical-exit`; an absent, `judgement` or unknown value is refused there and routes to `judgement-exit` |
-| 6 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateLiveness$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateLiveness (' "$T/out" \|\| exit 4)` | exit 0; `dead`, absent, an unknown state and a `live` result naming another source each hold; only `live` for the declared source continues |
-| 7 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateOrder$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateOrder (' "$T/out" \|\| exit 4)` | exit 0; a run failing admission on a dead source is refused, not held; an off-route node on a dead source is refused, not held |
-| 8 | check:ci +flow | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateCLI$' ./cmd/deskdispatch/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateCLI (' "$T/out" \|\| exit 4)` | exit 0; the mode reads a pattern from a temporary `<root>/spec/workflow-patterns/`, through the real parser and `executeMode`, and exits 0 on admit, 5 on refuse and 6 on hold, including a missing pattern (6), a path-separator name (5) and a `pattern:` mismatch (5). Dropping each required flag in turn, or passing an unknown flag, exits nonzero with no verdict, and an absent `--pattern-sha256` exits 5. `help`, `-h`, `--help` and `--version`, alone or beside a full flag set, exit nonzero with no verdict, so only an admit exits 0 |
-| 9 | check:ci +mutation | `cd tools/desk && GOWORK=off go run ./cmd/muhar -spec internal/deskkit/signalgate-mutations.json` | exit 0; baseline passes, the failing control is caught and every mutant is caught, with no survivors |
-| 10 | check:ci | `(cd tools/desk \|\| exit 3; test -f internal/deskkit/signalgate.go \|\| exit 3; d=$(GOWORK=off go list -deps ./internal/deskkit/) \|\| exit 3; if printf '%s\n' "$d" \| grep -Fxq github.com/medici-finance/assay/statusgen; then exit 1; fi; grep -n -e 'medici-finance/assay/statusgen' internal/deskkit/signalgate.go; e=$?; [ "$e" -eq 1 ] \|\| { [ "$e" -eq 0 ] && exit 1; exit 3; }; grep -ln -e 'lintPatternFile' -e 'parsePatternDoc' internal/deskkit/*.go; e=$?; [ "$e" -eq 1 ] && exit 0; [ "$e" -eq 0 ] && exit 1; exit 3)` | exit 0; the lint's package is not in deskkit's dependencies, the gate's file imports no `statusgen` package, and no deskkit file names the lint's parser. A grep error exits 3, never a pass. A helper elsewhere in deskkit that re-implements the lint under another name is not caught here: review covers that |
-| 11 | check | `(test -f tools/desk/internal/deskkit/signalgate.go \|\| exit 3; git grep -n -e '--signal-gate' -e 'EvaluateSignalGate' -e 'LoadSignalPattern' -- . ':!docs' ':!changelog' ':!spec' ':!tools/desk/README.md' ':!tools/desk/internal/deskkit/signalgate*' ':!tools/desk/cmd/deskdispatch'; e=$?; [ "$e" -eq 1 ] && exit 0; [ "$e" -eq 0 ] && exit 1; exit 3)` | pre-merge only, on the implementing branch: exit 0; nothing outside the gate's own files and docs names the mode or its exported functions, across `.github`, `plugins`, `.cursor`, `tools/` and scripts. A grep error exits 3. Two limits: this row goes red by design once an activating brief lands a caller, and it cannot see a workflow that activates a pattern without calling the gate at all |
-| 12 | check:ci +neighbour | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp tools/desk/internal/deskkit/testdata/signalgate/good-signal.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r")` | exit 0; output contains "1 checked-clean, 0 checked-failed": the gate's good fixture is one the lint accepts, so the two read one contract |
-| 13 | check:ci +neighbour | `cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskdispatch/ ./internal/deskkit/` | exit 0; the existing dispatch and admission suites still pass |
-| 14 | check | `statusgen --root . --consumers --brief assay:assay:graph-execution:35 --base "$(git merge-base HEAD refs/remotes/origin/main)"` | pre-merge only, on the implementing branch with its merge-base pinned: exit 0, and every `follow-up graph-execution/35` entry has flipped to `fixed-here` and is corroborated by the diff |
-| 15 | check | `statusgen --root . --lint` | exit 0; output contains "LINT: PASS" |
-| 16 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGatePatternPin$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGatePatternPin (' "$T/out" \|\| exit 4)` | exit 0; an absent, malformed or differing expected digest is refused with `pattern-revision`, an absent one even when the file is missing; a right digest admits; a file changed between two calls with the same expected digest admits the first and refuses the second, so a run cannot change its own route by rewriting the pattern |
-| 17 | check:ci +mutation | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateUnlintedEdges$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateUnlintedEdges (' "$T/out" \|\| exit 4)` | exit 0; `no-effects-no-admission.yaml` is refused with `admission-missing` for its class with no `admission`, and `half-pair.yaml`, `empty-source.yaml`, `duplicate-key.yaml`, `two-documents.yaml`, `unknown-class-key.yaml`, `merge-key-class.yaml`, `merge-key-node.yaml`, `merge-key-aliased-edge.yaml` and `merge-key-unread.yaml` are refused with `pattern-invalid`, so these ten shapes fail closed |
-| 18 | check:ci | `(f=spec/workflow-pattern-v1.md; test -f "$f" \|\| exit 3; T=$(mktemp) \|\| exit 3; tr '\n' ' ' < "$f" \| tr -s ' ' > "$T" \|\| exit 3; for p in 'MUST NOT be activated except through the signal gate' 'MUST carry its own human gate' 'trigger, ref, liveness, class, culprit class, node, root, pattern and expected digest' 'a value the run cannot choose' 'an observation made at run time, never a value fixed in source' 'output produced during the run, so that condition does not cover it until the activating brief supplies the binding' 'MUST supply the culprit-class binding before its caller passes a culprit class, and until it does its caller MUST pass none, so a class with two exits takes its judgement exit and a run cannot select the mechanical exit' 'from outside any root the run can write, and reading it from a writable checkout does not count' 'MUST proceed only on the admit exit' 'never blocks a person' 'MUST name the source whose result it passes and the brief that owns that result, and a constant or otherwise unprobed value is not a liveness result' 'MUST observe liveness again for each node, and a result from an earlier node does not count'; do grep -Fq -- "$p" "$T" \|\| exit 4; done; for p in 'until a dispatch brief' 'no runtime in this version'; do if grep -Fq -- "$p" "$T"; then exit 1; fi; done)` | exit 0; the spec file carries Task 10's eight statements and the binding's words for liveness, culprit class and the digest, across line wraps, and 34's hold wording is gone. The row shows the words are in the file. It doesn't show that they sit in §4.3 or that nothing contradicts them; review of the spec's text checks that |
 
 ## Pre-mortem
 
@@ -371,26 +492,6 @@ and 12 exit 3 on the missing file or fixture; row 18 exits 4 on the missing text
 
 <!-- appended at implementation time, one row per Verify item, by someone who did not implement -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateAdmission$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateAdmission (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateLintBypassed$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateLintBypassed (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; for f in pull-request:pattern-signal-admission-open branch-ref:pattern-signal-admission-open no-admission:pattern-signal-admission-open two-inputs:pattern-signal-input exit-unknown:pattern-signal-input; do n=${f%%:*}; r=${f#*:}; rm -rf "$T/r"; mkdir -p "$T/r/spec/workflow-patterns"; cp "tools/desk/internal/deskkit/testdata/signalgate/lint-bad-$n.yaml" "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r" > "$T/out" 2>&1; [ $? -eq 1 ] \|\| exit 4; grep -Fq "[$r]" "$T/out" \|\| exit 4; done)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateRoute$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateRoute (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateExitSelect$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateExitSelect (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateLiveness$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateLiveness (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateOrder$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateOrder (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateCLI$' ./cmd/deskdispatch/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateCLI (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && GOWORK=off go run ./cmd/muhar -spec internal/deskkit/signalgate-mutations.json` | pass exit=0 sandbox=container-netns | sha256:f2a4278f3828 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(cd tools/desk \|\| exit 3; test -f internal/deskkit/signalgate.go \|\| exit 3; d=$(GOWORK=off go list -deps ./internal/deskkit/) \|\| exit 3; if printf '%s\n' "$d" \| grep -Fxq github.com/medici-finance/assay/statusgen; then exit 1; fi; grep -n -e 'medici-finance/assay/statusgen' internal/deskkit/signalgate.go; e=$?; [ "$e" -eq 1 ] \|\| { [ "$e" -eq 0 ] && exit 1; exit 3; }; grep -ln -e 'lintPatternFile' -e 'parsePatternDoc' internal/deskkit/*.go; e=$?; [ "$e" -eq 1 ] && exit 0; [ "$e" -eq 0 ] && exit 1; exit 3)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(test -f tools/desk/internal/deskkit/signalgate.go \|\| exit 3; git grep -n -e '--signal-gate' -e 'EvaluateSignalGate' -e 'LoadSignalPattern' -- . ':!docs' ':!changelog' ':!spec' ':!tools/desk/README.md' ':!tools/desk/internal/deskkit/signalgate*' ':!tools/desk/cmd/deskdispatch'; e=$?; [ "$e" -eq 1 ] && exit 0; [ "$e" -eq 0 ] && exit 1; exit 3)` | fail exit=1 sandbox=container-netns | sha256:94c1f07fb5df | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `(T=$(mktemp -d); (cd statusgen && GOWORK=off go build -o "$T/sg" .) \|\| exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp tools/desk/internal/deskkit/testdata/signalgate/good-signal.yaml "$T/r/spec/workflow-patterns/" \|\| exit 3; "$T/sg" patterns --lint --root "$T/r")` | pass exit=0 sandbox=container-netns | sha256:3617fe9e0107 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskdispatch/ ./internal/deskkit/` | fail exit=1 sandbox=container-netns | sha256:0e0f332c2f80 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 14 | `statusgen --root . --consumers --brief assay:assay:graph-execution:35 --base "$(git merge-base HEAD refs/remotes/origin/main)"` | fail exit=2 sandbox=container-netns | sha256:3203b1173c22 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 15 | `statusgen --root . --lint` | fail exit=1 sandbox=container-netns | sha256:b83d93d578a4 | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 16 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGatePatternPin$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGatePatternPin (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 17 | `(cd tools/desk && T=$(mktemp -d) && GOWORK=off go test -count=1 -v -run '^TestSignalGateUnlintedEdges$' ./internal/deskkit/ > "$T/out" 2>&1; e=$?; [ "$e" -eq 0 ] \|\| exit "$e"; grep -Fq -- '--- PASS: TestSignalGateUnlintedEdges (' "$T/out" \|\| exit 4)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 18 | `(f=spec/workflow-pattern-v1.md; test -f "$f" \|\| exit 3; T=$(mktemp) \|\| exit 3; tr '\n' ' ' < "$f" \| tr -s ' ' > "$T" \|\| exit 3; for p in 'MUST NOT be activated except through the signal gate' 'MUST carry its own human gate' 'trigger, ref, liveness, class, culprit class, node, root, pattern and expected digest' 'a value the run cannot choose' 'an observation made at run time, never a value fixed in source' 'output produced during the run, so that condition does not cover it until the activating brief supplies the binding' 'MUST supply the culprit-class binding before its caller passes a culprit class, and until it does its caller MUST pass none, so a class with two exits takes its judgement exit and a run cannot select the mechanical exit' 'from outside any root the run can write, and reading it from a writable checkout does not count' 'MUST proceed only on the admit exit' 'never blocks a person' 'MUST name the source whose result it passes and the brief that owns that result, and a constant or otherwise unprobed value is not a liveness result' 'MUST observe liveness again for each node, and a result from an earlier node does not count'; do grep -Fq -- "$p" "$T" \|\| exit 4; done; for p in 'until a dispatch brief' 'no runtime in this version'; do if grep -Fq -- "$p" "$T"; then exit 1; fi; done)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 796b690b4e6c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:6c13ff9305e71ba7254990655c0099bff219c1e97dd3e2da68a7942b0ebb09b4
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed

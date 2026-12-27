@@ -35,6 +35,60 @@ consumers:
   - "tools/desk/cmd/deskevidence/ (the `backfill` subcommand): follow-up statusgen/38"
   - "tools/desk/internal/deskkit/forge.go and its adapters (merged state and full commit list of a change request, per forge): follow-up statusgen/38"
   - "docs/streams/statusgen/README.md (rollout section: which briefs were backfilled, which await a re-witness): follow-up statusgen/38"
+files:
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/cmd/deskevidence/backfill.go
+    - tools/desk/cmd/deskevidence/backfill_test.go
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/witnessseam.go
+    - tools/desk/cmd/deskevidence/testdata/backfill/
+    - docs/streams/statusgen/README.md
+    - changelog/statusgen-witness-v2-backfill.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r1.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestBackfillOrphanViaCR$'' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- ''--- PASS: TestBackfillOrphanViaCR '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. On both fake forges, a squash-orphaned witness is resolved through its merged source change request''s commit list, fetched with `--fetch` into `refs/assay-backfill/`, and back-filled; the namespace is gone afterwards. The test runs statusgen''s dry run on the fixture repository once per ruling pair: with statusgen/36 option 1 or 3 and this brief''s option 1 the row is released; with statusgen/36 option 2 or 4, or with this brief''s option 2, it is reported as `witness-rerun-owed`.'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r2.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestBackfillStaysV1$'' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- ''--- PASS: TestBackfillStaysV1 '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Each fixture prints `stays-v1` with its own reason and writes nothing: `dirty`, `undeclared`, `env`, `not-verifier-authored`, `acceptance-changed` (Command, Expect and Class each), `source-unmerged`, `ambiguous` (the planted local decoy sharing the prefix), `not-in-source`, `needs-fetch` (without `--fetch`), `unfetchable` and `input-absent`. No case resolves a prefix through a ref.'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r3.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestBackfillAppendOnly$'' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- ''--- PASS: TestBackfillAppendOnly '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. After `--apply`, the brief's previous Evidence section is a byte prefix of the new one and every existing verify-outcome record is byte-unchanged.
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r4.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestBackfillChangedInput$'' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- ''--- PASS: TestBackfillChangedInput '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. A back-fill whose declared input changed after the witnessed commit is written, and statusgen's dry run refuses it under every ruling pair, never releasing it. Under statusgen/36 option 1 or 3 the gap is `witness-input-changed`, as it is for one whose only later change is to `plugins/assay/paired-versions.yaml`; one whose declared directory lost a file after the witnessed commit refuses with `witness-input-set-changed`. Under statusgen/36 option 2 or 4 each of these reports `witness-rerun-owed`, because statusgen/36's step 6 precedes its input comparison and the first failing step names the gap. An unchanged one is reported as `witness-rerun-owed` unless the rulings are statusgen/36 option 1 or 3 and this brief's option 1.
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: 'd=; trap ''test -n "$d" && rm -rf "$d"'' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg38-dry.XXXXXX") && git status --porcelain > "$d/before" && git for-each-ref > "$d/refs-before" && (cd tools/desk && GOWORK=off go build -o "$d/de" ./cmd/deskevidence) && "$d/de" backfill > "$d/out" 2>&1; rc=$?; git status --porcelain > "$d/after"; git for-each-ref > "$d/refs-after"; grep -c -e ''^backfilled'' -e ''^stays-v1: '' "$d/out"; test "$rc" -eq 0 && cmp -s "$d/before" "$d/after" && cmp -s "$d/refs-before" "$d/refs-after"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints a positive count. The dry run on main, without `--fetch`, leaves `git status --porcelain` and every ref unchanged and classifies every row of the stuck briefs. The counts match the README rollout section.
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief statusgen/38 --base "$(git merge-base refs/remotes/origin/main HEAD)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: pre-merge only; . The implementation diff corroborates the routing in `consumers:`. At implementation replace this provisional command with the actual delivery and first-parent pins and exact summary counts, per `docs/consumer-delivery-checks.md`.
 ---
 
 # Brief 38 — One-time v1-to-v2 witness backfill where the witnessed content is still fetchable
@@ -172,14 +226,6 @@ metadata dispositions; missing declarations still hold the affected record, not 
 
 Named tests and fixtures are planned deliverables. A missing selector is a failure.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r1.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestBackfillOrphanViaCR$' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- '--- PASS: TestBackfillOrphanViaCR ' "$out")` | exit 0; named PASS. On both fake forges, a squash-orphaned witness is resolved through its merged source change request's commit list, fetched with `--fetch` into `refs/assay-backfill/`, and back-filled; the namespace is gone afterwards. The test runs statusgen's dry run on the fixture repository once per ruling pair: with statusgen/36 option 1 or 3 and this brief's option 1 the row is released; with statusgen/36 option 2 or 4, or with this brief's option 2, it is reported as `witness-rerun-owed`. |
-| 2 | check:ci +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r2.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestBackfillStaysV1$' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- '--- PASS: TestBackfillStaysV1 ' "$out")` | exit 0; named PASS. Each fixture prints `stays-v1` with its own reason and writes nothing: `dirty`, `undeclared`, `env`, `not-verifier-authored`, `acceptance-changed` (Command, Expect and Class each), `source-unmerged`, `ambiguous` (the planted local decoy sharing the prefix), `not-in-source`, `needs-fetch` (without `--fetch`), `unfetchable` and `input-absent`. No case resolves a prefix through a ref. |
-| 3 | check:ci +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r3.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestBackfillAppendOnly$' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- '--- PASS: TestBackfillAppendOnly ' "$out")` | exit 0; named PASS. After `--apply`, the brief's previous Evidence section is a byte prefix of the new one and every existing verify-outcome record is byte-unchanged. |
-| 4 | check:ci +mutation | `(cd tools/desk && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg38-r4.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestBackfillChangedInput$' ./cmd/deskevidence/ > "$out" 2>&1 && grep -F -- '--- PASS: TestBackfillChangedInput ' "$out")` | exit 0; named PASS. A back-fill whose declared input changed after the witnessed commit is written, and statusgen's dry run refuses it under every ruling pair, never releasing it. Under statusgen/36 option 1 or 3 the gap is `witness-input-changed`, as it is for one whose only later change is to `plugins/assay/paired-versions.yaml`; one whose declared directory lost a file after the witnessed commit refuses with `witness-input-set-changed`. Under statusgen/36 option 2 or 4 each of these reports `witness-rerun-owed`, because statusgen/36's step 6 precedes its input comparison and the first failing step names the gap. An unchanged one is reported as `witness-rerun-owed` unless the rulings are statusgen/36 option 1 or 3 and this brief's option 1. |
-| 5 | check +dereference | `d=; trap 'test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg38-dry.XXXXXX") && git status --porcelain > "$d/before" && git for-each-ref > "$d/refs-before" && (cd tools/desk && GOWORK=off go build -o "$d/de" ./cmd/deskevidence) && "$d/de" backfill > "$d/out" 2>&1; rc=$?; git status --porcelain > "$d/after"; git for-each-ref > "$d/refs-after"; grep -c -e '^backfilled' -e '^stays-v1: ' "$d/out"; test "$rc" -eq 0 && cmp -s "$d/before" "$d/after" && cmp -s "$d/refs-before" "$d/refs-after"` | exit 0; prints a positive count. The dry run on main, without `--fetch`, leaves `git status --porcelain` and every ref unchanged and classifies every row of the stuck briefs. The counts match the README rollout section. |
-| 6 | check +dereference | `statusgen --root . --consumers --brief statusgen/38 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pre-merge only; exit 0. The implementation diff corroborates the routing in `consumers:`. At implementation replace this provisional command with the actual delivery and first-parent pins and exact summary counts, per `docs/consumer-delivery-checks.md`. |
 
 ## Pre-mortem and detection
 

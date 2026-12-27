@@ -52,6 +52,190 @@ consumers:
 
 decision-issue: 5410
 ruling: "https://github.com/medici-finance/assay/issues/5410#issuecomment-6641562121"
+files:
+    - forgeread/mirror/types.go
+    - forgeread/refresh/types.go
+    - forgeread/refresh/coordinator.go
+    - forgeread/refresh/coordinator_test.go
+    - forgeread/refresh/boundary_test.go
+    - tools/desk/internal/deskkit/forge_response_bounds.go
+    - tools/desk/internal/deskkit/forgetransport.go
+    - tools/desk/internal/deskkit/mirrorsource.go
+    - tools/desk/internal/deskkit/mirroringest.go
+    - tools/desk/internal/deskkit/mirror_attempts.go
+    - tools/desk/internal/deskkit/mirror_attempts_test.go
+    - tools/desk/internal/deskkit/mirroringest_test.go
+    - tools/desk/internal/deskkit/forge_response_bounds_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - forgeread/README.md
+    - docs/contracts.md
+    - changelog/mirror-native-accounting.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorNativeAttemptReceipt$'' ./internal/deskkit > "$out" && grep -E -- ''^ *--- PASS: TestMirrorNativeAttemptReceipt[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeAttemptReceipt \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptReceipt/actual-no-hidden-retry-github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptReceipt/actual-no-hidden-retry-gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptReceipt/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptReceipt/gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptReceipt/repeated-leaf \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptReceipt/response-error \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptReceipt/no-response \('}
+    text: Named PASS; real admitted SDK path proves pinned current no-hidden-retry configuration and counts pagination at the leaf once each; repeated composed-leaf invocations are labeled boundary proof, not SDK retry evidence; Scan/page/debit/HTTP units differ. Preflight0 is known only with complete coverage; response+error and no-response controls retain actual attempts. Counting outside/before an HTTP cache, ignoring repeated leaf entries or treating unknown as0 fails. Any later retry enablement owes actual retry-path proof.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: each unit counted once and kept apart.'
+      - 'Not run by this command: counting outside the cache, ignoring repeated leaf entries, unknown read as 0.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorNativeAttemptGrant$'' ./internal/deskkit > "$out" && grep -E -- ''^ *--- PASS: TestMirrorNativeAttemptGrant[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeAttemptGrant \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/missing \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/expired \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/taken-over \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/uncertain \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/ceiling \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/scope \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/kind \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/relabel-repository \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/source \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/path \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/escaped-dot \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/method \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/query \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/github/page \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/missing \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/expired \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/taken-over \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/uncertain \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/ceiling \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/scope \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/kind \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/relabel-repository \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/source \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/path \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/escaped-dot \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/method \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/query \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab/page \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/actual-redirect-github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/actual-redirect-gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab-case-issue \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeAttemptGrant/gitlab-case-change \('}
+    text: Named PASS; actual lower native guard refuses missing/expired/taken-over/exhausted/uncertain grant before base calls. GrantA cannot spend on admissionB, other repository/kind/source operation. Raw/escaped paths, GitLab encoded projects/case, foreign pagination/redirect targets and method/query changes refuse before authority/base. Bypass upper Source/redirect validation; removing lower guard fails. Valid matching grant permits exactly1.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: each bad grant refused before any base call; a good one permits exactly 1.'
+      - 'Not run by this command: removing the lower guard.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorNativeRetryReceipt$'' ./internal/deskkit > "$out" && grep -E -- ''^ *--- PASS: TestMirrorNativeRetryReceipt[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeRetryReceipt \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/delta \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/date \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/maximum \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/malformed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/absent-required \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/overflow \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/lost-metadata \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/repeated-floor \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeRetryReceipt/repeated-unknown \('}
+    text: Named PASS; bounded delta/date/reset parsing, maximum retry floor across attempts, malformed/absent-required/overflow/lost metadata and strict response+error/no-response distinctions. A prior response floor/unknown hold refuses repeated native entry before authority/base. Current native48 error/status/cause behavior remains byte-compatible where promised. Removing floor/unknown preservation fails; no raw header/body/token escapes.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the retry floor and the malformed cases; no raw header or token escapes.'
+      - 'Not run by this command: dropping the floor or the unknown state.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshSourceReceiptFlow$'' ./refresh > "$out" && grep -E -- ''^ *--- PASS: TestRefreshSourceReceiptFlow[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRefreshSourceReceiptFlow \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/complete \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/partial \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/failure \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/cancelled \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/admission \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/aged-empty \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/grant-missing \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/grant-expired \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/grant-scope \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRefreshSourceReceiptFlow/grant-caller \('}
+    text: Named PASS; actual coordinator moves its acquired grant through final re-plan to Source and receipt to Complete; shared waiters do not duplicate own work. Cancellation/current refusal preserves knowledge and51 query-failure semantics. Drop grant/receipt propagation, shorten an observation age through callback completion, or substitute1Scan=1HTTP and the flow fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the grant reaches the source and the receipt reaches completion.'
+      - 'Not run by this command: dropping the grant or receipt, shortening the observation age, one scan taken as one request.'
+  - id: "5"
+    class: host
+    tags: [dereference, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorNativeReceiptBoundary$'' ./internal/deskkit > "$out" && grep -F -- ''--- PASS: TestMirrorNativeReceiptBoundary '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeReceiptBoundary \('}
+    text: Named PASS; actual typed field/owner contract and current operation inventory agree; kernel/root imports stay free of HTTP/SQL/custody; out-of-module source inputs trigger real CI. A raw metadata field, new operation or missing trigger/input fails without weakening the check.
+    unmatched:
+      - 'Only inside the test, not in its output: the field contract, the operation inventory and the CI triggers.'
+      - 'Not run by this command: a raw metadata field, a new operation, a missing trigger.'
+  - id: "6"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorNativeObservationBoundary$'' ./internal/deskkit > "$out" && grep -E -- ''^ *--- PASS: TestMirrorNativeObservationBoundary[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeObservationBoundary \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeObservationBoundary/reservation-identity \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeObservationBoundary/lower-replayed-reservation \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeObservationBoundary/concurrent-unknown-false \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeObservationBoundary/concurrent-unknown-true \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeObservationBoundary/caller-hold-repeat \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeObservationBoundary/caller-hold-foreign-target \('}
+    text: Named PASS; BeforeAttempt returns a unique reservation and each native outcome reports only its own typed evidence. Concurrent authority fixtures distinguish pre-publication in-flight reservations from later authorizations; observed floor/unknown holds later work. Duplicate/foreign/out-of-order/uncertain reports cannot close another slot or synthesize completion. Removing report propagation or replay/floor refusal fails; SQL proof remains54.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: each report counts only for its own reservation.'
+      - 'Not run by this command: removing the report propagation or the replay refusal.'
+  - id: "7"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorNativeFreshnessBoundary$'' ./internal/deskkit > "$out" && grep -E -- ''^ *--- PASS: TestMirrorNativeFreshnessBoundary[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeFreshnessBoundary \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeFreshnessBoundary/empty-report-age \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeFreshnessBoundary/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeFreshnessBoundary/gitlab \('}
+    text: Named PASS; stale legacy-cache replay/unknown transport coverage with0 HTTP cannot promote source completeness/watermarks; fresh supported admitted native pages remain positive. Actual empty inventory that ages during authority I/O retains its pre-callback completion time and cannot become freshly fulfilled; a missing production native bound holds. Preserve explicit TLS/header custody and ordinary transport behavior. Removing freshness proof or replacing custom composition with DefaultTransport fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: a stale cache with no request cannot count as complete.'
+      - 'Not run by this command: removing the freshness proof, or using the default transport.'
+  - id: "8"
+    class: host
+    run: cd forgeread && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./refresh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Exit0; bounded synthetic lifetime; no provider contact.
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/53 --delivery b18c2311787c2e2b70ccdad191c211dc192348c8 --base a51aa18d024c6c1aa4aa083feee315a34da5ffee
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Actual pre-merge delivery corroborates fixed-here paths; downstream routing grants no implementation. Post-merge use independent immutable delivery bounds.
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+      - That the merge of pull request 5421 is the delivery was read from the history (it adds the brief's own tests), not established by the check.
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5, 6 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Counting outside/before an HTTP cache, ignoring repeated leaf entries or treating unknown as0 fails. Check 2: Bypass upper Source/redirect validation; removing lower guard fails. Check 3: Removing floor/unknown preservation fails. Check 4: Drop grant/receipt propagation, shorten an observation age through callback completion, or substitute1Scan=1HTTP and the flow fails. Check 5: A raw metadata field, new operation or missing trigger/input fails without weakening the check. Check 6: Removing report propagation or replay/floor refusal fails. Check 7: Removing freshness proof or replacing custom composition with DefaultTransport fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 53 — Qualified native mirror attempt accounting and retry metadata
@@ -159,17 +343,6 @@ callback-age case red then green, preserving unknown and caller-denial semantics
 
 Named tests are prospective. Missing packages, test selectors or required fixtures fail; no skips count. Native requests use synthetic local transports only.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeAttemptReceipt$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorNativeAttemptReceipt ' "$out")` | Named PASS; real admitted SDK path proves pinned current no-hidden-retry configuration and counts pagination at the leaf once each; repeated composed-leaf invocations are labeled boundary proof, not SDK retry evidence; Scan/page/debit/HTTP units differ. Preflight0 is known only with complete coverage; response+error and no-response controls retain actual attempts. Counting outside/before an HTTP cache, ignoring repeated leaf entries or treating unknown as0 fails. Any later retry enablement owes actual retry-path proof. |
-| 2 | check +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeAttemptGrant$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorNativeAttemptGrant ' "$out")` | Named PASS; actual lower native guard refuses missing/expired/taken-over/exhausted/uncertain grant before base calls. GrantA cannot spend on admissionB, other repository/kind/source operation. Raw/escaped paths, GitLab encoded projects/case, foreign pagination/redirect targets and method/query changes refuse before authority/base. Bypass upper Source/redirect validation; removing lower guard fails. Valid matching grant permits exactly1. |
-| 3 | check +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeRetryReceipt$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorNativeRetryReceipt ' "$out")` | Named PASS; bounded delta/date/reset parsing, maximum retry floor across attempts, malformed/absent-required/overflow/lost metadata and strict response+error/no-response distinctions. A prior response floor/unknown hold refuses repeated native entry before authority/base. Current native48 error/status/cause behavior remains byte-compatible where promised. Removing floor/unknown preservation fails; no raw header/body/token escapes. |
-| 4 | check +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshSourceReceiptFlow$' ./refresh > "$out" && grep -F -- '--- PASS: TestRefreshSourceReceiptFlow ' "$out")` | Named PASS; actual coordinator moves its acquired grant through final re-plan to Source and receipt to Complete; shared waiters do not duplicate own work. Cancellation/current refusal preserves knowledge and51 query-failure semantics. Drop grant/receipt propagation, shorten an observation age through callback completion, or substitute1Scan=1HTTP and the flow fails. |
-| 5 | check +dereference +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeReceiptBoundary$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorNativeReceiptBoundary ' "$out")` | Named PASS; actual typed field/owner contract and current operation inventory agree; kernel/root imports stay free of HTTP/SQL/custody; out-of-module source inputs trigger real CI. A raw metadata field, new operation or missing trigger/input fails without weakening the check. |
-| 6 | check +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeObservationBoundary$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorNativeObservationBoundary ' "$out")` | Named PASS; BeforeAttempt returns a unique reservation and each native outcome reports only its own typed evidence. Concurrent authority fixtures distinguish pre-publication in-flight reservations from later authorizations; observed floor/unknown holds later work. Duplicate/foreign/out-of-order/uncertain reports cannot close another slot or synthesize completion. Removing report propagation or replay/floor refusal fails; SQL proof remains54. |
-| 7 | check +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeFreshnessBoundary$' ./internal/deskkit > "$out" && grep -F -- '--- PASS: TestMirrorNativeFreshnessBoundary ' "$out")` | Named PASS; stale legacy-cache replay/unknown transport coverage with0 HTTP cannot promote source completeness/watermarks; fresh supported admitted native pages remain positive. Actual empty inventory that ages during authority I/O retains its pre-callback completion time and cannot become freshly fulfilled; a missing production native bound holds. Preserve explicit TLS/header custody and ordinary transport behavior. Removing freshness proof or replacing custom composition with DefaultTransport fails. |
-| 8 | check | `cd forgeread && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./refresh` | Exit0; bounded synthetic lifetime; no provider contact. |
-| 9 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/53 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Actual pre-merge delivery corroborates fixed-here paths; downstream routing grants no implementation. Post-merge use independent immutable delivery bounds. |
 
 ## Evidence
 

@@ -52,6 +52,75 @@ consumers:
   - "docs/streams/milestone-support/brief-03-load-and-validate-versioned-milestone-records.md: follow-up milestone-support/03 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-04-add-negotiated-brief-schema-and-prefixed-authoring.md: follow-up milestone-support/04 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-08-normalize-pr-trailers-and-claims-through-the-shared-resolver.md: follow-up milestone-support/08 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - tools/desk/cmd/deskevidence/mutations.json
+    - tools/desk/cmd/deskevidence/capabilities.go
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - statusgen/readercaps/diagnostic.go
+    - statusgen/readercaps/tree/record.go
+    - docs/witness-readers.md
+    - tools/desk/cmd/deskclaim/capabilities_test.go
+    - tools/desk/cmd/deskpr/capabilities_test.go
+    - statusgen/briefdoc/registers.go
+    - statusgen/briefdoc/streamfields.go
+    - statusgen/load.go
+    - statusgen/parse.go
+    - statusgen/verifyoutcomes_singlereader_test.go
+    - tools/desk/cmd/deskevidence/main.go
+    - tools/desk/cmd/deskevidence/writeflow.go
+    - statusgen/briefdoc/mapping_test.go
+    - tools/desk/cmd/deskevidence/capabilities_test.go
+    - tools/desk/cmd/deskevidence/principalstamp_test.go
+    - statusgen/briefdoc/document.go
+    - statusgen/brieffile.go
+    - statusgen/readercaps/spelling_test.go
+    - statusgen/readercaps/tree/tree_test.go
+    - statusgen/readercaps/
+    - statusgen/briefschemaversions.go
+    - statusgen/main.go
+    - statusgen/versiongate.go
+    - statusgen/capabilities_test.go
+    - tools/desk/internal/deskkit/briefschemagate.go
+    - tools/desk/internal/deskkit/capabilities_test.go
+    - tools/desk/cmd/deskboard/
+    - tools/desk/go.mod
+    - spec/reader-capabilities-v1.md
+    - schemas/reader-capabilities-v1.json
+    - spec/milestone-v1.md
+    - spec/stream-v1.md
+    - spec/brief-v1.md
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/milestone-support-02.md
+    - statusgen/testdata/milestone-support/02-mutations.json
+    - statusgen/testdata/milestone-support/02-mutate.py
+    - statusgen/testdata/milestone-support/01-mutate.py
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v ./readercaps/... ./briefdoc > "$milestone_verify_out" && grep -q -- ''--- PASS: TestReaderCapsCompat '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestRecordRequirements '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestReaderCapsSpelling '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestReaderCapsTree '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestReaderCapsDiagnostic '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestParseMapping '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; old peer plus new requirement refuses, no-requirement legacy operation succeeds; ignoring a required capability makes the case fail.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^(TestStatusgenCapsTruth|TestVerifyOutcomesSingleReader|TestVerifyOutcomesSingleReaderPaths|TestWitnessReaderCensus)$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestStatusgenCapsTruth '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestVerifyOutcomesSingleReader '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestVerifyOutcomesSingleReaderPaths '' "$milestone_verify_out" && grep -q -- ''--- PASS: TestWitnessReaderCensus '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The page that lists all readers of the evidence tables is gone, and so is its test.
+    text: and named PASS; actual version/discovery reports only wired support, unknown/stale data cannot look supported; planted unsupported advertisement fails.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDeskCapsPreflight$'' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskclaim/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- ''--- PASS: TestDeskCapsPreflight '' "$milestone_verify_out")" -eq 5 && GOWORK=off go test -count=1 -v -run ''^TestPrincipalStampReadsBodyNotFrontmatter$'' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- ''--- PASS: TestPrincipalStampReadsBodyNotFrontmatter '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; production gate invokes shared assessment with zero landing/dispatch effects on incompatibility even with the outer check bypassed; Evidence named reads use the admitted root, final bytes are checked after a late mutation, and bounded refusal rows preserve a following ordinary write. Audit append failures are visible.
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: ignoring a required capability makes the case fail. Check 2: planted unsupported advertisement fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 02 — Negotiate reader capabilities through one shared contract
@@ -117,11 +186,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v ./readercaps/... ./briefdoc > "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsCompat ' "$milestone_verify_out" && grep -q -- '--- PASS: TestRecordRequirements ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsSpelling ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsTree ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsDiagnostic ' "$milestone_verify_out" && grep -q -- '--- PASS: TestParseMapping ' "$milestone_verify_out")` | exit 0 and named PASS; old peer plus new requirement refuses, no-requirement legacy operation succeeds; ignoring a required capability makes the case fail. |
-| 2 | check:ci +flow +mutation +dereference | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^(TestStatusgenCapsTruth\|TestVerifyOutcomesSingleReader\|TestVerifyOutcomesSingleReaderPaths\|TestWitnessReaderCensus)$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestStatusgenCapsTruth ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReader ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReaderPaths ' "$milestone_verify_out" && grep -q -- '--- PASS: TestWitnessReaderCensus ' "$milestone_verify_out")` | exit 0 and named PASS; actual version/discovery reports only wired support, unknown/stale data cannot look supported; planted unsupported advertisement fails. |
-| 3 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskCapsPreflight$' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskclaim/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- '--- PASS: TestDeskCapsPreflight ' "$milestone_verify_out")" -eq 5 && GOWORK=off go test -count=1 -v -run '^TestPrincipalStampReadsBodyNotFrontmatter$' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrincipalStampReadsBodyNotFrontmatter ' "$milestone_verify_out")` | exit 0 and named PASS; production gate invokes shared assessment with zero landing/dispatch effects on incompatibility even with the outer check bypassed; Evidence named reads use the admitted root, final bytes are checked after a late mutation, and bounded refusal rows preserve a following ordinary write. Audit append failures are visible. |
 
 ## Pre-mortem and dispatch check
 
@@ -139,11 +203,6 @@ Fail-first is owed and has no witness. The brief's risk block answers sensitive-
 
 Rows S1-S3 are supplemental and carry no acceptance credit. S2 and S3 ran in the same image and network-off settings against tracked-file snapshots outside the home.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | statusgen verifyrun --sandbox=container-netns --fail-first --base ca3ce92a594777502548802b1d9236906c8714a2 (bracketed, as above) | Base-column witness for rows 1-3 | could-not-run: exit 2 before any row, base worktree refused on the read-only git dir; v1.0.67 has no history transport | 2026-10-31 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| S2 | rows 1-3 as written, against a snapshot of ca3ce92a5947 | each row red before the change | exit 1, exit 1, exit 1; row 1 reports no readercaps directory. Probe only, not a fail-first witness | 2026-10-31 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| S3 | python3 statusgen/testdata/milestone-support/02-mutate.py, against a snapshot of dbed7e67aab8 | every manifest plant turns its named test red | exit 0; 47 of 47 cases printed CAUGHT, all 12 distinct named baseline tests passed, and no manifest case was missed. Includes required-feature, unsupported-discovery, audit-append-failure-visible and final-record-admission | 2026-10-31 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Risk-bearing values. Enumerated over every non-test Go file in the diff of ca3ce92a5947..74d0a8901ccf, plus the deliverables' schema and spec. No value is irreversible; each is undone by an edit and a release. A wrong one mis-sizes a refusal or misroutes an exit code. Ranked top entries:
 
@@ -155,11 +214,6 @@ Risk-bearing values. Enumerated over every non-test Go file in the diff of ca3ce
 
 The design decision on #4531 records a human approval of the bounded design and the issue is still open. This brief is gate: human: these rows do not sign it off and no lifecycle cell was changed. The stream board row still reads todo although #4947 merged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v ./readercaps/... ./briefdoc > "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsCompat ' "$milestone_verify_out" && grep -q -- '--- PASS: TestRecordRequirements ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsSpelling ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsTree ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsDiagnostic ' "$milestone_verify_out" && grep -q -- '--- PASS: TestParseMapping ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-31 | assay-verifier-app[bot] @ dbed7e67aab8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^(TestStatusgenCapsTruth\|TestVerifyOutcomesSingleReader\|TestVerifyOutcomesSingleReaderPaths\|TestWitnessReaderCensus)$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestStatusgenCapsTruth ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReader ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReaderPaths ' "$milestone_verify_out" && grep -q -- '--- PASS: TestWitnessReaderCensus ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-31 | assay-verifier-app[bot] @ dbed7e67aab8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskCapsPreflight$' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskclaim/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- '--- PASS: TestDeskCapsPreflight ' "$milestone_verify_out")" -eq 5 && GOWORK=off go test -count=1 -v -run '^TestPrincipalStampReadsBodyNotFrontmatter$' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrincipalStampReadsBodyNotFrontmatter ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-31 | assay-verifier-app[bot] @ dbed7e67aab8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9c661ba489e0bb8abb206638a3949ce5a057964157e32699a3646ace9d510aed
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5104 run=057eb1c9d8906933bb50ab9f286b30e4f5b72a1f7f8221ae899ae4c6e88529d8 source=dbed7e67aab8923b480937f5266855f33d8f336e brief=docs/streams/milestone-support/brief-02-negotiate-reader-capabilities-through-one-shared-contract.md model=claude-opus-5-5 tier=strong
@@ -173,10 +227,6 @@ Rows 1-3 (check:ci) ran in one closed container bracket with --fail-first --base
 
 Rows S1 and S2 are supplemental and carry no acceptance credit. Both ran in the same image with --network none against tracked-file snapshots outside the home.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | the go test part of rows 1-3, against a snapshot of ca3ce92a5947 | base red for the missing delivery, not for a setup fault | row 1: pattern ./readercaps/... has no such directory, setup failed; row 2: TestStatusgenCapsTruth and TestVerifyOutcomesSingleReaderPaths absent, so their PASS lines are missing; row 3: TestDeskCapsPreflight absent from all five packages, so its PASS count is 0, not 5. Modules resolved offline at base. Probe only, not the fail-first witness | 2026-11-02 | assay-verifier-app[bot] @ c2ac8845a9ea (claude-opus-5-5) (on-behalf-of human:ian) |
-| S2 | python3 statusgen/testdata/milestone-support/02-mutate.py, against a snapshot of c2ac8845a9ea | every manifest plant turns its named test red | exit 0; 47 of 47 manifest cases printed CAUGHT; 16 baseline runs covering 12 distinct named tests passed first; no case missed; the snapshot was clean afterwards | 2026-11-02 | assay-verifier-app[bot] @ c2ac8845a9ea (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Risk-bearing values. Enumerated over every non-test Go file in the diff of ca3ce92a5947..74d0a8901ccf, plus the deliverables' schema and spec, and re-read at c2ac8845a9ea. No value is irreversible; each is undone by an edit and a release. A wrong one mis-sizes a refusal or misroutes an exit code. Lower-ranked literals (the printable-ASCII bounds 0x20 and 0x7e in statusgen/readercaps/diagnostic.go:19, the usage exit 2) are reversible display or usage knobs. Ranked top entries:
 
@@ -188,11 +238,6 @@ Risk-bearing values. Enumerated over every non-test Go file in the diff of ca3ce
 
 The design decision on #4531 is a human record; this pass cites it and does not act on it. This brief is gate: human: these rows do not sign it off and no lifecycle cell was changed.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v ./readercaps/... ./briefdoc > "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsCompat ' "$milestone_verify_out" && grep -q -- '--- PASS: TestRecordRequirements ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsSpelling ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsTree ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsDiagnostic ' "$milestone_verify_out" && grep -q -- '--- PASS: TestParseMapping ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ c2ac8845a9ea (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=c2ac8845a9ea |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^(TestStatusgenCapsTruth\|TestVerifyOutcomesSingleReader\|TestVerifyOutcomesSingleReaderPaths\|TestWitnessReaderCensus)$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestStatusgenCapsTruth ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReader ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReaderPaths ' "$milestone_verify_out" && grep -q -- '--- PASS: TestWitnessReaderCensus ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ c2ac8845a9ea (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=c2ac8845a9ea |
-| 3 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskCapsPreflight$' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskclaim/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- '--- PASS: TestDeskCapsPreflight ' "$milestone_verify_out")" -eq 5 && GOWORK=off go test -count=1 -v -run '^TestPrincipalStampReadsBodyNotFrontmatter$' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrincipalStampReadsBodyNotFrontmatter ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ c2ac8845a9ea (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=c2ac8845a9ea |
 Tree-Digest: sha256:c4452e46c49c784fa4efde7f434e62c270d77582077d8889d40095b00da2e30e
 Container-Image: sha256:f5524aad43b2d6a9a1404963733dadbd8253f345f7561af4ad68e0b43a9589aa
 Verification-Attestation: medici-finance/assay#5323 run=ab2c8e77caf304d7aa8643c79510c1909f99e42c4ea95de9ff61b9751c51e1e1 source=c2ac8845a9ead95610cbb784f0ca58c17312a297 brief=docs/streams/milestone-support/brief-02-negotiate-reader-capabilities-through-one-shared-contract.md model=claude-opus-5-5 tier=strong
@@ -205,9 +250,6 @@ Rows 1-3 (check:ci) ran in one closed container bracket with --fail-first --base
 
 Row S1 is supplemental and carries no acceptance credit. It ran in the same image with --network none against a tracked-file snapshot of this source outside the home.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | python3 statusgen/testdata/milestone-support/02-mutate.py, against a snapshot of cfa096aeab91 | every manifest plant turns its named test red | exit 0; 47 of 47 manifest cases printed CAUGHT; 16 baseline runs covering 12 distinct named tests passed first; no case missed; the snapshot was clean afterwards | 2026-11-02 | assay-verifier-app[bot] @ cfa096aeab91 (on-behalf-of human:ian) (forge-identity) |
 
 Risk-bearing values. Enumerated over every non-test Go file in the diff of ca3ce92a5947..74d0a8901ccf, plus the deliverables' schema and spec, and re-read at cfa096aeab91, where none of these files changed since the delivering merge. No value is irreversible; each is undone by an edit and a release. A wrong one mis-sizes a refusal or misroutes an exit code. Lower-ranked literals (the printable-ASCII bounds 0x20 and 0x7e in statusgen/readercaps/diagnostic.go:19, the usage exit 2) are reversible display or usage knobs. Ranked top entries:
 
@@ -222,11 +264,6 @@ medici-finance/assay#4531
 
 This brief is gate: human: these rows do not sign it off and no lifecycle cell was changed.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v ./readercaps/... ./briefdoc > "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsCompat ' "$milestone_verify_out" && grep -q -- '--- PASS: TestRecordRequirements ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsSpelling ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsTree ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsDiagnostic ' "$milestone_verify_out" && grep -q -- '--- PASS: TestParseMapping ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cfa096aeab91 (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=cfa096aeab91 |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^(TestStatusgenCapsTruth\|TestVerifyOutcomesSingleReader\|TestVerifyOutcomesSingleReaderPaths\|TestWitnessReaderCensus)$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestStatusgenCapsTruth ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReader ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReaderPaths ' "$milestone_verify_out" && grep -q -- '--- PASS: TestWitnessReaderCensus ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cfa096aeab91 (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=cfa096aeab91 |
-| 3 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskCapsPreflight$' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskclaim/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- '--- PASS: TestDeskCapsPreflight ' "$milestone_verify_out")" -eq 5 && GOWORK=off go test -count=1 -v -run '^TestPrincipalStampReadsBodyNotFrontmatter$' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrincipalStampReadsBodyNotFrontmatter ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cfa096aeab91 (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=cfa096aeab91 |
 Tree-Digest: sha256:da7759530503d290c03422430342b603b0603f3184b871fd0c8e2c3ae183e147
 Container-Image: sha256:c556f436ff2789b07b2097d50a9d7b5f1266b09f3c40f51b4f02e52bbac7f217
 Verification-Attestation: medici-finance/assay#5343 run=b9448632968fecaecf5e98be25d44dd5d69056f9a05ced45432cfb45aabf029a source=cfa096aeab91fa8eb2eaa020b3e5140a3327e385 brief=docs/streams/milestone-support/brief-02-negotiate-reader-capabilities-through-one-shared-contract.md model=claude-opus-5-5 tier=strong
@@ -251,11 +288,6 @@ medici-finance/assay#4531
 
 This brief is gate: human: these rows do not sign it off and no lifecycle cell was changed.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v ./readercaps/... ./briefdoc > "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsCompat ' "$milestone_verify_out" && grep -q -- '--- PASS: TestRecordRequirements ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsSpelling ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsTree ' "$milestone_verify_out" && grep -q -- '--- PASS: TestReaderCapsDiagnostic ' "$milestone_verify_out" && grep -q -- '--- PASS: TestParseMapping ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=5142af8c66f4 |
-| 2 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^(TestStatusgenCapsTruth\|TestVerifyOutcomesSingleReader\|TestVerifyOutcomesSingleReaderPaths\|TestWitnessReaderCensus)$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestStatusgenCapsTruth ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReader ' "$milestone_verify_out" && grep -q -- '--- PASS: TestVerifyOutcomesSingleReaderPaths ' "$milestone_verify_out" && grep -q -- '--- PASS: TestWitnessReaderCensus ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=5142af8c66f4 |
-| 3 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskCapsPreflight$' ./internal/deskkit/... ./cmd/deskboard/... ./cmd/deskevidence/... ./cmd/deskclaim/... ./cmd/deskpr/... > "$milestone_verify_out" && test "$(grep -c -- '--- PASS: TestDeskCapsPreflight ' "$milestone_verify_out")" -eq 5 && GOWORK=off go test -count=1 -v -run '^TestPrincipalStampReadsBodyNotFrontmatter$' ./cmd/deskevidence > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrincipalStampReadsBodyNotFrontmatter ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=ca3ce92a5947 red rc=1 · head=5142af8c66f4 |
 Tree-Digest: sha256:a45db11d4bffc3f40f29c060e503274a3912aafbbb7aaded88ea20c181f1c3cf
 Container-Image: sha256:576cb2e49407447769b79a32af370a23e1c108d62842b8f1772a809d1d3b7617
 Verification-Attestation: medici-finance/assay#5702 run=d807781b935dc9c0a5694e0361eb77c9530143deea824e0d5c67789c821d951a source=5142af8c66f4671d7cb3c575d5b65d5eadd6275b brief=docs/streams/milestone-support/brief-02-negotiate-reader-capabilities-through-one-shared-contract.md model=claude-opus-5-5 tier=strong

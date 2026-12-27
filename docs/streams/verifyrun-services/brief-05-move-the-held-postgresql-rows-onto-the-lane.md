@@ -33,6 +33,60 @@ consumers:
   - "docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md: fixed-here"
   - "docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md: fixed-here"
   - "graph-execution/42: out-of-scope (unblocked by 41's verification, not edited)"
+files:
+    - docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md
+    - docs/streams/cell-api/brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md
+    - docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md
+    - docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md
+checks:
+  - id: "1"
+    class: ci
+    run: 'test "$(grep -c -- ''service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN'' docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md)" -eq 5 && grep -q ''^version: 3$'' docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fail-first: 0 tags and `version: 2` at the base. Five DSN rows are tagged and the version moved by one'
+  - id: "2"
+    class: ci
+    run: 'grep -q -- ''service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN'' docs/streams/cell-api/brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md && grep -q ''^version: 2$'' docs/streams/cell-api/brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fail-first: the bare tag and `version: 1` at the base'
+  - id: "3"
+    class: ci
+    run: 'test "$(grep -c -- ''service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN'' docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md)" -eq 7 && grep -q ''^version: 4$'' docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fail-first: 0 tags and `version: 3` at the base'
+  - id: "4"
+    class: ci
+    run: 'test "$(grep -c -- ''service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN'' docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md)" -eq 8 && grep -q ''^version: 11$'' docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fail-first: 0 tags and `version: 10` at the base'
+  - id: "5"
+    class: human
+    tags: [flow]
+    target: The verify desk's witness-Job run of graph-execution/41 at its amendment, then of forge-neutral/54 at its amendment, each with its `Acceptance-Transition:` trailer
+    text: |-
+      What to look at: Read the run of graph-execution/41 in the witness Job at its amendment, then the run of forge-neutral/54 at its amendment, each with its `Acceptance-Transition:` trailer. Pass, all of it: the receipt accepts the transition; every original row ran; the Result cell of each tagged row says `service-lane=witness-job` and gives a pass or the row's own fail, never the scrub could-not-run note. The driver confirms the receipts on the decision issues.
+      Each run's receipt accepts the transition; every original row runs; each tagged row's Result cell carries `service-lane=witness-job` and records a pass or the row's own fail, never the scrub could-not-run note; the driver confirms the receipts on the decision issues
+  - id: "6"
+    class: ci
+    run: statusgen --consumers --brief verifyrun-services/05 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
+  - id: "7"
+    class: host
+    run: 'f=$(git diff --name-only "$ASSAY_DELIVERY_BASE_SHA" "$ASSAY_DELIVERY_SHA" -- docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md docs/streams/cell-api/brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md) && test -n "$f" && grep -l -F "service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN" $f && d=$(mktemp -d) && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && B="$ASSAY_DELIVERY_BASE_SHA" && git worktree add -q --detach "$d/base" "$B" && git worktree add -q --detach "$d/work" "$ASSAY_DELIVERY_SHA" && { bad=; for x in base work; do "$d/sg" --root "$d/$x" --lint --diff-base "$B" > "$d/$x.out" 2>&1; grep -q -E ''^LINT: (PASS|FAIL [0-9]+ problem)'' "$d/$x.out" || { bad=1; echo "lint of $x said no result"; tail -n 3 "$d/$x.out"; }; sed "s#$d/$x##g" "$d/$x.out" | grep ''^PROBLEM'' | sort > "$d/$x.txt"; git worktree remove --force "$d/$x"; done; if [ -n "$bad" ]; then rm -rf "$d"; exit 5; fi; comm -13 "$d/base.txt" "$d/work.txt" > "$d/new.txt"; cat "$d/new.txt"; n=$(wc -l < "$d/new.txt"); rm -rf "$d"; echo "problems the amendment adds:" $n; test "$n" -eq 0; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^docs/streams/\S+\.md$'}
+      - {kind: stdout, op: regex, value: '(?m)^problems the amendment adds: 0$'}
+      - {kind: exit, op: unknown, value: "5"}
+    text: 'pre-merge, on each amendment branch: exit 0 and `0 diff-introduced problem(s)`'
+    unmatched:
+      - Each of the four amendments is a change of its own; the runner has one delivery at a time, so the check is run once for each of them.
 ---
 
 # Brief 05 — Move the held PostgreSQL rows onto the disposable lane (D7)
@@ -108,15 +162,6 @@ D7 is ruled. One reading inside it is the driver's to confirm before the second 
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `test "$(grep -c -- 'service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN' docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md)" -eq 5 && grep -q '^version: 3$' docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md` | exit 0; fail-first: 0 tags and `version: 2` at the base. Five DSN rows are tagged and the version moved by one |
-| 2 | check:ci | `grep -q -- 'service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN' docs/streams/cell-api/brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md && grep -q '^version: 2$' docs/streams/cell-api/brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md` | exit 0; fail-first: the bare tag and `version: 1` at the base |
-| 3 | check:ci | `test "$(grep -c -- 'service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN' docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md)" -eq 7 && grep -q '^version: 4$' docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md` | exit 0; fail-first: 0 tags and `version: 3` at the base |
-| 4 | check:ci | `test "$(grep -c -- 'service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN' docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md)" -eq 8 && grep -q '^version: 11$' docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md` | exit 0; fail-first: 0 tags and `version: 10` at the base |
-| 5 | gate:human +flow | The verify desk's witness-Job run of graph-execution/41 at its amendment, then of forge-neutral/54 at its amendment, each with its `Acceptance-Transition:` trailer | Each run's receipt accepts the transition; every original row runs; each tagged row's Result cell carries `service-lane=witness-job` and records a pass or the row's own fail, never the scrub could-not-run note; the driver confirms the receipts on the decision issues |
-| 6 | check:ci | `statusgen --consumers --brief verifyrun-services/05 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| 7 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on each amendment branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - An amendment edits a Command or Expect along with the Env. Brief 04's refusals and
