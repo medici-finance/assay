@@ -67,10 +67,13 @@ func (g *GitHubForge) viewerIdentity() (TokenIdentity, error) {
 	return TokenIdentity{Login: login, ID: out.Data.Viewer.DatabaseID}, nil
 }
 
-// SelfAccount is the account that f reads as, in the forge's own words. A backend that only speaks
-// for a job, not for an account of ours, has no answer.
+// SelfAccount is the account that f reads as, in the forge's own words. It looks only through the
+// outbound check, which every forge from ResolveForge carries. A backend that only speaks for a
+// job, not for an account of ours, has no answer.
 func SelfAccount(f Forge) (Account, error) {
 	switch g := f.(type) {
+	case *outboundForge:
+		return SelfAccount(g.Forge)
 	case *GitHubForge:
 		id, err := g.viewerIdentity()
 		if err != nil {
