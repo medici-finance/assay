@@ -119,5 +119,6 @@ func main(){
 	if out, err := goquiet.Cmd(exec.Command("go", "build", "-o", filepath.Join(bin, name), source)).CombinedOutput(); err != nil {
 		t.Fatalf("build child fixture: %v %s", err, out)
 	}
+	fakeDeskread(t, bin, "")
 	return bin
 }
