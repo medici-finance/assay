@@ -74,6 +74,16 @@ func auditEnvironment() []string {
 	return env
 }
 
+// installedCommand is one of our programs, started by its path in the install folder and never found
+// on PATH.
+func installedCommand(ctx context.Context, name string, args ...string) (*exec.Cmd, error) {
+	bin, err := resolveAuditTool(name)
+	if err != nil {
+		return nil, deskkit.Unverifiable("cannot verify installed "+name, err)
+	}
+	return exec.CommandContext(ctx, bin, args...), nil
+}
+
 // statusgenAudit is the only statusgen child constructor. Its closed vocabulary
 // contains closure audits, never row execution. Forge custody is scoped to this
 // child and to explicit approval permission; Git configuration remains observable.
@@ -87,14 +97,13 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 	default:
 		return &auditCmd{Cmd: &exec.Cmd{Err: deskkit.Unverifiable("unsupported statusgen closure audit", nil)}}
 	}
-	bin, err := resolveAuditTool("statusgen")
-	if err != nil {
-		return &auditCmd{Cmd: &exec.Cmd{Err: deskkit.Unverifiable("cannot verify installed statusgen", err)}}
-	}
 	argv = append(argv, args...)
 	permitted := options.acceptanceForge
 	argv = options.args(argv...)
-	cmd := exec.CommandContext(ctx, bin, argv...)
+	cmd, err := installedCommand(ctx, "statusgen", argv...)
+	if err != nil {
+		return &auditCmd{Cmd: &exec.Cmd{Err: err}}
+	}
 	cmd.Dir = os.TempDir()
 	env := auditChildEnv()
 	if options.roots != "" {
@@ -171,10 +180,6 @@ func forgeReads(ctx context.Context, root, repo string, env []string) error {
 		return deskkit.Unverifiable("could-not-check: nothing says which repository "+root+" is a checkout of, "+
 			"so nobody can tell whether this audit could read the forge", nil)
 	}
-	bin, err := resolveAuditTool("deskread")
-	if err != nil {
-		return deskkit.Unverifiable("cannot verify installed deskread", err)
-	}
 	probes := []struct{ what, args string }{
 		{"pull requests", "changes --state open"},
 		{"issues", "issue-list --state open --label question"},
@@ -189,8 +194,11 @@ func forgeReads(ctx context.Context, root, repo string, env []string) error {
 			for _, r := range repos {
 				args = append(args, "--repo", r)
 			}
-			cmd := exec.CommandContext(ctx, "deskread", args...)
-			cmd.Path, cmd.Err = bin, nil // the installed one, whatever PATH has
+			cmd, err := installedCommand(ctx, "deskread", args...)
+			if err != nil {
+				failed[i] = err
+				return
+			}
 			cmd.Dir, cmd.Env, cmd.WaitDelay = os.TempDir(), env, 2*time.Second
 			out, err := cmd.Output()
 			if at, why := unanswered(repos, out, err); why != "" {

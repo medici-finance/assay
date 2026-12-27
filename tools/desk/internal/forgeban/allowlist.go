@@ -180,10 +180,11 @@ var UnresolvedArgv = []Allowance{
 			"environment. It registers the blind spot and grants no forge permit.",
 	},
 	{
-		Key: "cmd/deskevidence/statusgen.go::statusgenAudit::<unresolved>",
-		Reason: "statusgenAudit runs a fixed set of closure audits through statusgen. InstalledTool " +
-			"verifies the installed statusgen path before launch. Only an explicitly permitted audit " +
-			"can receive a verifier credential. The executable is statusgen and needs no forge CLI permit.",
+		Key: "cmd/deskevidence/statusgen.go::installedCommand::<unresolved>",
+		Reason: "installedCommand starts statusgen, for a fixed set of closure audits (statusgenAudit), and " +
+			"deskread, for the reads right after one (forgeReads). InstalledTool verifies the installed path " +
+			"before launch. Only an explicitly permitted audit can receive a verifier credential. Neither is " +
+			"a forge CLI.",
 	},
 	{
 		Key: "cmd/deskrebaseline/facts.go::gitOutput::<unresolved>",
