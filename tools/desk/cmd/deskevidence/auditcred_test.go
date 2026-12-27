@@ -221,10 +221,10 @@ func TestAuditRefusedReadKinds(t *testing.T) {
 	}
 }
 
-// changedChecks is a root whose HEAD changes the check of beta/01, which is delivered. The approval
+// rootWithNewChecks is a root whose HEAD changes the check of beta/01, which is delivered. The approval
 // of that is read on pull request 7. It puts this checkout's statusgen on PATH, beside a deskread
 // that reads nothing and gives reason for it.
-func changedChecks(t *testing.T, reason string) string {
+func rootWithNewChecks(t *testing.T, reason string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in for deskread is a shell script")
@@ -271,7 +271,7 @@ func changedChecks(t *testing.T, reason string) string {
 // regression: #8395
 func TestLintAuditRefusedReadReal(t *testing.T) {
 	refused := (&deskkit.ForgeAPIError{Method: "POST", Path: "/graphql", Status: http.StatusUnauthorized}).Error()
-	root := changedChecks(t, refused)
+	root := rootWithNewChecks(t, refused)
 	rev, err := landingHead(root)
 	if err != nil {
 		t.Fatal(err)

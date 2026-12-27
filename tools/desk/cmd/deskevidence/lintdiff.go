@@ -133,8 +133,8 @@ var lintDiffStderr io.Writer = os.Stderr
 // every brief of a stream whose README it writes), any finding that is not a known
 // producer's could-not-check wherever it lands, every
 // line when the write names no brief or stream, and every line while either run reports a
-// stream whose frontmatter name differs from its directory (statusgen keys lines by the
-// frontmatter name, the scope by the directory, so they could not be matched).
+// stream whose frontmatter name differs from its directory (which of the two a line means by
+// its key is then in doubt).
 
 // landingScope is what a write touches, in statusgen's keys: whole briefs, and whole
 // streams (a README is an input of every brief on its board).
@@ -201,21 +201,16 @@ func landingScopeOf(targetRepoPath string) landingScope {
 	return s
 }
 
-// couldNotCheckRe is an allow-list of the KNOWN could-not-check producers, matched from
-// the start of the text after the brief key: statusgen's acceptance-transition authority
-// reads, in the legacy form the closure
-// lint wraps as "protected table: acceptance transition: " and the chained form it returns
-// unwrapped as "acceptance transition: link <n>: "; and,
-// inside either form, the Evidence-repair approval read, which names its repair commit as
-// "evidence repair <12 hex>: ".
-// It is not a lexical match on the marker: a line excuses only when it starts with one of
-// these exact producer prefixes. A producer not listed here, including a new one, is
-// refused until it is added to this list.
-var couldNotCheckRe = regexp.MustCompile(`^(?:protected table: acceptance transition|acceptance transition: link [1-9][0-9]*)(?:: evidence repair [0-9a-f]{12})?: could-not-check (?:repository|human) authority: `)
+// foreignCouldNotCheck knows one producer of could-not-check: the read of the approval that a
+// change of a brief's checks needs, which statusgen's gate reports about the brief's checks as
+// `could-not-check: … [gate-forge-unread]`. It is not a lexical match on the marker: what the line
+// is about, the start of its text and the rule that ends it must all be this producer's. Any other
+// could-not-check, including a new one, is refused until it is added here.
+var couldNotCheckRe = regexp.MustCompile(`^could-not-check: .* \[gate-forge-unread\]$`)
 
 // streamDirMismatch reports whether a lint run names a stream whose frontmatter name
 // differs from its directory.
-var streamDirMismatch = regexp.MustCompile(`: frontmatter stream "[^"]*" != directory name "`)
+var streamDirMismatch = regexp.MustCompile(`^PROBLEM: docs/streams/[^/ ]+/README\.md \(stream\): .* \[stream-schema\]$`)
 
 // attributeIntroduced is after minus before, by exact line, except that an after-only
 // could-not-check on a brief outside scope is returned as excused rather than introduced.
@@ -244,8 +239,8 @@ func attributeIntroduced(before, after []string, scope landingScope) (introduced
 }
 
 func foreignCouldNotCheck(problem string, scope landingScope) bool {
-	key, rest := problemBriefKey(problem)
-	return key != "" && !scope.owns(key) && couldNotCheckRe.MatchString(rest)
+	key, about, rest := problemBriefKey(problem)
+	return key != "" && !scope.owns(key) && about == changedChecks && couldNotCheckRe.MatchString(rest)
 }
 
 // printExcused writes one NOTICE per excused line: reported, never silently dropped.

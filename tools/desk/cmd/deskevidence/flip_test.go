@@ -351,7 +351,7 @@ func TestFlipRemoteEvidence(t *testing.T) {
 func TestFlipForeignCNCExcused(t *testing.T) {
 	flSetup(t)
 	root := flRoot(t)
-	foreign := "PROBLEM: example-other/54: protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: an include may affect authority"
+	foreign := "PROBLEM: example-other/54 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
 	statusgenLintFn = func(r string, options childOptions) ([]string, error) {
 		if flGit(t, r, "rev-list", "--count", "refs/remotes/origin/main..HEAD") == "0" {
 			return []string{"PROBLEM: pre-existing"}, nil
@@ -376,9 +376,9 @@ func TestFlipForeignCNCExcused(t *testing.T) {
 // regression: #6581
 func TestFlipStreamCNCRefused(t *testing.T) {
 	for _, line := range []string{
-		"PROBLEM: vf/01: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required",
-		"PROBLEM: vf/02: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required",
-		"PROBLEM: example-other/54: depends-on edge names a brief that does not exist",
+		"PROBLEM: vf/01 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: vf/02 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: example-other/54 (depends): example-other/99 does not exist. [x]",
 	} {
 		flSetup(t)
 		root := flRoot(t)

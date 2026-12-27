@@ -444,24 +444,16 @@ func captureLintDiffNotices(t *testing.T) *bytes.Buffer {
 }
 
 const (
-	otherInclude = "PROBLEM: example-other/54: protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: an include may affect authority"
-	otherForge   = "PROBLEM: example-other/54: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-	thirdForge   = "PROBLEM: example-third/37: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-	// The chained Acceptance-Transition form: statusgen returns it without the
-	// "protected table: " wrapper, numbered by link.
-	chainForge = "PROBLEM: example-other/54: acceptance transition: link 1: could-not-check human authority: --acceptance-forge is required"
-	chainRepo  = "PROBLEM: example-third/37: acceptance transition: link 2: could-not-check repository authority: repository origin authority is unavailable: an include may affect authority"
-	chainHuman = "PROBLEM: example-third/37: acceptance transition: link 12: could-not-check human authority: example detail"
-	// The Evidence-repair approval read, inside either form, named by its repair
-	// commit's first 12 hex digits.
-	repairChain  = "PROBLEM: example-other/54: acceptance transition: link 2: evidence repair 0123456789ab: could-not-check human authority: example detail"
-	repairLegacy = "PROBLEM: example-third/37: protected table: acceptance transition: evidence repair 0123456789ab: could-not-check human authority: example detail"
+	// TestAttributionReal has these lines from statusgen itself.
+	otherIssue = "PROBLEM: example-other/54 (checks): could-not-check: issue 7 was not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	otherPull  = "PROBLEM: example-other/54 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	thirdPull  = "PROBLEM: example-third/37 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
 )
 
 // An unchanged brief's could-not-check that only the after run printed is not this
 // landing's: it is reported on stderr and does not refuse. Both #6581 shapes: an Evidence
-// landing on another brief, and an outcome record for another brief; and the chained
-// acceptance-transition form of the same reads.
+// landing on another brief, and an outcome record for another brief; and a record of a run,
+// where the stream keeps records.
 //
 // regression: #6581
 func TestUntouchedCouldNotCheck(t *testing.T) {
@@ -470,11 +462,10 @@ func TestUntouchedCouldNotCheck(t *testing.T) {
 		before []string
 		after  []string
 	}{
-		{"docs/streams/example-stream/brief-12-example.md", nil, []string{otherInclude}},
+		{"docs/streams/example-stream/brief-12-example.md", nil, []string{otherIssue}},
 		{"docs/streams/verify-outcomes/example-outcome/24-20261116T013825Z-bbe7ddc7f052.json",
-			[]string{otherInclude}, []string{otherForge, thirdForge}},
-		{"docs/streams/example-stream/brief-12-example.md", nil, []string{chainForge, chainRepo, chainHuman}},
-		{"docs/streams/example-stream/brief-12-example.md", nil, []string{repairChain, repairLegacy}},
+			[]string{otherIssue}, []string{otherPull, thirdPull}},
+		{"docs/streams/example-stream/records/12/20261116T013825Z-run-bbe7ddc7f052.json", nil, []string{otherPull, thirdPull}},
 	} {
 		stubStatusgenLint(t, tc.before, tc.after)
 		notices := captureLintDiffNotices(t)
@@ -498,40 +489,28 @@ func TestUntouchedCouldNotCheck(t *testing.T) {
 // path names no brief or stream. A finding that is not a could-not-check refuses on a
 // brief the landing does not write too — on an outcome record as well, which the
 // closure gate's foreign split (splitClosureProblems) hands to this diff — and so does
-// one that only quotes the marker out of brief text. Only the known could-not-check
-// producers are excused; other protected-table findings refuse, including the numbered
-// protected-acceptance-row shape.
+// one that only quotes the marker out of brief text.
 //
 // regression: #6581
 func TestIntroducedStillRefused(t *testing.T) {
-	real := "PROBLEM: example-stream/12: Evidence row #3: backticked path \"../x\" does not exist"
-	own := "PROBLEM: example-stream/12: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-	ownChain := "PROBLEM: example-stream/12: acceptance transition: link 1: could-not-check human authority: --acceptance-forge is required"
-	foreignReal := "PROBLEM: example-other/54: Evidence row #3: backticked path \"../x\" does not exist"
-	quoted := "PROBLEM: example-other/54: Evidence row #2: cell reads \"x: could-not-check y\""
-	rowDrift := "PROBLEM: example-other/54: protected table: original row x: could-not-check y differs from its delivered definition; a changed original row needs an Acceptance-Transition record and its approval"
-	rowState := "PROBLEM: example-other/54: protected acceptance row x: could-not-check y: fail"
-	rowNumbered := "PROBLEM: example-other/54: protected acceptance row 2: could-not-check y: fail"
-	ownRepair := "PROBLEM: example-stream/12: acceptance transition: link 1: evidence repair 0123456789ab: could-not-check human authority: example detail"
+	real := "PROBLEM: example-stream/12 (checks): check 1 changed and no check-change record says so; statusgen check-change writes it [gate-check-edited]"
+	own := "PROBLEM: example-stream/12 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	foreignReal := "PROBLEM: example-other/54 (checks): check 1 changed and no check-change record says so; statusgen check-change writes it [gate-check-edited]"
+	quoted := "PROBLEM: example-other/54 (title): title says (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread] [brief-schema]"
 	outcome := "docs/streams/verify-outcomes/example-outcome/24-20261116T013825Z-bbe7ddc7f052.json"
 	for _, tc := range []struct {
 		target string
 		after  []string
 		want   []string
 	}{
-		{"docs/streams/example-stream/brief-12-example.md", []string{otherInclude, real}, []string{real}},
+		{"docs/streams/example-stream/brief-12-example.md", []string{otherIssue, real}, []string{real}},
 		{"docs/streams/example-stream/brief-12-example.md", []string{own}, []string{own}},
 		{"docs/streams/verify-outcomes/example-stream/12-20261116T013825Z-bbe7ddc7f052.json", []string{own}, []string{own}},
-		{"docs/streams/example-stream/brief-12-example.md", []string{otherInclude, foreignReal}, []string{foreignReal}},
-		{outcome, []string{otherForge, foreignReal}, []string{foreignReal}},
+		{"docs/streams/example-stream/brief-12-example.md", []string{otherIssue, foreignReal}, []string{foreignReal}},
+		{outcome, []string{otherPull, foreignReal}, []string{foreignReal}},
 		{"docs/streams/example-stream/brief-12-example.md", []string{quoted}, []string{quoted}},
-		{"docs/streams/example-stream/brief-12-example.md", []string{ownChain}, []string{ownChain}},
-		{"docs/streams/example-stream/brief-12-example.md", []string{rowDrift}, []string{rowDrift}},
-		{"docs/streams/example-stream/brief-12-example.md", []string{rowState}, []string{rowState}},
-		{"docs/streams/example-stream/brief-12-example.md", []string{rowNumbered}, []string{rowNumbered}},
-		{"docs/streams/example-stream/notes.md", []string{otherInclude}, []string{otherInclude}},
-		{"docs/README.md", []string{otherInclude}, []string{otherInclude}},
-		{"docs/streams/example-stream/brief-12-example.md", []string{ownRepair}, []string{ownRepair}},
+		{"docs/streams/example-stream/notes.md", []string{otherIssue}, []string{otherIssue}},
+		{"docs/README.md", []string{otherIssue}, []string{otherIssue}},
 	} {
 		stubStatusgenLint(t, nil, tc.after)
 		captureLintDiffNotices(t)
@@ -545,32 +524,29 @@ func TestIntroducedStillRefused(t *testing.T) {
 	}
 }
 
-// Each tightening of the known-producer allow-list refuses a near miss on a brief the
-// write does not touch: the start anchor (a producer prefix quoted mid-line, or as a
-// protected acceptance row's id), the authority tail (an unlisted could-not-check
-// reason), the link number (non-numeric, zero, zero-padded), and the repair commit id
-// (too short, too long, upper case, missing).
+// Each part of the known producer refuses a near miss on a brief the write does not touch: what
+// the line is about, the start of its text, the rule that ends it, and the place of the brief.
 //
 // regression: #6581
 func TestCouldNotCheckAllowListExact(t *testing.T) {
 	target := "docs/streams/example-stream/brief-12-example.md"
 	for _, p := range []string{
-		// anchor
-		"PROBLEM: example-other/54: Evidence row #2: cell reads \"acceptance transition: link 1: could-not-check human authority: x\"",
-		"PROBLEM: example-other/54: Evidence row #2: cell reads \"protected table: acceptance transition: evidence repair 0123456789ab: could-not-check human authority: x\"",
-		"PROBLEM: example-other/54: protected acceptance row acceptance transition: link 1: could-not-check human authority: x: fail",
-		// authority tail
-		"PROBLEM: example-other/54: acceptance transition: link 1: could-not-check history: x",
-		"PROBLEM: example-other/54: protected table: acceptance transition: evidence repair 0123456789ab: could-not-check approval text: x",
-		// link number
-		"PROBLEM: example-other/54: acceptance transition: link x: could-not-check human authority: x",
-		"PROBLEM: example-other/54: acceptance transition: link 0: could-not-check human authority: x",
-		"PROBLEM: example-other/54: acceptance transition: link 01: could-not-check human authority: x",
-		// repair commit id
-		"PROBLEM: example-other/54: acceptance transition: link 1: evidence repair 0123456789a: could-not-check human authority: x",
-		"PROBLEM: example-other/54: acceptance transition: link 1: evidence repair 0123456789abc: could-not-check human authority: x",
-		"PROBLEM: example-other/54: acceptance transition: link 1: evidence repair 0123456789AB: could-not-check human authority: x",
-		"PROBLEM: example-other/54: acceptance transition: link 1: evidence repair: could-not-check human authority: x",
+		// about
+		"PROBLEM: example-other/54: could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: example-other/54 (done): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: example-other/54 (x (checks)): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		// start of the text
+		"PROBLEM: example-other/54 (checks): the check reads could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: example-other/54 (checks): on the base already: could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		// rule
+		"PROBLEM: example-other/54 (checks): could-not-check: check 1 has not been run [gate-check-not-run]",
+		"PROBLEM: example-other/54 (checks): could-not-check: x [gate-forge-unread] [gate-check-edited]",
+		"PROBLEM: example-other/54 (checks): could-not-check: x [gate-forge-unread], it says",
+		// place of the brief
+		"PROBLEM: docs/streams/example-other/README.md (checks): example-other/54 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: (checks): example-other/54 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: example-other (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
+		"PROBLEM: see example-other/54 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]",
 	} {
 		stubStatusgenLint(t, nil, []string{p})
 		captureLintDiffNotices(t)
@@ -590,8 +566,8 @@ func TestCouldNotCheckAllowListExact(t *testing.T) {
 // regression: #6581
 func TestRefusalPrintsBeforeSet(t *testing.T) {
 	target := "docs/streams/example-stream/brief-12-example.md"
-	before := "PROBLEM: example-stream/12: protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: an include may affect authority"
-	after := "PROBLEM: example-stream/12: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
+	before := "PROBLEM: example-stream/12 (checks): could-not-check: issue 7 was not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	after := "PROBLEM: example-stream/12 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
 	stubStatusgenLint(t, []string{before}, []string{after})
 	notices := captureLintDiffNotices(t)
 	introduced, err := lintDiffAt(committed(t, t.TempDir()), target, []byte("x\n"), childOptions{})
@@ -624,8 +600,8 @@ func TestCouldNotCheckClassChange(t *testing.T) {
 		ownTarget   = "docs/streams/example-stream/brief-12-example.md"
 		otherTarget = "docs/streams/example-third/brief-37-example.md"
 	)
-	ownBefore := "PROBLEM: example-stream/12: protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: an include may affect authority"
-	ownAfter := "PROBLEM: example-stream/12: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
+	ownBefore := "PROBLEM: example-stream/12 (checks): could-not-check: issue 7 was not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	ownAfter := "PROBLEM: example-stream/12 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
 	for _, tc := range []struct {
 		name   string
 		target string
@@ -653,29 +629,28 @@ func TestCouldNotCheckClassChange(t *testing.T) {
 // splitClosureProblems normalises it: a board README write owns its whole stream and
 // excuses only other streams; a letter-suffixed brief and a zero-padded key are named;
 // and nothing is excused while either run reports a stream whose frontmatter name
-// differs from its directory, since the scope (directory) and the line (frontmatter)
-// could not then be matched.
+// differs from its directory, since which of the two a line's key means is then in doubt.
 //
 // regression: #6581
 func TestAttributionScopes(t *testing.T) {
-	sibling := "PROBLEM: example-stream/30: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-	suffixOwn := "PROBLEM: example-stream/12a: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-	paddedOwn := "PROBLEM: example-stream/012: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-	renamed := "PROBLEM: example-renamed/12: protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required"
-	mismatch := "PROBLEM: docs/streams/example-stream: frontmatter stream \"example-renamed\" != directory name \"example-stream\""
+	sibling := "PROBLEM: example-stream/30 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	suffixOwn := "PROBLEM: example-stream/12a (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	paddedOwn := "PROBLEM: example-stream/012 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	renamed := "PROBLEM: example-renamed/12 (checks): could-not-check: the comments on pull request 7 were not read from the forge: the read answered nothing for it [gate-forge-unread]"
+	mismatch := "PROBLEM: docs/streams/example-stream/README.md (stream): stream is \"example-renamed\" but its directory is \"example-stream\". [stream-schema]"
 	brief12 := "docs/streams/example-stream/brief-12-example.md"
 	for _, tc := range []struct {
 		name, target  string
 		before, after []string
 		want          []string
 	}{
-		{"readme: other stream excused", "docs/streams/example-stream/README.md", nil, []string{otherInclude}, nil},
+		{"readme: other stream excused", "docs/streams/example-stream/README.md", nil, []string{otherIssue}, nil},
 		{"readme: own stream refused", "docs/streams/example-stream/README.md", nil, []string{sibling}, []string{sibling}},
-		{"suffixed: foreign excused", "docs/streams/example-stream/brief-12a-example.md", nil, []string{otherForge}, nil},
+		{"suffixed: foreign excused", "docs/streams/example-stream/brief-12a-example.md", nil, []string{otherPull}, nil},
 		{"suffixed: own refused", "docs/streams/example-stream/brief-12a-example.md", nil, []string{suffixOwn}, []string{suffixOwn}},
 		{"padded key: own refused", brief12, nil, []string{paddedOwn}, []string{paddedOwn}},
 		{"mismatch before: refused", brief12, []string{mismatch}, []string{mismatch, renamed}, []string{renamed}},
-		{"mismatch after: refused", brief12, nil, []string{mismatch, otherInclude}, []string{mismatch, otherInclude}},
+		{"mismatch after: refused", brief12, nil, []string{mismatch, otherIssue}, []string{mismatch, otherIssue}},
 	} {
 		stubStatusgenLint(t, tc.before, tc.after)
 		captureLintDiffNotices(t)
@@ -685,6 +660,102 @@ func TestAttributionScopes(t *testing.T) {
 		}
 		if strings.Join(introduced, "\n") != strings.Join(tc.want, "\n") {
 			t.Errorf("%s: introduced = %v, want %v", tc.name, introduced, tc.want)
+		}
+	}
+}
+
+// TestAttributionReal takes the lines from this checkout's own statusgen, so a change of their shape
+// shows up here. HEAD changed a check of beta/01, and the approval of that could not be read.
+//
+// regression: #4823, #6581
+func TestAttributionReal(t *testing.T) {
+	root := rootWithNewChecks(t, "the read stopped")
+	edit := func(rel, old, with string) {
+		t.Helper()
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		raw, err := os.ReadFile(file)
+		if err != nil || !strings.Contains(string(raw), old) {
+			t.Fatalf("%s has no %q: %v", rel, old, err)
+		}
+		writeFixtureFile(t, file, strings.Replace(string(raw), old, with, 1))
+	}
+	edit("docs/streams/alpha/brief-01-one.md", "depends: []", "depends: [beta/77]") // names a foreign brief in the text only
+	edit("docs/streams/alpha/README.md", "priority: P1", "priority: P7")
+	writeFixtureFile(t, filepath.Join(root, "docs/streams/decisions/DR-1.md"), "---\nid: [x\n---\n")
+	for _, name := range []string{"README.md", "brief-01-one.md"} { // a third stream, whose brief has no check
+		raw, err := os.ReadFile(filepath.Join(root, "docs/streams/beta", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _, _ := strings.Cut(strings.NewReplacer("beta", "delta", "status: active", "status: parked").Replace(string(raw)), "## Verify")
+		writeFixtureFile(t, filepath.Join(root, "docs/streams/delta", name), strings.Replace(text, "| implemented | #7 |", "| todo | |", 1))
+	}
+	committed(t, root)
+	rev, err := landingHead(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := fixtureAuditOptions(true, "fixture", deskkit.ForgeGitHub)
+	options.rev = rev
+	lines, err := statusgenLintAt(root, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := func(about ...string) string {
+		t.Helper()
+		var found []string
+		for _, l := range lines {
+			if !slices.ContainsFunc(about, func(a string) bool { return !strings.Contains(l, a) }) {
+				found = append(found, l)
+			}
+		}
+		if len(found) != 1 {
+			t.Fatalf("%d lines have %q, want one:\n%s", len(found), about, strings.Join(lines, "\n"))
+		}
+		return found[0]
+	}
+	unread := one("PROBLEM: beta/01 (checks): could-not-check: ", " [gate-forge-unread]")
+	edited := one("PROBLEM: beta/01 (checks): ", " [gate-check-edited]")
+	depends := one("PROBLEM: alpha/01 (", "beta/77")
+	stream := one("PROBLEM: docs/streams/alpha/README.md (")
+	page := one("PROBLEM: docs/streams/decisions/DR-1.md (", " [unreadable]")
+	after := one("PROBLEM: docs/streams/decisions/DR-1.md: could-not-check: ", " [gate-unreadable]")
+	bare := one("PROBLEM: delta/01 (checks): ", " [no-check]")
+	if n := len(lines); n != 7 {
+		t.Fatalf("%d lines, want the seven above:\n%s", n, strings.Join(lines, "\n"))
+	}
+
+	for closed, want := range map[string][]string{
+		"alpha/01": {depends, stream, page, after, bare},
+		"beta/1":   {unread, edited, depends, stream, page, after, bare},
+		"gamma/01": {depends, stream, page, after, bare},
+	} {
+		own, foreign := splitClosureProblems(lines, map[string]bool{closed: true})
+		slices.Sort(own)
+		slices.Sort(want)
+		if !slices.Equal(own, want) || len(own)+len(foreign) != len(lines) {
+			t.Errorf("a record that closes %s is refused for %q, want %q", closed, own, want)
+		}
+	}
+
+	const alpha = "docs/streams/alpha/brief-01-one.md"
+	for _, tc := range []struct {
+		target         string
+		before, wanted []string
+	}{
+		{alpha, nil, []string{edited, depends, stream, page, after, bare}},
+		{alpha, []string{edited, stream, page, after, bare}, []string{depends}},
+		{alpha, []string{edited, depends, stream, page, after, bare}, nil},
+		{"docs/streams/alpha/records/01/20261116T013825Z-run-bbe7ddc7f052.json", []string{edited, depends, stream, page, after, bare}, nil},
+		{"docs/streams/beta/brief-01-one.md", []string{edited, depends, stream, page, after, bare}, []string{unread}},
+		{"docs/streams/beta/README.md", []string{edited, depends, stream, page, after, bare}, []string{unread}},
+		{"docs/README.md", []string{edited, depends, stream, page, after, bare}, []string{unread}},
+	} {
+		introduced, excused := attributeIntroduced(tc.before, lines, landingScopeOf(tc.target))
+		slices.Sort(introduced)
+		slices.Sort(tc.wanted)
+		if !slices.Equal(introduced, tc.wanted) || slices.Contains(introduced, unread) == slices.Contains(excused, unread) {
+			t.Errorf("%s: introduced = %q, excused = %q, want %q", tc.target, introduced, excused, tc.wanted)
 		}
 	}
 }
