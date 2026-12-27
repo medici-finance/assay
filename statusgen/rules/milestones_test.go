@@ -31,8 +31,10 @@ func TestMilestoneRecords(t *testing.T) {
 	readme := alpha + " alpha:"
 	circles := []string{readme + "m-02@1 milestone alpha:m-02@1 waits for itself", readme + "m-03@1 milestone alpha:m-03@1 waits for itself"}
 	for name, c := range map[string]struct{ asks, want []string }{
-		"a record":                {[]string{"alpha:m-01@1"}, nil},
-		"one milestone twice":     {[]string{"alpha:m-01@1", "here:alpha:m-01@1"}, []string{"alpha/01 here:alpha:m-01@1 requires-milestones: alpha:m-01@1 and here:alpha:m-01@1 are one milestone"}},
+		"a record":            {[]string{"alpha:m-01@1"}, nil},
+		"one milestone twice": {[]string{"alpha:m-01@1", "here:alpha:m-01@1"}, []string{"alpha/01 here:alpha:m-01@1 requires-milestones: alpha:m-01@1 and here:alpha:m-01@1 are one milestone"}},
+		"one in two versions": {[]string{"alpha:m-01@1", "here:alpha:m-01@2"}, []string{"alpha/01 here:alpha:m-01@2 requires-milestones: alpha:m-01@1 and here:alpha:m-01@2 are one milestone: name it once, in one version",
+			"alpha/01 here:alpha:m-01@2 requires-milestones: here:alpha:m-01@2 can't be reached: there is no record of"}},
 		"another version of it":   {[]string{"alpha:m-01@2"}, []string{"alpha/01 alpha:m-01@2 requires-milestones: alpha:m-01@2 can't be reached: there is no record of"}},
 		"one that needs a circle": {[]string{"alpha:m-04@1"}, []string{"alpha/01 alpha:m-04@1 requires-milestones: alpha:m-04@1 can't be reached: alpha:m-02@1 waits for itself"}},
 	} {

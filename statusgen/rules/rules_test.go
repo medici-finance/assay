@@ -318,10 +318,13 @@ var plants = []plant{
 	{name: "repository without a checkout", rule: "ref-resolves", subject: "docs/streams/graph-repos.yaml", key: "far", unknown: true, do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"far:x/01"} }},
 	{name: "requirement nobody made", rule: "ref-resolves", subject: "alpha/01", key: "REQ-never-asked-for", do: func(t *tree.Tree) { t.ByID["alpha/01"].Satisfies = []string{"REQ-never-asked-for"} }},
 	{name: "decision nobody took", rule: "ref-resolves", subject: "alpha/01", key: "design", do: func(t *tree.Tree) { t.ByID["alpha/01"].Design = "DR-never-decided" }},
-	{name: "milestone without a record", rule: "milestone-resolves", subject: "alpha/01", key: "alpha:m-02@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"alpha:m-02@1"} }},
+	{name: "milestone nobody declared", rule: "milestone-resolves", subject: "alpha/01", key: "alpha:m-02@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"alpha:m-02@1"} }},
 	{name: "milestone of a repository nobody knows", rule: "milestone-resolves", subject: "alpha/01", key: "lost:x:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"lost:x:m-01@1"} }},
 	{name: "milestone of another cell", rule: "milestone-resolves", subject: "alpha/01", key: "else:here:alpha:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"else:here:alpha:m-01@1"} }},
 	{name: "dependency on another cell", rule: "ref-resolves", subject: "alpha/01", key: "depends else:here:alpha:02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"else:here:alpha:02"} }},
+	{name: "one milestone in two versions", rule: "milestone-resolves", subject: "alpha/01", key: "here:alpha:m-01@2", do: func(t *tree.Tree) {
+		t.ByID["alpha/01"].Milestones = []string{"alpha:m-01@1", "here:alpha:m-01@2"}
+	}},
 	{name: "milestone of a repository that is not checked out", rule: "milestone-resolves", subject: "alpha/01", key: "far:x:m-01@1", unknown: true, do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"far:x:m-01@1"} }},
 	{name: "one dependency in two spellings", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:b-02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/02", "alpha:b-02"} }},
 	{name: "dependency on a milestone", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha:m-01@1"} }},

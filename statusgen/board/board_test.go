@@ -284,41 +284,47 @@ func TestHandoff(t *testing.T) {
 	}
 }
 
-// What the records of the milestones say holds a brief, whichever field names them.
-func TestMilestone(t *testing.T) {
+// recorded is a repository with one stream and a record for each milestone of recs.
+func recorded(t *testing.T, recs map[string]struct{ contributes, needs string }, bs ...*tree.Brief) *tree.Tree {
+	t.Helper()
 	raw, err := os.ReadFile("../testdata/milestone-support/13/tree/docs/streams/stream-y/milestones/m-01-y-capability.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, c := range map[string]struct {
-		contributes, second string // what the first record takes in, and what the second waits for
-		want                string
-	}{
-		"nothing is left, and nobody can say that it was accepted": {"a:b-01", "", "unknown whether a:m-01@1 was accepted could not be checked"},
-		"a brief is left":   {"a:b-02", "", "fail a/02 is todo"},
-		"it needs a circle": {"a:b-01", "a:m-02@1", "fail a:m-02@1 waits for itself"},
-	} {
-		first := ""
-		if c.second != "" {
-			first = `"a:m-02@1"`
-			c.second = `"` + c.second + `"`
+	s := stream("a", "P1", bs...)
+	s.Meta = map[string]any{"reader-requirements": map[string]any{"schema": "reader-requirements-v1",
+		"required": []any{map[string]any{"operation": "syntax", "schemas": []any{"milestone-v1"}, "semantics": []any{}}}}}
+	w := world(s)
+	w.Root, w.Reg = t.TempDir(), tree.Registers{Cell: "assay", Self: "assay", Aliases: map[string]tree.Alias{"assay": {Repo: w.Repo, Cell: "assay"}}}
+	dir := filepath.Join(w.Root, s.Path, "milestones")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for n, r := range recs {
+		if r.needs != "" {
+			r.needs = `"` + r.needs + `"`
 		}
-		b3 := brief("a/03", fact.Todo, 1, func(b *tree.Brief) { b.Milestones, b.Gates = []string{"a:m-01@1"}, []fact.Edge{{Ref: "a:m-01@1"}} })
-		s := stream("a", "P1", brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), b3)
-		s.Meta = map[string]any{"reader-requirements": map[string]any{"schema": "reader-requirements-v1",
-			"required": []any{map[string]any{"operation": "syntax", "schemas": []any{"milestone-v1"}, "semantics": []any{}}}}}
-		w := world(s)
-		w.Root, w.Reg = t.TempDir(), tree.Registers{Cell: "assay", Self: "assay", Aliases: map[string]tree.Alias{"assay": {Repo: w.Repo, Cell: "assay"}}}
-		dir := filepath.Join(w.Root, s.Path, "milestones")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		page := strings.NewReplacer("assay:assay:stream-y:b-01", r.contributes, "stream-y:m-01", "a:"+n, "requires-milestones: []", "requires-milestones: ["+r.needs+"]").Replace(string(raw))
+		if err := os.WriteFile(filepath.Join(dir, n+"-x.md"), []byte(page), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		for n, needs := range map[string]string{"m-01": first, "m-02": c.second} {
-			page := strings.NewReplacer("assay:assay:stream-y:b-01", c.contributes, "stream-y:m-01", "a:"+n, "requires-milestones: []", "requires-milestones: ["+needs+"]").Replace(string(raw))
-			if err := os.WriteFile(filepath.Join(dir, n+"-x.md"), []byte(page), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
+	}
+	return w
+}
+
+// What the records of the milestones say holds a brief, whichever field names them.
+func TestMilestone(t *testing.T) {
+	type record = struct{ contributes, needs string }
+	for name, c := range map[string]struct {
+		first, second record
+		want          string
+	}{
+		"nothing is left, and nobody can say that it was accepted": {record{"a:b-01", ""}, record{"a:b-01", ""}, "unknown whether a:m-01@1 was accepted could not be checked"},
+		"a brief is left":   {record{"a:b-02", ""}, record{"a:b-02", ""}, "fail a/02 is todo"},
+		"it needs a circle": {record{"a:b-01", "a:m-02@1"}, record{"a:b-01", "a:m-02@1"}, "fail a:m-02@1 waits for itself"},
+	} {
+		b3 := brief("a/03", fact.Todo, 1, func(b *tree.Brief) { b.Milestones, b.Gates = []string{"a:m-01@1"}, []fact.Edge{{Ref: "a:m-01@1"}} })
+		w := recorded(t, map[string]record{"m-01": c.first, "m-02": c.second}, brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), b3)
 		d := Build(w, Options{}).Decision("a/03")
 		if len(d.Reasons) != 2 || d.Reasons[0].Code != Gate || d.Reasons[1].Code != Milestone {
 			t.Errorf("%s: %+v", name, d.Reasons)
@@ -328,6 +334,32 @@ func TestMilestone(t *testing.T) {
 			if got := r.State.String() + " " + r.Detail; got != c.want {
 				t.Errorf("%s: %s: %q, want %q", name, r.Code, got, c.want)
 			}
+		}
+	}
+}
+
+// Every milestone that is not known to be reached holds the brief, and the board says why.
+func TestMilestoneStates(t *testing.T) {
+	type record = struct{ contributes, needs string }
+	for ref, want := range map[string]string{
+		"a:m-01@1":       "fail a/02 is todo",
+		"a:m-02@1":       "fail a/02 is todo", // through the one it needs
+		"a:m-03@1":       "unknown whether a:m-03@1 was accepted could not be checked",
+		"assay:a:m-01@1": "fail a/02 is todo",
+		"a:m-01@2":       "unknown there is no record of a:m-01@2: no m-01-<name>.md with contract-version 2 in docs/streams/a/milestones",
+		"b:m-01@1":       "unknown there is no record of b:m-01@1: no such stream",
+		"far:b:m-01@1":   "unknown alias far could not be followed: nothing here says that readers of this repository may see it",
+		"lost:b:m-01@1":  "unknown alias lost is not in docs/streams/graph-repos.yaml",
+		"a:m-01":         "unknown not a versioned milestone reference",
+	} {
+		w := recorded(t, map[string]record{"m-01": {"a:b-02", ""}, "m-02": {"a:b-01", "a:m-01@1"}, "m-03": {"a:b-01", ""}},
+			brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), brief("a/03", fact.Todo, 1, func(b *tree.Brief) { b.Milestones = []string{ref} }))
+		w.Reg.Aliases["far"] = tree.Alias{Repo: "o/far", Cell: "assay"}
+		d := Build(w, Options{}).Decision("a/03")
+		if len(d.Reasons) != 1 || d.Reasons[0].Code != Milestone || d.Reasons[0].Ref != ref {
+			t.Errorf("%s: %+v", ref, d.Reasons)
+		} else if got := d.Reasons[0].State.String() + " " + d.Reasons[0].Detail; got != want {
+			t.Errorf("%s: %q, want %q", ref, got, want)
 		}
 	}
 }
