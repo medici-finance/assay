@@ -139,8 +139,26 @@ func fakeStatusgenOnPath(t *testing.T, script string) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatalf("write fake statusgen: %v", err)
 	}
+	fakeDeskread(t, dir, "")
 	oldPath := os.Getenv("PATH")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+oldPath)
+}
+
+// fakeDeskread puts a deskread into dir that finds nothing in any repository. script runs first, with
+// the command line in "$@", and may end it with another answer.
+func fakeDeskread(t *testing.T, dir, script string) {
+	t.Helper()
+	text := "#!/bin/sh\n" + script + `
+repos=
+while [ $# -gt 0 ]; do
+  if [ "$1" = --repo ]; then repos="$repos${repos:+,}{\"repo\":\"$2\",\"issues\":[],\"changes\":[]}"; fi
+  shift
+done
+echo "{\"schema\":1,\"repos\":[$repos],\"items\":[],\"commits\":[],\"partial\":[]}"
+`
+	if err := os.WriteFile(filepath.Join(dir, "deskread"), []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestStatusgenLintAtNotOnPathIsUnverifiable: statusgen absent from PATH is could-not-check
@@ -299,10 +317,14 @@ func TestStatusgenLintAtRealBinaryStructuralFailure(t *testing.T) {
 	for _, s := range []string{"a", "b", "c", "d", "e", "f"} {
 		behind["docs/archive/"+s+"/README.md"] = "# x\n"
 	}
+	noFront := map[string]string{"docs/streams/beta/brief-01-one.md": "# x\n", "docs/streams/beta/records/01/import.jsonl": "{x\n"}
 	for name, tc := range map[string]struct {
 		change map[string]string
 		judged bool
+		apart  bool // main has no commit in common with HEAD
 	}{
+		"a main without a common commit":   {apart: true},
+		"a brief without frontmatter":      {change: noFront},
 		"no docs/streams":                  {change: noTree},
 		"no stream in docs/streams":        {change: noStreams},
 		"a stream without a README":        {change: map[string]string{"docs/streams/beta/README.md": ""}},
@@ -321,6 +343,9 @@ func TestStatusgenLintAtRealBinaryStructuralFailure(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := plantedRoot(t, tc.change)
+			if tc.apart {
+				flGit(t, root, "update-ref", "refs/remotes/origin/main", flGit(t, root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit-tree", "HEAD^{tree}", "-m", "another first commit"))
+			}
 			rev, err := landingHead(root)
 			if err != nil {
 				t.Fatal(err)
@@ -354,6 +379,17 @@ func TestStatusgenLintAtUnjudgedRoot(t *testing.T) {
 	}{
 		{"no stream", "PROBLEM: docs/streams (streams): no stream was found here: check the root, or pass allow-empty-root. [empty-root]", 1, false},
 		{"the board's conversion", "PROBLEM: docs/streams (the conversion of the board in 012345678: x): it could not be read: the conversion of the board in 012345678: x. [unreadable]", 1, false},
+		{"no common commit", "PROBLEM: merge base with refs/remotes/origin/main: exit status 1: it could not be read: merge base with refs/remotes/origin/main: exit status 1. [unreadable]", 1, false},
+		{"what the change says", "PROBLEM: what the change says of itself: x: it could not be read: what the change says of itself: x. [unreadable]", 1, false},
+		{"a brief without frontmatter", "PROBLEM: docs/streams/beta/brief-01-one.md (no frontmatter): it could not be read: no frontmatter. [unreadable]", 1, false},
+		{"records whose brief is gone", "PROBLEM: docs/streams/beta/records/07 (records for a brief that has no file): it could not be read: records for a brief that has no file. [unreadable]", 1, false},
+		{"all records of a stream", "PROBLEM: docs/streams/beta/records (x): it could not be read: x. [unreadable]", 1, false},
+		{"the names of the repositories", "PROBLEM: docs/streams/graph-repos.yaml (cell is empty): it could not be read: cell is empty. [unreadable]", 1, false},
+		{"a finished brief", "PROBLEM: docs/streams/beta/done/brief-01-one.md (x): it could not be read: x. [unreadable]", 1, false},
+		{"no history beside a pass", "NOTICE: git history: exit status 128: could-not-check: it was not checked: git history: exit status 128. [not-checked]", 0, false},
+		{"no list of the files", "NOTICE: listing files: x: could-not-check: it was not checked: listing files: x. [not-checked]", 0, false},
+		{"no older versions", "NOTICE: older versions of the briefs: x: could-not-check: it was not checked: older versions of the briefs: x. [not-checked]", 0, false},
+		{"no archive", "NOTICE: docs/archive (x): could-not-check: it was not checked: x. [not-checked]", 0, false},
 		{"configuration refused", ordinary, 5, false},
 		{"could not check", ordinary, 2, false},
 		{"stopped", ordinary, 6, false},
@@ -363,6 +399,7 @@ func TestStatusgenLintAtUnjudgedRoot(t *testing.T) {
 		{"text that names a stream", "PROBLEM: docs/streams/beta/records/01 (docs/streams/alpha): it could not be read: docs/streams/alpha/README.md. [unreadable]", 1, true},
 		{"another rule about a README", "PROBLEM: docs/streams/beta/README.md (stream): it could not be read: x. [unreadable] [stream-schema]", 1, true},
 		{"one intake entry", "PROBLEM: docs/streams/intake/IN-1.md (yaml: x): it could not be read: yaml: x. [unreadable]", 1, true},
+		{"a check that is not seen", "PROBLEM: docs/archive/beta/brief-01-one.md (verify-hidden: x): it could not be read: verify-hidden: x. [unreadable]", 1, true},
 		{"the checks of one brief", "PROBLEM: docs/streams/beta/brief-01-one.md (checks: x): it could not be read: checks: x. [unreadable]", 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
