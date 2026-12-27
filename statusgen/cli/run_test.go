@@ -1,11 +1,16 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/internal/sandboxtest"
@@ -182,6 +187,55 @@ func TestAnUnreadCheckIsNoPass(t *testing.T) {
 			if code, out, errs := r.run("verifyrun", ref, "--dry-run"); code != want {
 				t.Errorf("%q: %d, want %d\n%s%s", more, code, want, out, errs)
 			}
+		}
+	}
+}
+
+type printer func(string)
+
+func (p printer) Write(b []byte) (int, error) { p(string(b)); return len(b), nil }
+
+// The time that the board was read is not the time that a run ended.
+func TestALongRunIsRecorded(t *testing.T) {
+	r := newRepo(t)
+	r.commit(checker, "start")
+	var out, errs bytes.Buffer
+	c := &Call{Ask: r.ask, Version: "v9", Ctx: t.Context(), In: strings.NewReader(""), Out: &out, Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}, Now: clock}
+	took := false
+	c.Err = printer(func(s string) {
+		if errs.WriteString(s); strings.HasPrefix(s, "c1: ") {
+			took, c.Now = true, clock.Add(3*time.Hour)
+		}
+	})
+	c.Do([]string{"verifyrun", "alpha/01", "--sandbox", "none", "--root", r.dir})
+	if !took || !strings.Contains(out.String(), "record: ") {
+		t.Errorf("%s%s", out.String(), errs.String())
+	}
+}
+
+// What is written is judged by the time that it is then.
+func TestARecordFromTheFuture(t *testing.T) {
+	r := newRepo(t)
+	r.commit(worker, "start")
+	c := &Call{Ctx: t.Context(), Out: io.Discard, Err: io.Discard, Now: clock}
+	tr, err := tree.Load(t.Context(), tree.Options{Root: r.dir, Now: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		now, at time.Duration
+		ok      bool
+	}{
+		{0, 0, true}, {0, fact.Skew, true}, {0, fact.Skew + time.Second, false},
+		{3 * time.Hour, 3 * time.Hour, true}, {3 * time.Hour, 3*time.Hour + fact.Skew + time.Second, false},
+		{-time.Hour, 0, false}, // the clock was set back
+	} {
+		c.Now = clock.Add(x.now)
+		_, err := c.writer(tr).Plan([]fact.Event{{V: 1, Kind: fact.KState, Brief: "alpha/01", At: clock.Add(x.at), Basis: fact.Recorded,
+			State: &fact.StateChange{From: fact.Todo, To: fact.InProgress}}})
+		var no stopped
+		if future := errors.As(err, &no) && strings.Contains(err.Error(), "[gate-future-event]"); future == x.ok || err != nil && !future {
+			t.Errorf("at %v, dated %v: %v", x.now, x.at, err)
 		}
 	}
 }
