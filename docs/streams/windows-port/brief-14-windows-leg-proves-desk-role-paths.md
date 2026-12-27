@@ -50,7 +50,7 @@ consumers:
   - "plugins/assay/skills/{pr-review-desk,intake-desk,inbox,ask-decision}/SKILL.md + references/tick-contract.md (drop the script fallback wording): follow-up windows-port/14 (this brief)"
   - "docs/adopting-assay.md § Windows adopters: follow-up windows-port/14 (this brief)"
   - "tools/desk/cmd/scanloop/monitor.go parity mode (removed with the oracle): follow-up windows-port/14 (this brief)"
-version: 2
+version: 3
 id: ea048fcd-b19e-466e-bbb5-7c768c57770d
 files:
     - ci/staged-workflows/windows-ci-leg.yml
@@ -94,11 +94,11 @@ checks:
       A run without bash is proved only by row 7, operator-run on a native Windows host.
   - id: "3"
     class: host
-    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/deskmonitor ./cmd/desktick ./cmd/deskinbox ./cmd/deskpushguard ./cmd/deskboot
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/deskmonitor ./cmd/deskinbox ./cmd/deskpushguard ./cmd/deskboot
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: |-
-      **The five verbs still build for Windows** (a Linux cross-compile; no native run is CI-proven since #4106):
+      **The four verbs still build for Windows** (a Linux cross-compile; no native run is CI-proven since #4106):
       A build does not show any verb runs on native Windows.
   - id: "4"
     class: host
