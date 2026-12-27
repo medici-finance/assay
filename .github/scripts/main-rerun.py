@@ -15,6 +15,12 @@ A check that does not pass runs once more, and then on this machine at the commi
 last. If it passes there, main broke it. If not, it is something outside this repository, such as a
 program that this machine lacks, so it says nothing of the work here and is only listed.
 
+A check that asks for something that no lane of this job has is left out and listed at once. One
+whose failed tests all need what a sandbox does not give is left out too, but it does not run a
+second time, only at the commit where it passed last. If it passes there, it is named at the top as
+newly left out. This job keeps nothing from one night to the next, so it is named every night until
+a newer run is on record.
+
 Exit 0 says that no check was found broken, and 1 that one is or that this could not be found out.
 """
 import argparse
@@ -211,7 +217,7 @@ class Rerun:
         landed = {b['id']: (b.get('delivery') or {}).get('merge') for b in board['briefs']}
         if not any(shares):
             return self.end('no check of a delivered brief has a pass on record, so nothing was run and nothing is known', left)
-        broke, unsure, shaky, held, late, never, still = [], [], [], [], [], [], 0
+        broke, unsure, shaky, held, late, never, gone, still = [], [], [], [], [], [], [], 0
         for brief, ids in shares[part - 1]:
             if time.monotonic() > self.stop:
                 late.append((brief, ids, 'the time for this part was up'))
@@ -226,10 +232,11 @@ class Rerun:
                 got.update(second)
             since = collections.defaultdict(list)
             for i in ids:
-                if got[i][0] in ('fail', 'unknown'):
+                if got[i][0] in ('fail', 'unknown') or got[i][1].startswith(REFUSED):
                     since[self.passed_at(brief, i, landed.get(brief))].append(i)
             for commit, bad in since.items():
                 if commit is None:
+                    gone += [(brief, [i], got[i][1]) for i in bad if got[i][0] == 'held']
                     continue
                 print(f'== {brief}: {", ".join(bad)} at {commit[:12]}, where it passed', flush=True)
                 try:
@@ -238,11 +245,13 @@ class Rerun:
                     before = self.then(brief, paths[brief], commit, bad)
                 except RuntimeError as e:
                     got |= {i: (got[i][0], f'{got[i][1]} (not compared with {commit[:12]}: {e})') for i in bad}
+                    gone += [(brief, [i], got[i][1]) for i in bad if got[i][0] == 'held']
                     continue
                 for i in bad:
                     if before[i][0] == 'pass' or before[i][1] == ASKED:
                         got[i] = got[i][0], f'{got[i][1]} (passes here at {commit[:12]})'
-                    else:
+                        gone += [(brief, [i], got[i][1])] if got[i][0] == 'held' else []
+                    elif got[i][0] != 'held':
                         never.append((brief, [i], f'at {commit[:12]}, where it passed: {before[i][1]}; now: {got[i][1]}'))
                         del got[i]
             for i, (result, why) in got.items():
@@ -258,14 +267,16 @@ class Rerun:
             trouble = 'nothing was run'
         elif never and not still:
             trouble = 'no check passed here, not even where it passed before, so this machine is not fit for the job'
-        return self.end(trouble, left if part == 1 else [], broke, unsure, late, shaky, held, never, still)
+        return self.end(trouble, left if part == 1 else [], broke, unsure, late, shaky, held, never, still, gone)
 
-    def end(self, trouble, left, broke=(), unsure=(), late=(), shaky=(), held=(), never=(), still=0):
+    def end(self, trouble, left, broke=(), unsure=(), late=(), shaky=(), held=(), never=(), still=0, gone=()):
         part, parts = self.a.part
         count = lambda rows: sum(max(len(ids), 1) for _, ids, _ in rows)
         text = [f'### Checks of delivered briefs, run again: part {part} of {parts}', '', '| | checks |', '|---|---:|',
                 f'| still pass | {still} |', f'| **passed before and fail now** | {count(broke)} |',
                 f'| passed before and could not be run now | {count(unsure)} |', f'| not reached | {count(late)} |', f'| do not pass here, nor where they passed before | {count(never)} |', f'| need more than this machine has | {count(held)} |']
+        if gone:
+            text[1:1] = ['', '**Newly left out: ' + '; '.join(f'{brief} check {ids[0]}, `{plain(why)}`' for brief, ids, why in gone) + '.** The run on record of each could still be repeated, and this one could not. This job keeps nothing from one night to the next, so it names them every night until a newer run is on record.']
         if trouble:
             text += ['', f'**Red: {trouble}.**']
         for title, rows in (('Passed before and fail now', broke), ('Passed before and could not be run now', unsure), ('Not reached tonight', late),

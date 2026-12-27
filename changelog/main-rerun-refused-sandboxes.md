@@ -1,2 +1,2 @@
 ### Changed
-- The nightly run of `main-rerun.yml` lists a check whose failed tests all need what a sandbox does not give (a sandbox of their own, a file of another user) under "Left out", and is no longer red for it. Such a check can pass only outside a sandbox, so its red would never go away.
+- The nightly run of `main-rerun.yml` lists a check whose failed tests all need what a sandbox does not give (a sandbox of their own, a file of another user) under "Left out", and is no longer red for it. If such a check still passes at the commit where it passed last, the summary names it at the top as newly left out, every night until a newer run is on record. The price: a check that comes to depend on a sandbox of its own by mistake is named there too, and the job stays green.
