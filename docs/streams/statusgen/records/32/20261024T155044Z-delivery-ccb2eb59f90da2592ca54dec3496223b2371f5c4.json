@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "delivery",
+  "brief": "statusgen/32",
+  "at": "2026-10-24T15:50:44Z",
+  "by": {
+    "login": "assay-board-writer[bot]",
+    "uid": 319272446,
+    "kind": "app"
+  },
+  "commit": "7d5fa8b44ab6d77b12e6207236fb58872c2f3eba",
+  "basis": "recorded",
+  "delivery": {
+    "repo": "medici-finance/assay",
+    "pr": 4137,
+    "merge": "7d5fa8b44ab6d77b12e6207236fb58872c2f3eba",
+    "author": {
+      "login": "assay-worker-app[bot]",
+      "uid": 306480234,
+      "kind": "app"
+    }
+  }
+}

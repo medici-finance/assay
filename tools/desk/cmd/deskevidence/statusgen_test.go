@@ -43,8 +43,11 @@ func rawAuditSites(name string, src []byte) ([]string, error) {
 					}
 				}
 			case *ast.Ident:
-				if target.Name == "execCommand" {
+				switch target.Name {
+				case "execCommand":
 					index = 0
+				case "installedCommand":
+					index = 1
 				}
 			}
 			if index >= 0 && len(call.Args) > index {
@@ -83,8 +86,9 @@ func TestAuditChildConstruction(t *testing.T) {
 	plant := []byte(`package main
 import "os/exec"
 func secondSite() { exec.Command("statusgen", "verifyclosure") }
+func thirdSite() { installedCommand(nil, "statusgen", "verifyclosure") }
 `)
-	if sites, err := rawAuditSites("second.go", plant); err != nil || len(sites) != 1 {
+	if sites, err := rawAuditSites("second.go", plant); err != nil || len(sites) != 2 {
 		t.Fatalf("second caller was not detected: %v (%v)", sites, err)
 	}
 }

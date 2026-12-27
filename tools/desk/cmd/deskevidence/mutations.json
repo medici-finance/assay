@@ -722,6 +722,12 @@
       "new": "\t\t\tif false && refusedReadRe.Match(line) {"
     },
     {
+      "name": "the read of the forge right after an audit is not judged (what the audit could not read cancels out of the delta, and the landing goes on)",
+      "file": "cmd/deskevidence/statusgen.go",
+      "old": "\tif unread := c.reads(); unread != nil {",
+      "new": "\tif unread := c.reads(); false && unread != nil {"
+    },
+    {
       "name": "the verifier credential life floor is dropped (an aged cached credential is reused and dies during the audits)",
       "file": "cmd/deskevidence/github.go",
       "old": "\tdefer deskkit.RequireRoleTokenLife(verifierCredentialLife)()",
