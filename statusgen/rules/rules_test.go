@@ -70,8 +70,9 @@ func leftOpen(list, review string) func(*tree.Tree) {
 var blindCheck = fact.Check{ID: "c2", Class: "ci", Run: "! grep -q 'x|zzz' src/<name>.txt", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
 
 var (
-	linuxCheck = fact.Check{ID: "c2", Class: "host", Run: "test -s x/a.go && date -d yesterday", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
-	goRunCheck = fact.Check{ID: "c2", Class: "ci", Run: "go run ./x", Expect: []fact.Expect{{Kind: "exit", Value: "1"}}}
+	nextDoorCheck = fact.Check{ID: "c2", Class: "host", Run: `test -s x/a.go && cd "${FAR:-../far}" && make`, Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
+	linuxCheck    = fact.Check{ID: "c2", Class: "host", Run: "test -s x/a.go && date -d yesterday", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
+	goRunCheck    = fact.Check{ID: "c2", Class: "ci", Run: "go run ./x", Expect: []fact.Expect{{Kind: "exit", Value: "1"}}}
 )
 
 // closedOn closes a brief on a check that was there.
@@ -503,6 +504,8 @@ var plants = []plant{
 	{name: "new check that hides its result", rule: "check-hides-new", subject: "alpha/01", key: "c2", base: true, do: check(fact.Check{ID: "c2", Class: "ci", Run: "make x; echo $?", Expect: []fact.Expect{{Kind: "exit", Value: "0"}}})},
 	{name: "new check whose words prove nothing", rule: "check-blind-new", subject: "alpha/01", key: "c2", base: true, do: check(blindCheck)},
 	{name: "brief closed on a check that proves nothing", rule: "check-blind-new", subject: "alpha/04", key: "c1", base: true, do: closedOn(blindCheck)},
+	{name: "new check that hides its neighbour", rule: "check-neighbour-new", subject: "alpha/01", key: "c2", base: true, do: check(nextDoorCheck)},
+	{name: "brief closed on a check that hides its neighbour", rule: "check-neighbour-new", subject: "alpha/04", key: "c1", base: true, do: closedOn(nextDoorCheck)},
 	{name: "new check for Linux only", rule: "check-linux-new", subject: "alpha/01", key: "c2", base: true, do: check(linuxCheck)},
 	{name: "brief closed on a check for Linux only", rule: "check-linux-new", subject: "alpha/04", key: "c1", base: true, do: closedOn(linuxCheck)},
 	{name: "new check that wants go run to fail", rule: "check-go-run-new", subject: "alpha/01", key: "c2", base: true, do: check(goRunCheck)},
@@ -837,6 +840,7 @@ func TestNoClassEscapesTheRulesOfCommands(t *testing.T) {
 		"check-hides-new":     {func(c *fact.Check) { c.Run = "make x; true" }, []string{"", "cluster"}},
 		"check-blind-new":     {func(c *fact.Check) { c.Run = blindCheck.Run }, []string{"", "cluster"}},
 		"check-go-run-new":    {func(c *fact.Check) { c.Run, c.Expect = goRunCheck.Run, goRunCheck.Expect }, []string{"", "cluster"}},
+		"check-neighbour-new": {func(c *fact.Check) { c.Run = nextDoorCheck.Run }, []string{"", "cluster"}},
 		"check-linux-new":     {func(c *fact.Check) { c.Run = linuxCheck.Run }, []string{"host", "cluster"}},
 		"check-script":        {func(c *fact.Check) { c.Run = "docs/streams/alpha/verify.d/none.sh" }, []string{"", "cluster"}},
 		"check-inputs":        {func(c *fact.Check) { c.Run = "cat src/a.go" }, []string{"", "cluster"}},
@@ -892,7 +896,7 @@ func TestHiddenResults(t *testing.T) {
 
 // A check that was there stays as it is until the brief closes on it.
 func TestCommandsThatWereThere(t *testing.T) {
-	for rule, c := range map[string]fact.Check{"check-blind-new": blindCheck, "check-linux-new": linuxCheck, "check-go-run-new": goRunCheck} {
+	for rule, c := range map[string]fact.Check{"check-blind-new": blindCheck, "check-neighbour-new": nextDoorCheck, "check-linux-new": linuxCheck, "check-go-run-new": goRunCheck} {
 		for name, do := range map[string]func(*tree.Tree){
 			"unchanged":   func(t *tree.Tree) { check(c)(t.Base) },
 			"converted":   func(t *tree.Tree) { leftOpenAs(t, c) },
@@ -962,6 +966,33 @@ func TestCommandsThatAreFine(t *testing.T) {
 		}
 		if s := strings.Join(got, " "); s != c.want {
 			t.Errorf("%s: %s, expecting %v: %q, want %q", c.class, c.run, c.expect, s, c.want)
+		}
+	}
+}
+
+// Only a repository that the register or the roster lists is known to be one, and this one is no neighbour.
+func TestNeighboursThatNeedNoWord(t *testing.T) {
+	for _, c := range []struct {
+		run, slug string
+		repos     []string
+		want      bool
+	}{
+		{`cat ../far/x`, "", nil, true},
+		{`cat ../far/x`, "", []string{"far"}, false},
+		{`cat ../far/x`, "", []string{"org/far@" + strings.Repeat("a", 40)}, false},
+		{`cat ../far/x`, "", []string{"near"}, true},
+		{`cat ../here/x`, "", nil, false},
+		{`cat ../near/x`, "", nil, false},
+		{`cd x && ls ../.`, "", nil, false},
+		{`cat ../near/x`, "org/near", nil, true},
+	} {
+		tr := clean()
+		tr.Base = clean()
+		tr.Config.Repos = map[string]string{c.slug: "private"}
+		check(fact.Check{ID: "c2", Class: "host", Run: c.run, Repos: c.repos, Expect: nextDoorCheck.Expect})(tr)
+		got := slices.ContainsFunc(tree.Run(tr, Table), func(f tree.Finding) bool { return f.Rule == "check-neighbour-new" })
+		if got != c.want {
+			t.Errorf("%s with %q, the roster lists %q: refused %v", c.run, c.repos, c.slug, got)
 		}
 	}
 }
