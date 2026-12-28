@@ -505,7 +505,7 @@ class CleanMergeTests(unittest.TestCase):
                      "docs/streams/example/scoping.md", "docs/streams/findings/F-1.md", "docs/streams/verify-outcomes/example/01-20261012T000000Z-0123456789ab.json",
                      record(kind="state"), record(kind="approval"), record(kind="check-change"), record(kind="delivery"), record(ext="jsonl"),
                      record(digit="g"), record().replace("0.json", ".json"), record().replace(".json", "0.json"), record().replace(".json", "xjson"),
-                     record(stream="\u00e9tude"), record("\u0661"), record(stream="ex\u00e9"), record() + "x", "x/" + record(), record() + "\n", record("01/02"), record(".."), record(stream=".."), record(stream="a/b"),
+                     record(stream="\u00e9tude"), record(stream="ex\u0430mple"), record("\u0661"), record(stream="ex\u00e9"), record() + "x", "x/" + record(), record() + "\n", record("01/02"), record(".."), record(stream=".."), record(stream="a/b"),
                      "docs/streams/example/records/01/import.jsonl", "docs/streams/example/records/01/x-" + record().rpartition("/")[2]):
             for files in ([[{"filename": path, "status": "added"}], [good]], [[good], [{"filename": path, "status": "added"}]]):
                 with self.subTest(files=files):
