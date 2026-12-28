@@ -99,6 +99,8 @@ type Auth struct {
 	// served — so a wiring that forgets the gate loses the flow rather than
 	// opening it.
 	Rollout RolloutGate
+	// Trusted is set only for the attended cell inbox. Check the verified GitHub identity before creating a session.
+	Trusted func(string, int64) bool
 }
 
 // NewAuth builds the authenticator over a config and session store.
@@ -203,6 +205,10 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// Resolve the login SERVER-SIDE from the token — the only identity source.
 	login, err := a.currentLogin(r.Context(), token)
+	if err == errUntrusted {
+		writeAuthError(w, http.StatusForbidden, "This GitHub account is not trusted by this cell.")
+		return
+	}
 	if err != nil || login == "" {
 		writeAuthError(w, http.StatusBadGateway, "could not read your GitHub identity")
 		return
@@ -221,6 +227,12 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.clearCookie(w, r, returnCookie)
+	// End the cross-site redirect chain before the first private page.
+	// A redirect directly from GitHub can omit the new Strict cookie.
+	if browserPage(r) {
+		renderSignIn(w, true, ret)
+		return
+	}
 	http.Redirect(w, r, ret, http.StatusFound)
 }
 
@@ -294,9 +306,13 @@ func (a *Auth) currentLogin(ctx context.Context, token string) (string, error) {
 	}
 	var u struct {
 		Login string `json:"login"`
+		ID    int64  `json:"id"`
 	}
 	if err := json.Unmarshal(raw, &u); err != nil {
 		return "", err
+	}
+	if a.Trusted != nil && !a.Trusted(u.Login, u.ID) {
+		return "", errUntrusted
 	}
 	return u.Login, nil
 }
@@ -342,3 +358,5 @@ func randToken() (string, error) {
 	}
 	return hex.EncodeToString(b[:]), nil
 }
+
+var errUntrusted = fmt.Errorf("account is not on the cell roster")

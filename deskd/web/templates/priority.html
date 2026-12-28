@@ -1,0 +1,65 @@
+{{define "priority.html"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top 5 decisions · Assay Inbox</title>
+<link rel="stylesheet" href="/static/inbox.css">
+</head><body class="priorities">
+{{template "mast" .Viewer}}
+<main class="bound">
+<nav class="back"><a href="/inbox?state=open{{if .Cell}}&amp;cell={{.Cell}}{{end}}">← Open issues</a>
+<a data-delivery-check href="/inbox?view=top{{if .Cell}}&amp;cell={{.Cell}}{{end}}">Refresh list</a></nav>
+<div role="status" id="delivery-progress"></div>
+<div class="rank-head">
+<div><p class="eyebrow">Decision inbox{{if .Cell}} · {{.Cell}}{{end}}</p>
+<h1>{{if eq (len .Entries) 5}}Top 5 decisions{{else}}Decisions to review{{end}}</h1>
+{{if not .Unavailable}}<p class="stats">{{len .Entries}} shown · {{.Count}} open {{if eq .Count 1}}decision{{else}}decisions{{end}}{{if .CheckedAgo}} · Checked {{.CheckedAgo}} ago{{end}}</p>{{end}}</div>
+<p>Decisions with the most briefs and pull requests on hold come first. A ruling clears one requirement. Review, tests and other dependencies can still hold up delivery.</p>
+</div>
+{{if .Unavailable}}<p class="rank-note error">Couldn’t check the Assay roster or screen the decisions. <a href="/inbox?state=open">View open issues</a> or try refreshing.</p>
+{{else}}
+{{if .Partial}}<p class="rank-note warning">The latest GitHub check is incomplete or out of date. Only recently checked decisions appear here.</p>{{end}}
+{{if .Coverage.Enabled}}
+<div class="scan"><strong>Delivery pipeline</strong>
+<span>{{.Coverage.Checked}} of {{.Coverage.Repositories}} repositories checked{{if .Coverage.NoBranch}} ({{.Coverage.NoBranch}} without a default branch){{end}} · {{.Coverage.Pulls}} open {{if eq .Coverage.Pulls 1}}PR{{else}}PRs{{end}} scanned</span>
+{{if .Coverage.Unlisted}}<p>{{.Coverage.Unlisted}} {{if eq .Coverage.Unlisted 1}}brief reference has{{else}}brief references have{{end}} no matching board entry. Only confirmed holds count.</p>{{end}}
+{{if .Coverage.Incomplete}}<p class="warning">Some PRs or board records couldn’t be checked. The counts below may be incomplete.</p>{{end}}</div>
+{{end}}
+{{if .Entries}}
+<ol class="ranking">
+{{range $i,$entry:=.Entries}}
+<li><a class="pick" href="/item/{{.ID}}">
+<span class="ordinal" aria-hidden="true">{{printf "%02d" (add $i 1)}}</span>
+<span class="pick-content">
+<span class="pick-meta"><span class="ref">{{.Reference}}</span> · Open {{.Age}}{{if .Urgent}} · <strong class="urg-urgent">Urgent</strong>{{end}}{{if .Gold}} · <strong class="warning">Irreversible</strong>{{end}}</span>
+<span class="pick-title">{{.Title}}</span>
+<span class="why">{{.Reason}}{{if .Context}} <span class="snippet">“{{.Context}}”</span>{{end}}</span>
+<span class="choices"><strong>Options</strong> {{.Alternatives}}</span>
+</span><span class="review-link">Review →</span>
+</a>
+{{if $.Coverage.Enabled}}
+<section class="impact" aria-label="Delivery impact for {{.Reference}}">
+{{if .Impact.Briefs}}{{template "worklist" .Impact.Briefs}}{{end}}
+{{if .Impact.Held}}{{template "worklist" .Impact.Held}}{{end}}
+{{if and (not .Impact.Briefs) (not .Impact.Held) (not .Links)}}<p class="unconfirmed">{{if .Impact.Checked}}No direct hold found in the checked boards and open PRs.{{else}}The delivery check is incomplete for this decision.{{end}}</p>{{end}}
+{{if .Impact.Related}}<details><summary>{{len .Impact.Related}} related {{if eq (len .Impact.Related) 1}}PR{{else}}PRs{{end}} · hold unconfirmed</summary>{{template "worklist" .Impact.Related}}</details>{{end}}
+{{if .Impact.Later}}<details><summary>{{len .Impact.Later}} downstream {{if eq (len .Impact.Later) 1}}brief{{else}}briefs{{end}} · still waiting on other work</summary>{{template "worklist" .Impact.Later}}</details>{{end}}
+</section>
+{{end}}
+</li>
+{{end}}</ol>
+{{else}}<div class="rank-note"><h2>{{if or .Partial .Unknown}}No decisions confirmed yet{{else}}No decisions ready for you{{end}}</h2>
+<p>{{if or .Partial .Unknown}}Some issues still need a fresh check. Refresh after the next inbox update.{{else}}The inbox found no outstanding choices with enough information to put to you.{{end}} <a href="/inbox?state=open">View open issues</a></p></div>{{end}}
+<section class="screening" aria-labelledby="coverage"><h2 id="coverage">How the desk narrowed the list</h2>
+<p>{{.Ready}} ready for review · {{.Ruled}} already ruled on · {{.Single}} with one option · {{.Default}} with a reversible default · {{.Prepare}} needing desk review · {{.Unknown}} unchecked</p>
+<p>The inbox checks open decisions against the default branch’s stream boards and open PRs. A brief must still require a human ruling. A PR must name the decision as a blocker or deliver a change that needs the ruling. Related PRs and downstream briefs don’t increase the count.</p>
+<p>Older decisions break ties. When no hold is confirmed, issue references, urgency and age guide the order. Check the discussion before you answer.</p>
+{{if .Skipped}}<details class="skipped"><summary>See why {{len .Skipped}} {{if eq (len .Skipped) 1}}issue was{{else}}issues were{{end}} set aside</summary><ul>
+{{range .Skipped}}<li><a href="/item/{{.ID}}">{{.Reference}}</a><span>{{.Reason}}</span></li>{{end}}
+</ul></details>{{end}}
+</section>{{end}}
+</main><script src="/static/app.js"></script></body></html>{{end}}
+
+{{define "worklist"}}<ul class="worklist">
+{{range .}}<li><a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><span class="work-ref">{{.Name}} ↗</span><span class="work-title">{{.Title}}</span><span class="work-state">{{.State}}</span></a>
+<p>{{.Reason}}</p></li>{{end}}
+</ul>{{end}}

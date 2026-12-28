@@ -255,3 +255,36 @@ func FuzzSanitizeReturnSameOrigin(f *testing.F) {
 		}
 	})
 }
+
+func TestLocalRosterBeforeSession(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		gh := fakeGitHub(t, "verified-user")
+		a := testAuth(t, gh)
+		a.Trusted = func(name string, id int64) bool { return name == "verified-user" && allowed }
+		start := httptest.NewRecorder()
+		a.Handler().ServeHTTP(start, httptest.NewRequest("GET", "/auth/login", nil))
+		var state *http.Cookie
+		for _, c := range start.Result().Cookies() {
+			if c.Name == stateCookie {
+				state = c
+			}
+		}
+		if state == nil {
+			t.Fatal("missing state")
+		}
+		req := httptest.NewRequest("GET", "/auth/callback?code=test&state="+state.Value+"&login=owner", nil)
+		req.AddCookie(state)
+		out := httptest.NewRecorder()
+		a.Handler().ServeHTTP(out, req)
+		gh.Close()
+		got := false
+		for _, c := range out.Result().Cookies() {
+			if c.Name == SessionCookie {
+				got = true
+			}
+		}
+		if got != allowed || !allowed && out.Code != 403 {
+			t.Fatal("untrusted session", allowed, out.Code)
+		}
+	}
+}

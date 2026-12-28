@@ -36,6 +36,26 @@ func TestMain(m *testing.M) {
 	if code, ok := admitHelperMain(); ok {
 		os.Exit(code)
 	}
+	hideEnclosingCheckout()
 	cachequiet.Isolate()
 	os.Exit(gitquiet.Run(m))
+}
+
+// hideEnclosingCheckout stops git discovery at the package directory, so no test reads the
+// checkout that holds this source tree (#9174). The forge resolver falls back to the origin
+// remote of the working directory's checkout when the roster names no forge; on a developer
+// host that origin points at github.com, and a test that forgot to name its forge passed there
+// and failed wherever the checkout has no origin (a verifier's history copy, a local clone).
+// With discovery stopped here, the working directory is in no repository on any host, so such
+// a test fails everywhere and each fixture must name its forge (pinFixtureForge, or a stubbed
+// origin in its own fixture checkout). Fixture repositories under the test's temporary
+// directories are not below this ceiling and are unaffected.
+func hideEnclosingCheckout() {
+	wd, err := os.Getwd()
+	if err != nil {
+		panic("hideEnclosingCheckout: " + err.Error())
+	}
+	if err := os.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(wd)); err != nil {
+		panic("hideEnclosingCheckout: " + err.Error())
+	}
 }

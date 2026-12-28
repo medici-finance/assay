@@ -302,7 +302,7 @@ func newContainer(e *Env, root, cell, repo, launcher, roles, roots string) {
 		die("container new needs --repo <repo-id>")
 	}
 	if err := cellPathCheck(runtime.GOOS, launcher); err != nil {
-		die("container launcher: %v", err)
+		die("container launcher: %v — container new needs --launcher <absolute-executable>", err)
 	}
 	if !isExecFile(launcher) {
 		die("container new needs --launcher <absolute-executable>")

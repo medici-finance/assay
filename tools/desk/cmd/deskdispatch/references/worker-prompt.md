@@ -74,6 +74,9 @@ no expansion boundary to get wrong.
   cascade of problems that aborts the whole board regeneration. PR refs, dates and
   sign-offs belong in the Verified/Reviewed columns. A PR whose diff contains no board-row
   change is INCOMPLETE.
+  Where the brief's stream has a `records/` folder, or the brief has `checks:` in its frontmatter,
+  the row is not yours: change none and add no record. The `Brief:` trailer is enough, and
+  statusgen records the delivery after the merge.
 
 ## 5. Lineage self-check before the PR
 
@@ -163,8 +166,7 @@ reliably caught an inverted or false desk claim.
   risk summary: source (publisher, repo, exact version, release date), permissions (network,
   filesystem, credentials or scopes it reads), and persistence (hooks, background processes,
   auto-update, files written outside its own directory). The PR cites that issue; no issue,
-  no install. Minimum release age is 7 days: a younger release needs the risk-summary issue
-  plus a driver `bless` on it before install, never your own judgment.
+  no install.
 - **Strike two — a second fix in one class is a design note, not a fix.** Before coding a defect
   fix, read the item's `error-class` issue (none linked: search for an open one naming the
   mechanism). If it records a merged fix, STOP — the one carve-out from "never re-litigated": post

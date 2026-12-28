@@ -336,6 +336,7 @@ func TestVerifySnapReportNoCtime(t *testing.T) {
 	}
 	oldStderr := os.Stderr
 	os.Stderr = w
+	defer func() { os.Stderr = oldStderr }() // restored even if run never returns (#9174)
 	reportVerifySnaps("", false)
 	os.Stderr = oldStderr
 	w.Close()

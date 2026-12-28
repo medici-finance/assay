@@ -63,9 +63,9 @@ if dst.st_uid != 0 or dst.st_gid != 0:
     raise RuntimeError(f'{ENTRYPOINT_DIR} is not owned by root:root')
 if dst.st_mode & 0o022:
     raise RuntimeError(f'{ENTRYPOINT_DIR} is writable by its group or by others')
-ENTRYPOINTS = ('stage-source.sh', 'stage-cache.sh', 'witness.sh')
-for name in ENTRYPOINTS:
-    path = ENTRYPOINT_DIR + '/' + name
+
+
+def installed(path):
     st = os.lstat(path)
     if not stat.S_ISREG(st.st_mode):
         raise RuntimeError(f'{path} is not a regular file')
@@ -77,11 +77,38 @@ for name in ENTRYPOINTS:
         raise RuntimeError(f'{path} is writable by its group or by others')
     if st.st_mode & (stat.S_ISUID | stat.S_ISGID):
         raise RuntimeError(f'{path} carries a set-user-id or set-group-id bit')
+
+
+ENTRYPOINTS = ('stage-source.sh', 'stage-cache.sh', 'witness.sh')
+for name in ENTRYPOINTS:
+    path = ENTRYPOINT_DIR + '/' + name
+    installed(path)
     run = subprocess.run([path], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     if run.returncode != 2:
         raise RuntimeError(f'{path} with no argument exited {run.returncode}, not 2')
     if run.stdout or not run.stderr.startswith(b'usage: '):
         raise RuntimeError(f'{path} with no argument did not print only its usage on stderr')
+
+# statusgen starts deskread and deskgit from its own folder and nowhere else, so the three
+# lie side by side and are of one release.
+own = os.path.dirname(os.path.realpath(shutil.which('statusgen') or ''))
+if own != ENTRYPOINT_DIR:
+    raise RuntimeError(f'statusgen is not in {ENTRYPOINT_DIR}')
+release = subprocess.check_output([own + '/statusgen', '--version'], stdin=subprocess.DEVNULL,
+                                  text=True, timeout=60).strip()
+installed(own + '/statusgen')
+tools['statusgen'] = release
+# Both print their version without a roster, which a run here does not have.
+for name in ('deskread', 'deskgit'):
+    path = own + '/' + name
+    installed(path)
+    run = subprocess.run([path, '--version'], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    if run.returncode != 0:
+        raise RuntimeError(f'{path} --version exited {run.returncode}, not 0')
+    with open(path, 'rb') as binary:
+        if release.encode() not in binary.read():
+            raise RuntimeError(f'{path} is not of release {release}')
+    tools[name] = release
 
 # Row tools (#4684, #4318): rows run with no network, so a tool they shell out
 # to has to be in the image. Each is resolved on PATH and run, so a missing or
@@ -94,12 +121,15 @@ for name in ENTRYPOINTS:
 # unshare is not installed here: it comes with the base image's util-linux, and
 # is probed so a base that drops it stops the release. Creating a namespace
 # needs privileges this fence drops, so only its version line is checked, and
-# that line must name util-linux. node and pdftotext (Debian nodejs and
-# poppler-utils) only report their version: some rows run a page's script with
-# node or read a rendered PDF's text with pdftotext. pdftotext prints its
-# version on stderr, so the recorded line falls back to stderr when stdout is
-# empty.
+# that line must name util-linux. node and npm (#9193) are the fleet's pinned
+# upstream Node release, not a Debian package: node must print exactly
+# v{NODE_VERSION}, the Node 22 floor the npm staging step needs, and npm only
+# reports its version. pdftotext (Debian poppler-utils) only reports its
+# version: some rows run a page's script with node or read a rendered PDF's
+# text with pdftotext. pdftotext prints its version on stderr, so the recorded
+# line falls back to stderr when stdout is empty.
 # name: (probe args, probe stdin, expected stdout or None, version args).
+NODE_VERSION = '22.11.0'
 ROW_TOOLS = {
     'jq': (['-n', '-c', '{"sum": (1 + 1)}'], b'', b'{"sum":2}\n', ['--version']),
     'shellcheck': (['--shell=sh', '-'], b'#!/bin/sh\nprintf \'%s\\n\' "$1"\n', b'',
@@ -110,7 +140,8 @@ ROW_TOOLS = {
     'rg': (['-q', '--', '^--- PASS: TestProbe '], b'--- PASS: TestProbe (0.00s)\n', b'',
            ['--version']),
     'unshare': (['--version'], b'', None, ['--version']),
-    'node': (['--version'], b'', None, ['--version']),
+    'node': (['--version'], b'', f'v{NODE_VERSION}\n'.encode(), ['--version']),
+    'npm': (['--version'], b'', None, ['--version']),
     'pdftotext': (['-v'], b'', None, ['-v']),
 }
 # A version line each tool must carry, where another program can take its name.

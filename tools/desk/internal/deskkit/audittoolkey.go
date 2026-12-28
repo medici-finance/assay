@@ -84,6 +84,7 @@ var canonicalToolKeys = map[string]struct{}{
 	"deskgitlab":        {},
 	"deskinbox":         {},
 	"deskinstall":       {},
+	"deskkube":          {},
 	"desklabel":         {},
 	"deskmanifest":      {},
 	"deskmerge":         {},

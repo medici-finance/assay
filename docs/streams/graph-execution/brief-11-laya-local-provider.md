@@ -36,6 +36,44 @@ consumers:
 - 'evaluation/decisions: follow-up graph-execution/12'
 version: 1
 id: 4e8b1c05-e163-4f79-95ba-044e5b5998f4
+files:
+    - providers/laya/pyproject.toml
+    - providers/laya/assay_laya/__init__.py
+    - providers/laya/assay_laya/adapter.py
+    - providers/laya/tests/test_adapter.py
+    - providers/laya/artifacts.example.json
+    - providers/laya/README.md
+    - tools/desk/internal/deskkit/layaadvisor.go
+    - tools/desk/internal/deskkit/layaadvisor_test.go
+    - changelog/graph-execution-11-laya-local-provider.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestLayaAdvisor" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestLayaAdvisor, with no [no tests to run] for its owning package
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestLayaAdvisorUnauthorizedFallback" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestLayaAdvisorUnauthorizedFallback, with no [no tests to run] for its owning package
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestLayaAdvisorRoundTrip" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestLayaAdvisorRoundTrip, with no [no tests to run] for its owning package
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: python3 -m unittest discover -s providers/laya/tests -p test_adapter.py -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: network-attempt, input-overflow, artifact-tamper and device-fallback tests execute using stubs without model downloads
 ---
 
 # Brief 11 — Optional pinned Laya provider with explicit CPU and GPU profiles
@@ -81,12 +119,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestLayaAdvisor" ./...` | exit 0; output includes PASS for TestLayaAdvisor, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestLayaAdvisorUnauthorizedFallback" ./...` | exit 0; output includes PASS for TestLayaAdvisorUnauthorizedFallback, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestLayaAdvisorRoundTrip" ./...` | exit 0; output includes PASS for TestLayaAdvisorRoundTrip, with no [no tests to run] for its owning package |
-| 4 | check:ci +mutation | `python3 -m unittest discover -s providers/laya/tests -p test_adapter.py -v` | exit 0; network-attempt, input-overflow, artifact-tamper and device-fallback tests execute using stubs without model downloads |
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
 

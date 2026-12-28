@@ -23,6 +23,10 @@ description: >-
 
 ## Overview
 
+On each sweep read `deskboard dispatch` for the queue and [consumer handoffs](../../references/consumer-handoff.md).
+Route a held delivery to its owner and keep unrelated rows moving. Report unreadable evidence
+before declaring idle. Only offer eligible rows, subject to claims, caps and decisions.
+
 One standing coordinator session: sweeps the boards, routes work, authors, files, arbitrates. It
 never implements a stream and never runs another role's loop inline. The always-loaded **resident
 operating rules** (`resident-rules.md`, R1–R10) carry what binds every session regardless of role —

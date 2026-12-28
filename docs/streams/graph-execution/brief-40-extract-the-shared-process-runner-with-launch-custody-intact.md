@@ -16,7 +16,7 @@ decision-issue: 6583
 ruling: "https://github.com/medici-finance/assay/issues/6583#issuecomment-6905190371"
 issues: [5492]
 schema: brief-v2
-version: 1
+version: 2
 id: 5377cd38-a556-4367-b01b-dbc4b1390d3b
 authored: 2026-11-05 by statusgen newbrief
 sources:
@@ -32,6 +32,192 @@ domain: complicated
 outcome: none
 consumers:
 - "loopadmin/process/run_test.go: fixed-here (residue R1: TestProcessNilEnvIsEmpty pins a nil environment as empty; the entries for paths #5903 already moved are trimmed per the driver's decomposition acceptance, https://github.com/medici-finance/assay/issues/5492#issuecomment-6902528386)"
+files:
+    - loopadmin/process/
+    - loopadmin/go.mod
+    - loopadmin/go.sum
+    - tools/desk/internal/cellprocess/
+    - tools/desk/internal/cellcache/
+    - tools/desk/internal/deskkit/perf.go
+    - tools/desk/internal/deskkit/forge_surface_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - tools/desk/internal/forgeban/allowlist.go
+    - tools/desk/internal/cachequiet/
+    - tools/desk/cmd/cellctl/
+    - tools/desk/internal/cellreader/
+    - tools/desk/internal/gitmaintenance/
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/cellctl-cadence.md
+    - docs/cellctl-scratch.md
+    - docs/cellctl-go-cache.md
+    - docs/contracts.md
+    - tools/desk/README.md
+    - changelog/graph-execution-40-process-extraction.md
+    - Dockerfile
+    - images/assay-harness/Dockerfile
+    - images/verify-runner/Dockerfile
+    - tools/desk/internal/cellcadence/mutations.json
+    - tools/desk/internal/cellscratch/mutations.json
+    - ci/staged-workflows/cellcache-mutate.yml
+    - .github/scripts/go-test-shard.py
+    - tools/go-analysis/baseline.json
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestProcessLaunchAuditCoversLoopAdmin$'' ./internal/deskkit/ > "$o" && grep -F -- ''--- PASS: TestProcessLaunchAuditCoversLoopAdmin '' "$o") && (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestRegisteredRunnerOnce$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestRegisteredRunnerOnce[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestProcessLaunchAuditCoversLoopAdmin \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRegisteredRunnerOnce \('}
+    text: 'Parent row 4: exit 0; named PASS. Audit sees the moved production runner and both roots; planted unregistered loopadmin exec fails; dropping the loopadmin root fails.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the audit scans both roots, sees the moved production runner and refuses a planted unregistered exec under loopadmin.'
+      - 'Mutation, not run by this command: drop the loopadmin root; the test must fail.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestCellPrepBounded$'' ./cmd/cellctl/ ./internal/cellcache/ > "$o" && grep -E -- ''^ *--- PASS: TestCellPrepBounded[ /]'' "$o") && (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestRunnerRefusal$'' ./internal/cellrunner/ > "$o" && grep -E -- ''^ *--- PASS: TestRunnerRefusal[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCellPrepBounded \('}
+      - {kind: stdout, op: regex, value: '(?s)(--- PASS: TestCellPrepBounded \(.*){2}'}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepBounded/actual_up \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepBounded/walking_callers \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepBounded/cache_enrollment \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepBounded/history1/roles1 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepBounded/history1/roles5 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepBounded/history10/roles1 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepBounded/history10/roles5 \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunnerRefusal \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerRefusal/direct \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerRefusal/interactive \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerRefusal/cadence \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerRefusal/interactive-cadence \('}
+    text: 'Parent row 10: exit 0; named PASS. Production up/direct/cadence and storage seams retain the full parent workload matrix; begin/finish sweeps and walking cache enrollment each fail the test.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the direct and cadence starts and the storage seams keep the full workload matrix of the parent.'
+      - 'Mutation, not run by this command: sweeps at begin and finish; a walking cache enrolment. The test must fail for each.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestCellPrepFences$'' ./cmd/cellctl/ > "$o" && grep -E -- ''^ *--- PASS: TestCellPrepFences[ /]'' "$o") && (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestRunnerLease$'' ./internal/cellrunner/ > "$o" && grep -E -- ''^ *--- PASS: TestRunnerLease[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCellPrepFences \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepFences/actual_concurrent_starts_and_down \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepFences/interrupted_owner \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepFences/profile_content \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellPrepFences/cache_accounting \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunnerLease \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerLease/direct \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerLease/interactive \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerLease/cadence \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerLease/interactive-cadence \('}
+    text: 'Parent row 11: exit 0; named PASS. Concurrent starts, stale receipts/profile/generation, absent accounting and interrupted down retain per-role leases, stop/authority checks and protected hashes; stale-lease and unacknowledged-reclaim mutations fail.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: leases for each role, the stop and authority checks and the protected hashes are kept.'
+      - 'Mutation, not run by this command: accept a stale lease; reclaim work that was not acknowledged. The test must fail for each.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestCellLaunchTelemetry$'' ./cmd/cellctl/ ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestCellLaunchTelemetry[ /]'' "$o") && (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestRunnerConsent$'' ./internal/cellrunner/ > "$o" && grep -E -- ''^ *--- PASS: TestRunnerConsent[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCellLaunchTelemetry \('}
+      - {kind: stdout, op: regex, value: '(?s)(--- PASS: TestCellLaunchTelemetry \(.*){2}'}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellLaunchTelemetry/off \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellLaunchTelemetry/config-only \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellLaunchTelemetry/normal \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellLaunchTelemetry/failed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestCellLaunchTelemetry/slow \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunnerConsent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerConsent/direct \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerConsent/interactive \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerConsent/cadence \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerConsent/interactive-cadence \('}
+    text: 'Parent row 12: exit 0; named PASS. Resolved config-only opt-in records shared preparation once through actual confirmed starts; unknown/refused starts stay incomplete; off/slow/failed sink semantics remain; ambient-only consent and missing-enrollment mutations fail.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: one shared preparation is recorded through starts that were really confirmed, and unknown or refused starts stay incomplete.'
+      - 'Mutation, not run by this command: take consent from the environment only; leave out the enrolment. The test must fail for each.'
+  - id: "5"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && p=$(mktemp) && trap ''rm -f "$o" "$p"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestCacheProcessCustody$'' ./internal/cellrunner/ > "$o" && grep -F -- ''--- PASS: TestCacheProcessCustody '' "$o" && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLaunchCustodyClassGuard$'' ./internal/cellrunner/ > "$o" && grep -F -- ''--- PASS: TestLaunchCustodyClassGuard '' "$o" && GOWORK=off go build -o /dev/null ./cmd/cellctl/ && cd ../../loopadmin && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestRunnerCustodyBoundary$'' ./process/ > "$p" && grep -F -- ''--- PASS: TestRunnerCustodyBoundary '' "$p" && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestCacheObservedRoutes$'' ./process/ > "$p" && grep -F -- ''--- PASS: TestCacheObservedRoutes '' "$p") && (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestSingleRunnerAdmission$'' ./internal/cellrunner/ > "$o" && grep -F -- ''--- PASS: TestSingleRunnerAdmission '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'four named PASS lines, delivered by #5903 under these names. `TestCacheProcessCustody` (tools/desk/internal/cellrunner) is the production process-to-host-custody integration: the desk custodian holds the cache lease while a launch is admitted, definite completion releases it, uncertain completion retains it until confirmed recovery, and a storage-pressure floor refuses the launch before any child starts. `TestLaunchCustodyClassGuard` plants a second importer of the runner outside `internal/cellrunner` and must report it. In `loopadmin/process`, `TestRunnerCustodyBoundary` covers a missing custodian, refused custody, an admission-less custodian and uncertain cleanup reported unclean, and `TestCacheObservedRoutes` plants second raw observed launch sites that must each be reported. Omitted enrollment fails `TestCacheProcessCustody`. Original cadence tests stay unchanged. Full platform/release builds remain separate required qualification.'
+  - id: "6"
+    class: host
+    tags: [mutation, risk-bearing]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && test ! -e tools/desk/internal/cellprocess && { git grep -n -e ''internal/cellprocess'' -- . '':(exclude)CHANGELOG.md'' '':(exclude)changelog/'' '':(exclude)docs/streams/'' '':(exclude)statusgen/strength_test.go'' > "$o"; rc=$?; if test "$rc" -gt 1; then exit 1; fi; rest=$(grep -v -E -e ''^loopadmin/README\.md:[0-9]+:.*The one process runner, moved here from .tools/desk/internal/cellprocess. \(graph-execution/26\)'' -e ''^tools/desk/internal/deskkit/forge_surface_test\.go:[0-9]+:// \(loopadmin/process, moved from internal/cellprocess, #5492\)\.$'' "$o"); st=$?; if test "$st" -gt 1; then exit 1; fi; echo "$rest"; test -z "$rest"; })'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the old package directory is gone and no live source, mutation manifest, staged workflow, shard table, analysis baseline or current doc still names `internal/cellprocess` (history, stream records and the statusgen fixture string are excluded by path; the two provenance notes that name the former location, one line of `loopadmin/README.md` and one comment line in `tools/desk/internal/deskkit/forge_surface_test.go`, are filtered by their exact line content, so any other `internal/cellprocess` reference in either file still fails the row). A git error also fails (only grep''s no-match exit 1 passes). Mutation: leave one `internal/cellprocess` path in `tools/desk/internal/cellscratch/mutations.json`; the row fails.'
+  - id: "7"
+    class: ci
+    run: '(test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && consumer_out=$(mktemp) && trap ''rm -f "$consumer_out"'' 0 && statusgen --root . --consumers --brief graph-execution/40 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$consumer_out" && cat "$consumer_out" && grep -Eqx -- ''summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing'' "$consumer_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'only for the named landed implementation delivery and its first parent: each `consumers:` entry flips to fixed-here where the diff edits it and corroborates; record exact corroborated/disproved/unchecked counts, none disproved or unchecked. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. A routing claim the diff contradicts fails. Input rule after the #5903 delivery: #5903 (merge aae4fbf71, first parent 50cd771d4) cannot be the input. This child''s brief is not in its snapshot, and statusgen v1.0.84 reports `COULD-NOT-CHECK: brief must resolve uniquely in the delivered snapshot`. The input is the landed delivery that carries this child''s residue (R1 and R2), after this brief is on main. That diff will not edit the consumer paths #5903 already moved, so the residue implementer trims `consumers:` to the paths the residue delivery edits in the same change, citing the driver''s decomposition acceptance on #5492; until then this row fails closed.'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v ./process/... > "$o" && grep -F -- ''--- PASS: TestRunPreservesLaunchAndExit '' "$o") && (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestRunnerChild$'' ./internal/cellrunner/ > "$o" && grep -E -- ''^ *--- PASS: TestRunnerChild[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunPreservesLaunchAndExit \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunnerChild \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerChild/direct \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerChild/interactive \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerChild/cadence \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRunnerChild/interactive-cadence \('}
+    text: 'Task 2, delivered half: exit 0; the moved package''s own tests all pass, including the named PASS (delivered by #5903 as `TestRunPreservesLaunchAndExit`). The child receives exactly the arguments, working directory and supplied environment, sees a parent-only variable as absent, gets EOF on stdin and returns its exit code. Mutation: have the child inherit the parent environment; the named test fails on the leaked variable. The literal nil-environment case is row 9.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the child gets exactly the arguments, working directory and environment, does not see a variable of the parent, gets the end of input at once and returns its exit code.'
+      - 'Mutation, not run by this command: let the child inherit the parent environment; the test must fail on the leaked variable.'
+  - id: "9"
+    class: host
+    tags: [mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v ./process/... > "$o" && grep -F -- ''--- PASS: TestProcessNilEnvIsEmpty '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestProcessNilEnvIsEmpty \('}
+    text: 'Residue R1 (Task 2), not delivered by #5903: exit 0; the package''s tests all pass, including the named PASS. A call with a nil environment (not a non-nil one that omits a variable, which row 8''s test covers) starts the child with an empty environment and no inherited secrets. The test does not exist on main, so this row fails until the residue lands. Mutation: treat a nil environment as inherit-the-parent; the named test fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: a nil environment starts an empty one.'
+      - 'Not run by this command: reading nil as inherit.'
+  - id: 2a
+    class: ci
+    run: cd tools/desk && m=$(mktemp) && jq -e --arg re '^(restore startup history sweep|restore finish history sweep|restore walking cache enrollment)$' '.mutations |= map(select(.name|test($re))) | select((.mutations|length)==3)' cmd/cellctl/startup-mutations.json > "$m" && go run ./cmd/muhar -spec "$m" && git diff --exit-code -- cmd/cellctl internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 3 caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+    text: 'The planted faults of check 2: begin/finish sweeps and walking cache enrollment each fail the test.'
+  - id: 3a
+    class: ci
+    run: cd tools/desk && m=$(mktemp) && jq -e --arg re '^(reclaim unacknowledged tree)$' '.mutations |= map(select(.name|test($re))) | select((.mutations|length)==1)' cmd/cellctl/startup-mutations.json > "$m" && go run ./cmd/muhar -spec "$m" && git diff --exit-code -- cmd/cellctl internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+    text: 'A planted fault of check 3: the unacknowledged-reclaim mutation fails the test. The stale lease is asked by check F1.'
+  - id: 4a
+    class: ci
+    run: cd tools/desk && m=$(mktemp) && jq -e --arg re '^(ignore resolved telemetry consent|omit final cache telemetry)$' '.mutations |= map(select(.name|test($re))) | select((.mutations|length)==2)' cmd/cellctl/startup-mutations.json > "$m" && go run ./cmd/muhar -spec "$m" && git diff --exit-code -- cmd/cellctl internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+    text: 'The planted faults of check 4: ambient-only consent and missing-enrollment mutations fail.'
+  - id: F1
+    class: model
+    target: 'Do checks 1, 3, 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: dropping the loopadmin root fails (remove the entry `loopAdminTreeRoot` in tools/desk/internal/deskkit/forge_surface_test.go; `TestProcessLaunchAuditCoversLoopAdmin` fails). Check 3: stale-lease mutation fails. Check 8: have the child inherit the parent environment; the named test fails on the leaked variable (in loopadmin/process/run.go, `append(os.Environ(), env...)`; `TestRunPreservesLaunchAndExit` fails). Check 9: Mutation: treat a nil environment as inherit-the-parent; the named test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 5 and 6 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: Omitted enrollment fails `TestCacheProcessCustody`. Original cadence tests stay unchanged. Full platform/release builds remain separate required qualification. Check 6: Mutation: leave one `internal/cellprocess` path in `tools/desk/internal/cellscratch/mutations.json`; the row fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 40 — Extract the shared process runner with launch custody intact
@@ -135,17 +321,6 @@ requires the delivery to have landed on that mainline before checking its immuta
 snapshot. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. These are
 future delivery inputs.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestProcessLaunchAuditCoversLoopAdmin$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestProcessLaunchAuditCoversLoopAdmin ' "$o")` | Parent row 4: exit 0; named PASS. Audit sees the moved production runner and both roots; planted unregistered loopadmin exec fails; dropping the loopadmin root fails. |
-| 2 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCellPrepBounded$' ./cmd/cellctl/ ./internal/cellcache/ > "$o" && grep -F -- '--- PASS: TestCellPrepBounded ' "$o")` | Parent row 10: exit 0; named PASS. Production up/direct/cadence and storage seams retain the full parent workload matrix; begin/finish sweeps and walking cache enrollment each fail the test. |
-| 3 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCellPrepFences$' ./cmd/cellctl/ > "$o" && grep -F -- '--- PASS: TestCellPrepFences ' "$o")` | Parent row 11: exit 0; named PASS. Concurrent starts, stale receipts/profile/generation, absent accounting and interrupted down retain per-role leases, stop/authority checks and protected hashes; stale-lease and unacknowledged-reclaim mutations fail. |
-| 4 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCellLaunchTelemetry$' ./cmd/cellctl/ ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCellLaunchTelemetry ' "$o")` | Parent row 12: exit 0; named PASS. Resolved config-only opt-in records shared preparation once through actual confirmed starts; unknown/refused starts stay incomplete; off/slow/failed sink semantics remain; ambient-only consent and missing-enrollment mutations fail. |
-| 5 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && p=$(mktemp) && trap 'rm -f "$o" "$p"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCacheProcessCustody$' ./internal/cellrunner/ > "$o" && grep -F -- '--- PASS: TestCacheProcessCustody ' "$o" && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLaunchCustodyClassGuard$' ./internal/cellrunner/ > "$o" && grep -F -- '--- PASS: TestLaunchCustodyClassGuard ' "$o" && GOWORK=off go build -o /dev/null ./cmd/cellctl/ && cd ../../loopadmin && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestRunnerCustodyBoundary$' ./process/ > "$p" && grep -F -- '--- PASS: TestRunnerCustodyBoundary ' "$p" && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCacheObservedRoutes$' ./process/ > "$p" && grep -F -- '--- PASS: TestCacheObservedRoutes ' "$p")` | Exit 0; four named PASS lines, delivered by #5903 under these names. `TestCacheProcessCustody` (tools/desk/internal/cellrunner) is the production process-to-host-custody integration: the desk custodian holds the cache lease while a launch is admitted, definite completion releases it, uncertain completion retains it until confirmed recovery, and a storage-pressure floor refuses the launch before any child starts. `TestLaunchCustodyClassGuard` plants a second importer of the runner outside `internal/cellrunner` and must report it. In `loopadmin/process`, `TestRunnerCustodyBoundary` covers a missing custodian, refused custody, an admission-less custodian and uncertain cleanup reported unclean, and `TestCacheObservedRoutes` plants second raw observed launch sites that must each be reported. Omitted enrollment fails `TestCacheProcessCustody`. Original cadence tests stay unchanged. Full platform/release builds remain separate required qualification. |
-| 6 | check +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && test ! -e tools/desk/internal/cellprocess && { git grep -n -e 'internal/cellprocess' -- . ':(exclude)CHANGELOG.md' ':(exclude)changelog/' ':(exclude)docs/streams/' ':(exclude)statusgen/strength_test.go' > "$o"; rc=$?; if test "$rc" -gt 1; then exit 1; fi; rest=$(grep -v -E -e '^loopadmin/README\.md:[0-9]+:.*The one process runner, moved here from .tools/desk/internal/cellprocess. \(graph-execution/26\)' -e '^tools/desk/internal/deskkit/forge_surface_test\.go:[0-9]+:// \(loopadmin/process, moved from internal/cellprocess, #5492\)\.$' "$o"); st=$?; if test "$st" -gt 1; then exit 1; fi; echo "$rest"; test -z "$rest"; })` | Exit 0: the old package directory is gone and no live source, mutation manifest, staged workflow, shard table, analysis baseline or current doc still names `internal/cellprocess` (history, stream records and the statusgen fixture string are excluded by path; the two provenance notes that name the former location, one line of `loopadmin/README.md` and one comment line in `tools/desk/internal/deskkit/forge_surface_test.go`, are filtered by their exact line content, so any other `internal/cellprocess` reference in either file still fails the row). A git error also fails (only grep's no-match exit 1 passes). Mutation: leave one `internal/cellprocess` path in `tools/desk/internal/cellscratch/mutations.json`; the row fails. |
-| 7 | check:ci | `(test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief graph-execution/40 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$consumer_out" && cat "$consumer_out" && grep -Eqx -- 'summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing' "$consumer_out")` | Exit 0 only for the named landed implementation delivery and its first parent: each `consumers:` entry flips to fixed-here where the diff edits it and corroborates; record exact corroborated/disproved/unchecked counts, none disproved or unchecked. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. A routing claim the diff contradicts fails. Input rule after the #5903 delivery: #5903 (merge aae4fbf71, first parent 50cd771d4) cannot be the input. This child's brief is not in its snapshot, and statusgen v1.0.84 reports `COULD-NOT-CHECK: brief must resolve uniquely in the delivered snapshot`. The input is the landed delivery that carries this child's residue (R1 and R2), after this brief is on main. That diff will not edit the consumer paths #5903 already moved, so the residue implementer trims `consumers:` to the paths the residue delivery edits in the same change, citing the driver's decomposition acceptance on #5492; until then this row fails closed. |
-| 8 | check +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v ./process/... > "$o" && grep -F -- '--- PASS: TestRunPreservesLaunchAndExit ' "$o")` | Task 2, delivered half: exit 0; the moved package's own tests all pass, including the named PASS (delivered by #5903 as `TestRunPreservesLaunchAndExit`). The child receives exactly the arguments, working directory and supplied environment, sees a parent-only variable as absent, gets EOF on stdin and returns its exit code. Mutation: have the child inherit the parent environment; the named test fails on the leaked variable. The literal nil-environment case is row 9. |
-| 9 | check +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v ./process/... > "$o" && grep -F -- '--- PASS: TestProcessNilEnvIsEmpty ' "$o")` | Residue R1 (Task 2), not delivered by #5903: exit 0; the package's tests all pass, including the named PASS. A call with a nil environment (not a non-nil one that omits a variable, which row 8's test covers) starts the child with an empty environment and no inherited secrets. The test does not exist on main, so this row fails until the residue lands. Mutation: treat a nil environment as inherit-the-parent; the named test fails. |
 
 ## Pre-mortem and dispatch checks
 
@@ -157,23 +332,10 @@ Rows discriminate through the named production mutations; every claimed fact is 
 
 <!-- A non-implementer records actual command, exit, named result, immutable subject/environment and date. No prospective row is claimed passed by authoring. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestProcessLaunchAuditCoversLoopAdmin$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestProcessLaunchAuditCoversLoopAdmin ' "$o")` | pass exit=0 | sha256:f909bcb1dc1c | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCellPrepBounded$' ./cmd/cellctl/ ./internal/cellcache/ > "$o" && grep -F -- '--- PASS: TestCellPrepBounded ' "$o")` | pass exit=0 | sha256:ba5512a71c9d | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCellPrepFences$' ./cmd/cellctl/ > "$o" && grep -F -- '--- PASS: TestCellPrepFences ' "$o")` | pass exit=0 | sha256:a286eb5332f6 | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCellLaunchTelemetry$' ./cmd/cellctl/ ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCellLaunchTelemetry ' "$o")` | pass exit=0 | sha256:26ceced244f0 | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd tools/desk && o=$(mktemp) && p=$(mktemp) && trap 'rm -f "$o" "$p"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCacheProcessCustody$' ./internal/cellrunner/ > "$o" && grep -F -- '--- PASS: TestCacheProcessCustody ' "$o" && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLaunchCustodyClassGuard$' ./internal/cellrunner/ > "$o" && grep -F -- '--- PASS: TestLaunchCustodyClassGuard ' "$o" && GOWORK=off go build -o /dev/null ./cmd/cellctl/ && cd ../../loopadmin && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestRunnerCustodyBoundary$' ./process/ > "$p" && grep -F -- '--- PASS: TestRunnerCustodyBoundary ' "$p" && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestCacheObservedRoutes$' ./process/ > "$p" && grep -F -- '--- PASS: TestCacheObservedRoutes ' "$p")` | pass exit=0 | sha256:cd850eab5d5b | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && test ! -e tools/desk/internal/cellprocess && { git grep -n -e 'internal/cellprocess' -- . ':(exclude)CHANGELOG.md' ':(exclude)changelog/' ':(exclude)docs/streams/' ':(exclude)statusgen/strength_test.go' > "$o"; rc=$?; if test "$rc" -gt 1; then exit 1; fi; rest=$(grep -v -E -e '^loopadmin/README\.md:[0-9]+:.*The one process runner, moved here from .tools/desk/internal/cellprocess. \(graph-execution/26\)' -e '^tools/desk/internal/deskkit/forge_surface_test\.go:[0-9]+:// \(loopadmin/process, moved from internal/cellprocess, #5492\)\.$' "$o"); st=$?; if test "$st" -gt 1; then exit 1; fi; echo "$rest"; test -z "$rest"; })` | pass exit=0 | sha256:01ba4719c80b | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v ./process/... > "$o" && grep -F -- '--- PASS: TestRunPreservesLaunchAndExit ' "$o")` | pass exit=0 | sha256:f2db5c2f8b21 | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v ./process/... > "$o" && grep -F -- '--- PASS: TestProcessNilEnvIsEmpty ' "$o")` | pass exit=0 | sha256:ff3e2f317256 | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6598 run=4ea3c33804a7bc57d00fad13a8a132baf383576502e682088dd95f3ed5f94498 source=476f9f13e2c0b00fc0d5143d5b53597e714b09e5 brief=docs/streams/graph-execution/brief-40-extract-the-shared-process-runner-with-launch-custody-intact.md model=claude-opus-5-5 tier=strong
 
 Row 7 is check:ci; this darwin host has no unshare network sandbox, so it ran in the network-off container lane (verify-runner image, statusgen v1.0.85) inside one admission bracket opened and closed on the host. Delivery input: PR #6568, ASSAY_DELIVERY_SHA = 3698fac71ada2b89bd0ef6b331f205a6116dade6, ASSAY_DELIVERY_BASE_SHA = 50f906fcf8664d0b65aa59a68a498c2e944c0c58 (its first parent); the delivery is an ancestor of origin/main at the verified source.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7 | `(test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief graph-execution/40 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$consumer_out" && cat "$consumer_out" && grep -Eqx -- 'summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing' "$consumer_out")` | pass exit=0 sandbox=container-netns | sha256:853956683b8a | 2026-11-16 | assay-verifier-app[bot] @ 476f9f13e2c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:315d28ece52a3d2ecf63784a5bf629a49c2371474c15d569c93bdda12dee67f4
 Container-Image: sha256:271d9b171d01592693dc055717f2aa22661bae2ed2e6d59d6e50ecfc0fa5943a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -200,6 +362,59 @@ Risk-bearing values (the item is irreversible). Enumerated over the delivery dif
 Open limits the brief itself records, outside this table: the import guard covers the desk module only, and native Windows runtime containment is not qualified (darwin host, linux container). The host rows' Runner cells note read-set recording as could-not-check on darwin; that annotation concerns read-set capture, not the row results.
 
 **VERIFY: PASS** — 9/9 rows pass at 476f9f13e2c0 (rows 1-6, 8, 9 host; row 7 network-off container bracket). gate: human and irreversible: yes, so this Evidence is routed to the human gate; the status stays where it is.
+
+Verification-Attestation: medici-finance/assay#9388 run=03fdc1826b3e8665093fedfce585ba69ac73baf69c665257964ec28975e59aac source=2921490fe137db102477dcb17d11c81b21a617e4 brief=docs/streams/graph-execution/brief-40-extract-the-shared-process-runner-with-launch-custody-intact.md model=claude-opus-5-5 tier=strong
+
+Tree-Digest: sha256:2d97061b796604ded1d1f2f6963cbedc463f4ac3493cbbaffda54687bc1ddf6a
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:9184360922fd1ac0f79d91df832e591483f0c0d017057b4d34678020f0ec94c9
+Verification-Attestation: medici-finance/assay#9388 run=03fdc1826b3e8665093fedfce585ba69ac73baf69c665257964ec28975e59aac source=2921490fe137db102477dcb17d11c81b21a617e4 brief=docs/streams/graph-execution/brief-40-extract-the-shared-process-runner-with-launch-custody-intact.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=03fdc1826b3e8665093fedfce585ba69ac73baf69c665257964ec28975e59aac source=2921490fe137db102477dcb17d11c81b21a617e4 tree=sha256:2d97061b796604ded1d1f2f6963cbedc463f4ac3493cbbaffda54687bc1ddf6a witness=sha256:883f6993a6243bd925877b2c9b6322e8f3a28a86356624af500259dc22ca6d8a opened=2026-12-19T15:09:32Z closed=2026-12-19T15:27:33Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Fresh admission at merged main 2921490fe137 (attestation medici-finance/assay#9388, claude-opus-5-5, tier strong, desk tools v1.0.104). The run follows the driver ruling https://github.com/medici-finance/assay/issues/8905#issuecomment-7712459086 and covers all nine rows of the Verify table, which is unchanged: Verify-section digest a9a50d1d4921c27e at both 476f9f13 and 2921490fe137. No row was edited, narrowed or skipped. Rows 1-6, 8 and 9 ran on the darwin host lane (table above), with the temp dir and Go build cache outside the verifier home. Row 7 (check:ci) ran in a closed container-netns bracket (image sha256:41fdda8a038c, --pull never, --network none, --read-only, a new module cache sha256:9184360922fd that also holds the base's requirements, Git history sha256:3830035d2e7a, roster copy sha256:f95257488efc). ASSAY_DELIVERY_SHA=3698fac71ada (merge of medici-finance/assay#6568) and ASSAY_DELIVERY_BASE_SHA=50f906fcf866 were passed in. `--bracket-digest` reports verdict=match (witness sha256:883f6993a624). The 1-minute host load was about 33 at start; the run waited until it fell below 16 (14.56) before any row ran.
+
+Head result: all nine rows pass at 2921490fe137. Row 7 printed `summary: 1 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`.
+
+Fail-first: the brief declares `irreversible: yes`, so every row is risk-bearing and owes a discriminating base witness. The only delivering commit the tool admits is 3698fac71ada (medici-finance/assay#6568), whose base is 50f906fcf866:
+- Rows 7 and 9 are red at base (rc=2 and rc=1), so they discriminate.
+- Rows 1, 2, 3, 4, 5, 6 and 8 are green at base 50f906fcf866 (rc=0). The witness grades each "pass, non-discriminating", and verifyrun folds its exit to 1.
+
+The commit that delivered those seven rows' behaviour is the merge of medici-finance/assay#5903 (aae4fbf71bca). verifyrun refuses it as a delivering commit: "neither the base nor the delivering commit aae4fbf71bca holds docs/streams/graph-execution/brief-40-extract-the-shared-process-runner-with-launch-custody-intact.md, so the Verify rows did not exist on either tree". That attempt ran no rows. The nearest tracker for a delivery that predates its brief is medici-finance/assay#4689.
+
+A supplemental probe ran the same seven commands verbatim at aae4fbf71bca's first parent, 50cd771d496f, in an archive copy outside the home. It earns no acceptance credit. Rows 1, 5, 6 and 8 are red there (rc=1), so they would discriminate if the lane could bind that base. Rows 2, 3 and 4 are green there too (rc=0): they are launch-custody preservation guards (TestCellPrepBounded, TestCellPrepFences, TestCellLaunchTelemetry) that pass before and after the extraction. No admissible base can make them red. This is the same class as medici-finance/assay#9109 and medici-finance/assay#6977.
+
+Per-row accounting:
+- Witness grade: 9 pass, 0 fail, 0 could-not-run at head. This matches `statusgen verifyrun --check` row for row.
+- Fail-first: 2 discriminating (rows 7 and 9) and 7 non-discriminating (rows 1-6 and 8).
+- Of the seven, rows 1, 5, 6 and 8 are lane-limited (base binding, medici-finance/assay#4689). Rows 2-4 are check-definition: the rows as written cannot fail at base.
+
+Under the risk-bearing fail-first rule, a non-discriminating row is an observed failed obligation, so the verdict is FAIL (check-definition), not PASS. This verifier does not regrade toward a pass. No row failed at head, so the deliverable is not shown defective. What is needed is a Verify-row amendment, which is a driver act through the approved acceptance transition on medici-finance/assay#6583:
+- give rows 2-4 a negative control that is red without the extraction, or record a ruling that preservation guards on this brief are exempt from fail-first;
+- let rows 1, 5, 6 and 8 bind the medici-finance/assay#5903 base, either through the lane fix tracked at medici-finance/assay#4689 or through an amendment.
+
+The existing acceptance on medici-finance/assay#6583 is not reconciled, because this is not a strict 9/9 pass.
+
+Risk values, re-checked at 2921490fe137. The candidates, ranked by blast radius: the child environment literal, the forge register key, the loopadmin tree root, the pipe/cleanup waits, and the x/sys / x/term pins. The medici-finance/assay#6568 diff adds no non-test literal.
+- RISK-VALUE: DERIVED — cmd.Env = append([]string{}, env...) @ loopadmin/process/run.go:232 — the child gets exactly the caller's slice, and a nil slice becomes an empty non-nil slice, so the child inherits nothing. Row 9 shows this discriminates at base (red at 50f906fcf866).
+- RISK-VALUE: DERIVED — Key = "loopadmin/process/run.go::runObserved::<unresolved>" @ tools/desk/internal/forgeban/allowlist.go:216 — tree prefix + file :: function (runObserved, run.go:222) :: argv0. The exec.CommandContext at run.go:231 is the only exec site in loopadmin/process, and row 1 audits it.
+- RISK-VALUE: DERIVED — loopAdminTreeRoot = "../../../../loopadmin" @ tools/desk/internal/deskkit/forge_surface_test.go:43 — the test package is four directories below the repository root, so the path resolves to the loopadmin module.
+- Ranked last, reversible by an edit and redeploy, no derivation needed: pipeWait = 500 * time.Millisecond @ loopadmin/process/run.go:23 and cleanupWait = 2 * time.Second @ loopadmin/process/run.go:24. Also loopadmin/go.mod:18-19 pins golang.org/x/sys v0.49.0 and golang.org/x/term v0.47.0, while tools/desk/go.mod:30-31 now has v0.50.0 and v0.48.0. The earlier Evidence said these pins were equal; at this head they have drifted.
+
+Attempts:
+1. Host lane, rows 1, 2, 3, 4, 5, 6, 8 and 9. Started 2026-12-19T15:06:38Z, finished 15:08:41Z, rows_run 8. uncredited:credit-unchecked.
+2. Container bracket, row 7. Started 15:26:18Z, finished 15:27:13Z, rows_run 1. credited: `statusgen verifyrun --bracket-digest --witness <brief> --credit --source 2921490fe137…` on the committed Evidence prints `verdict=match … credit=credited` for this bracket.
+
+The refused fail-first invocation against aae4fbf71bca ran no rows and is not counted as an attempt.
+
+Open limits:
+- Mutation probes were not re-run; the +mutation annotations are not executed by verifyrun.
+- Runtime containment is qualified on darwin and linux only.
+- Gate: human and irreversible: yes, so the status stays where it is and nothing is flipped.
+
+**VERIFY: FAIL** — all 9 rows pass at 2921490fe137, but 7 of 9 risk-bearing rows are non-discriminating under fail-first. Rows 2-4 cannot fail at any admissible base (check-definition). Rows 1, 5, 6 and 8 cannot bind their medici-finance/assay#5903 base (medici-finance/assay#4689). A Verify-row amendment is a driver act on medici-finance/assay#6583.
+
 
 ## Review
 

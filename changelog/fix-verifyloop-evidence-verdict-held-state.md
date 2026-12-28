@@ -1,3 +1,0 @@
-### Fixed
-- `verifyloop plan` no longer re-dispatches a brief whose Evidence already holds it. A live FAIL or BLOCKED verdict is held as `wait` when an outcome is recorded and as `could-not-check` when none is. An online-only could-not-check residual is shown as `awaiting-online-lane`. The planner and the board now read the verdict through one shared reader, `briefdoc.LastVerdict`.
-- Wake receipts now also record `brief:<path>`, the brief's digest without its own `## Evidence`, and the planner compares that key in place of `file:<path>`. Appending Evidence no longer wakes the receipt beside it, while edits to any other part of the brief still do. Receipts written before this change are compared as before. See `docs/verifyloop-evidence-verdict.md`.

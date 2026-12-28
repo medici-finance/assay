@@ -485,3 +485,34 @@ func TestVerifierVisibilityRank(t *testing.T) {
 		})
 	}
 }
+
+// TestCrossRepoCaseVariantBrief: on a case-insensitive file system a tracking
+// brief named through another letter case of its checkout is the same brief,
+// and prepares as a cross-repository run.
+// regression: #9187
+func TestCrossRepoCaseVariantBrief(t *testing.T) {
+	crossRepoRoster(t)
+	home := crossRepoGitFixture(t, "example-org/one", "source.txt", "observed deliverable\n")
+	brief := "docs/streams/sample/brief-01-check.md"
+	tracking := crossRepoGitFixture(t, "example-org/tracking", brief, "# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `test -f source.txt` | exit 0 |\n\n## Evidence\n\nPending.\n")
+	parent := filepath.Dir(tracking)
+	variant := filepath.Join(filepath.Dir(parent), strings.ToUpper(filepath.Base(parent)), filepath.Base(tracking))
+	a, err := os.Stat(tracking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.Stat(variant); variant == tracking || err != nil || !os.SameFile(a, b) {
+		t.Skip("case-sensitive file system: no second spelling of the tracking checkout")
+	}
+	if err := PrepareVerifierAttestation(home, "example-org/one", filepath.Join(variant, brief), "gpt-6-astra", "strong"); err != nil {
+		t.Fatalf("case-variant tracking brief refused: %v", err)
+	}
+	r, err := verifierLoad(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(r.TrackingHome)) })
+	if r.Binding.Brief != brief {
+		t.Fatalf("bound brief %q, want %q", r.Binding.Brief, brief)
+	}
+}

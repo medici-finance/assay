@@ -988,6 +988,7 @@ func TestWorkerDispatchCarriesThePacketLine(t *testing.T) {
 // credential that is refused, and a forge that answers every read with an error. Each way the
 // dispatch exits 0 with its prompt, its claim held, no `Packet:` line, and one line on stderr
 // saying why.
+// regression: #9174
 func TestWorkerDispatchSurvivesAPacketThatCannotBeBuilt(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -1020,7 +1021,7 @@ func TestWorkerDispatchSurvivesAPacketThatCannotBeBuilt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &stub{}
-			_, root := s.install(t)
+			_, root := s.installGitHub(t)
 			plantScripts(t, root)
 			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
 			usePacketBuilder(t)

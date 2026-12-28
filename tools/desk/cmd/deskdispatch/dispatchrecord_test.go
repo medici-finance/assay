@@ -692,9 +692,10 @@ func TestOutOfSetBriefFieldsNull(t *testing.T) {
 }
 
 // regression: #7432
+// regression: #9174
 func TestReviewDispatchBindsAcquisitionToTheCheckout(t *testing.T) {
 	s := &stub{}
-	home, root := s.install(t)
+	home, root := s.installGitHub(t)
 	withGoClaimOnPath(t)
 	fixEntropy(t)
 	s.replies = happyReplies(filepath.Join(t.TempDir(), "review-home"))

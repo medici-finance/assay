@@ -86,6 +86,12 @@ func withEnv(t *testing.T, work string) *[][]string {
 	t.Helper()
 	fixtureHome := t.TempDir()
 	t.Setenv("HOME", fixtureHome)
+	// Pin git's global config to the fixture HOME's own file. Git reads $HOME/.gitconfig only
+	// while GIT_CONFIG_GLOBAL is unset, so a caller that pins it (the declared verifier
+	// environment sets it to /dev/null) would otherwise fail every `git config --global` write
+	// with "could not lock config file", and a precondition written to $HOME/.gitconfig would
+	// never be read. Pinning it here keeps both on the fixture's file, whatever the caller holds.
+	pinFixtureGlobalConfig(t.Setenv, fixtureHome)
 	plantFixtureRoster(t, fixtureHome)
 	t.Setenv("DESK_TOOLS_DISABLED", "")
 	t.Setenv("CLAUDE_SESSION_ID", "test")

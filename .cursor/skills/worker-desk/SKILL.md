@@ -14,8 +14,9 @@ in its own window as a standing loop — ONE window at capacity replaces running
 never runs a ready verb. Marking an enrolled PR ready at the controller's request, after the
 worker's own recheck of enrollment, independent approval of the current head against the
 recorded base, and required CI for that head, is staged until graph-execution/25 ships. Today,
-review-desk flips every PR. A consumer brief picked up on a producer's delivery runs its first
-test against the landed delivery and records it, per
+review-desk flips every PR. Read the receipt or hold on `deskboard dispatch`.
+Let `deskdispatch` recheck each declared delivery before claim. Respect all other gates.
+Record the consumer's first test against the landing separately from pickup, per
 [`consumer-handoff.md`](../../references/consumer-handoff.md). The roles and the routing rules
 are in [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 
@@ -303,7 +304,7 @@ unreadable root in as an empty one.
 - **Row count is not eligible count** — the 4-per-stream cap holds rows back without tripping the
   overflow line, and no verb surfaces the held rows themselves. `deskboard dispatch` is the reading
   that separates an EMPTY queue from a THROTTLED one: it prints the held-back decomposition and the
-  per-root claim degradation. `--overflow-threshold 1` gets true counts when regenerating your
+  per-root claim degradation. `--span 1` gets true counts when regenerating your
   OWN root. Where the board's overflow line fires, treat it as the alarm it says it is — clear WIP
   before pulling more (§WIP-capped — re-check, never stop), never as a licence to refill harder.
 - **Qualify every brief ID with its repo** (`tracker:` / `at:` / `repob:`) in claim keys, prompts,
@@ -551,17 +552,9 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
              [--model SLUG] [--brief PATH] [--gate-human] [--pr N] [--dry-run]
 ```
 
-- **Context pickup receipt** (statusgen/21; deskdispatch from the first release whose
-  `CHANGELOG.md` names `--context-snapshot`). When the brief was authored against a context
-  receipt, pass `--context-snapshot DIR --context-receipt FILE` with an implementer kit. Before the claim, deskdispatch runs the shipped `statusgen context recheck`
-  semantics over them: a current receipt, an unrelated edit or a product change to assess is
-  admitted and carried into the prompt's `## Context pickup receipt` section; a conflict to
-  reconcile, an unavailable input or partial coverage is HELD (exit 5, `dispatch HELD on context
-  pickup`, nothing claimed): a delay, not a verdict. A receipt schema this build does not
-  validate is refused, never admitted unchecked. Without the flags, or on an older install, the
-  kit's Architecture pickup is the **manual bootstrap** of the
-  [implementation pickup procedure](../../references/implementation-pickup.md), the one
-  procedure the author skills also follow.
+- **No context receipt.** `deskdispatch` refuses `--context-snapshot` and `--context-receipt`. The
+  worker reads the brief and what its sources name, by the
+  [implementation pickup procedure](../../references/implementation-pickup.md).
 - **The item key passes through UNCHANGED** — `<repo>--<stream>--<NN>`, or `<repo>--issue-<NN>` for
   issue-shaped work. A key a dispatcher reshaped would not collide with the one another desk holds,
   and a claim that does not collide is not a claim.
@@ -603,7 +596,8 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
   open; it is never for an issue carrying `needs-decision` or `human-decided` (or any decision-gate issue): such work links with `Issue: #<N>` and the close stays on the human-only path. — and that refusal at write time is the enforcement, not a follow-up edit
   to the stream README. `implemented` appears the instant that PR merges. `statusgen` derives both
   cells from the trailer plus the PR's own state — this
-  desk's job at the `progress` step is opening the PR promptly, not writing a cell.
+  desk's job at the `progress` step is opening the PR promptly, not writing a cell. In a stream that
+  keeps records, no branch adds a record either: [`../../references/records.md`](../../references/records.md).
 - **The worker prompt is the kit, verbatim.** `deskdispatch` emits `references/common-clauses.md`
   (home-worktree isolation floor, no-evasion, offline envelope, three-state instruments,
   escalate-durably, one-workpad-per-PR — the workpad body file is written fresh with `>`, never
@@ -928,8 +922,7 @@ A hit means exit cleanly (restart by `rm <flag>` + re-arm); never halt mid-dispa
   agent-generated **risk summary**: *source* (publisher, repo, exact version, release date),
   *permissions* (network, filesystem, credentials or scopes it reads), and *persistence* (hooks,
   background processes, auto-update, files written outside its own directory). The PR cites the
-  issue; no issue, no install. Minimum release age is **7 days** — a younger release needs the
-  risk-summary issue PLUS a driver `bless` on it before install, never the worker's own judgment.
+  issue; no issue, no install.
 - **Insight-routing:** a systemic/process insight produced in passing (a wrap-up, a dispatch or drain
   note, an Evidence aside, a "this keeps recurring" observation) MUST also be filed as an issue in the
   project's own toolkit/methodology repo — commentary is not a register. Include the triggering

@@ -229,8 +229,8 @@ func TestLandingMintsBeforeAdmission(t *testing.T) {
 		if code != deskkit.ExitOK {
 			t.Fatalf("dry-run landing exit = %d: %s", code, lf.errBuf)
 		}
-		if lf.mints != 1 {
-			t.Fatalf("dry-run minted %d time(s), want exactly 1", lf.mints)
+		if lf.mints != 3 { // admission, then the renewals before and after the lint (#9484)
+			t.Fatalf("dry-run minted %d time(s), want 3", lf.mints)
 		}
 		assertOneMintedIdentity(t, calls)
 		assertAdmissionReadsFirst(t, calls)
@@ -247,8 +247,8 @@ func TestLandingMintsBeforeAdmission(t *testing.T) {
 		if code != deskkit.ExitOK {
 			t.Fatalf("Evidence landing exit = %d: %s", code, lf.errBuf)
 		}
-		if lf.mints != 1 {
-			t.Fatalf("landing minted %d time(s), want exactly 1", lf.mints)
+		if lf.mints != 4 { // admission, around the lint, the write window (#9484)
+			t.Fatalf("landing minted %d time(s), want 4", lf.mints)
 		}
 		assertOneMintedIdentity(t, calls)
 		assertAdmissionReadsFirst(t, calls)
@@ -268,8 +268,8 @@ func TestLandingMintsBeforeAdmission(t *testing.T) {
 		if code != deskkit.ExitOK {
 			t.Fatalf("outcome-record landing exit = %d: %s", code, lf.errBuf)
 		}
-		if lf.mints != 1 {
-			t.Fatalf("landing minted %d time(s), want exactly 1", lf.mints)
+		if lf.mints != 3 { // admission, before the lint, the write window (#9484)
+			t.Fatalf("landing minted %d time(s), want 3", lf.mints)
 		}
 		assertOneMintedIdentity(t, calls)
 		assertAdmissionReadsFirst(t, calls)
@@ -381,8 +381,9 @@ func TestAdmissionStillPrecedesEveryLandingRead(t *testing.T) {
 }
 
 // TestLandingUsesOneForgeForAdmissionAndWrite pins the shape of the fix at the seams, for
-// both landing shapes: the token is minted once, the forge is resolved once, admission is
-// handed THAT forge, and admission returns before the landing's first branch read.
+// both landing shapes: the token is minted first, the forge is resolved once, admission is
+// handed THAT forge (the later mints are the per-phase renewals of #9484, which resolve
+// nothing and move no forge while the token is unchanged), and admission returns before the landing's first branch read.
 func TestLandingUsesOneForgeForAdmissionAndWrite(t *testing.T) {
 	rec := `{"brief":"x/01","ts":"2026-10-06T00:00:00Z","outcome":"verified","digest":"0123456789abcdef"}`
 	// The record sits OUTSIDE the home, where a --root landing requires it.
@@ -427,8 +428,12 @@ func TestLandingUsesOneForgeForAdmissionAndWrite(t *testing.T) {
 			if code := run(append([]string{fixtureRepo, "main", "--root", root}, args...)); code != deskkit.ExitOK {
 				t.Fatalf("landing exit = %d: %s", code, errBuf)
 			}
-			if got := strings.Join(steps, " "); got != "mint forge admission admission" {
-				t.Fatalf("landing ran %q, want exactly one mint, one forge resolution, admission, then the write window's re-admission", got)
+			want := map[string]string{
+				"evidence":       "mint forge admission mint mint mint admission",
+				"outcome-record": "mint forge admission mint mint admission",
+			}[name]
+			if got := strings.Join(steps, " "); got != want {
+				t.Fatalf("landing ran %q, want %q: one forge resolution, admission, renewals that resolve nothing, then the write window's re-admission", got, want)
 			}
 			if admitted == nil || admitted != resolved {
 				t.Fatal("admission was not handed the forge the landing resolved")

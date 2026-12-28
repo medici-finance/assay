@@ -21,7 +21,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [6274, 6494]
 outcome: none
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-11-23 by a worker-desk session (error-class design brief for issue 6274)
 sources:
   - "medici-finance/assay#6274 — the error-class record: mechanism, instance table, the 2026-11-12 and 2026-11-17 outcome-binding instances, the claim-key instance, the stream-less deliverable instance, the #7490 strike-two note, and the trigger comment that sets gate model (it changes which repository a verb reads and weakens no control)"
@@ -48,6 +48,57 @@ consumers:
   - "tools/desk/cmd/deskmerge/currency.go: out-of-scope (follow-up F2 below)"
   - "tools/desk/internal/deskkit/briefrisk.go: out-of-scope (follow-up F2 below)"
   - "tools/desk/cmd/deskwt/claimfree.go: out-of-scope (the #7490 point fix owns it; follow-up F5 below reconciles it onto the resolver)"
+files:
+    - tools/desk/internal/deskkit/itemrepos.go
+    - tools/desk/internal/deskkit/itemrepos_test.go
+    - tools/desk/internal/deskkit/verifywake.go
+    - tools/desk/cmd/verifyloop/association.go
+    - tools/desk/cmd/verifyloop/association_test.go
+    - tools/desk/cmd/deskdispatch/briefadmission.go
+    - tools/desk/cmd/deskdispatch/decisiontracking_test.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd tools/desk && L=$(mktemp) && trap ''rm -f "$L"'' 0 && for t in TestItemReposRoles TestResolveItemReposFromBrief TestCheckoutForRepoStreamless TestWakeRepoSourceStreamlessCheckout; do go test ./internal/deskkit/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e ''--- PASS: TestItemReposRoles '' "$L" && grep -F -e ''--- PASS: TestResolveItemReposFromBrief '' "$L" && grep -F -e ''--- PASS: TestCheckoutForRepoStreamless '' "$L" && grep -F -e ''--- PASS: TestWakeRepoSourceStreamlessCheckout '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'four named PASS lines: the role mapping, resolution from the tracking commit, a stream-less checkout found and proved by origin (a mis-mapped one refuses, an unconfigured one is could-not-check), and the wake reader using it. Mutation: drop the origin proof in `provedCheckout`, and the `wrong origin refuses` subtest must fail'
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && L=$(mktemp) && trap ''rm -f "$L"'' 0 && for t in TestCrossRepoAssociationStreamlessDeliverable TestCrossRepoAssociationRefusals; do go test ./cmd/verifyloop/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e ''--- PASS: TestCrossRepoAssociationStreamlessDeliverable '' "$L" && grep -F -e ''--- PASS: TestCrossRepoAssociationRefusals '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a homed-in repository with no `docs/streams` associates when `DESK_CHECKOUTS` names it, stays could-not-check when nothing does, and every existing association refusal still holds
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd tools/desk && L=$(mktemp) && trap ''rm -f "$L"'' 0 && for t in TestDecisionHoldReadsTrackingRepo TestDecisionGateUsesTrackingRepo TestUnruledDecisionHolds; do go test ./cmd/deskdispatch/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e ''--- PASS: TestDecisionHoldReadsTrackingRepo '' "$L" && grep -F -e ''--- PASS: TestDecisionGateUsesTrackingRepo '' "$L" && grep -F -e ''--- PASS: TestUnruledDecisionHolds '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'for both `homed-in:` and `deliverable_repo:`, the hold reads the decision issue only in the tracking repository and holds before the claim; the gate''s ensure step and the same-repository hold are unchanged. Mutation: pass the dispatch repository to `decisionWaitForgeFn` in place of `ItemRepos.DecisionRepo()` (the base behaviour), and `TestDecisionHoldReadsTrackingRepo` must fail'
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go vet ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/deskdispatch/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/verifyloop/ ./cmd/deskdispatch/ -count=1 -timeout 600s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: vet is clean and the two command packages pass in full beside the new tests
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: 'S=$(mktemp) && trap ''rm -f "$S"'' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 --delivery d922c9b1bd244b1fe87a2ccd13321a69df56c4f5 --base b86fbd3f790a39ff72ac2eab0d987482cea755df > "$S" && grep -E ''^summary: [1-9][0-9]* corroborated, 0 disproved'' "$S"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and a `summary:` line with a nonzero corroborated count and `0 disproved`: each `fixed-here` consumer is a path the delivery changed'
+  - id: Q1
+    class: model
+    target: Does every path that this change added stop with exit 5 or 6 when it cannot answer? A good answer lists each new call that can fail, what happens then, and the test for it.
+  - id: Q2
+    class: model
+    target: Does DESK_CHECKOUTS refuse a list with no entry, as DESK_ROOTS does? A value of a single comma is read as unset, and other letter case is accepted only here. A good answer shows the refusal and the case rule written in the brief and the README. That nothing changed under deskwt and deskevidence was answered with yes.
 ---
 
 # Brief 68 — One tracking/deliverable resolver for desk verbs
@@ -196,13 +247,6 @@ design-fit:
   checkouts. That is installation configuration, not part of this repository.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestItemReposRoles TestResolveItemReposFromBrief TestCheckoutForRepoStreamless TestWakeRepoSourceStreamlessCheckout; do go test ./internal/deskkit/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestItemReposRoles ' "$L" && grep -F -e '--- PASS: TestResolveItemReposFromBrief ' "$L" && grep -F -e '--- PASS: TestCheckoutForRepoStreamless ' "$L" && grep -F -e '--- PASS: TestWakeRepoSourceStreamlessCheckout ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; four named PASS lines: the role mapping, resolution from the tracking commit, a stream-less checkout found and proved by origin (a mis-mapped one refuses, an unconfigured one is could-not-check), and the wake reader using it. Mutation: drop the origin proof in `provedCheckout`, and the `wrong origin refuses` subtest must fail |
-| 2 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestCrossRepoAssociationStreamlessDeliverable TestCrossRepoAssociationRefusals; do go test ./cmd/verifyloop/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestCrossRepoAssociationStreamlessDeliverable ' "$L" && grep -F -e '--- PASS: TestCrossRepoAssociationRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; a homed-in repository with no `docs/streams` associates when `DESK_CHECKOUTS` names it, stays could-not-check when nothing does, and every existing association refusal still holds |
-| 3 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestDecisionHoldReadsTrackingRepo TestDecisionGateUsesTrackingRepo TestUnruledDecisionHolds; do go test ./cmd/deskdispatch/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestDecisionHoldReadsTrackingRepo ' "$L" && grep -F -e '--- PASS: TestDecisionGateUsesTrackingRepo ' "$L" && grep -F -e '--- PASS: TestUnruledDecisionHolds ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; for both `homed-in:` and `deliverable_repo:`, the hold reads the decision issue only in the tracking repository and holds before the claim; the gate's ensure step and the same-repository hold are unchanged. Mutation: pass the dispatch repository to `decisionWaitForgeFn` in place of `ItemRepos.DecisionRepo()` (the base behaviour), and `TestDecisionHoldReadsTrackingRepo` must fail |
-| 4 | check:ci +neighbour | `cd tools/desk && go vet ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/deskdispatch/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/verifyloop/ ./cmd/deskdispatch/ -count=1 -timeout 600s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L"` | exit 0; vet is clean and the two command packages pass in full beside the new tests |
-| 5 | check +dereference | `S=$(mktemp) && trap 'rm -f "$S"' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 > "$S" && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$S"` | exit 0 and a `summary:` line with a nonzero corroborated count and `0 disproved`: each `fixed-here` consumer is a path the delivery changed |
 
 ## Threat model and detection
 
@@ -218,21 +262,12 @@ design-fit:
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This PR claims only the implementer's local runs recorded in its description. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestItemReposRoles TestResolveItemReposFromBrief TestCheckoutForRepoStreamless TestWakeRepoSourceStreamlessCheckout; do go test ./internal/deskkit/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestItemReposRoles ' "$L" && grep -F -e '--- PASS: TestResolveItemReposFromBrief ' "$L" && grep -F -e '--- PASS: TestCheckoutForRepoStreamless ' "$L" && grep -F -e '--- PASS: TestWakeRepoSourceStreamlessCheckout ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:86b72f8e6d55 | 2026-11-24 | assay-verifier-app[bot] @ 769e2a8b3860 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestCrossRepoAssociationStreamlessDeliverable TestCrossRepoAssociationRefusals; do go test ./cmd/verifyloop/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestCrossRepoAssociationStreamlessDeliverable ' "$L" && grep -F -e '--- PASS: TestCrossRepoAssociationRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:c3c2b0c1824f | 2026-11-24 | assay-verifier-app[bot] @ 769e2a8b3860 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestDecisionHoldReadsTrackingRepo TestDecisionGateUsesTrackingRepo TestUnruledDecisionHolds; do go test ./cmd/deskdispatch/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestDecisionHoldReadsTrackingRepo ' "$L" && grep -F -e '--- PASS: TestDecisionGateUsesTrackingRepo ' "$L" && grep -F -e '--- PASS: TestUnruledDecisionHolds ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:f73cd6851090 | 2026-11-24 | assay-verifier-app[bot] @ 769e2a8b3860 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d09946237cf6b46d57be52f8b478d9d13a66ead67281643ebf57f10d95462cc8
 Container-Image: sha256:d3d958719dea47fc611e096612c1478bcc07376b7f9783f92433ac8faeeee380
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#7540 run=177c5e336121c9a70c19fe7c9bcb9a05b4b735f691982610106add98e365c39e source=769e2a8b3860f66445772dc066a9cac7a1d9ef08 brief=docs/streams/desk-tools/brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=177c5e336121c9a70c19fe7c9bcb9a05b4b735f691982610106add98e365c39e source=769e2a8b3860f66445772dc066a9cac7a1d9ef08 tree=sha256:d09946237cf6b46d57be52f8b478d9d13a66ead67281643ebf57f10d95462cc8 witness=sha256:b7b9608148ea8fc2cb0855ad81b5fa5326a3d27d5a80a6f35498d51569d74232 opened=2026-11-24T15:28:15Z closed=2026-11-24T15:29:10Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `cd tools/desk && go vet ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/deskdispatch/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/verifyloop/ ./cmd/deskdispatch/ -count=1 -timeout 600s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L"` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-24 | assay-verifier-app[bot] @ 769e2a8b3860 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `S=$(mktemp) && trap 'rm -f "$S"' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 > "$S" && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$S"` | fail exit=2 | sha256:9f050a4bddce | 2026-11-24 | assay-verifier-app[bot] @ 769e2a8b3860 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7540 run=177c5e336121c9a70c19fe7c9bcb9a05b4b735f691982610106add98e365c39e source=769e2a8b3860f66445772dc066a9cac7a1d9ef08 brief=docs/streams/desk-tools/brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md model=claude-opus-5-5 tier=strong
 
 Verify pass 2026-11-24 by assay-verifier-app[bot], model claude-opus-5-5, tier strong, a non-implementer, at merged main 769e2a8b3860 (attestation medici-finance/assay#7540). Host darwin arm64 with statusgen v1.0.92 and git 2.56.1, run offline in the declared verifier Git environment. The delivery is PR medici-finance/assay#7497, merge d922c9b1bd24 with first parent b86fbd3f790a. Its net diff touches 11 paths and nothing under tools/desk/cmd/deskwt/ or tools/desk/cmd/deskevidence/.
@@ -251,13 +286,6 @@ RISK-VALUE: DERIVED — ExitRefused = 5 / ExitUnverifiable = 6 @ tools/desk/inte
 
 Review note, outside this table's obligations: briefDecisionHold still dispatches with a stderr note when the new NewItemRepos call fails. That matches its existing behaviour on forge errors, where the human gate still binds approval.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestItemReposRoles TestResolveItemReposFromBrief TestCheckoutForRepoStreamless TestWakeRepoSourceStreamlessCheckout; do go test ./internal/deskkit/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestItemReposRoles ' "$L" && grep -F -e '--- PASS: TestResolveItemReposFromBrief ' "$L" && grep -F -e '--- PASS: TestCheckoutForRepoStreamless ' "$L" && grep -F -e '--- PASS: TestWakeRepoSourceStreamlessCheckout ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:86b72f8e6d55 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestCrossRepoAssociationStreamlessDeliverable TestCrossRepoAssociationRefusals; do go test ./cmd/verifyloop/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestCrossRepoAssociationStreamlessDeliverable ' "$L" && grep -F -e '--- PASS: TestCrossRepoAssociationRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:e84c0978def4 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestDecisionHoldReadsTrackingRepo TestDecisionGateUsesTrackingRepo TestUnruledDecisionHolds; do go test ./cmd/deskdispatch/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestDecisionHoldReadsTrackingRepo ' "$L" && grep -F -e '--- PASS: TestDecisionGateUsesTrackingRepo ' "$L" && grep -F -e '--- PASS: TestUnruledDecisionHolds ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:1aded74f829a | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go vet ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/deskdispatch/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/verifyloop/ ./cmd/deskdispatch/ -count=1 -timeout 600s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `S=$(mktemp) && trap 'rm -f "$S"' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 > "$S" && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$S"` | fail exit=2 sandbox=container-netns | sha256:fd47a221e408 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -278,21 +306,12 @@ Risk-bearing values (risk block all no, not irreversible, gate model). Enumerati
 RISK-VALUE: DERIVED — deliverable count bound = 1 @ tools/desk/internal/deskkit/itemrepos.go:103 — a brief has exactly one home. Two declared deliverables leave HomeRepo undefined, so the brief's single-point-of-failure rule makes that could-not-check (exit 6) and forbids choosing one.
 RISK-VALUE: DERIVED — ExitRefused = 5 / ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:51,55 — the brief requires a mis-mapped or out-of-set checkout to refuse (5) and an unresolvable or unconfigured one to be could-not-check (6). Row 1's subtests wrong_origin_refuses, outside_the_repo_set and unconfigured exercise that split.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestItemReposRoles TestResolveItemReposFromBrief TestCheckoutForRepoStreamless TestWakeRepoSourceStreamlessCheckout; do go test ./internal/deskkit/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestItemReposRoles ' "$L" && grep -F -e '--- PASS: TestResolveItemReposFromBrief ' "$L" && grep -F -e '--- PASS: TestCheckoutForRepoStreamless ' "$L" && grep -F -e '--- PASS: TestWakeRepoSourceStreamlessCheckout ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:af15bda08a15 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestCrossRepoAssociationStreamlessDeliverable TestCrossRepoAssociationRefusals; do go test ./cmd/verifyloop/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestCrossRepoAssociationStreamlessDeliverable ' "$L" && grep -F -e '--- PASS: TestCrossRepoAssociationRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:4bef437b4217 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestDecisionHoldReadsTrackingRepo TestDecisionGateUsesTrackingRepo TestUnruledDecisionHolds; do go test ./cmd/deskdispatch/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestDecisionHoldReadsTrackingRepo ' "$L" && grep -F -e '--- PASS: TestDecisionGateUsesTrackingRepo ' "$L" && grep -F -e '--- PASS: TestUnruledDecisionHolds ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:b4e6244c5e6f | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go vet ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/deskdispatch/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/verifyloop/ ./cmd/deskdispatch/ -count=1 -timeout 600s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:1fc3789db683ef830a08b305c7d0f0d2c8f594b89bc29c40177e387cde2e231e
 Container-Image: sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#7957 run=4d8ae5771e5c688408ebeb86f2dee43b778f9a0fb767b20f1eff65cf5e2220fe source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff brief=docs/streams/desk-tools/brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=4d8ae5771e5c688408ebeb86f2dee43b778f9a0fb767b20f1eff65cf5e2220fe source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff tree=sha256:1fc3789db683ef830a08b305c7d0f0d2c8f594b89bc29c40177e387cde2e231e witness=sha256:526f901face9cc72e3abcb75215fcf4ac7e76c52e0ba5df31b8f78f6646f7a61 opened=2026-12-01T02:36:25Z closed=2026-12-01T02:40:39Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `S=$(mktemp) && trap 'rm -f "$S"' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 > "$S" && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$S"` | fail exit=2 | sha256:eeb035e82aa1 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7957 run=4d8ae5771e5c688408ebeb86f2dee43b778f9a0fb767b20f1eff65cf5e2220fe source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff brief=docs/streams/desk-tools/brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md model=claude-opus-5-5 tier=strong
 
 Verify pass 2026-12-01 by the verifier App, model claude-opus-5-5, tier strong, a non-implementer, at merged main afc01d2f9a24 (attestation medici-finance/assay#7957). Host darwin arm64 with statusgen v1.0.96 and git 2.56.1, run offline in the declared verifier Git environment. The delivery is PR medici-finance/assay#7497, merge d922c9b1bd24 with first parent b86fbd3f790a. None of its delivered source or test files changed between that merge and afc01d2f9a24; since then only tools/desk/README.md was edited and the released changelog fragment was consumed.
@@ -311,13 +330,6 @@ Risk-bearing values (risk block all no, not irreversible, gate model). Enumerati
 RISK-VALUE: DERIVED — deliverable count bound = 1 @ tools/desk/internal/deskkit/itemrepos.go:106 — a brief has exactly one home. Two declared deliverables leave HomeRepo undefined, so the brief's single-point-of-failure rule makes that could-not-check (exit 6) and forbids choosing one.
 RISK-VALUE: DERIVED — ExitRefused = 5 / ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:51,55 — the brief requires a mis-mapped or out-of-set checkout to refuse (5) and an unresolvable or unconfigured one to be could-not-check (6). Row 1's subtests wrong_origin_refuses, outside_the_repo_set and unconfigured exercise that split.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestItemReposRoles TestResolveItemReposFromBrief TestCheckoutForRepoStreamless TestWakeRepoSourceStreamlessCheckout; do go test ./internal/deskkit/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestItemReposRoles ' "$L" && grep -F -e '--- PASS: TestResolveItemReposFromBrief ' "$L" && grep -F -e '--- PASS: TestCheckoutForRepoStreamless ' "$L" && grep -F -e '--- PASS: TestWakeRepoSourceStreamlessCheckout ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:86b72f8e6d55 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 2 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestCrossRepoAssociationStreamlessDeliverable TestCrossRepoAssociationRefusals; do go test ./cmd/verifyloop/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestCrossRepoAssociationStreamlessDeliverable ' "$L" && grep -F -e '--- PASS: TestCrossRepoAssociationRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:c3c2b0c1824f | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 3 | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestDecisionHoldReadsTrackingRepo TestDecisionGateUsesTrackingRepo TestUnruledDecisionHolds; do go test ./cmd/deskdispatch/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestDecisionHoldReadsTrackingRepo ' "$L" && grep -F -e '--- PASS: TestDecisionGateUsesTrackingRepo ' "$L" && grep -F -e '--- PASS: TestUnruledDecisionHolds ' "$L" && ! grep -F -e '--- FAIL' "$L"` | pass exit=0 sandbox=container-netns | sha256:1aded74f829a | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 4 | `cd tools/desk && go vet ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/deskdispatch/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/verifyloop/ ./cmd/deskdispatch/ -count=1 -timeout 600s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 5 | `S=$(mktemp) && trap 'rm -f "$S"' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 > "$S" && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$S"` | fail exit=2 sandbox=container-netns | sha256:a4bf821e295e | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
 Tree-Digest: sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -340,6 +352,30 @@ Verify pass 2026-12-05 by the verifier App, model claude-opus-5-5, tier strong, 
 Risk-bearing values (risk block all no, not irreversible, gate model). Enumeration over the non-test delivery diff of tools/desk (d922c9b1bd24 against b86fbd3f790a) found CheckoutsEnv = "DESK_CHECKOUTS" @ tools/desk/internal/deskkit/itemrepos.go:43 and the deliverable count bound (case 0 same repository, case 1 paired, otherwise could-not-check) @ itemrepos.go:103-109. The refusal codes ExitRefused = 5 @ exitcodes.go:51 and ExitUnverifiable = 6 @ exitcodes.go:55 are referenced, not changed. Each is reversible by an edit and a redeploy.
 RISK-VALUE: DERIVED — deliverable count bound = 1 @ tools/desk/internal/deskkit/itemrepos.go:106 — a brief has exactly one home. Two declared deliverables leave HomeRepo undefined, so the brief's single-point-of-failure rule makes that could-not-check (exit 6) and forbids choosing one.
 RISK-VALUE: DERIVED — ExitRefused = 5 / ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:51,55 — the brief requires a mis-mapped or out-of-set checkout to refuse (5) and an unresolvable or unconfigured one to be could-not-check (6). Row 1's subtests wrong_origin_refuses, outside_the_repo_set and unconfigured exercise that split.
+
+Tree-Digest: sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9292 run=a733962fb8f40e23dd388213e71bd4866ffc9c0d4980aef867ca4559590a6eb9 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 brief=docs/streams/desk-tools/brief-68-one-tracking-deliverable-resolver-for-desk-verbs.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=a733962fb8f40e23dd388213e71bd4866ffc9c0d4980aef867ca4559590a6eb9 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 tree=sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d witness=sha256:91981d76b26e6660489bafbe3e37d0cdb9e23c3887fb3a4840c7fa227b151b48 opened=2026-12-18T23:13:58Z closed=2026-12-18T23:26:25Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Verify pass 2026-12-18 by the verifier App, model claude-opus-5-5, tier strong, a non-implementer, at merged main 5e66e739c452 (attestation medici-finance/assay#9292). Host darwin arm64 with statusgen v1.0.104 and git 2.56.1, run offline in the declared verifier Git environment. The delivery is the merge d922c9b1bd24 of medici-finance/assay#7497 against base b86fbd3f790a.
+
+- All five rows ran in the one closed admission bracket above: verify-runner by digest (sha256:41fdda8a038c), network none, read-only root, with the home, module cache, roster copy and git-history directory mounted read-only, GOPROXY=off, as the host uid:gid, with HOME and GOCACHE on a tmpfs. Every row passed with exit 0. The bracket digest gave verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1.
+- Row 4 passed inside the container lane at this source. The environment cause recorded in the earlier entries did not recur.
+- Row 5 ran its amended command, which names the delivery and base explicitly. A supplemental host run of the same statusgen command (no acceptance credit, 2026-12-18, same runner) printed "summary: 5 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing".
+- Base: the brief's risk block is all no and no row carries a risk-bearing, live, mutating or end-to-end tag, so this pass made no fail-first base run. The mutation probes below are the discriminating evidence for rows 1 and 3.
+- Row 1 mutation (supplemental, no acceptance credit, host, 2026-12-18, same runner, scratch archive of 5e66e739c452 outside the home): with the origin comparison in provedCheckout disabled, TestCheckoutForRepoStreamless/wrong_origin_refuses FAILs ("a mis-mapped checkout must refuse, got <nil>") and the other six subtests pass. The restored file passes again.
+- Row 3 mutation (supplemental, no acceptance credit, same archive): with the dispatch repository passed to decisionWaitForgeFn in place of ItemRepos.DecisionRepo(), TestDecisionHoldReadsTrackingRepo FAILs in both subtests (homed-in and deliverable_repo), each reporting that the hold read ["medici-finance/assay"] instead of the tracking repository. The restored file passes again.
+- statusgen verifyrun --check on the brief reports 5 pass, 0 fail, 0 could-not-run/missing of 5 Verify rows, matching the witness row for row.
+
+Risk-bearing values (risk block all no, not irreversible, gate model). Enumeration over the non-test delivery diff of tools/desk (d922c9b1bd24 against b86fbd3f790a) found CheckoutsEnv = "DESK_CHECKOUTS" @ tools/desk/internal/deskkit/itemrepos.go:43 and the deliverable count bound (case 0 same repository, case 1 paired, otherwise ambiguous) @ tools/desk/internal/deskkit/itemrepos.go:104,106, which return the existing ExitRefused = 5 and ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:51,55. The environment variable name is a reversible operational knob and ranks last.
+RISK-VALUE: DERIVED — deliverable count bound = 1 @ tools/desk/internal/deskkit/itemrepos.go:106 — a brief has exactly one home. Two declared deliverables leave HomeRepo undefined, so the brief's single-point-of-failure rule makes that ambiguous (exit 6) and forbids choosing one.
+RISK-VALUE: DERIVED — ExitRefused = 5 / ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:51,55 — the brief requires a mis-mapped or out-of-set checkout to refuse (5) and an unresolvable or unconfigured one to be unverifiable (6). Row 1's subtests wrong_origin_refuses, outside_the_repo_set and unconfigured exercise those codes, and the row 1 mutation shows the origin proof is what makes the mis-mapped case refuse.
+
+**VERIFY: PASS** — rows 1 to 5 pass in the admitted container lane at merged main 5e66e739c452; the row 1 and row 3 mutation probes discriminate.
 
 ## Review
 Gate: model. The class record's trigger comment sets that gate: the change moves which

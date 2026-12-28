@@ -1,0 +1,98 @@
+{
+  "repository": "https://github.com/google-research/harness2",
+  "revision": "1cfe254e8d25b15f37048c3730134686abe60335",
+  "retrieved": "2026-12-19 from raw.githubusercontent.com at the revision above; files read as data, nothing installed or run",
+  "license": "Apache-2.0 (LICENSE at the revision above); excerpts are short attributed quotations",
+  "notice": "Harness² is a Google Research project; the README states it is not an officially supported Google product. Upstream benchmark figures quoted here are upstream claims, not Assay results.",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 9374,
+      "sha256": "17639ac4194bb5c042cbf645430a772ae9be81baee95ab41eaea73cafa138f23"
+    },
+    {
+      "path": "docs/EXPERIMENTS.md",
+      "bytes": 5414,
+      "sha256": "ce168deb03d4607c70e00e092701d2f6d5987db04e09779b0e3cad48b7fca558"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    }
+  ],
+  "excerpts": [
+    {
+      "id": "readme-propose-probe-compose",
+      "file": "README.md",
+      "text": "* **Task-level recursion** refines the execution harness for the current task\n  through a contrastive **Propose–Probe–Compose** step: propose edits, probe\n  their effects on the same task, and compose a refined harness from behavioral\n  contrasts between executions, without ground-truth feedback.",
+      "sha256": "1e0de7a9226f7739b773f0ef233e63a7b10b84dfe5e3ce3f6432b644f004e6df"
+    },
+    {
+      "id": "readme-harnessing-recursion",
+      "file": "README.md",
+      "text": "* **Harnessing-level recursion** updates a persistent *improvement harness*\n  with adopted harnesses and evidence-supported lessons from each task to guide\n  future refinement.",
+      "sha256": "ff878f640e1682ef7d34dcb2e90e823c882d3e61368e3bcc9051f0b085fa1c05"
+    },
+    {
+      "id": "readme-upstream-gains",
+      "file": "README.md",
+      "text": "harnesses, with gains of up to 11.5 points on WorkBuddy-Bench, 4.5 points on\nJobBench, and 11.8 percentage points on LAB's partial pass rate.",
+      "sha256": "113bdcac7a123d760ab145194b0998fcdf9b211925cb3cf84daa9c3aea3cf43b"
+    },
+    {
+      "id": "readme-web-access",
+      "file": "README.md",
+      "text": "Executor network access is unrestricted, and Codex runs with its sandbox\ndisabled. Public benchmark rubrics may be accessible online.",
+      "sha256": "434cb1953d8cf7923bfb3f6c54cec34e0de48033ba6e4aaf560d1a81361eb967"
+    },
+    {
+      "id": "readme-license",
+      "file": "README.md",
+      "text": "Harness² is licensed under [Apache 2.0](LICENSE).",
+      "sha256": "ac9661a1e5b714fbadc1af18a1a633ffc3b404affc9dc95a7e24491a9c42d787"
+    },
+    {
+      "id": "readme-disclaimer",
+      "file": "README.md",
+      "text": "This is not an officially supported Google product.",
+      "sha256": "2ddd1e5924ecc751a19cb7e8b774175bd0ec19a6be20c6631ba16c7fb8bd483b"
+    },
+    {
+      "id": "experiments-reference",
+      "file": "docs/EXPERIMENTS.md",
+      "text": "Both modes start with `k` reference executions of the same base harness.",
+      "sha256": "765e7942b160a97e88167ad3ae5a9c637d610326fccb4ac51de49fb1682bdcc6"
+    },
+    {
+      "id": "experiments-libraries",
+      "file": "docs/EXPERIMENTS.md",
+      "text": "After adoption, reflection stores the adopted harness and evidence-supported\nlessons in a per-domain library. Tasks within a domain run in order and read\nonly earlier entries; different domains can run concurrently. Libraries are\nseparated by benchmark, executor, mode, budget, and seed.",
+      "sha256": "7a01fc7fa39f662f43b49223663c945c1763ef7299f78ff06e11acc8710a80ae"
+    },
+    {
+      "id": "experiments-same-settings",
+      "file": "docs/EXPERIMENTS.md",
+      "text": "Use the same benchmark, executor, subset, `k`, mode, and seed for refinement,\njudging, and reporting.",
+      "sha256": "10ed265807511ec3a030ec8deb54cc6507117fbd457abd80709a6c6902a5f3b5"
+    },
+    {
+      "id": "experiments-rubric-retrieval",
+      "file": "docs/EXPERIMENTS.md",
+      "text": "In a validation run of this release, a Codex rollout\non JobBench downloaded its task's rubric without being instructed to.",
+      "sha256": "9590ced62ea6a81b8fef73be70c28cdb3f67ffdfc8e8c5f570d1ae1b1c158d5b"
+    },
+    {
+      "id": "experiments-network",
+      "file": "docs/EXPERIMENTS.md",
+      "text": "The release does not restrict network access.",
+      "sha256": "98d838beee83594361da77eb73a5adecfc95b77b8bb2032b59c72eb517537305"
+    },
+    {
+      "id": "experiments-unscored",
+      "file": "docs/EXPERIMENTS.md",
+      "text": "Failed evaluations remain unscored rather\nthan being counted as zero.",
+      "sha256": "710d3cefbbdb8b788d774609a55160da8c71c3e7d8b976c1a2e75083133f1907"
+    }
+  ]
+}

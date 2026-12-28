@@ -1,5 +1,8 @@
 # Progress measures
 
+For a selected milestone version, take counts, scope changes and missing readings from the
+[milestone report](milestone.md). The measures below are separate and never adjust them.
+
 These views sit on the page defined in [Report presentation](report.md). They separate
 recorded progress, evidence that is ahead of the record, and activity. None of them changes a
 recorded status, a chart line or a path weight. Collect their inputs during SKILL.md step 4,

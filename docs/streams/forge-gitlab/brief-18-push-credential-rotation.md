@@ -67,6 +67,173 @@ consumers:
   - "tools/renew-fleet-gitlab-tokens.sh: out-of-scope (it rotates role PATs, a different credential class; §2c forbids pointing the push variable at a role token)"
   - "docs/streams/windows-port/brief-16-deskfleet-renew-and-the-go-owned-fleet-tables.md: out-of-scope (coordination only: both add a `deskfleet` subcommand and edit its usage text; whichever lands second merges main)"
   - "docs/streams/forge-gitlab/README.md: fixed-here (the tier table, the wave line and the issue map)"
+files:
+    - tools/desk/cmd/deskfleet/pushtoken.go
+    - tools/desk/cmd/deskfleet/pushtoken_test.go
+    - tools/desk/cmd/deskfleet/fake_test.go
+    - tools/desk/cmd/deskfleet/main.go
+    - tools/desk/cmd/deskfleet/mutations.json
+    - docs/adopting-assay-gitlab.md
+    - changelog/forge-gitlab-18-push-credential-rotation.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./cmd/deskfleet/ && go test ./cmd/deskfleet/ -count=1 > "${TMPDIR:-/tmp}/b18-r1.out" 2>&1 && grep -E -e '^ok' "${TMPDIR:-/tmp}/b18-r1.out"
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`, the one line for the deskfleet package
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenNeverEscapes$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r2.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenNeverEscapes'' "${TMPDIR:-/tmp}/b18-r2.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. Three sentinels: the new value, the rotator credential, and the variable''s existing (predecessor) value, planted on an unhidden variable so the fake returns it on every variable read and echoes the new value in the write response. Runs: a full `rotate`; the `rotated-not-installed` run; a variable write answering 400 whose `message` quotes the submitted value; the `contained: revoked` run; the `containment-failed` run. No sentinel appears in stdout, stderr, the report, the process environment, or any file created under the out dir or `TMPDIR` during the run. The fake records the new value in exactly three places: the variable-write body, and the credential of the self and push probe requests, all on the fake''s host. Mutations M1 and M11 turn it red'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenSourceGuard$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r3.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenSourceGuard'' "${TMPDIR:-/tmp}/b18-r3.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. A `go/parser` walk: no non-test file in the package imports `os/exec`, and `pushtoken.go` calls none of `os.Setenv`, `os.WriteFile`, `os.Create`, `os.OpenFile`. **Negative path**: the same walker, run over a fixture file that plants each forbidden call, reports every one'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenRedacts$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r4.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenRedacts'' "${TMPDIR:-/tmp}/b18-r4.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. The secret type rendered through the verbs `%v`, `%+v`, `%#v`, `%s`, `%q`, through `json.Marshal` and through `encoding.TextMarshaler`, alone and inside a struct, yields `[redacted]` and never the sentinel. Mutation M2 turns it red'
+  - id: "5"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenRefusesInputs$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r5.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenRefusesInputs'' "${TMPDIR:-/tmp}/b18-r5.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. Cases: base unset; non-https non-loopback base; base not ending in `/api/v4`; rotator file mode 0644; rotator file missing; reader file mode 0644 for `check`; `--days 0`; `--days 91`; `--min-days` equal to `--days`. Each exits 5 with zero fake requests. A `--token` flag, `check` given `--rotator-token-file`, and `rotate` given `--reader-token-file` each exit 2. `GITLAB_TOKEN` and `PRIVATE_TOKEN` set to valid-looking sentinels with no credential file still exit 5, and neither sentinel reaches the fake. **Advisory only**: `rotate` with `DESK_LOOP` set and every other input valid exits 5 naming the session marker, with zero requests; this proves the refusal fires, not that an automated session is stopped (Threat model)'
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenPreflight$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r6.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenPreflight'' "${TMPDIR:-/tmp}/b18-r6.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. **Negative paths**, each with every other precondition met: variable unmasked; variable unprotected; variable scope not `*`; variable missing without `--create`; group-level variable only; no active token by name without `--create`; two active tokens by name; scopes `write_repository` plus `api`; scopes `read_repository`; access level 30; default branch unprotected. Each exits 5 naming the failed check, and the fake records zero rotate, create, variable-write and revoke requests. In every case the variable, where present, is unhidden and holds the predecessor sentinel as its value, and no refusal prints it. A token list answering 500 exits 6, not 5, with zero writes. Mutations M7 and M10 turn it red'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenPreservesFlags$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r7.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenPreservesFlags'' "${TMPDIR:-/tmp}/b18-r7.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. The fake implements update-resets-omitted-flags. Every variable write the fake records carries masked true, protected true and scope `*`. A hidden variable stays hidden, its value is never returned, and the run still exits 0 on the self and push probes. With `--create` and the hidden choice on, the create body carries the hidden flag. Mutation M3 turns it red'
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenReadbackCatches$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r8.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenReadbackCatches'' "${TMPDIR:-/tmp}/b18-r8.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. **Single-control negative test** (read-back and write are in the same process, so this is not a layering proof): the verb sends correct flags, but the fake stores and reports protected false, then masked false, then hidden false on a hidden variable, then a different value. With the revoke and its confirming read healthy, each case exits 1 with `contained: revoked <id>` naming the field, the fake records one revoke of the new token id, and it holds no active token by that name afterwards. **Containment failure**, one fault each on the protected-false case: the revoke answers 500; the fake drops the connection on the revoke; the revoke answers 2xx but the confirming by-id read still shows the token active. Each exits 6, prints `containment-failed: revoke <id> by hand` with the new token''s id, and prints no `contained:` line. Mutations M4, M8 and M9 turn it red'
+  - id: "9"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenProvesLiveness$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r9.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenProvesLiveness'' "${TMPDIR:-/tmp}/b18-r9.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. Healthy run: exit 0 and three proof lines, `by-id`, `self` and `push`. **Negative paths**, one fault each: by-id revoked; by-id inactive; by-id scopes widened; by-id expiry 3 days away with `--min-days 7`; by-id expiry 5 days earlier than requested; self id equal to the predecessor''s id; push probe 401; push probe 403. Each exits 1 naming the probe and field, never a value. Mutation M5 turns it red'
+  - id: "10"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenSelfScope$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r10.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenSelfScope'' "${TMPDIR:-/tmp}/b18-r10.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: 'self: not-permitted-by-scope'}
+    text: 'exit 0, `--- PASS:` printed. A self answer of 403 insufficient scope, with by-id and push healthy, exits 0 and prints `self: not-permitted-by-scope`. A self answer of 401, or 403 with any other message, exits 1'
+  - id: "11"
+    class: ci
+    tags: [flow, mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenProbeHostBound$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r11.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenProbeHostBound'' "${TMPDIR:-/tmp}/b18-r11.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. The fake''s project record names a clone URL on a second `httptest` server B. The push probe still goes to the API host: the fake records it, a precondition without which B''s count proves nothing, and B records zero requests. A push probe that the fake answers with a 3xx to B exits 1, and B records zero requests. With a base of `<fake>/prefix/api/v4`, the fake records the push probe at `/prefix/<project path>.git/info/refs`. Every push probe the fake records has no userinfo in its URL and carries its credential in the `Authorization` header. Mutation M6 turns it red'
+  - id: "12"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenInstallFails$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r12.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenInstallFails'' "${TMPDIR:-/tmp}/b18-r12.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. The variable write answers 500 three times: the run exits 1 with `rotated-not-installed` and the re-run instruction, after exactly three write attempts. A second run against the same fake state rotates the active token again, installs, proves and exits 0. **Lost rotate response**: the fake performs the rotate (revokes the predecessor, issues the new token) and then drops the connection before responding. The run exits 1 with `rotate-response-lost`, and a re-run recovers to exit 0. In both cases, at the end the fake holds exactly one active token by that name, and the variable holds the value of that token. **Concurrent run**: the fake answers a rotate of an already-revoked id with 400; the run exits 1 with `rotate-refused`, reporting the status only, and the fake records zero variable writes'
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenCheckMode$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r13.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenCheckMode'' "${TMPDIR:-/tmp}/b18-r13.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. `check` runs under `--reader-token-file`; the fake records every request under the reader sentinel and none under the rotator sentinel, and zero POST, PUT and DELETE requests. Healthy exits 0; revoked exits 1; zero active tokens by name exits 1 with `no-active-token`; two exits 1 naming the count; a token list answering 500 exits 6. **Out-of-band read, not an independent layer** (it shares the by-id comparator with `rotate`): the fake is seeded directly with a token expiring in 2 days, as if installed without `rotate`''s proof. `check` with `--min-days 7` exits 1 naming `expires_at`. Mutation M5 turns it red'
+  - id: "14"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenDryRun$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r14.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenDryRun'' "${TMPDIR:-/tmp}/b18-r14.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. `rotate --dry-run` names every step of Task 3-5 and the fake records zero requests'
+  - id: "15"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestFleetTokenNeverEscapes$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r15a.out" 2>&1 && grep -F -e ''--- PASS: TestFleetTokenNeverEscapes'' "${TMPDIR:-/tmp}/b18-r15a.out" && go test ./cmd/deskfleet/ -run ''^TestNoAPIHostLiteral$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r15b.out" 2>&1 && grep -F -e ''--- PASS: TestNoAPIHostLiteral'' "${TMPDIR:-/tmp}/b18-r15b.out" && go test ./internal/deskkit/ -run ''^TestNoAmbientEnvTokenRead$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r15c.out" 2>&1 && grep -F -e ''--- PASS: TestNoAmbientEnvTokenRead'' "${TMPDIR:-/tmp}/b18-r15c.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each `--- PASS:` line printed. The existing escape, host-literal and ambient-token guards stay green
+  - id: "16"
+    class: host
+    run: 'D=167cecb995a11760768ee3d1fa9e01d149accb0c && B=7f61cff94b188d46b4e38e6259798d85bb5d4510 && git cat-file -e "$D^{commit}" && git cat-file -e "$B^{commit}" || exit 3; test "$(git rev-parse "$D^1")" = "$B" && echo "files changed: $(git diff --name-only "$B" "$D" | wc -l | tr -d '' '')" && echo "of these guarded: $(git diff --name-only "$B" "$D" -- statusgen .github ci tools/desk/internal/deskkit/ambienttoken_guard_test.go tools/renew-fleet-gitlab-tokens.sh | wc -l | tr -d '' '')"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^files changed: [1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: 'of these guarded: 0'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: 'Run on the implementing branch before it merges. The `test` fails the row when HEAD is already on main, where the merge-base is HEAD and the diff would print `0` whatever changed. Then prints `0`: no scaffold, workflow or staged-workflow file, no ambient-token ratchet and no role-PAT script changed'
+    unmatched:
+      - That the pinned commit is the delivery of this brief (reviewer).
+  - id: "17"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go run ./cmd/muhar -spec cmd/deskfleet/mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: (1[1-9]|[2-9][0-9]|[1-9][0-9]{2,}) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+    text: Baseline green, control caught, and M1-M11 each `CAUGHT`, with zero `NOT_CAUGHT` and zero could-not-mutate
+    unmatched:
+      - 'which faults were planted: the run prints the name of each, and the result asks only how many there were'
+  - id: "18"
+    class: ci
+    tags: [dereference]
+    run: cd tools/desk && go build -o "${TMPDIR:-/tmp}/b18-deskfleet" ./cmd/deskfleet && cd ../.. && "${TMPDIR:-/tmp}/b18-deskfleet" --help > "${TMPDIR:-/tmp}/b18-r18.out" 2>&1; grep -F -e 'deskfleet push-token rotate' "${TMPDIR:-/tmp}/b18-r18.out" && grep -F -e 'deskfleet push-token rotate' docs/adopting-assay-gitlab.md && grep -F -e 'deskfleet push-token check' docs/adopting-assay-gitlab.md && "${TMPDIR:-/tmp}/b18-deskfleet" push-token rotate --project p --rotator-token-file /nonexistent --token-name t --value x > "${TMPDIR:-/tmp}/b18-r18b.out" 2>&1; test "$?" -eq 2
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The usage line the runbook quotes is the one the built binary prints, both modes are in §2c, and a value-bearing flag is a usage error on the real binary
+  - id: "19"
+    class: human
+    tags: [dereference]
+    run: GITLAB_API_BASE="$PT_API_BASE" deskfleet push-token check --project "$PT_PROJECT" --reader-token-file "$PT_READER_FILE" --token-name "$PT_TOKEN_NAME"
+    text: |-
+      What to look at: Run it before row 20. Pass, all of it: exit 0 or 1; a `by-id` line is printed; no secret value is printed.
+      Run by the human after implementation, before row 20. Exit 0 or 1, with a `by-id` line and no value printed. This shows that a read-only reader credential is enough for `check` on that instance. It settles neither choice 5 nor choice 6, because `check` never reads the variable and never calls self-introspection; row 20 re-confirms those
+  - id: "20"
+    class: human
+    tags: [dereference]
+    run: GITLAB_API_BASE="$PT_API_BASE" deskfleet push-token rotate --project "$PT_PROJECT" --rotator-token-file "$PT_ROTATOR_FILE" --token-name "$PT_TOKEN_NAME"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Run by the human after implementation, after row 19. , three proof lines (the `self` line passes, or reads `not-permitted-by-scope` under choice 6 A) and a flags line showing masked, protected and the chosen hidden state. The terminal shows no value. These lines re-confirm choices 5 and 6 on the target; if they contradict the ratified answer, the human revises the decision record. **Only if part A (#2913) is merged on main at the time**: the next `statusgen-regen` run on the default branch completes its push with no credential failure from part A''s pre-push check. If it is not merged, the human records that clause as not applicable, and liveness rests on the three probes alone'
+  - id: "21"
+    class: host
+    run: git merge-base --is-ancestor 167cecb995a11760768ee3d1fa9e01d149accb0c HEAD && statusgen --root . --consumers --brief forge-gitlab/18 --delivery 167cecb995a11760768ee3d1fa9e01d149accb0c --base 7f61cff94b188d46b4e38e6259798d85bb5d4510
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: on the implementing change; the two entries routed `follow-up forge-gitlab/18` are flipped to `fixed-here` there and corroborate against its diff, and the out-of-scope entries carry a reason
+  - id: "22"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestPushTokenCreatePath$'' -count=1 -v > "${TMPDIR:-/tmp}/b18-r22.out" 2>&1 && grep -F -e ''--- PASS: TestPushTokenCreatePath'' "${TMPDIR:-/tmp}/b18-r22.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--- PASS:` printed. The fake holds the token by name only as expired (inactive), as after #2910. `rotate` without `--create` exits 5 naming zero active tokens and the `--create` re-run, with zero writes. `rotate --create` then sends a create body with the name, scopes exactly `[write_repository]`, level 40 and the requested expiry; it installs, passes all three probes and exits 0, and the fake holds exactly one active token by name. **Containment recovery**: after a `contained: revoked` run, a `--create` re-run against the same fake state exits 0 with exactly one active token'
 ---
 
 # Brief 18 — Rotate the board-push credential in one process
@@ -494,30 +661,6 @@ Test names are this brief's planned deliverables, all under `tools/desk/cmd/desk
 `TestPushTokenDryRun` (planned),
 `TestPushTokenCreatePath` (planned).
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./cmd/deskfleet/ && go test ./cmd/deskfleet/ -count=1 > "${TMPDIR:-/tmp}/b18-r1.out" 2>&1 && grep -E -e '^ok' "${TMPDIR:-/tmp}/b18-r1.out"` | exit 0; output contains `ok`, the one line for the deskfleet package |
-| 2 | check:ci +flow +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenNeverEscapes$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r2.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenNeverEscapes' "${TMPDIR:-/tmp}/b18-r2.out"` | exit 0, `--- PASS:` printed. Three sentinels: the new value, the rotator credential, and the variable's existing (predecessor) value, planted on an unhidden variable so the fake returns it on every variable read and echoes the new value in the write response. Runs: a full `rotate`; the `rotated-not-installed` run; a variable write answering 400 whose `message` quotes the submitted value; the `contained: revoked` run; the `containment-failed` run. No sentinel appears in stdout, stderr, the report, the process environment, or any file created under the out dir or `TMPDIR` during the run. The fake records the new value in exactly three places: the variable-write body, and the credential of the self and push probe requests, all on the fake's host. Mutations M1 and M11 turn it red |
-| 3 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenSourceGuard$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r3.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenSourceGuard' "${TMPDIR:-/tmp}/b18-r3.out"` | exit 0, `--- PASS:` printed. A `go/parser` walk: no non-test file in the package imports `os/exec`, and `pushtoken.go` calls none of `os.Setenv`, `os.WriteFile`, `os.Create`, `os.OpenFile`. **Negative path**: the same walker, run over a fixture file that plants each forbidden call, reports every one |
-| 4 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenRedacts$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r4.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenRedacts' "${TMPDIR:-/tmp}/b18-r4.out"` | exit 0, `--- PASS:` printed. The secret type rendered through the verbs `%v`, `%+v`, `%#v`, `%s`, `%q`, through `json.Marshal` and through `encoding.TextMarshaler`, alone and inside a struct, yields `[redacted]` and never the sentinel. Mutation M2 turns it red |
-| 5 | check:ci | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenRefusesInputs$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r5.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenRefusesInputs' "${TMPDIR:-/tmp}/b18-r5.out"` | exit 0, `--- PASS:` printed. Cases: base unset; non-https non-loopback base; base not ending in `/api/v4`; rotator file mode 0644; rotator file missing; reader file mode 0644 for `check`; `--days 0`; `--days 91`; `--min-days` equal to `--days`. Each exits 5 with zero fake requests. A `--token` flag, `check` given `--rotator-token-file`, and `rotate` given `--reader-token-file` each exit 2. `GITLAB_TOKEN` and `PRIVATE_TOKEN` set to valid-looking sentinels with no credential file still exit 5, and neither sentinel reaches the fake. **Advisory only**: `rotate` with `DESK_LOOP` set and every other input valid exits 5 naming the session marker, with zero requests; this proves the refusal fires, not that an automated session is stopped (Threat model) |
-| 6 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenPreflight$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r6.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenPreflight' "${TMPDIR:-/tmp}/b18-r6.out"` | exit 0, `--- PASS:` printed. **Negative paths**, each with every other precondition met: variable unmasked; variable unprotected; variable scope not `*`; variable missing without `--create`; group-level variable only; no active token by name without `--create`; two active tokens by name; scopes `write_repository` plus `api`; scopes `read_repository`; access level 30; default branch unprotected. Each exits 5 naming the failed check, and the fake records zero rotate, create, variable-write and revoke requests. In every case the variable, where present, is unhidden and holds the predecessor sentinel as its value, and no refusal prints it. A token list answering 500 exits 6, not 5, with zero writes. Mutations M7 and M10 turn it red |
-| 7 | check:ci +flow +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenPreservesFlags$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r7.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenPreservesFlags' "${TMPDIR:-/tmp}/b18-r7.out"` | exit 0, `--- PASS:` printed. The fake implements update-resets-omitted-flags. Every variable write the fake records carries masked true, protected true and scope `*`. A hidden variable stays hidden, its value is never returned, and the run still exits 0 on the self and push probes. With `--create` and the hidden choice on, the create body carries the hidden flag. Mutation M3 turns it red |
-| 8 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenReadbackCatches$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r8.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenReadbackCatches' "${TMPDIR:-/tmp}/b18-r8.out"` | exit 0, `--- PASS:` printed. **Single-control negative test** (read-back and write are in the same process, so this is not a layering proof): the verb sends correct flags, but the fake stores and reports protected false, then masked false, then hidden false on a hidden variable, then a different value. With the revoke and its confirming read healthy, each case exits 1 with `contained: revoked <id>` naming the field, the fake records one revoke of the new token id, and it holds no active token by that name afterwards. **Containment failure**, one fault each on the protected-false case: the revoke answers 500; the fake drops the connection on the revoke; the revoke answers 2xx but the confirming by-id read still shows the token active. Each exits 6, prints `containment-failed: revoke <id> by hand` with the new token's id, and prints no `contained:` line. Mutations M4, M8 and M9 turn it red |
-| 9 | check:ci +flow +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenProvesLiveness$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r9.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenProvesLiveness' "${TMPDIR:-/tmp}/b18-r9.out"` | exit 0, `--- PASS:` printed. Healthy run: exit 0 and three proof lines, `by-id`, `self` and `push`. **Negative paths**, one fault each: by-id revoked; by-id inactive; by-id scopes widened; by-id expiry 3 days away with `--min-days 7`; by-id expiry 5 days earlier than requested; self id equal to the predecessor's id; push probe 401; push probe 403. Each exits 1 naming the probe and field, never a value. Mutation M5 turns it red |
-| 10 | check:ci | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenSelfScope$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r10.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenSelfScope' "${TMPDIR:-/tmp}/b18-r10.out"` | exit 0, `--- PASS:` printed. A self answer of 403 insufficient scope, with by-id and push healthy, exits 0 and prints `self: not-permitted-by-scope`. A self answer of 401, or 403 with any other message, exits 1 |
-| 11 | check:ci +flow +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenProbeHostBound$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r11.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenProbeHostBound' "${TMPDIR:-/tmp}/b18-r11.out"` | exit 0, `--- PASS:` printed. The fake's project record names a clone URL on a second `httptest` server B. The push probe still goes to the API host: the fake records it, a precondition without which B's count proves nothing, and B records zero requests. A push probe that the fake answers with a 3xx to B exits 1, and B records zero requests. With a base of `<fake>/prefix/api/v4`, the fake records the push probe at `/prefix/<project path>.git/info/refs`. Every push probe the fake records has no userinfo in its URL and carries its credential in the `Authorization` header. Mutation M6 turns it red |
-| 12 | check:ci | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenInstallFails$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r12.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenInstallFails' "${TMPDIR:-/tmp}/b18-r12.out"` | exit 0, `--- PASS:` printed. The variable write answers 500 three times: the run exits 1 with `rotated-not-installed` and the re-run instruction, after exactly three write attempts. A second run against the same fake state rotates the active token again, installs, proves and exits 0. **Lost rotate response**: the fake performs the rotate (revokes the predecessor, issues the new token) and then drops the connection before responding. The run exits 1 with `rotate-response-lost`, and a re-run recovers to exit 0. In both cases, at the end the fake holds exactly one active token by that name, and the variable holds the value of that token. **Concurrent run**: the fake answers a rotate of an already-revoked id with 400; the run exits 1 with `rotate-refused`, reporting the status only, and the fake records zero variable writes |
-| 13 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenCheckMode$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r13.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenCheckMode' "${TMPDIR:-/tmp}/b18-r13.out"` | exit 0, `--- PASS:` printed. `check` runs under `--reader-token-file`; the fake records every request under the reader sentinel and none under the rotator sentinel, and zero POST, PUT and DELETE requests. Healthy exits 0; revoked exits 1; zero active tokens by name exits 1 with `no-active-token`; two exits 1 naming the count; a token list answering 500 exits 6. **Out-of-band read, not an independent layer** (it shares the by-id comparator with `rotate`): the fake is seeded directly with a token expiring in 2 days, as if installed without `rotate`'s proof. `check` with `--min-days 7` exits 1 naming `expires_at`. Mutation M5 turns it red |
-| 14 | check:ci | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenDryRun$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r14.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenDryRun' "${TMPDIR:-/tmp}/b18-r14.out"` | exit 0, `--- PASS:` printed. `rotate --dry-run` names every step of Task 3-5 and the fake records zero requests |
-| 15 | check:ci | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestFleetTokenNeverEscapes$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r15a.out" 2>&1 && grep -F -e '--- PASS: TestFleetTokenNeverEscapes' "${TMPDIR:-/tmp}/b18-r15a.out" && go test ./cmd/deskfleet/ -run '^TestNoAPIHostLiteral$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r15b.out" 2>&1 && grep -F -e '--- PASS: TestNoAPIHostLiteral' "${TMPDIR:-/tmp}/b18-r15b.out" && go test ./internal/deskkit/ -run '^TestNoAmbientEnvTokenRead$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r15c.out" 2>&1 && grep -F -e '--- PASS: TestNoAmbientEnvTokenRead' "${TMPDIR:-/tmp}/b18-r15c.out"` | exit 0, each `--- PASS:` line printed. The existing escape, host-literal and ambient-token guards stay green |
-| 16 | check | `git fetch -q origin main && test "$(git merge-base FETCH_HEAD HEAD)" != "$(git rev-parse HEAD)" && git diff --name-only "$(git merge-base FETCH_HEAD HEAD)" HEAD -- statusgen .github ci tools/desk/internal/deskkit/ambienttoken_guard_test.go tools/renew-fleet-gitlab-tokens.sh \| wc -l` | Run on the implementing branch before it merges. The `test` fails the row when HEAD is already on main, where the merge-base is HEAD and the diff would print `0` whatever changed. Then prints `0`: no scaffold, workflow or staged-workflow file, no ambient-token ratchet and no role-PAT script changed |
-| 17 | check +mutation | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskfleet/mutations.json` | exit 0. Baseline green, control caught, and M1-M11 each `CAUGHT`, with zero `NOT_CAUGHT` and zero could-not-mutate |
-| 18 | check:ci +dereference | `cd tools/desk && go build -o "${TMPDIR:-/tmp}/b18-deskfleet" ./cmd/deskfleet && cd ../.. && "${TMPDIR:-/tmp}/b18-deskfleet" --help > "${TMPDIR:-/tmp}/b18-r18.out" 2>&1; grep -F -e 'deskfleet push-token rotate' "${TMPDIR:-/tmp}/b18-r18.out" && grep -F -e 'deskfleet push-token rotate' docs/adopting-assay-gitlab.md && grep -F -e 'deskfleet push-token check' docs/adopting-assay-gitlab.md && "${TMPDIR:-/tmp}/b18-deskfleet" push-token rotate --project p --rotator-token-file /nonexistent --token-name t --value x > "${TMPDIR:-/tmp}/b18-r18b.out" 2>&1; test "$?" -eq 2` | exit 0. The usage line the runbook quotes is the one the built binary prints, both modes are in §2c, and a value-bearing flag is a usage error on the real binary |
-| 19 | gate:human +dereference | `GITLAB_API_BASE="$PT_API_BASE" deskfleet push-token check --project "$PT_PROJECT" --reader-token-file "$PT_READER_FILE" --token-name "$PT_TOKEN_NAME"` | Run by the human after implementation, before row 20. Exit 0 or 1, with a `by-id` line and no value printed. This shows that a read-only reader credential is enough for `check` on that instance. It settles neither choice 5 nor choice 6, because `check` never reads the variable and never calls self-introspection; row 20 re-confirms those |
-| 20 | gate:human +dereference | `GITLAB_API_BASE="$PT_API_BASE" deskfleet push-token rotate --project "$PT_PROJECT" --rotator-token-file "$PT_ROTATOR_FILE" --token-name "$PT_TOKEN_NAME"` | Run by the human after implementation, after row 19. Exit 0, three proof lines (the `self` line passes, or reads `not-permitted-by-scope` under choice 6 A) and a flags line showing masked, protected and the chosen hidden state. The terminal shows no value. These lines re-confirm choices 5 and 6 on the target; if they contradict the ratified answer, the human revises the decision record. **Only if part A (#2913) is merged on main at the time**: the next `statusgen-regen` run on the default branch completes its push with no credential failure from part A's pre-push check. If it is not merged, the human records that clause as not applicable, and liveness rests on the three probes alone |
-| 21 | check | `statusgen --root . --consumers` | exit 0 on the implementing change; the two entries routed `follow-up forge-gitlab/18` are flipped to `fixed-here` there and corroborate against its diff, and the out-of-scope entries carry a reason |
-| 22 | check:ci +flow | `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestPushTokenCreatePath$' -count=1 -v > "${TMPDIR:-/tmp}/b18-r22.out" 2>&1 && grep -F -e '--- PASS: TestPushTokenCreatePath' "${TMPDIR:-/tmp}/b18-r22.out"` | exit 0, `--- PASS:` printed. The fake holds the token by name only as expired (inactive), as after #2910. `rotate` without `--create` exits 5 naming zero active tokens and the `--create` re-run, with zero writes. `rotate --create` then sends a create body with the name, scopes exactly `[write_repository]`, level 40 and the requested expiry; it installs, passes all three probes and exits 0, and the fake holds exactly one active token by name. **Containment recovery**: after a `contained: revoked` run, a `--create` re-run against the same fake state exits 0 with exactly one active token |
 
 ## Named mutations
 
@@ -594,11 +737,6 @@ Each one goes into `cmd/deskfleet/mutations.json`.
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 16 | `git fetch -q origin main && test "$(git merge-base FETCH_HEAD HEAD)" != "$(git rev-parse HEAD)" && git diff --name-only "$(git merge-base FETCH_HEAD HEAD)" HEAD -- statusgen .github ci tools/desk/internal/deskkit/ambienttoken_guard_test.go tools/renew-fleet-gitlab-tokens.sh \| wc -l` | fail exit=1 | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=7f61cff94b18 red rc=1 · head=2e1ddcbd72c2 |
-| 17 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskfleet/mutations.json` | pass exit=0 | sha256:b9f899fa6efb | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=7f61cff94b18 green rc=0 · head=2e1ddcbd72c2 |
-| 21 | `statusgen --root . --consumers` | pass exit=0 | sha256:96b908bf4244 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=7f61cff94b18 green rc=0 · head=2e1ddcbd72c2 |
 Verification-Attestation: medici-finance/assay#5778 run=fa08700c1bf72f06ec9daa3f4d56e180a549b2fc2bd2036db21547ff7876afc9 source=2e1ddcbd72c2dbe2674821bd7eac6c16c6189e0f brief=docs/streams/forge-gitlab/brief-18-push-credential-rotation.md model=claude-opus-5-5 tier=strong
 
 ### Re-verification 2026-11-08 (desk tools v1.0.78)

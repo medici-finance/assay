@@ -32,4 +32,7 @@ entries="entries"
 [ "$untriaged" -eq 1 ] 2>/dev/null && entries="entry"
 
 printf 'ASSAY FRONT DOOR: %s intake %s untriaged (docs/streams/INTAKE.md, disposition: new). The board has work waiting on judgment. Options: run the intake-desk skill to triage the front door, or triage inline before you finish this session. (Ambient board nudge — assay plugin SessionStart hook.)' \
-  "$untriaged" "$entries" | jq -Rs '{systemMessage: .}'
+  "$untriaged" "$entries" | jq -Rs --arg notice "Assay: $untriaged intake $entries untriaged." '{
+    systemMessage: $notice,
+    hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: .}
+  }'

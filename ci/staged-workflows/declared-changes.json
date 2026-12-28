@@ -1,8 +1,4 @@
 {
-  "lifecycle-preflight.yml": {
-    "mode": "pending",
-    "reason": "New prospective lifecycle admission check; promote after checker source lands, then require it before deploying the enforcing deskflip (docs/lifecycle-preflight.md)."
-  },
   "evidence-automerge.yml": {
     "mode": "identical"
   },
@@ -24,6 +20,9 @@
   "winparity.yml": {
     "mode": "identical"
   },
+  "main-rerun.yml": {
+    "mode": "identical"
+  },
   "assay-qualgen.yml": {
     "mode": "pending",
     "reason": "Classified board push (#2910): credential preflight and per-class push failures in the QUALITY.md regen; pending maintainer promotion (README Contents)."
@@ -32,8 +31,7 @@
     "mode": "identical"
   },
   "assay-statusgen.yml": {
-    "mode": "pending",
-    "reason": "Classified board push (#2910): credential preflight and per-class push failures in regen and model-autoflip, plus the lint job step running their tests; pending maintainer promotion (README Contents). Its full-history regen checkout line (fetch-depth: 0, #3364) is already live (#3385), and the staged line is byte-identical to it."
+    "mode": "identical"
   },
   "verify-gate-open.yml": {
     "mode": "identical"

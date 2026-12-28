@@ -41,6 +41,135 @@ consumers:
   - "tools/changelog/check.sh: out-of-scope (the PR-gate check decides whether a fragment EXISTS for a pull request; credit is an aggregate-time concern and the gate's verdict is unchanged — a fragment with no credit is exactly as valid as one with)"
   - "CHANGELOG.md sections already published: out-of-scope (forward-only by construction; a released section is a record of what was said at the time and is never rewritten to add a credit)"
 version: 3
+files:
+    - tools/changelog/aggregate.py
+    - tools/changelog/aggregate_test.sh
+    - .github/workflows/release.yml
+    - changelog/README.md
+    - tools/changelog/README.md
+    - changelog/contributor-trust-credit.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi
+    expect:
+      - {kind: stdout, op: contains, value: rc=0}
+      - {kind: output, op: excludes, value: FAIL}
+    text: output contains `rc=0`; output does not contain `FAIL`
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi
+    expect:
+      - {kind: stdout, op: excludes, value: rc=0}
+      - {kind: stdout, op: contains, value: FAIL}
+    text: 'output does not contain `rc=0`; output contains `FAIL` (the committed fail-first evidence: the new credit cases red against the retired engine)'
+  - id: "3"
+    class: host
+    run: cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"
+    expect:
+      - {kind: stdout, op: contains, value: C1}
+      - {kind: stdout, op: contains, value: thanks}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `C1` and `thanks` (an external-authored fragment's bullets carry the credit)
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"
+    expect:
+      - {kind: stdout, op: contains, value: C2}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `C2` (a roster-authored fragment gets no credit: the negative control)'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"
+    expect:
+      - {kind: stdout, op: contains, value: C3}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `C3` (the opt-out marker suppresses the credit)
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"
+    expect:
+      - {kind: stdout, op: contains, value: C4}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `C4` (an unresolvable fragment aggregates uncredited and the run still exits 0: a credit never fails a cut)'
+  - id: "7"
+    class: host
+    tags: [neighbour]
+    run: cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac
+    expect:
+      - {kind: stdout, op: contains, value: rc=2}
+    text: 'output contains `rc=2` (positive control: the existing empty-fragments refusal is unchanged)'
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py
+    expect:
+      - {kind: lines, op: contains, value: "3"}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `3` or fewer (the module gained no network or forge import; it still stands on os, re and sys)
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the release job's checkout is deep enough for the git half to resolve a fragment's adding commit)
+  - id: "10"
+    class: host
+    run: grep -n -i 'need not credit the contributor by hand' changelog/README.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the proxy recipe says the aggregator credits an external author automatically)
+  - id: "11"
+    class: host
+    run: grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^changelog/README\.md:'}
+      - {kind: stdout, op: regex, value: '(?m)^tools/changelog/README\.md:'}
+    text: at least one matching line from each
+  - id: "12"
+    class: host
+    tags: [neighbour]
+    run: cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc
+    expect:
+      - {kind: stdout, op: contains, value: rc=0}
+    text: 'output contains `rc=0` (neighbour: the PR-gate check''s own suite is untouched by the aggregate-time change)'
+  - id: "13"
+    class: host
+    tags: [flow]
+    run: cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"
+    expect:
+      - {kind: stdout, op: contains, value: unresolved}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `unresolved` (a fragment with no merge commit reports an explicit unresolved marker, not an omission)
+  - id: "14"
+    class: host
+    tags: [dereference]
+    run: 'git -C . grep -n ''pull-requests: read'' -- .github/workflows/release.yml'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the forge half can read a pull request's author and body)
+  - id: "15"
+    class: host
+    tags: [mutation]
+    run: 'if git -C . grep -q ''pull-requests: read'' -- .github/workflows/release.yml; then git -C . grep -n ''pull-requests: write'' -- .github/workflows/release.yml; else exit 3; fi'
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: 'no matching line (negative control: the pull-requests scope added is READ-only. The release job already carries `contents: write` to push the tag; that is unchanged and is not what this row is about)'
+  - id: "16"
+    class: host
+    run: statusgen --root . --consumers --brief contributor-trust/09 --delivery c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 --base a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+      - {kind: output, op: excludes, value: DISPROVED}
+      - {kind: output, op: excludes, value: 'COULD-NOT-CHECK:'}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 09 — External-contributor credit in release notes
@@ -134,24 +263,6 @@ facts:
    documentation, and the credits-map shape in the tools README. Plus the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | output contains `rc=0`; output does not contain `FAIL` | check |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | output does not contain `rc=0`; output contains `FAIL` (the committed fail-first evidence: the new credit cases red against the retired engine) | check +mutation |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | exit 0; output contains `C1` and `thanks` (an external-authored fragment's bullets carry the credit) | check |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | exit 0; output contains `C2` (a roster-authored fragment gets no credit: the negative control) | check +mutation |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | exit 0; output contains `C3` (the opt-out marker suppresses the credit) | check +mutation |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | exit 0; output contains `C4` (an unresolvable fragment aggregates uncredited and the run still exits 0: a credit never fails a cut) | check +mutation |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | output contains `rc=2` (positive control: the existing empty-fragments refusal is unchanged) | check +neighbour |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | exit 0; output is `3` or fewer (the module gained no network or forge import; it still stands on os, re and sys) | check +dereference |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | exit 0; at least one matching line (the release job's checkout is deep enough for the git half to resolve a fragment's adding commit) | check +dereference |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | exit 0; at least one matching line (the proxy recipe says the aggregator credits an external author automatically) | check |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | exit 0; at least one matching line from each | check |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | output contains `rc=0` (neighbour: the PR-gate check's own suite is untouched by the aggregate-time change) | check +neighbour |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | exit 0; output contains `unresolved` (a fragment with no merge commit reports an explicit unresolved marker, not an omission) | check +flow |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | exit 0; at least one matching line (the forge half can read a pull request's author and body) | check +dereference |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | exit 1; no matching line (negative control: the pull-requests scope added is READ-only. The release job already carries `contents: write` to push the tag; that is unchanged and is not what this row is about) | check +mutation |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "The credit lands on the wrong person because the merge-commit
 subject's pull-request number is parsed loosely" is caught by row 13's explicit unresolved
@@ -183,24 +294,6 @@ Verification-Table: delivery=c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 base=a906f
 
 Fresh non-implementer pass on merged main 3cea6aa621ec, admitted by the dispatcher check (exit 0, binding above). The re-derivation reports 16 rows, 0 author-added, and the Verify table is unchanged between the delivery's parent a906f6200ed1 and this commit (only the Context files list was re-wrapped). The work landed in three first-parent commits: c856fec8136b (#941, engine, tests, docs, identity helper), cc4f9e22 (#949, the release workflow wiring) and 95898d14d90c (#980, the resolver follow-up). The marker above names #941 as the delivery. All rows ran on darwin with KUBECONFIG=/dev/null, statusgen v1.0.54, and each run left the home tree clean. Logs were kept in a scratch directory outside the home.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/changelog && ./aggregate_test.sh; echo rc=$?` | rc=0, no FAIL | pass: `aggregate_test: 14 passed, 0 failed` then `rc=0`; zero FAIL lines | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `cd tools/changelog && AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; echo rc=$?` | no rc=0, contains FAIL | pass: `aggregate_test: 3 passed, 11 failed` then `rc=1`; 11 FAIL lines, with C3, C4, C5, C6 and C7 among the failing cases | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | exit 0, contains C1 and thanks | pass: exit 0; `ok   - C1 external-authored fragment: bullets carry the 'thanks @<login>' credit` | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | exit 0, contains C2 | pass: exit 0; `ok   - C2 roster-authored fragment is NOT credited (negative control)` and `ok   - C2b an unlisted [bot] login is never credited`. Mutation: the same case reds against the retired engine (row 2) | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | exit 0, contains C3 | pass: exit 0; `ok   - C3 the opt-out marker suppresses the credit`. Mutation: C3 is FAIL against the retired engine (row 2) | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | exit 0, contains C4 | pass: exit 0; `ok   - C4 unresolvable fragment aggregates uncredited, exit 0`. Mutation: C4 is FAIL against the retired engine (row 2) | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | `cd tools/changelog && python3 aggregate.py highlights testdata-none CHANGELOG-none 2>&1; echo rc=$?` | contains rc=2 | pass: `changelog: nothing to aggregate — no fragment files under the changelog/ directory and no residual '## Unreleased' bullets.` then `rc=2` | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | `cd tools/changelog && git -C ../.. grep -n -c 'import ' -- tools/changelog/aggregate.py` | exit 0, count 3 or fewer | pass: exit 0; `tools/changelog/aggregate.py:3`. Dereferenced by hand: the three lines are `import os`, `import re`, `import sys` (lines 75 to 77); there is no from-import, importlib or dunder-import. Git is reached through os.popen with every interpolated value single-quoted by the module's own quoting helper | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | exit 0, at least one line | pass: exit 0; three lines, release.yml lines 886, 1509 and 1824, each `fetch-depth: 0`. Line 886 carries the contributor-trust/09 comment explaining the shallow-clone failure it prevents | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 10 | `grep -n -i 'thanks' changelog/README.md` | exit 0, at least one line | pass: exit 0; line 89 names the appended ` — thanks @<login>` suffix for an external author | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | exit 0, a line from each file | pass: exit 0; changelog README line 110 (`**Opt-out.** A contributor who would rather not be named ...`) and tools/changelog README lines 266, 271, 281, 284 and 296 | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 12 | `cd tools/changelog && ./check_test.sh; echo rc=$?` | contains rc=0 | pass: `check_test: 23 passed, 0 failed` then `rc=0` | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 13 | `cd tools/changelog && python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1` | exit 0, contains unresolved | pass: exit 0; four lines: merged-via-merge-commit.md 4242, merged-via-squash.md 4343, never-merged.md `unresolved`, squash-then-unrelated-merge.md 5151 | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | exit 0, at least one line | pass: exit 0; permission lines 133, 868 and 1814 plus two comment lines (958, 1897). Line 868 sits under the credit job's permissions with a READ-ONLY comment naming contributor-trust/09 | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 15 | `git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml` | exit 1, no line | pass: exit 1, no output | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | exit 0, no DISPROVED, no COULD-NOT-CHECK, contains corroborated | could-not-check exit=2: `--consumers: COULD-NOT-CHECK: assay:assay:contributor-trust:09 is not in the diff against 3cea6aa621ec..., and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery.` The command derives its pin only from a marker committed at HEAD, and before this Evidence lands none exists. It can be re-run as written once the marker above is on main | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Supplemental probes for row 16. These are diagnostics only and earn no acceptance credit for the row.
 - (a) `statusgen --root . --consumers --brief assay:assay:contributor-trust:09 --delivery c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 --base a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d` exits 0 with `summary: 5 corroborated, 0 disproved, 2 unchecked`. The two unchecked entries are the out-of-scope claims (check.sh and published CHANGELOG sections), which stay the reviewer's call.
@@ -240,24 +333,6 @@ Attempts, all disclosed: one `statusgen verifyrun --dry-run` invocation produced
 - Row 8 is a check-definition mismatch, not a code failure. `git grep -n -c` on a named path prints `tools/changelog/aggregate.py:3`. The import count is 3 (os, re, sys at aggregate.py lines 75-77), so the stated purpose holds: no network or forge import. But no output line is the bare `3` the Expect cell asks for, and the installed witness records `fail exit=0` ("no output line equals 3"). The row cannot pass its witness as written. It needs a reviewed definition repair, for example `git grep -h -c`, which prints the count alone. This pass does not replace the command. The row gets no acceptance credit, and no implementation bug is claimed.
 - Row 16 exits 2. The output is `COULD-NOT-CHECK: assay:assay:contributor-trust:09 is not in the diff against 4b7568de01248b514f48493efea7734ce0149823, and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery`. This is the post-merge `--consumers --brief` class with no `--base` (#1915). Supplemental probe, no credit: `statusgen --root . --consumers --brief assay:assay:contributor-trust:09 --delivery c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 --base a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d` (the #941 merge and its first parent) exits 0 with `summary: 5 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:a08856c967fe | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:0d6c992bf00b | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:f7a549113b38 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:f7a549113b38 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:f7a549113b38 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:f7a549113b38 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && python3 aggregate.py highlights testdata-none CHANGELOG-none 2>&1; echo rc=$?` | pass exit=0 | sha256:4b99d8c85889 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -n -c 'import ' -- tools/changelog/aggregate.py` | fail exit=0 | sha256:8cd12913a8fe | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:b0b7da998f02 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'thanks' changelog/README.md` | pass exit=0 | sha256:bba28cf1d3ae | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:872ea634c095 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh; echo rc=$?` | pass exit=0 | sha256:35cf6117b62a | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1` | pass exit=0 | sha256:9d69237515e7 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:378e0da216e4 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 15 | `git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml` | pass exit=1 | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | fail exit=2 | sha256:0bd2e16412c7 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4187 run=7571a06362b9cf9592ddf85bacdd78df39d8a09e20a7481b71bc592d16574f22 source=4b7568de01248b514f48493efea7734ce0149823 brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at 4b7568de0124. The frontmatter answers `no` to every risk question, including irreversible. The work arrived in #941 (aggregator, resolver, docs) and #949 (release workflow). Each literal those changes introduced that is still on main:
@@ -314,24 +389,6 @@ After the witness, the verifier ran every row once more by hand at the same comm
 - Row 13 depends on row order: its git-ignored fixture repository is built by the suite in rows 1-6. The witness hash for row 13 (9d69237515e7) matches the four-line output read by hand, so the witnessed run read the real fixture. The fixture the rows built was removed from the home after the run, and admission was checked again (exit 0) before landing.
 - Row 8 is the same check-definition mismatch recorded on 2026-10-23, still open as #4193. `git grep -n -c` on a named path prints `tools/changelog/aggregate.py:3`. The import count is 3: `import os`, `import re` and `import sys` at aggregate.py lines 75-77, with no from-import, importlib or dunder import. So the stated purpose holds, and the module gained no network or forge import. No output line is the bare `3` the Expect cell asks for, and the installed witness records `fail exit=0` ("no output line equals 3"). This pass does not replace the command. The row gets no acceptance credit, and no implementation bug is claimed.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/changelog && ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:9bf1261379b6 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 2 | `cd tools/changelog && AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:40b792a0d2fb | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 3 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:2ce3b43a4f7d | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 4 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:2ce3b43a4f7d | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 5 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:2ce3b43a4f7d | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 6 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:2ce3b43a4f7d | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 7 | `cd tools/changelog && python3 aggregate.py highlights testdata-none CHANGELOG-none 2>&1; echo rc=$?` | pass exit=0 | sha256:4b99d8c85889 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 8 | `cd tools/changelog && git -C ../.. grep -n -c 'import ' -- tools/changelog/aggregate.py` | fail exit=0 | sha256:8cd12913a8fe | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:cac3cd80764d | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 10 | `grep -n -i 'thanks' changelog/README.md` | pass exit=0 | sha256:e50798027f82 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:bdf000160195 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 12 | `cd tools/changelog && ./check_test.sh; echo rc=$?` | pass exit=0 | sha256:9351acdf621c | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 13 | `cd tools/changelog && python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1` | pass exit=0 | sha256:9d69237515e7 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:35491d0ccda7 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 15 | `git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml` | pass exit=1 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | pass exit=0 | sha256:ca7e1d84312f | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=b1d3c0a44a01 |
 Verification-Attestation: medici-finance/assay#4638 run=7b75cdfbb5978ac89bf190d4348e9d65979dcf81c959a44a37b5f24609e20eae source=b1d3c0a44a01a8fbf65f030c5e08a1e520037e07 brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at b1d3c0a44a01. The frontmatter answers `no` to every risk question, including irreversible. Literals introduced by #941, #949 and #980 that are still on main:
@@ -389,24 +446,6 @@ After the witness, the verifier ran every row once more by hand at the same comm
 - Row 13 depends on row order: its git-ignored fixture repository is built by the suite in rows 1-6. The witness hash for row 13 (9d69237515e7) matches the four-line output read by hand, so the witnessed run read the real fixture. The fixture the rows built was removed from the home after the run, and admission was checked again (exit 0) before this Evidence was handed back.
 - Row 8 is the same check-definition mismatch recorded on 2026-10-23 and 2026-10-27, still open as #4193. `git grep -n -c` on a named path prints `tools/changelog/aggregate.py:3`. The import count is 3: `import os`, `import re` and `import sys` at aggregate.py lines 75-77, with no from-import, importlib or dunder import. So the stated purpose holds, and the module gained no network or forge import. No output line is the bare `3` the Expect cell asks for, and the installed witness records `fail exit=0` ("no output line equals 3"). This pass does not replace the command. The row gets no acceptance credit, and no implementation bug is claimed.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/changelog && ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:de4fff44bd40 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 2 | `cd tools/changelog && AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:16ff28d88611 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 3 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:5e1ee46d83c7 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 4 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:5e1ee46d83c7 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 5 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:5e1ee46d83c7 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 6 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:5e1ee46d83c7 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 7 | `cd tools/changelog && python3 aggregate.py highlights testdata-none CHANGELOG-none 2>&1; echo rc=$?` | pass exit=0 | sha256:4b99d8c85889 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 8 | `cd tools/changelog && git -C ../.. grep -n -c 'import ' -- tools/changelog/aggregate.py` | fail exit=0 | sha256:8cd12913a8fe | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:27f822550549 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 10 | `grep -n -i 'thanks' changelog/README.md` | pass exit=0 | sha256:e50798027f82 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:bdf000160195 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 12 | `cd tools/changelog && ./check_test.sh; echo rc=$?` | pass exit=0 | sha256:eee6479d460d | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 13 | `cd tools/changelog && python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1` | pass exit=0 | sha256:9d69237515e7 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:494d67b56663 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 15 | `git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml` | pass exit=1 | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | pass exit=0 | sha256:0854f86891a2 | 2026-10-29 | assay-verifier-app[bot] @ aa37efc5ce7a (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=aa37efc5ce7a |
 Verification-Attestation: medici-finance/assay#4861 run=56d0dd7381302ae3d84021b68b34c7905094dc57af30e97c6a3262158da1136d source=aa37efc5ce7a5fe5c835299a46287b887ee1d14a brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at aa37efc5ce7a. The frontmatter answers `no` to every risk question, including irreversible. Literals introduced by #941, #949 and #980 that are still on main:
@@ -466,24 +505,6 @@ After the witness, the verifier ran the rows once more by hand at the same commi
 
 Supplemental observation, no acceptance credit, and no Verify row covers it: on a merge-commit landing the resolver prefers the adding commit's own subject to the landing merge's (tools/changelog/aggregate.py:287-291). In a throwaway repository outside the home, an adding commit with subject `fix: thing (#7)` landed by `Merge pull request #8 from example/side` makes `aggregate.py credits` print `f.md`, a tab and `7`, exit 0. The change landed as #8. The contributor wrote that subject, so this can name the wrong pull request's author. The 2026-10-27 and 2026-10-29 runs noted this ordering for the merge-subject form; this run reproduced the trailing `(#N)` form. Filing it was refused by the session's rate limit (`deskfile new-issue rate exhausted`, 3 per 24h), so it is handed to the desk to file.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/changelog && ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:a8e8d9c60ac0 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 2 | `cd tools/changelog && AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; echo rc=$?` | pass exit=0 | sha256:dcc18046237d | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 3 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:9e106888bd80 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 4 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:9e106888bd80 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 5 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:9e106888bd80 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 6 | `cd tools/changelog && ./aggregate_test.sh 2>&1` | pass exit=0 | sha256:9e106888bd80 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 7 | `cd tools/changelog && python3 aggregate.py highlights testdata-none CHANGELOG-none 2>&1; echo rc=$?` | pass exit=0 | sha256:4b99d8c85889 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 8 | `cd tools/changelog && git -C ../.. grep -n -c 'import ' -- tools/changelog/aggregate.py` | fail exit=0 | sha256:8cd12913a8fe | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:27f822550549 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 10 | `grep -n -i 'thanks' changelog/README.md` | pass exit=0 | sha256:e50798027f82 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:bdf000160195 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 12 | `cd tools/changelog && ./check_test.sh; echo rc=$?` | pass exit=0 | sha256:8f6f400a5752 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 13 | `cd tools/changelog && python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1` | pass exit=0 | sha256:9d69237515e7 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:494d67b56663 | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 15 | `git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml` | pass exit=1 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | pass exit=0 | sha256:8495aa19d23f | 2026-10-30 | assay-verifier-app[bot] @ c887e24dd952 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=c887e24dd952 |
 Verification-Attestation: medici-finance/assay#5051 run=4b5e858954c786ad2d242666044b995892730d485a99661937c554b954618faa source=c887e24dd9521953b29d79414f95bc3757029719 brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at c887e24dd952. The frontmatter answers `no` to every risk question, including irreversible. Literals introduced by #941, #949 and #980 that are still on main:
@@ -548,24 +569,6 @@ After the witness, the verifier ran the rows once more by hand at the same commi
 
 Supplemental observation, no acceptance credit, carried from the 2026-10-30 run and unchanged: on a merge-commit landing the resolver prefers the adding commit's own subject to the landing merge's (tools/changelog/aggregate.py:287-291). A contributor-written `(#N)` subject can therefore name the wrong pull request's author. No Verify row covers it, and it is handed to the desk to file if no issue exists yet.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:6d597efc52ad | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:12b73c62ce82 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | pass exit=0 | sha256:1121cfccd591 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:27f822550549 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:bdf000160195 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:e1dec2cfa6c1 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:494d67b56663 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | pass exit=0 | sha256:51c94f57e6d9 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5572 run=c259066b8d34802908a75ba9fe7ddd7ba3a500c41685e93e1f9a217e5f40fea9 source=7ded001837854dcc54ac5a242a4a28235064770e brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at 7ded00183785. The frontmatter answers `no` to every risk question, including irreversible, but the diff touches the release workflow, so the step applies. The amendment since the last run changed only Verify commands and introduced no literal. Literals introduced by #941, #949 and #980 that are still on main:
@@ -630,24 +633,6 @@ After the witness, the verifier ran the rows once more by hand at the same commi
 
 Supplemental observation, no acceptance credit, carried from the 2026-10-30 run and unchanged: on a merge-commit landing the resolver prefers the adding commit's own subject to the landing merge's (tools/changelog/aggregate.py:287-291). A contributor-written `(#N)` subject can therefore name the wrong pull request's author. No Verify row covers it, and it is handed to the desk to file if no issue exists yet.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:6d597efc52ad | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:12b73c62ce82 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:e981a3aff3fe | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | pass exit=0 | sha256:1121cfccd591 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:27f822550549 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:bdf000160195 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:e1dec2cfa6c1 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:494d67b56663 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | pass exit=0 | sha256:51c94f57e6d9 | 2026-11-08 | assay-verifier-app[bot] @ d725ec020dd6 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5718 run=fed58aedaf825ddb3e37cb94033458b87dd8783329f5251387a147bb005409c1 source=d725ec020dd66d4ff160ff8c02abbab6bb117631 brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at d725ec020dd6. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step applies. No literal of this item changed since the last run. The one new literal on a delivered path, `compression-level: 1` at .github/workflows/release.yml:1618, belongs to the ARM64 image upload, not to this item, and is a reversible artifact setting. Literals introduced by #941, #949 and #980 that are still on main, each re-read at its line:
@@ -710,24 +695,6 @@ Acceptance-Changes: 1=Command,2=Command,3=Command,4=Command,5=Command,6=Command,
 Verification-Table: delivery=c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 base=a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d original=a247bec9993cb2c36bb62b7e9cb4adc6eb50f035
 Acceptance-Transition: amendment=f6d3a9570e1bbef78be930c19235c443a9e89369 approval=https://github.com/medici-finance/assay/issues/5728#issuecomment-6715531769
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:cbae60c1cf29 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:b244ca74c0db | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:51047c0b2994 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:51047c0b2994 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:51047c0b2994 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:51047c0b2994 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | fail exit=0 | sha256:7de1555df0c2 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:6ffff039d11b | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:3f3ff3c937db | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:e1dec2cfa6c1 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:494d67b56663 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | pass exit=0 | sha256:51c94f57e6d9 | 2026-11-08 | assay-verifier-app[bot] @ 61e68411ff93f1aa3f2a955b505f2f77ec046c20 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5762 run=9cfd7a50878d72183225530e388ef4cd2a13e3bc82a8d0d9b2c18c1df20b1f16 source=61e68411ff93f1aa3f2a955b505f2f77ec046c20 brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at 61e68411ff93. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step applies. No literal of this item changed since the last run; the lines moved. Literals introduced by #941, #949 and #980 that are still on main, each re-read at its current line:
@@ -788,24 +755,6 @@ Acceptance-Changes: 1=Command,2=Command,3=Command,4=Command,5=Command,6=Command,
 Verification-Table: delivery=c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 base=a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d original=a247bec9993cb2c36bb62b7e9cb4adc6eb50f035
 Acceptance-Transition: amendment=f6d3a9570e1bbef78be930c19235c443a9e89369 approval=https://github.com/medici-finance/assay/issues/5728#issuecomment-6715531769
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:75ac9702390b | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:5b5af0c1fc73 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:585e44de1e89 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:585e44de1e89 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:585e44de1e89 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:585e44de1e89 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | pass exit=0 | sha256:1121cfccd591 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:6ffff039d11b | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:3f3ff3c937db | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:08a4eb9004ab | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:494d67b56663 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | fail exit=2 | sha256:262f0b7c1282 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406f19a96a83e6ea7687d794f772f9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5946 run=d0f56cf7556eda42baaeb95f69f5eafb5af348f863d8318e7f18c7d81ccefa62 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at 612750a12406. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step applies. No literal of this item changed since the last run. The aggregate.py literals moved up one line when `import subprocess` was removed. Literals introduced by #941, #949 and #980 that are still on main, each re-read at its current line:
@@ -867,24 +816,6 @@ Acceptance-Changes: 1=Command,2=Command,3=Command,4=Command,5=Command,6=Command,
 Verification-Table: delivery=c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 base=a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d original=a247bec9993cb2c36bb62b7e9cb4adc6eb50f035
 Acceptance-Transition: amendment=f6d3a9570e1bbef78be930c19235c443a9e89369 approval=https://github.com/medici-finance/assay/issues/5728#issuecomment-6715531769
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:d1fed230dffa | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:92cdbc84795d | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:e605c334a0f4 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:e605c334a0f4 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:e605c334a0f4 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:e605c334a0f4 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | pass exit=0 | sha256:1121cfccd591 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:6ffff039d11b | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:3f3ff3c937db | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:8779a9247e6b | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:494d67b56663 | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | fail exit=2 | sha256:3c39a0c1cd7f | 2026-11-15 | assay-verifier-app[bot] @ aed2e35c4c87940456c723e428d2a9356718346b (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6526 run=2f85fa7bcc00ab1921a35aa90c801cef265cb3d43da652f718401950ccda8284 source=aed2e35c4c87940456c723e428d2a9356718346b brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at aed2e35c4c87. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step applies. No literal of this item changed since the 2026-11-10 run, and each is at the same line. The only change on a delivered path is the release workflow's GO_VERSION = "1.27.4" and its three GO_SHA256 pins (#6258), which belong to the toolchain install, not to this item. Literals introduced by #941, #949 and #980 that are still on main, each re-read at its current line:
@@ -946,24 +877,6 @@ Acceptance-Changes: 1=Command,2=Command,3=Command,4=Command,5=Command,6=Command,
 Verification-Table: delivery=c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 base=a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d original=a247bec9993cb2c36bb62b7e9cb4adc6eb50f035
 Acceptance-Transition: amendment=f6d3a9570e1bbef78be930c19235c443a9e89369 approval=https://github.com/medici-finance/assay/issues/5728#issuecomment-6715531769
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:728a9c0940dd | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:cab31ff99e6e | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:eac64001cb48 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:eac64001cb48 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:eac64001cb48 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:eac64001cb48 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | pass exit=0 | sha256:1121cfccd591 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:bd27a810056d | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:3f3ff3c937db | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:cfa634526fb6 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:bbf7aa063271 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | fail exit=2 | sha256:327c44e29243 | 2026-11-18 | assay-verifier-app[bot] @ 283b024f33318f1d811b8e0f42df6f7f63608fa8 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6905 run=dd9a2ed1910186499c2911269b1f51871357baf104bd03a765f379ce15f78655 source=283b024f33318f1d811b8e0f42df6f7f63608fa8 brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at 283b024f3331. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step applies. No literal of this item changed since the 2026-11-15 run. The only change on a delivered path is the seven-line MANIFEST.sha256 addition to the release workflow (#6604), which belongs to the desk-tools tarball staging, not to this item; it moved the workflow lines after 1309 down by seven. Literals introduced by #941, #949 and #980 that are still on main, each re-read at its current line:
@@ -1026,24 +939,6 @@ Acceptance-Changes: 1=Command,2=Command,3=Command,4=Command,5=Command,6=Command,
 Verification-Table: delivery=c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 base=a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d original=a247bec9993cb2c36bb62b7e9cb4adc6eb50f035
 Acceptance-Transition: amendment=f6d3a9570e1bbef78be930c19235c443a9e89369 approval=https://github.com/medici-finance/assay/issues/5728#issuecomment-6715531769
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:866d36c760c5 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:a75f46222da2 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:1a3b95f5bd75 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:1a3b95f5bd75 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:1a3b95f5bd75 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:1a3b95f5bd75 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | pass exit=0 | sha256:1121cfccd591 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:5f8365e7cab4 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:3f3ff3c937db | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:281e006dbac7 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:1f1dd6018f8d | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | fail exit=2 | sha256:45b1510bd4ee | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab850eec2143981f060769ca9b492c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7149 run=7b9cd3241b129d6a7cd264ee566574417a06a3e69c2000422b091bf527ad86e3 source=44a02f3dc7ab850eec2143981f060769ca9b492c brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Risk-value enumeration, read at 44a02f3dc7ab. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step applies. No literal of this item changed since the 2026-11-18 run. The only change on a delivered path is the CI test-matrix edit to the release workflow (88654b8889), which belongs to the test legs, not to this item; it moved the workflow lines after 524 down by two. Literals introduced by #941, #949 and #980 that are still on main, each re-read at its current line:
@@ -1106,24 +1001,6 @@ Acceptance-Changes: 1=Command,2=Command,3=Command,4=Command,5=Command,6=Command,
 Verification-Table: delivery=c856fec8136b2ca3ff22ec8f63c2c27ed10b4cc8 base=a906f6200ed11b573bc7c8f6ae2a506bb0b29f1d original=a247bec9993cb2c36bb62b7e9cb4adc6eb50f035
 Acceptance-Transition: amendment=f6d3a9570e1bbef78be930c19235c443a9e89369 approval=https://github.com/medici-finance/assay/issues/5728#issuecomment-6715531769
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/changelog && if grep -q -e 'C5 credits resolves' aggregate_test.sh; then ./aggregate_test.sh; rc=$?; echo rc=$rc; exit $rc; else exit 3; fi` | pass exit=0 | sha256:c5682be6882b | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/changelog && if grep -q -e 'C1 external-authored' aggregate_test.sh; then AGG_IMPL=testdata/old-aggregate.py ./aggregate_test.sh; rc=$?; echo rc=$rc; test "$rc" != 0; else exit 3; fi` | pass exit=0 | sha256:a4693884e3de | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C1 ' <<<"$out"` | pass exit=0 | sha256:5fdefebdff0d | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C2 ' <<<"$out"` | pass exit=0 | sha256:5fdefebdff0d | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C3 ' <<<"$out"` | pass exit=0 | sha256:5fdefebdff0d | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/changelog && out=$(./aggregate_test.sh 2>&1); rc=$?; printf '%s\n' "$out"; test "$rc" = 0 && grep -q -E '^ok +- C4 ' <<<"$out"` | pass exit=0 | sha256:5fdefebdff0d | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/changelog && out=$(python3 aggregate.py highlights testdata-none CHANGELOG-none --credits testdata-none.map 2>&1); rc=$?; case $out in *'nothing to aggregate'*) echo "rc=$rc"; test "$rc" = 2 ;; *) echo "rc=other:$rc"; exit 1 ;; esac` | pass exit=0 | sha256:9830ce9d4090 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/changelog && git -C ../.. grep -q -e '_resolve_fragment_pr' -- tools/changelog/aggregate.py && git -C ../.. grep -h -c 'import ' -- tools/changelog/aggregate.py` | pass exit=0 | sha256:1121cfccd591 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `git -C . grep -n 'fetch-depth' -- .github/workflows/release.yml` | pass exit=0 | sha256:5f8365e7cab4 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'need not credit the contributor by hand' changelog/README.md` | pass exit=0 | sha256:342c54e810d3 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -n -i 'opt-out' changelog/README.md tools/changelog/README.md` | pass exit=0 | sha256:3f3ff3c937db | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/changelog && ./check_test.sh && python3 aggregate.py credits testdata-none >/dev/null; rc=$?; echo rc=$rc; exit $rc` | pass exit=0 | sha256:4670ac062dcf | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/changelog && test -x testdata/make-credits-fixture.sh && ./testdata/make-credits-fixture.sh >/dev/null && out=$(python3 aggregate.py credits testdata/credits-fixture-repo/changelog 2>&1) && printf '%s\n' "$out" && grep -q -E '^never-merged[.]md[[:space:]]+unresolved$' <<<"$out"` | pass exit=0 | sha256:9d69237515e7 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 14 | `git -C . grep -n 'pull-requests: read' -- .github/workflows/release.yml` | pass exit=0 | sha256:1f1dd6018f8d | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 15 | `if git -C . grep -q 'pull-requests: read' -- .github/workflows/release.yml; then git -C . grep -n 'pull-requests: write' -- .github/workflows/release.yml; else exit 3; fi` | pass exit=1 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 16 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:09` | fail exit=0 | sha256:ff24c8cbf654 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef6413fa00fea251a7375e4a7196caad (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8830 run=5e5be97a2ceb4e24ae192ab433b62e29ee7e404e6f503d03a62e1481f6147978 source=56d93ff7ef6413fa00fea251a7375e4a7196caad brief=docs/streams/contributor-trust/brief-09-external-contributor-credit.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main
@@ -1153,6 +1030,64 @@ RISK-VALUE: DERIVED — OPT_OUT_MARKER = `<!-- changelog-credit: no -->` @ tools
 RISK-VALUE: reversible knob, ranked last, no derivation owed — UNRESOLVED = "unresolved" @ tools/changelog/aggregate.py:119; CREDIT_SUFFIX = " — thanks %s" @ tools/changelog/aggregate.py:115 (configurable wording, by design); curl --retry 3 @ .github/workflows/release.yml:984.
 
 **VERIFY: BLOCKED** — row 16 could-not-check (check-definition): the acceptance-transition run at 56d93ff7ef64 accepted the approved descriptor and ran all 16 rows. Rows 1-15 pass. With statusgen v1.0.101 row 16 now evaluates the delivery, exits 0 and reports 4 corroborated, 0 disproved, 3 unchecked, but the output carries the instrument's standing `PRODUCER-DELIVERY: COULD-NOT-CHECK` qualification, which the delivered Expect forbids; verifyrun records `fail exit=0` and closure refuses the row. That token states that producer identity was not evaluated, not that an obligation failed. The row needs an approved check-definition repair (for example the pinned --delivery/--base form with an exact summary line, as docs/consumer-delivery-checks.md recommends). No obligation was observed to fail. Status stays `implemented`.
+
+### Non-implementer verifier re-run — 2026-12-18, merged main cc23629afd1dcb132ebc59674cbcd84214de8e52, container-netns bracket (no witness written)
+
+Run by a fresh, non-implementer verifier (claude-opus-5-5, strong tier) under attestation medici-finance/assay#9192 (run dccf8b71b534, source cc23629afd1d). This re-verify was woken by changed inputs. `deskdispatch --check-verifier` admitted the run at the source above (exit 0), with the home clean, before any row ran, and admitted it again after this Evidence edit. Every attempt used the installed `statusgen verifyrun` release binary v1.0.104 (not a build from this tree), offline (`KUBECONFIG=/dev/null`), in the host admission bracket with the container run on verify-runner digest sha256:41fdda8a038c (`--pull never --network none --read-only`). The image's own statusgen is also v1.0.104. The risk line is `no` on every question, so the run was not taken fail-first.
+
+What changed since the 2026-12-14 run at 56d93ff7ef64:
+
+- 17842dfb27 changed row 16's Expect from `COULD-NOT-CHECK` to `COULD-NOT-CHECK:` and moved the frontmatter `version: 2` to `3`. It landed through medici-finance/assay#8985 as merge 3cd12ef8f416, first-parent on main. That PR carries the acceptance-transition marker for this brief and asks for link 2 of the ordered chain: predecessor f6d3a9570e1b, amendment 3cd12ef8f416, `rows=16:Expect`.
+- e02747c370 (medici-finance/assay#9121) added a `fetch-depth: 0` line for the release workflow's test-matrix job. That shifted the workflow's later literals by four lines. None of this brief's literals changed value.
+- tools/changelog and changelog/README.md are byte-identical to 56d93ff7ef64.
+
+Forge reads, each made with a verifier-App token scoped to one command:
+
+- medici-finance/assay#5728 holds the link-1 approval: amendment f6d3a9570e1b, rows 1-8, 10, 12, 13 and 15.
+- No approval comment for link 2 was found on medici-finance/assay#8985, on medici-finance/assay#8832 (open, no comments) or on any issue that carries the marker.
+
+Admission refusal before any row (2026-12-18T16:59:20Z to 16:59:29Z, 0 rows run, so the outcome record does not count it as an attempt). It used `--open-bracket` with the link-1 descriptor (delivery c856fec8136b, base a906f6200ed1, original a247bec9993c, amendment f6d3a9570e1b, approval on medici-finance/assay#5728) and `--acceptance-forge`. It was refused before any receipt was written, exit 2: `statusgen verifyrun --open-bracket: refused, no receipt written: protected table: acceptance transition: current Verify differs from the approved amendment`. That is the expected answer while row 16's Expect amendment has no approved link 2.
+
+Attempt 1 (2026-12-18T16:59:36Z to 17:17:57Z, all 16 rows ran, none credited). It used `--open-bracket` without a descriptor, with a fresh empty module cache, a git-history copy and a roster copy, all outside the home. The bracket opened at 16:59:58Z on tree sha256:b450fd4c7ec7 (module cache sha256:3c2a7f823efd, roster copy sha256:f95257488efc, git history sha256:a4e2512f7a13). The container run used exactly the flags the bracket printed. It ran the rows, then refused, exit 2: `statusgen verifyrun: the rows changed the mounted home (tree sha256:b450fd4c7ec7a0ac1d6c87323d72b416682b9bab7d0d1ef6c2161f6f1899fb96 before the rows, sha256:1a064d0d2ea8fa1b9a88cfac53d2b4f5fb54f33dd60d809df206a4e529c040af after, <nil>); no witness written`.
+
+The only change in the home was the git-ignored fixture repository tools/changelog/testdata/credits-fixture-repo. The brief's own rows build it: rows 1-6 run aggregate_test.sh, which calls testdata/make-credits-fixture.sh, and row 13 calls that script directly. The verifier removed that row-generated fixture, and the home's tree read sha256:b450fd4c7ec7 again.
+
+Attempt 2 (2026-12-18T17:19:07Z to 17:32:18Z, all 16 rows ran, none credited) repeated attempt 1 to test whether the refusal is deterministic. The bracket opened at 17:19:39Z on the same tree sha256:b450fd4c7ec7 (module cache sha256:3c2a7f823efd, roster copy sha256:f95257488efc, git history sha256:bb47fd8ff7a2). The container refused the same way, exit 2: `statusgen verifyrun: the rows changed the mounted home (tree sha256:b450fd4c7ec7a0ac1d6c87323d72b416682b9bab7d0d1ef6c2161f6f1899fb96 before the rows, sha256:f77028e67368c24675109da19d5da6d51648a504ab7ea304d1f560d358790b2e after, <nil>); no witness written`. The after-digest differs from attempt 1 because the fixture's commits carry fresh timestamps. The verifier removed the fixture again, and the home is clean.
+
+Result. No witness exists, so the witness grades no row: all 16 rows are missing from any witness and are recorded as could-not-run, with no row result, output hash or bracket digest. No witness grade is reclassified here. Two independent blockers hold the brief:
+
+1. Acceptance (human action). Row 16's Expect amendment (link 2: amendment 3cd12ef8f416, predecessor f6d3a9570e1b, `rows=16:Expect`) has no recorded approval. Until the driver posts the v2 approval on an issue that carries this brief's acceptance-transition marker, no run can earn closure credit for the amended table. The descriptor run is refused at admission, and a run without a descriptor cannot credit rows changed since the delivery.
+2. Admission lane (check definition). The container-netns bracket mounts the home and refuses when the rows change it. Rows 1-6 and 13 always write the git-ignored fixture into tools/changelog/testdata, so this table cannot pass the bracket as written. The refusal is the tool's admission check, not a row result, so it is could-not-run, not a FAIL. Repair options are for the desk to choose: have the fixture script build into a temporary directory instead of the tree, or give the bracket a sanctioned allowance for named git-ignored scratch.
+
+Earlier entries are unchanged. In the 2026-12-14 run, rows 1-15 passed, and row 16 failed only on the standing `PRODUCER-DELIVERY: COULD-NOT-CHECK` stderr notice. The amended Expect (`COULD-NOT-CHECK:` with the colon) no longer matches that notice. No deliverable defect was observed in this dispatch.
+
+Ran by: non-implementer verifier on merged main
+
+Risk-value enumeration, read at cc23629afd1d. The frontmatter answers `no` to every risk question, including irreversible, but the work touches the release workflow, so the step still applies. No literal changed value since the 2026-12-14 run. The release workflow lines below 546 moved by four. Literals introduced by medici-finance/assay#941, medici-finance/assay#949 and medici-finance/assay#980 that are still on main, each re-read at its current line:
+
+1. pull-requests = read @ .github/workflows/release.yml:893 (artifacts job, the credit resolution) and :2063 (changelog-roll job). The job-level line at :140 is unchanged.
+2. _MERGE_PR_RE = `^Merge pull request #(\d+) ` @ tools/changelog/aggregate.py:124.
+3. _SQUASH_PR_RE = `\(#(\d+)\)\s*$` @ tools/changelog/aggregate.py:125.
+4. _LOGIN_RE = `^@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$` @ tools/changelog/aggregate.py:130.
+5. fetch-depth = 0 @ .github/workflows/release.yml:911 and :2073. The new line at :546 belongs to the test-matrix job (medici-finance/assay#9121) and is not this brief's literal.
+6. OPT_OUT_MARKER = `<!-- changelog-credit: no -->` @ tools/changelog/credit-identity.sh:46, matched as a whole line by `grep -qxF` at line 83.
+7. The bot patterns `*'[bot]'` and `app/*` → `skip:bot` @ tools/changelog/credit-identity.sh:116 and :117.
+8. UNRESOLVED = "unresolved" @ tools/changelog/aggregate.py:119.
+9. CREDIT_SUFFIX = " — thanks %s" @ tools/changelog/aggregate.py:115.
+10. curl --retry 3 @ .github/workflows/release.yml:988 and :2151 (the credit steps).
+
+Ranking. The hardest thing to undo is a published release that thanks the wrong person, because a changelog section is forward-only. That puts entries 2-4 and 7 first. Entry 1 comes next, since a widened scope exposes write access for as long as it lasts. Entries 5 and 6 follow. Entries 8-10 are a sentinel, wording and a retry count, all reversible with an edit, so they rank last.
+
+RISK-VALUE: DERIVED — _MERGE_PR_RE = `^Merge pull request #(\d+) ` @ tools/changelog/aggregate.py:124 — the forge writes a merge-commit landing's subject as "Merge pull request #N from owner/branch". The pattern is anchored at the start and needs a trailing space, so it reads only that leading token. The order in which it is consulted is still the medici-finance/assay#5080 observation.
+RISK-VALUE: DERIVED — _SQUASH_PR_RE = `\(#(\d+)\)\s*$` @ tools/changelog/aggregate.py:125 — a squash landing's default subject ends "<title> (#N)", and the end anchor stops a `(#M)` inside the title from being read. Cases C6 and C7 cover a squash landing followed by an unrelated later merge.
+RISK-VALUE: DERIVED — _LOGIN_RE = `^@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$` @ tools/changelog/aggregate.py:130 — forge logins are 1 to 39 characters: alphanumerics and single hyphens, never leading, trailing or doubled. One leading alphanumeric plus at most 38 more gives 39 at most, and the lookahead rejects a hyphen not followed by an alphanumeric.
+RISK-VALUE: DERIVED — `*'[bot]'` / `app/*` → skip:bot @ tools/changelog/credit-identity.sh:116-117 — the forge renders an App's login as `<slug>[bot]` over REST and as `app/<slug>` in other views, so no App login is thanked, whether or not the roster lists it. Case C2b covers an unlisted `[bot]` login.
+RISK-VALUE: DERIVED — pull-requests = read @ .github/workflows/release.yml:893 — the forge half only reads a pull request's author and body, which the read scope covers. A read at cc23629afd1d finds no `pull-requests: write` anywhere in the workflow.
+RISK-VALUE: DERIVED — fetch-depth = 0 @ .github/workflows/release.yml:911 — 0 is the checkout action's full-history setting. The resolver walks back to each fragment's adding commit and the commit that landed it, which a shallow clone cannot reach. The changelog-roll job has the same value at :2073.
+RISK-VALUE: DERIVED — OPT_OUT_MARKER = `<!-- changelog-credit: no -->` @ tools/changelog/credit-identity.sh:46 — byte-identical to the marker the contributor docs give (changelog README line 119, tools/changelog README line 309), so a contributor who follows the docs is matched.
+RISK-VALUE: reversible knob, ranked last, no derivation owed — UNRESOLVED = "unresolved" @ tools/changelog/aggregate.py:119; CREDIT_SUFFIX = " — thanks %s" @ tools/changelog/aggregate.py:115 (configurable wording, by design); curl --retry 3 @ .github/workflows/release.yml:988.
+
+**VERIFY: BLOCKED** — rows 1-16 could-not-run, no witness written at cc23629afd1d. The descriptor run was refused at admission because row 16's Expect amendment (link 2, 3cd12ef8f416, `rows=16:Expect`, medici-finance/assay#8985) has no recorded approval; that is the driver's act. Two container-netns attempts without a descriptor were each refused with "the rows changed the mounted home": rows 1-6 and 13 build the git-ignored fixture under tools/changelog/testdata, so this table cannot pass the bracket until the fixture builds outside the tree or the bracket allows it. No deliverable defect was observed. Status stays `implemented`.
 
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.

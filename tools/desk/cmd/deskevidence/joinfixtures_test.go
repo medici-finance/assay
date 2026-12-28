@@ -49,6 +49,8 @@ func addFixtureFields(t testing.TB, line string, receipt bool) string {
 		add("blocker_kind", "implementation")
 		add("wake_predicate", "explicit-recheck-with-reason")
 		add("recheck_reason", "fixture")
+		add("repo", "example-org/tracker")
+		add("verifier", "example-verifier-app[bot]")
 	}
 	for k, v := range fixtureRunFields {
 		add(k, v)

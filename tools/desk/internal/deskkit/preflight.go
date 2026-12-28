@@ -293,17 +293,37 @@ func (r PreflightReport) SummaryLine() string {
 	return oneLine(b.String())
 }
 
-// oneLine collapses any newline/CR/tab run into a single space so a captured
-// stderr can never turn the summary into a multi-line boot dump.
+// oneLine collapses every ASCII whitespace run into a single space so a captured
+// stderr can never turn the summary into a multi-line boot dump. A Unicode line
+// break (U+0085, U+2028, U+2029) is written as its \u escape, so it cannot break
+// the line either.
+//
+// Only ASCII whitespace separates: a Unicode space is kept as it is. oneLine often
+// runs before RedactRemoteUserinfo reads the text, and that redactor ends a token
+// only at ASCII whitespace. Folding a no-break space or a line separator inside a
+// userinfo into an ASCII space would end the masked span there and leave the rest
+// of the userinfo visible.
 func oneLine(s string) string {
-	s = strings.Map(func(r rune) rune {
+	var b strings.Builder
+	gap := false
+	for _, r := range s {
 		switch r {
-		case '\n', '\r', '\t':
-			return ' '
+		case ' ', '\t', '\n', '\v', '\f', '\r':
+			gap = b.Len() > 0
+			continue
 		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(s), " ")
+		if gap {
+			b.WriteByte(' ')
+			gap = false
+		}
+		switch r {
+		case '\u0085', '\u2028', '\u2029':
+			fmt.Fprintf(&b, `\u%04X`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Err maps a non-green report to the canonical COULD-NOT-RUN refusal.
@@ -689,9 +709,9 @@ func checkGitLabColdCustody(p PreflightProbes, role string) (string, Check) {
 // for a perfectly healthy envelope. Minting writes only the 0600 token cache —
 // it is the same call the desk makes at boot anyway, and no repo is touched.
 func coldMintProbe(role, repo string) (string, error) {
-	bin, err := exec.LookPath("desktoken")
+	bin, err := OwnProgram("desktoken")
 	if err != nil {
-		return "", Refused("desktoken is not on PATH: " + err.Error())
+		return "", err
 	}
 	args := []string{role}
 	if strings.TrimSpace(repo) != "" {
@@ -2354,7 +2374,7 @@ func admitTool(p PreflightProbes, pinRoot, host string) (string, Check) {
 	}
 	if strings.TrimPrefix(running, DeskToolsArtifact+"/") != strings.TrimPrefix(tag, DeskToolsArtifact+"/") {
 		return "", failed("", "pin drift: desk-tools "+running+" runs but "+artifact+" pins "+tag,
-			"install the pinned desk-tools release ("+tag+")", "")
+			PinRemedy(running, tag, pinRoot, "install the pinned desk-tools release ("+tag+")"), "")
 	}
 	return running, clean("", "desk-tools "+running+" matches "+artifact, "")
 }

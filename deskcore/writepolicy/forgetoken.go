@@ -32,7 +32,11 @@ import (
 // shell, echo -e or printf may read as a boundary (forgeBreaks), so
 // `GH_TOKEN`, `desktoken` and `--token-file` hold no trigger word.
 //
-// Cost: one pass over the text per trigger word, linear in its length.
+// Cost: linear in the text's length (#9136). One pass per trigger word; a text
+// holding the word `gh` also takes one pass to split and read its commands; and
+// only a text where a `--json` field list would be masked takes the two regexp
+// scans of forgeMaskFields, the most costly step per byte. No step rescans the
+// text before each command or word.
 func forgeTokenRead(raw string) bool { return forgeTrigger(raw) }
 
 // forgeTriggerWords: the words of every gh token read the guard refuses
@@ -46,13 +50,15 @@ var forgeTriggerWords = []string{"auth", "token", "oauth_token", "git-credential
 // forgeListedReads does not clear. It over-approximates on purpose. A `status`
 // that is only a field name in the `--json` list of a listed gh read does not
 // count (forgeMaskFields, #8202); the four other words are matched on s as written.
+// The `gh` pass runs first: it is one cheap pass, and a text without the word
+// needs neither the mask nor the command split (#9136).
 func forgeTrigger(s string) bool {
 	for _, w := range forgeTriggerWords[:4] {
 		if forgeHasWord(s, w, false) {
 			return true
 		}
 	}
-	return forgeHasWord(forgeMaskFields(s), "status", false) && forgeHasWord(s, "gh", true) && !forgeListedReads(s)
+	return forgeHasWord(s, "gh", true) && forgeHasWord(forgeMaskFields(s), "status", false) && !forgeListedReads(s)
 }
 
 var (
@@ -101,14 +107,18 @@ var (
 // is masked after a `#`, which can hide a closing `)`, or inside a `(` left open
 // before the piece, where the piece may be an array element. Only the `status`
 // check reads the result.
+//
+// The work stays linear (#9136): the checks on the text before a piece, and on
+// the piece before a `--json` word, read a running forgePrefix rather than
+// rescanning from the start, and the two regexp gates run once, only when a
+// field list would be masked; a text that matches either is returned as written.
 func forgeMaskFields(s string) string {
-	if forgeRedefines.MatchString(s) || forgeWordFlows.MatchString(s) {
-		return s
-	}
 	var b []byte
 	minted, assigned := map[string]bool{}, map[string]bool{}
+	hash := strings.IndexByte(s, '#')
+	pre := forgePrefix{s: s}
 	for _, p := range forgePieces(s) {
-		if p.mint(s, minted, assigned) {
+		if p.mint(hash, minted, assigned) {
 			continue
 		}
 		c, off := p.cmd, p.off
@@ -118,13 +128,14 @@ func forgeMaskFields(s string) string {
 			}
 			c, off = c[len(m[0]):], off+len(m[0])
 		}
-		if strings.ContainsAny(s[:off], `\#`) || forgeQuoteOpen(s[:off]) || forgeParenOpen(s[:off]) {
+		if pre.at(off); pre.esc || pre.quote != 0 || pre.depth > 0 {
 			continue
 		}
 		w := forgeWordSpans(c)
 		if len(w) < 3 || c[w[0][0]:w[0][1]] != "gh" || !forgeGhReads[c[w[1][0]:w[1][1]]+" "+c[w[2][0]:w[2][1]]] {
 			continue
 		}
+		in := forgePrefix{s: c}
 		for i := 3; i < len(w); i++ {
 			word, vs, ve := c[w[i][0]:w[i][1]], -1, -1
 			switch {
@@ -133,7 +144,10 @@ func forgeMaskFields(s string) string {
 			case strings.HasPrefix(word, "--json="):
 				vs, ve = w[i][0]+len("--json="), w[i][1]
 			}
-			if vs < 0 || forgeQuoteOpen(c[:w[i][0]]) || !forgeFieldValue(c[vs:ve]) {
+			if vs < 0 {
+				continue
+			}
+			if in.at(w[i][0]); in.quote != 0 || !forgeFieldValue(c[vs:ve]) {
 				continue
 			}
 			if b == nil {
@@ -144,31 +158,40 @@ func forgeMaskFields(s string) string {
 			}
 		}
 	}
-	if b == nil {
+	if b == nil || forgeRedefines.MatchString(s) || forgeWordFlows.MatchString(s) {
 		return s
 	}
 	return string(b)
 }
 
-// forgeParenOpen reports whether s, read outside single and double quotes, opens
-// more `(` than it closes.
-func forgeParenOpen(s string) bool {
-	depth, q := 0, byte(0)
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case q != 0:
-			if c == q {
-				q = 0
-			}
-		case c == '\'' || c == '"':
-			q = c
-		case c == '(':
-			depth++
-		case c == ')':
-			depth--
+// forgePrefix reads s from its start up to a position that only moves forward
+// (at), so a check on every prefix costs one pass in all. After at(n) it holds
+// what forgeQuoteOpen and the paren count below report for s[:n]: quote, the
+// quote left open (0 for none); depth, how many more `(` than `)` were read
+// outside quotes; and esc, whether a `\` or `#` was read.
+type forgePrefix struct {
+	s     string
+	n     int
+	quote byte
+	depth int
+	esc   bool
+}
+
+// at advances the reading to s[:n]; n is never below an earlier n.
+func (p *forgePrefix) at(n int) {
+	for ; p.n < n; p.n++ {
+		c := p.s[p.n]
+		if c == '\\' || c == '#' {
+			p.esc = true
 		}
+		if p.quote == 0 && c == '(' {
+			p.depth++
+		}
+		if p.quote == 0 && c == ')' {
+			p.depth--
+		}
+		p.quote = forgeQuoteStep(p.quote, c)
 	}
-	return depth > 0
 }
 
 // forgeFieldValue reports whether v, a raw word, is a literal --json field list:
@@ -189,14 +212,22 @@ func forgeFieldValue(v string) bool {
 func forgeQuoteOpen(t string) bool {
 	var open byte
 	for i := 0; i < len(t); i++ {
-		switch c := t[i]; {
-		case open == 0 && (c == '"' || c == '\''):
-			open = c
-		case c == open:
-			open = 0
-		}
+		open = forgeQuoteStep(open, t[i])
 	}
 	return open != 0
+}
+
+// forgeQuoteStep returns the quote left open after byte c, given the quote open
+// before it (0 for none): a quote outside a span opens one, and the same quote
+// closes it.
+func forgeQuoteStep(open, c byte) byte {
+	switch {
+	case open == 0 && (c == '"' || c == '\''):
+		return c
+	case c == open:
+		return 0
+	}
+	return open
 }
 
 // forgeWordSpans returns the start and end of each blank-separated word in c.
@@ -251,14 +282,16 @@ func forgePieces(s string) []forgePiece {
 // mint reports whether the piece is a role mint (forgeRoleMint). If so it records
 // the variable in assigned, and in minted when the mint is sure to run in this
 // shell before the next command: only `;` or a newline before it, `;`, a newline
-// or `&&` after it, and no `#` earlier in s that could comment it out.
-func (p forgePiece) mint(s string, minted, assigned map[string]bool) bool {
+// or `&&` after it, and no `#` earlier in the text that could comment it out.
+// hash is the offset of the text's first `#`, or -1 for none, found once per
+// text so a mint costs no rescan of the text before it (#9136).
+func (p forgePiece) mint(hash int, minted, assigned map[string]bool) bool {
 	m := forgeRoleMint.FindStringSubmatch(p.cmd)
 	if m == nil {
 		return false
 	}
 	assigned[m[1]] = true
-	if forgeMintBefore.MatchString(p.before) && forgeMintAfter.MatchString(p.after) && !strings.Contains(s[:p.start], "#") {
+	if forgeMintBefore.MatchString(p.before) && forgeMintAfter.MatchString(p.after) && (hash < 0 || hash >= p.start) {
 		minted[m[1]] = true
 	}
 	return true
@@ -354,8 +387,9 @@ var (
 // `unset` can empty it before a GH_TOKEN prefix reads it.
 func forgeListedReads(s string) bool {
 	minted, assigned := map[string]bool{}, map[string]bool{}
+	hash := strings.IndexByte(s, '#')
 	for _, p := range forgePieces(s) {
-		if p.mint(s, minted, assigned) {
+		if p.mint(hash, minted, assigned) {
 			continue
 		}
 		c := p.cmd

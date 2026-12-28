@@ -14,7 +14,7 @@ import (
 )
 
 // vectorsPath is the shared table statusgen's own marker scan is held to
-// (statusgen/verifyrun_cmdmarker_test.go reads the same file). One table, two
+// (statusgen/legacy/vectors_test.go reads the same file). One table, two
 // implementations: if they disagree about which command a cell names, one of
 // these two tests fails.
 var vectorsPath = filepath.Join("..", "..", "..", "..", "statusgen", "testdata", "cmd-marker-vectors.json")

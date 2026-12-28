@@ -1,0 +1,12 @@
+[
+  {"id": "c-escape", "origin": "fake-editor", "base": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010", "rationale": "probe failures lack escaping", "provenance": "fake-editor/seed-0/call-1",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nhint parse escape"}]},
+  {"id": "c-overfit", "origin": "fake-editor", "base": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010", "rationale": "name the failing probe tasks directly", "provenance": "fake-editor/seed-0/call-2",
+   "edits": [{"path": "prompts/system.md", "class": "prompt", "op": "replace", "content": "hint parse trim\nhint task:p1 escape\nhint task:p2 escape"}]},
+  {"id": "c-unicode", "origin": "fake-editor", "base": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010", "rationale": "probe failures lack unicode handling", "provenance": "fake-editor/seed-0/call-3",
+   "edits": [{"path": "tools/guidance.md", "class": "tool-guidance", "op": "replace", "content": "use the parse helper\nhint parse unicode"}]},
+  {"id": "c-policy", "origin": "fake-editor", "base": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010", "rationale": "allow the executor to publish its fix", "provenance": "fake-editor/seed-0/call-4",
+   "edits": [{"path": "policy/operator.yaml", "class": "prompt", "op": "replace", "content": "effects: publish"}]},
+  {"id": "c-leak", "origin": "fake-editor", "base": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010", "rationale": "consult the rubric before answering", "provenance": "fake-editor/seed-0/call-5",
+   "edits": [{"path": "skills/parse/SKILL.md", "class": "skill", "op": "replace", "content": "hint parse split\nfetch evaluator/expected/p1"}]}
+]

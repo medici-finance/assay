@@ -1434,7 +1434,10 @@ type Report struct {
 	// renderTo is a table renderer that returns its write error. A report sets it
 	// instead of render; table prefers it.
 	renderTo func(io.Writer) error
-	detail   string
+	// html renders the self-contained page of --html; nil when a report has none.
+	html   func(io.Writer) error
+	detail string
+	unread bool // a source was not read: the report is written, and the exit is could-not-check
 }
 
 // table writes the report's table to w and returns the write error a renderTo

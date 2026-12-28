@@ -7,8 +7,8 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// deskreply posts as the worker App from any window (an intake or verify window replying
-// on its own PR included), so under a foreign loop the in-process credential read admits the
+// deskreply posts as the worker App from any window (the verifier's own PR excepted: see
+// TestReplyIdentityPairing), so under a foreign loop the in-process credential read admits the
 // audited cross-role override (#6069) and under the worker's own loop it records none.
 // regression: #6069
 func TestReplyMintCrossRole(t *testing.T) {

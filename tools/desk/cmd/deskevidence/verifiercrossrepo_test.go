@@ -290,6 +290,7 @@ func crossRepoOutcomeRun(t *testing.T, decls []string, withOther bool) {
 	explicit := wr
 	explicit.TS = "2026-10-12T00:01:00Z"
 	explicit.WakePredicate, explicit.RecheckReason = deskkit.WakeExplicitRecheck, "operator requested a repeat"
+	explicit.Verifier = "example-verifier-app[bot]"
 	explicitRaw, _ := json.Marshal(explicit)
 	os.WriteFile(record, []byte(withRunFields(t, string(explicitRaw))), 0600)
 	evidenceWriteBudget = func(string, string, int) error { return deskkit.Refused("fixture budget exhausted") }

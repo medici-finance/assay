@@ -893,7 +893,7 @@ func TestResidueFixtures(t *testing.T) {
 	if len(complete) != 0 || len(gap) != 1 {
 		t.Fatalf("residue: want complete=0 gap=1, got complete=%v gap=%v", complete, gap)
 	}
-	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases the key") {
+	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases every key") {
 		t.Errorf("gap residue is %+v, want the unexplained TestCharKeyCaseFolded, its reason whole", gap[0])
 	}
 	if testledger.DecisionBody(complete) != "" {
@@ -1097,5 +1097,15 @@ func TestResidueGrammar(t *testing.T) {
 		if got != want {
 			t.Errorf("ParseResidue(%q) = %q, want %q", body, got, want)
 		}
+	}
+}
+
+func TestRowsNamingTypedChecks(t *testing.T) {
+	brief := "---\nbrief: a:b:made:01\nchecks:\n" +
+		"  - {id: \"1\", class: ci, run: go test -run TestOne ./..., expect: [{kind: exit, op: ==, value: \"0\"}]}\n" +
+		"  - {id: \"2\", class: ci, run: go test -run TestOneMore ./..., expect: [{kind: exit, op: ==, value: \"0\"}]}\n---\n# One\n\n## Verify\n"
+	rows, err := testledger.RowsNaming(fstest.MapFS{"docs/streams/made/brief-01-one.md": {Data: []byte(brief)}}, "TestOne")
+	if err != nil || len(rows) != 1 || rows[0].ID != "1" || rows[0].Line != 4 {
+		t.Fatalf("%v, %v", rows, err)
 	}
 }

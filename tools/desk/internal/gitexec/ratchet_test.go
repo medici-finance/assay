@@ -1,8 +1,9 @@
 package gitexec
 
 // ratchet_test.go — the CI enforcement of scripts/count-git-exec.sh (the git-exec
-// ratchet) and of the go-git CVE floor. It lives in go test, not in a workflow step,
-// so every build-test run of tools/desk enforces both gates.
+// ratchet), of the go-git CVE floor and of the go-git update directories in
+// .github/dependabot.yml. It lives in go test, not in a workflow step, so every
+// build-test run of tools/desk enforces all three gates.
 
 import (
 	"archive/tar"
@@ -10,14 +11,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // deskRoot is tools/desk, relative to this package directory.
@@ -413,16 +419,178 @@ func goGitFloorHeld(gomod string) (string, bool, error) {
 	return found, held, nil
 }
 
-// TestGoGitCVEFloor asserts both modules that build go-git into the desk tools pin it at
-// or above the CVE floor.
-func TestGoGitCVEFloor(t *testing.T) {
-	for _, mod := range []string{
-		filepath.Join(deskRoot, "go.mod"),
-		filepath.Join(deskRoot, "..", "..", "gitcore", "go.mod"),
+// treeRoot is the repository root, relative to this package directory.
+const treeRoot = deskRoot + "/../.."
+
+var goGitFamilyRequire = regexp.MustCompile(`(?m)^\s*(?:require\s+)?github\.com/go-git/\S+\s+v\S+`)
+
+// goGitModules returns the directory, relative to root and slash-separated, of every
+// module under root whose go.mod requires a github.com/go-git/* module. It skips what the
+// go tool ignores (testdata, vendor, names starting "." or "_") and nested checkouts.
+func goGitModules(t *testing.T, root string) []string {
+	t.Helper()
+	var dirs []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p == root {
+				return nil
+			}
+			if name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+				return filepath.SkipDir
+			}
+			if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if name != "go.mod" {
+			return nil
+		}
+		body, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if !goGitFamilyRequire.Match(body) {
+			return nil
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(p))
+		if err != nil {
+			return err
+		}
+		dirs = append(dirs, filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("could-not-check: walking %s: %v", root, err)
+	}
+	return dirs
+}
+
+// treeGoGitModules is goGitModules over this repository. gitcore and tools/desk are
+// known to require go-git, so a discovery that misses either proves nothing.
+func treeGoGitModules(t *testing.T) []string {
+	t.Helper()
+	dirs := goGitModules(t, treeRoot)
+	for _, known := range []string{"gitcore", "tools/desk"} {
+		if !slices.Contains(dirs, known) {
+			t.Fatalf("could-not-check: module discovery missed %s; found %v", known, dirs)
+		}
+	}
+	return dirs
+}
+
+// unlistedGoGit returns, as dependabot directories, each module that the go-git update
+// entry of a dependabot config does not list. Entries are compared literally, so a glob
+// reads as unlisted. A config with no gomod entry grouping go-git is an error.
+func unlistedGoGit(config []byte, modules []string) ([]string, error) {
+	var cfg struct {
+		Updates []struct {
+			Ecosystem   string   `yaml:"package-ecosystem"`
+			Directory   string   `yaml:"directory"`
+			Directories []string `yaml:"directories"`
+			Groups      map[string]struct {
+				Patterns []string `yaml:"patterns"`
+			} `yaml:"groups"`
+		} `yaml:"updates"`
+	}
+	if err := yaml.Unmarshal(config, &cfg); err != nil {
+		return nil, err
+	}
+	listed := map[string]bool{}
+	grouped := false
+	for _, u := range cfg.Updates {
+		for _, g := range u.Groups {
+			if u.Ecosystem != "gomod" || !slices.Contains(g.Patterns, "github.com/go-git/*") {
+				continue
+			}
+			grouped = true
+			listed[u.Directory] = true
+			for _, d := range u.Directories {
+				listed[d] = true
+			}
+		}
+	}
+	if !grouped {
+		return nil, errors.New("no gomod update entry groups github.com/go-git/*")
+	}
+	var missing []string
+	for _, m := range modules {
+		if dir := path.Join("/", m); !listed[dir] {
+			missing = append(missing, dir)
+		}
+	}
+	return missing, nil
+}
+
+// TestGoGitModulesListed: every module that requires go-git is a directory of the
+// dependabot go-git update, so one update moves them all.
+// regression: #9592
+func TestGoGitModulesListed(t *testing.T) {
+	config, err := os.ReadFile(filepath.Join(treeRoot, ".github", "dependabot.yml"))
+	if err != nil {
+		t.Fatalf("could-not-check: %v", err)
+	}
+	missing, err := unlistedGoGit(config, treeGoGitModules(t))
+	if err != nil {
+		t.Fatalf(".github/dependabot.yml: %v", err)
+	}
+	if len(missing) > 0 {
+		t.Fatalf(".github/dependabot.yml: the go-git update omits %v; add each under directories", missing)
+	}
+}
+
+// TestGoGitUnlistedFlagged is the positive control: a planted module that requires go-git
+// and is not listed must be reported.
+// regression: #9592
+func TestGoGitUnlistedFlagged(t *testing.T) {
+	root := t.TempDir()
+	for rel, body := range map[string]string{
+		"listed/go.mod":            "module a\n\nrequire github.com/go-git/go-git/v5 v5.19.4\n",
+		"planted/deep/go.mod":      "module b\n\nrequire (\n\tgithub.com/go-git/go-billy/v5 v5.9.2 // indirect\n)\n",
+		"comment/go.mod":           "module c\n\n// github.com/go-git/go-git/v5 v5.19.4\n",
+		"listed/testdata/x/go.mod": "module d\n\nrequire github.com/go-git/go-git/v5 v5.19.4\n",
+		"nested/.git":              "gitdir: elsewhere\n",
+		"nested/go.mod":            "module e\n\nrequire github.com/go-git/go-git/v5 v5.19.4\n",
 	} {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modules := goGitModules(t, root)
+	if want := []string{"listed", "planted/deep"}; !slices.Equal(modules, want) {
+		t.Fatalf("discovery = %v, want %v", modules, want)
+	}
+	const config = "updates:\n  - package-ecosystem: gomod\n    directories: [/listed]\n" +
+		"    groups:\n      go-git:\n        patterns: [\"github.com/go-git/*\"]\n" +
+		"  - package-ecosystem: gomod\n    directory: /planted/deep\n"
+	missing, err := unlistedGoGit([]byte(config), modules)
+	if want := []string{"/planted/deep"}; err != nil || !slices.Equal(missing, want) {
+		t.Fatalf("missing = %v err %v; want %v (a listing outside the go-git group does not count)", missing, err, want)
+	}
+	if _, err := unlistedGoGit([]byte("updates: []\n"), modules); err == nil {
+		t.Fatal("a config with no go-git group must be an error, not a pass")
+	}
+}
+
+// TestGoGitCVEFloor asserts every module that requires go-git pins it at or above the CVE
+// floor.
+func TestGoGitCVEFloor(t *testing.T) {
+	for _, dir := range treeGoGitModules(t) {
+		mod := filepath.Join(treeRoot, filepath.FromSlash(dir), "go.mod")
 		body, err := os.ReadFile(mod)
 		if err != nil {
 			t.Fatalf("could-not-check: %v", err)
+		}
+		if !strings.Contains(string(body), "github.com/go-git/go-git/") {
+			continue // a go-git family library without go-git itself
 		}
 		v, held, err := goGitFloorHeld(string(body))
 		if err != nil {

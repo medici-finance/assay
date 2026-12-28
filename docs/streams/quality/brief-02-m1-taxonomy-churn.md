@@ -28,6 +28,59 @@ exec-tier-why: >-
   quietly wrong, so it needs a strong tier and adversarial fixtures.
 version: 1
 id: 87880ebd-a91c-42b6-9752-c4cbd3dc47ea
+files:
+    - qualgen/taxonomy.go
+    - qualgen/taxonomy_test.go
+    - qualgen/churn.go
+    - qualgen/churn_test.go
+    - qualgen/m1agg.go
+    - qualgen/m1agg_test.go
+    - qualgen/measure.go
+    - qualgen/commit.go
+    - qualgen/diff.go
+    - qualgen/store.go
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run TestTaxonomyMovedVsCopied
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a relocated block classifies `moved` (source gone) and a duplicated block classifies `copied` (source remains) — the two are not conflated
+  - id: "3"
+    class: host
+    run: cd qualgen && go test ./... -run TestBlockMatchThreshold
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a 3-line identical run is NOT a block move/copy at the default N=4, a 4-line run IS — the configurable threshold is honored
+  - id: "4"
+    class: host
+    run: cd qualgen && go test ./... -run TestChurnWindowBoundary
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a line re-edited at day 13 counts as `churned`, at day 15 does not (14-day window); a window with zero churn emits `measured-zero`, not `could-not-measure`
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./... -run TestUnclassifiedIdentityClass
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an author matching no configured class lands in an explicit `unclassified` class and is never silently merged into human/agent/automation
+  - id: "6"
+    class: host
+    run: cd qualgen && go test ./... -run TestCopyPasteRatioValue
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on a fixture with exactly 1 copied block and 1 moved block, the emitted copy/paste ratio is the `measured` value 0.5 — DEREFERENCES the computed number against a known-answer fixture
+  - id: "7"
+    class: host
+    run: TMP=$(mktemp -d); cd qualgen && go run . mine --repo .. --out "$TMP" && test -f "$TMP/docs/quality/metrics.jsonl" && grep -q '"copy_paste_ratio"' "$TMP/docs/quality/metrics.jsonl" && grep -q '"published definitions"' "$TMP/docs/quality/metrics.jsonl"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the mine pipeline emits M1 aggregates including the copy/paste ratio, labelled per the published-definitions honest-claims discipline
 ---
 
 # Brief 02 — M1 line-operation taxonomy + churn / rework rate
@@ -103,15 +156,6 @@ fixtures in the Verify table rather than by a runtime control.
    class (expect `unclassified`).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run TestTaxonomyMovedVsCopied` | exit 0; a relocated block classifies `moved` (source gone) and a duplicated block classifies `copied` (source remains) — the two are not conflated |
-| 3 | `cd qualgen && go test ./... -run TestBlockMatchThreshold` | exit 0; a 3-line identical run is NOT a block move/copy at the default N=4, a 4-line run IS — the configurable threshold is honored |
-| 4 | `cd qualgen && go test ./... -run TestChurnWindowBoundary` | exit 0; a line re-edited at day 13 counts as `churned`, at day 15 does not (14-day window); a window with zero churn emits `measured-zero`, not `could-not-measure` |
-| 5 | `cd qualgen && go test ./... -run TestUnclassifiedIdentityClass` | exit 0; an author matching no configured class lands in an explicit `unclassified` class and is never silently merged into human/agent/automation |
-| 6 | `cd qualgen && go test ./... -run TestCopyPasteRatioValue` | exit 0; on a fixture with exactly 1 copied block and 1 moved block, the emitted copy/paste ratio is the `measured` value 0.5 — DEREFERENCES the computed number against a known-answer fixture |
-| 7 | `TMP=$(mktemp -d); cd qualgen && go run . mine --repo .. --out "$TMP" && test -f "$TMP/docs/quality/metrics.jsonl" && grep -q '"copy_paste_ratio"' "$TMP/docs/quality/metrics.jsonl" && grep -q '"published definitions"' "$TMP/docs/quality/metrics.jsonl"` | exit 0; the mine pipeline emits M1 aggregates including the copy/paste ratio, labelled per the published-definitions honest-claims discipline |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -120,15 +164,6 @@ fixtures in the Verify table rather than by a runtime control.
 
 Independently verified 2026-08-30 by opus-4.8[1m]-verifier (verify-desk, non-implementer) against merged head b506390d (Merge PR #240). Offline envelope (KUBECONFIG=/dev/null). VERIFY: PASS 7/7 as-written (no re-baseline needed); zero could-not-check. Deliverables present: qualgen/taxonomy.go, churn.go, m1agg.go, identity.go, mine.go + tests.
 
-| # | Command | Exit | Output | Date · Runner |
-|---|---------|------|--------|---------------|
-| 1 | cd qualgen && go build ./... && go vet ./... | 0 | build 0, vet 0 | 2026-08-30 · opus-4.8[1m]-verifier |
-| 2 | go test -run TestTaxonomyMovedVsCopied | 0 | PASS — relocated (source deleted)=moved, duplicated (source remains)=copied; not conflated | 2026-08-30 · opus-4.8[1m]-verifier |
-| 3 | go test -run TestBlockMatchThreshold | 0 | PASS — 3-line run not a block at N=4, 4-line run is | 2026-08-30 · opus-4.8[1m]-verifier |
-| 4 | go test -run TestChurnWindowBoundary | 0 | PASS — day-13 churned, day-15 not; zero-churn window emits measured-zero | 2026-08-30 · opus-4.8[1m]-verifier |
-| 5 | go test -run TestUnclassifiedIdentityClass | 0 | PASS — unmapped author lands in explicit unclassified | 2026-08-30 · opus-4.8[1m]-verifier |
-| 6 | go test -run TestCopyPasteRatioValue | 0 | PASS — ratio == 0.5 (1 copied / (1 moved + 1 copied)), state measured (known-answer) | 2026-08-30 · opus-4.8[1m]-verifier |
-| 7 | go run . mine --repo .. --out TMP; assert metrics.jsonl + copy_paste_ratio + published-definitions | 0 | mine: 607 commits extracted, tip b506390d; both greps matched | 2026-08-30 · opus-4.8[1m]-verifier |
 
 RISK-VALUE: DERIVED — DefaultBlockMin = 4 @ qualgen/taxonomy.go:40 — GitClear's published duplicate-block granularity (a run of >=4 similar lines counts as a moved/copied block; spec §4.1). Right value: the brief's contract is comparability to GitClear's published definitions, and 4 is that published threshold. Reversible via --block-min.
 RISK-VALUE: DERIVED — DefaultChurnWindowDays = 14 @ qualgen/churn.go:22 — GitClear's published 14-day churn window (spec §4.2); the comparable published default (Faros rework 14-30d is target-selectable). Reversible via --churn-window-days.

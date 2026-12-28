@@ -525,5 +525,5 @@ func statusgenSkewLine(running, pinned string) string {
 		return "WARN statusgen hotfix " + running + " over pin " + pinned
 	}
 	return "WARN statusgen " + running + " does not match the .assay-versions pin " + pinned + " — " +
-		"reinstall the pinned binary (tools/statusgen/README.md)"
+		deskkit.PinRemedy(running, pinned, "", "reinstall the pinned binary (tools/statusgen/README.md)")
 }

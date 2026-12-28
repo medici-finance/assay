@@ -359,7 +359,7 @@ func TestPatternExplicitEntryAndPatternCoexist(t *testing.T) {
 		{"other-org/explicit-repo", true},      // explicit entry under a DIFFERENT owner than the pattern
 		{"medici-finance/anything", true},      // the pattern
 		{"example-org/some-other-repo", false}, // NOT explicit, and example-org has no pattern
-		{"example-org/example-cosmes", false},  // absent from both the explicit set and any pattern
+		{"example-org/unlisted-repo", false},   // absent from both the explicit set and any pattern
 		{"attacker/medici-finance", false},     // wrong owner — the pattern matches the OWNER half only
 		{"", false},
 	}

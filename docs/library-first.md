@@ -7,7 +7,7 @@ library for reads and writes, built by desktools-v2. `deskread` and the write ve
 command-line wrappers around it, and statusgen links it for its forge calls instead of running a
 desk-tools command. The library owns the credential: one client per role and repository, the
 token in a private field no caller can read, never an ambient fallback. gh/glab launches are held
-to at most 7 across desk-tools and statusgen by a down-only ratchet, and git uses go-git, with a
+to at most 7 across desk-tools and statusgen. That number may only go down. Git uses go-git, with a
 git launch only where go-git cannot do the operation. The briefs are desktools-v2/75 (library and
 wrappers), /76 (go-git and the git-launch ratchet) and /77 (statusgen off the `deskread`
 bridge), each under its own human gate. The first slice, the `forgeread` module, is described
@@ -32,7 +32,7 @@ runtime containment. Taxonomy membership describes components and grants no auth
 | Forge operations (reads and writes) and role credential | Planned shared forge library (`DR-forge-library`), desktools-v2/75: proposed root module `forgeclient/`, composing `forgeread`'s adapters and desktools-v2/58's credential provider | `deskread` and every desk write verb as thin wrappers; statusgen through its forge adapter layer only (desktools-v2/77). Enumerated typed operations only; one client per role and repository; token in a private field; no ambient fallback; no raw URL, request or query. `statusgen/evaluation` links none of it. |
 | Local write-isolation policy | Proposed `deskcore/writepolicy`, [write-policy contract](write-policy.md), desktools-v2/66 | `writeguard` is a thin hook adapter; managed adapters supply validated allocation observations. Core has no effects or authority; independent guards keep their owners. |
 | Work-reference interpretation | `statusgen/workref` (`Parse`, `Resolve`, copied supplied registry), milestone-support/01 | Both actual QID and trailer adapters call the package in-process with explicit, distinct legacy profiles. Typed brief adapters bind an observed UUID/version/repository/commit/path and preserve the existing physical claim key (milestone-support/08). New operation effects require complete operation-specific reader/writer observations; operational advertisements and rollout remain held for /10 and /14. A selected work reference binds into the `statusgen/domain` operation subject (tool-refactoring/01) through deskkit `OperationContext`; the subject reuses this resolution and mints no second work or claim identity. No credential or authority moves. |
-| Eligibility and evidence coverage | `statusgen/evaluation` (canonical owner since statusgen/15): `EvaluateEligibility`, `EvaluateReadiness`, `EvaluateCoverage` | statusgen commands, workflow bindings, projection producers. Explicit observations in; deterministic verdicts out. No admission, identity, capacity or claim authority. |
+| Eligibility and evidence coverage | `statusgen/board/edges.go` and `statusgen/gate/checks.go` (see "The evaluation library") | statusgen commands, workflow bindings, projection producers. Explicit observations in; deterministic verdicts out. No admission, identity, capacity or claim authority. |
 | Verification outcome protocol | `statusgen/evaluation/outcome.go`: `ClassifyOutcome`, `ParseOutcomeWord`, `Dispose`, `ReduceRows`, `ReduceRun`, `SplitBriefKey`; its record codec `statusgen/evaluation/outcomerecord/outcomerecord.go`: `ParseRecord`, `RecordName`, `ReadRecords`, `LatestPerBrief` | `deskevidence --outcome-record` and its closure guard, `verifyloop` (`briefscan`, `queueclass`), `deskkit` verify-outcome and wake adapters, statusgen's await/flip readers. Explicit observations in (an `fs.FS`, an explicit `now`); typed decisions out. No file, process, clock, credential or forge access; a decision grants no effect authority. |
 | Stream-view wire schema | Existing `statusgen/streamview` | Producers and authorized readers pin the contract; no policy or serving behavior in this package. |
 | Workflow progression | `workflow` store/controller, graph-execution/19 and /21 | Calls evaluation and loop-admin APIs; process exit is not work acceptance. |
@@ -47,7 +47,7 @@ owners (consumer changes are recorded in `docs/shared-policy-consolidation-plan.
 |---|---|---|
 | `deskcore/trust` | Supplied configuration/identity/event facts; login-only, legacy-list, legacy-bot-content and numeric-ID profiles. Any nonzero supplied ID must match its configured pin. | Statusgen scanner/roster and deskkit roster/trust/blessing adapters. Files, environment, permissions, echo and credentials remain in adapters. |
 | `statusgen/briefdoc` | YAML frontmatter and section syntax, with errors for unreadable declarations (a misplaced or decorated risk answer, more than one YAML document in the frontmatter, a key containing a non-printing or blank-rendering character, a decorated `gate` or `exec-tier` key, text the earlier `<risk question>: yes` classifier reads as a yes the parse does not give, or a policy or routing key line the earlier first-match line readers read differently from the parsed mapping). | Frontmatter fields and risk answers (`ParseFields`): verifyloop, fanoutloop, dispatch/admission and the deskkit risk and admission readers. Section splitting and the risk-key list: statusgen readers, packet, path guard and rebaseline projections. Statusgen still decodes brief frontmatter with its own reader. Invalid loop input is explicitly held/human-gated. |
-| `statusgen/briefdoc` (Verify rows and declared inputs, tool-refactoring/03) | The lexical reading of a brief's `## Verify` table (`CompileVerification`: row identity, Class/Shell/Env cells, the `cmd:` marker, the lifted command, prose-led and shell-comment refusal) and of its `## Context` `files:` declaration (`DeclaredFiles`: the strict grammar, refused rather than read as an empty scope). Pure functions of the text; nothing is executed or read from a tree. | statusgen's verify code (`verifyrun`, row class, unrun, failfirst, register refs, lint) and the `tools/desk` executors through `internal/verifycmd` and the deskkit declared-scope projection. Retired: the ported copy of the prose-led rule and its AST-diff drift test. Still separate, by name: the permissive diagnostic `files:` reader in `statusgen/brieffile.go`, and the table readers that call `SplitRowEscaped` directly for their own columns. |
+| `statusgen/briefdoc` (Verify rows and declared inputs, tool-refactoring/03) | The lexical reading of a brief's `## Verify` table (`CompileVerification`: row identity, Class/Shell/Env cells, the `cmd:` marker, the lifted command, prose-led and shell-comment refusal) and of its `## Context` `files:` declaration (`DeclaredFiles`: the strict grammar, refused rather than read as an empty scope). Pure functions of the text; nothing is executed or read from a tree. | statusgen's verify code (`verifyrun`, row class, unrun, failfirst, register refs, lint) and the `tools/desk` executors through `internal/verifycmd` and the deskkit declared-scope projection. Retired: the ported copy of the prose-led rule and its AST-diff drift test. Still separate, by name: the reader of `files:` in `statusgen/legacy/files.go`, which also takes the older shapes, and the table readers that call `SplitRowEscaped` directly for their own columns. |
 | `statusgen/workref/trailers` | Shared backtick/tilde fence interpretation; historical `Scan` and new-write `ParseStrict`. | Statusgen link/fetch/autoflip/merge readers and deskkit PR validation. Existing identifier/revision profiles stay in `workref`. |
 | `deskcore/verdict` | Canonical JSON, envelope parsing and supplied public-key verification with explicit role. | Desk signer/verification adapters and statusgen verdict/scan-delta readers. Private-key custody and public-key source resolution remain in adapters. Cryptographic stdlib dependencies are kept separate from the data-only purity packages. |
 | `deskcore/riskpath` | Explicit trigger values, additive union, segment matching. | Lint cross-read and deskkit classifier; visibility and missing-observation rules remain in their caller policy. |
@@ -198,58 +198,25 @@ specific seams; `deskkit` stays internal, and nothing waits for a cell taxonomy 
 
 ## The evaluation library (statusgen/15)
 
-`statusgen/evaluation` is the canonical owner of the eligibility and evidence-coverage
-meanings (semantic-index rows `S-eligibility` and `S-evidence-coverage` in
-`docs/contracts.md`). It is part of the statusgen module's public API surface; the module is
-`github.com/medici-finance/assay/statusgen`.
+The two questions of this section have one owner each, and both answer from one tree in memory:
+no file, environment, clock, network or process.
 
-**API.** `EvaluateEligibility(EligibilityInput)` takes the streams and their briefs, an optional
-graph-repos registry and a sibling-checkout lookup, and returns one verdict per brief: eligible,
-eligible-with-notice or held, each hold carrying its edge, its state (unsatisfied or
-could-not-check) and the reason. `EvaluateCoverage(CoverageInput, Repo)` takes each brief's
-Verify rows and recorded witnesses, optional pattern bindings and dependency manifests, and a
-read-only `Repo` port for history questions, and returns one verdict per claim (pass, fail,
-missing, wrong-revision, error or could-not-check) plus whether the brief is released. The
-types are plain immutable values. The library never reads the environment or the clock,
-opens a file or network connection, starts a process or holds a credential; its import graph
-is held to the standard library's text, collection and hashing packages by a test that also
-walks transitive imports. A nil `Repo` means no repository, and every question that needs
-one answers cannot-tell rather than passing.
+- Whether a brief may start: `statusgen/board/edges.go`. `statusgen eligibility`, Next-up, the drive
+  frontier and the stream graph read its reasons (semantic-index row `S-eligibility` in
+  `docs/contracts.md`).
+- Whether its checks are answered by runs that count: `statusgen/gate/checks.go`
+  (`S-evidence-coverage`).
 
-**What a verdict does not grant.** Eligibility grants no admission, identity, capacity or
-claim authority; coverage publishes nothing and flips no status. Both only report. Missing,
-wrong-revision, stale and unresolved evidence hold, and each of those states stays distinct
-from a known no-binding or a known pass, so a consumer can tell "nothing owed" from "could not
-tell".
+`statusgen/evaluation` keeps what the desk tools import: the words of an outcome and the reduction
+of a run to one outcome (`outcome.go`), its record file (`outcomerecord`), the digest of what a
+verifier read (`readset.go`) and the OpenShell observation format.
 
-**Migration.** statusgen's own commands are adapters: they observe the tree (streams, the
-registry, sibling checkouts, evidence rows, a git-backed `Repo` with replacement objects
-disabled), map the observations onto the library's inputs and render the library's verdicts.
-The package-main evaluators were removed in the same change, so there is one implementation;
-`--eligibility`, `--coverage`, Next-up and the drive frontier read it, and command flags, exit
-codes and JSON envelopes are unchanged. graph-execution/19 consumes this package rather than
-extracting a second evaluator.
+A verdict grants nothing. Eligibility is no admission, identity, capacity or claim authority, and
+coverage publishes nothing and changes no status. Missing, wrong-revision, stale and unread evidence
+holds, and each stays apart from a known "no" and a known "yes".
 
-**Provenance.** `evaluation.CurrentIdentity()` reports the evaluator version
-(`statusgen-evaluation/6`) and a policy digest over the rule constants the verdicts depend on. Generation 6
-adds optional milestone readiness within this owner, preserving the nil-input eligibility
-projection and existing evidence/coverage semantics. The same
-input yields the same verdicts under the same identity, and a change to a policy constant changes the digest, and a change to rule
-behavior bumps the version, so a recorded verdict can be tied to what produced it.
-
-**Pin and release.** Consumers pin the statusgen module at a version and resolve it with
-`GOWORK=off`. The module manifest names nothing under `tools/desk`; `deskkit` stays internal.
-The manifest carries one relative `replace`, for the in-repository sibling module `forgeread`
-(the fact reader); a consumer ignores a dependency's `replace`, so an external pin must also
-resolve `forgeread` at the version the manifest requires, which is currently a placeholder
-pseudo-version that no published proxy serves. Until `forgeread` is released at a real version
-and the manifest requires that version, an external pin of the statusgen module fails at module
-resolution; this is an open gap, and the test below does not close it. A contract test
-qualifies the packaging: a throwaway module outside this repository builds
-and exercises both entry points against a local file module proxy that serves both modules, with
-the workspace off, no replace in the consumer and every network proxy pointed at a dead address,
-and a second consumer that expects an API the module does not offer fails to build.
-This is packaging qualification only; it cuts no release and contacts no provider.
+Consumers resolve the statusgen module with `GOWORK=off`. Its manifest names nothing under
+`tools/desk`, and `deskkit` stays internal.
 
 ## Write-policy extraction — 18 October 2026
 
@@ -294,9 +261,8 @@ legacy compatibility fullId remain separate. A resolution establishes neither re
 existence nor revision availability; source observations and exact revision qualification
 belong to host loaders. Missing requested revisions must remain unknown there.
 
-`contexthandoff.ResolveQualifiedID` and desk's `SplitBriefTrailer` and
-`SplitCrossRepoBriefTrailer` now call the core using separate preserved legacy
-profiles. Existing strict QID and permissive trailer reduction contracts do not converge
+Desk's `SplitBriefTrailer` and `SplitCrossRepoBriefTrailer` now call the core using
+separate preserved legacy profiles. Existing strict QID and permissive trailer reduction contracts do not converge
 by broadening either API. The explicit `deskkit.ResolveWorkTrailer` adapter accepts typed
 brief references and retains revision selectors; existing operational writers do not call
 it yet. Human/risk gates, subject checks, online forge reads and credential custody retain
@@ -311,7 +277,7 @@ existing effectful desk dependencies are not exported by this package. No module
 binary, daemon or subprocess integration seam was added.
 
 Consumer routing: the two QID/trailer adapters and domain's isolated mutation snapshot
-are fixed here. `statusgen/briefv2.go`/new authoring, record loaders, capability negotiation,
+are fixed here. New authoring in `statusgen/author`, record loaders, capability negotiation,
 claims, ruling/domain adaptation and history/export remain the respective milestone
 follow-ups /02, /03, /04, /08, /09 and /12. No operational new grammar is advertised here.
 
@@ -346,16 +312,10 @@ conformance cases, host observation responsibilities and old-reader limitation.
 
 ## Milestone readiness — milestone-support/07
 
-Under [DR-milestone-support-07](streams/decisions/DR-milestone-support-07.md),
-`EvaluateReadiness` extends S-eligibility with explicit graph and receipt assessment
-observations. `EvaluateEligibility` is its per-brief projection. Domain imports
-evaluation, so the reverse import is prohibited; `milestoneacceptance.go` maps the
-assessment and hashes the complete selected subject into a plain exact token.
-The shared graph retains per-contributor observations instead of making readiness
-parse diagnostic strings. No new library or dependency is required.
-
-The post-scan host calls this API for start gates and exposes the typed result on
-`Stream.MilestoneReadiness`. Next-up, the drive frontier, instance checks and the
-eligibility CLI retain their per-brief map and independent exclusions. No acceptance
-selector is installed and no milestone capability is advertised. Missing selection,
-coverage or acceptance remains explicit; the API grants no effect admission.
+Under [DR-milestone-support-07](streams/decisions/DR-milestone-support-07.md) one graph joins the
+briefs with the milestone records: `statusgen/report/milestone`. The board asks the same records
+about a brief's own start gates (`statusgen/board/edges.go`). A receipt is judged by
+`domain.AssessMilestone`; `ReadReceipt` in `statusgen/report/milestone` collects what it needs, with
+the record loader and with the gate's reading of who wrote a comment. No receipt source is installed
+and no milestone capability is advertised, so acceptance stays could-not-check. The API grants no
+effect admission.

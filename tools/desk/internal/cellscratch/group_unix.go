@@ -2,15 +2,6 @@
 
 package cellscratch
 
-import (
-	"errors"
-	"syscall"
-)
+import "github.com/medici-finance/assay/loopadmin/procstate"
 
-func groupEmpty(id int) (bool, error) {
-	err := syscall.Kill(-id, 0)
-	if errors.Is(err, syscall.ESRCH) {
-		return true, nil
-	}
-	return false, err
-}
+func groupEmpty(id int) (bool, error) { return procstate.GroupEmpty(id) }

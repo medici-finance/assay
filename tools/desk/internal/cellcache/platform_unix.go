@@ -5,10 +5,12 @@ package cellcache
 import (
 	"errors"
 	"fmt"
+	"github.com/medici-finance/assay/loopadmin/procstate"
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 const noFollow = unix.O_NOFOLLOW
@@ -77,19 +79,32 @@ func diskFree(path string) (uint64, error) {
 	}
 	return uint64(s.Bavail) * uint64(s.Bsize), nil
 }
+
+// changeTime is the inode change time of the directory name under r. It is
+// never earlier than the directory's creation and, unlike the modification
+// time, no caller can set it.
+func changeTime(r *os.Root, name string) (time.Time, error) {
+	f, err := r.OpenFile(name, os.O_RDONLY|noFollow|noBlock, 0)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var s unix.Stat_t
+	if err := errors.Join(unix.Fstat(int(f.Fd()), &s), f.Close()); err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(s.Ctim.Unix()), nil
+}
 func filesystemName(dev uint64) string { return fmt.Sprintf("device:%d", dev) }
 
-// groupEmpty reports whether process group id has no process left. A group
-// this account may not signal (EPERM) still has a process in it: not empty.
-// A reused group id reads as not empty, which keeps a record live, never
-// sweeps one.
+// groupEmpty reports whether no process in group id is still running; a group
+// that holds only zombies is empty. A group with a running or unreadable member
+// that this account may not signal (EPERM) reads as not empty, not as a failure.
+// A reused group id reads as not empty, which keeps a record live, never sweeps
+// one.
 func groupEmpty(id int) (bool, error) {
-	err := syscall.Kill(-id, 0)
-	switch {
-	case err == nil, errors.Is(err, syscall.EPERM):
+	empty, err := procstate.GroupEmpty(id)
+	if errors.Is(err, syscall.EPERM) {
 		return false, nil
-	case errors.Is(err, syscall.ESRCH):
-		return true, nil
 	}
-	return false, err
+	return empty, err
 }

@@ -211,6 +211,12 @@ surfaces order *worth the attention* ahead of *cheap to do*, not by urgency-then
   `gate: human`: that line is the mechanical signal that this edit is still owed. The desk's
   scan drain does not show it; read it by running `statusgen --root . --scan-issues --dry-run`,
   which writes nothing.
+- **Only the owner takes off a label that makes the gate human.** Those are `risk:high` and every
+  label with the word `security`, `funds` or `auth` in it, or with a word from
+  `ASSAY_RISK_PATH_TRIGGERS_EXTRA`. Anyone may put them on. When anybody else or an app removed one,
+  or it was deleted for the whole repository, it still counts as on: the scanner derives
+  `gate: human` and prints a `NOTICE` that says why, and a brief that names the issue cannot move
+  with `gate: model`. Do not remove such a label yourself: ask the owner.
 - **Every exit, forward-only.** All five tracked exits (and the intake lane's four) take a
   triple; scoring is forward-only — the corpus accretes from now, existing items are not
   back-labelled, so an unscored older item is expected, never a defect.
@@ -520,10 +526,12 @@ Stated once for every desk; this skill adds only what is its own above.
   use `deskfile attach` on issues or `deskreply` on this desk's own PRs; `deskpost comment`
   is reserved for `review-desk`. A shared
   human/operator login makes authorship ambiguous; a token 404-ing on a repo it should cover means
-  the wrong installation, never "App not installed". **Fallback:** the App genuinely not installed on
-  a target repo (`desktoken coverage <role> --repo <owner>/<repo>` exits 5; a missing human `gh`
-  login is never this case) → work as the shared operator account WITH a logged note in the artifact (PR body /
-  issue comment / register entry), never silently.
+  the wrong installation, never "App not installed". **App not installed is a STOP:** the App
+  genuinely not installed on a target repo (`desktoken coverage <role> --repo <owner>/<repo>`
+  exits 5; a missing human `gh` login is never this case) → stop that repo's work and file a
+  `help wanted` (`deskfile new -R <home-owner>/<home-repo> --raised-by <role>`) on a tracker the
+  App does cover, this desk's own, naming the App and the repository it must be installed on. Never
+  work as a human or shared operator login in its place, with or without a note.
 - **Git push policy (R8).** NEVER push to `main`, merge, close a human-decision issue, or trigger
   workflows / mutating `kubectl` without human:<name>'s go. Branch push + draft PR is
   standing-authorized (scan commits, tooling, brief authoring, close-out carriers). A blocked push or

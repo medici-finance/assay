@@ -17,6 +17,7 @@ domain-neutral, project skills carry a domain token; descriptions are triggers o
 | install | `assay:install` | Turnkey installer — invoke → self-installs the whole project setup (Unix-first) |
 | adopt | `assay:adopt` | Install/adopt runbook — scenario routing + PRIMITIVEs the turnkey installer wraps |
 | author-spec | `assay:author-spec` | Create, adopt or revise a sufficient specification before brief decomposition |
+| adversarial-review | `assay:adversarial-review` | Challenges a whole body of work (documents, product, application, methodology) for contradictions, unsupported claims and gaps; records source-checked findings in the project's register or `adversarial.md`, and never edits the reviewed text |
 | author-brief | `assay:author-brief` | Brief authoring methodology (portable core) |
 | cut-release | `assay:cut-release` | Cuts a versioned release and carries it to every consumer pin — four preconditions, both release runs (dry run first, then the publish) and their approvals handed to the driver as exact commands, hashes harvested only from the published `checksums.txt`, fix forward, never move a tag |
 | article-craft | `assay:article-craft` | Draft or review a long-form article against its genre, evidence and intended reader’s task |

@@ -14,6 +14,7 @@ accepted:
   - "The first link of a chain may cite an existing one-link approval. It is judged under today's one-link rules, with no combined cells. Every later link uses the chain format."
   - "A chain has no length cap. Each link needs its own human approval, bound to that link's position, predecessor and table."
   - "One-line (v1) acceptance-transition records keep today's verdicts byte-for-byte."
+status: routed
 ---
 
 **Status:** routed — the driver approved this record on 2026-11-10 and explicitly bound it to statusgen/40 on 2026-11-11 (America/Phoenix) in the `ruling:` comment above.

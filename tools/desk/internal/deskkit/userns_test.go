@@ -73,6 +73,7 @@ var ownerReaders = map[string]string{
 	"cmd/cellctl/rolesecret_unix.go":        "returns the owner for a caller's-own-uid comparison",
 	"cmd/deskboard/output_unix.go":          "compares the scratch directory owner with the caller's effective uid",
 	"cmd/deskinbox/changes_files_unix.go":   "compares the owner with the caller's own uid",
+	"cmd/deskkube/owner_unix.go":            "compares the kubeconfig and config owners with the caller's own uid",
 	"cmd/deskverdict/signopen_unix.go":      "compares the owner with the caller's own uid",
 	"cmd/scanloop/scanowner_unix.go":        "compares the owner with the caller's own uid",
 }

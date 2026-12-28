@@ -34,6 +34,12 @@ made="$(mktemp -d "/tmp/cellctl-scrubbed.XXXXXX")" || exit 1
 T="$(cd "$made" && pwd -P)" || exit 1
 [ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
+# The fixtures must not take mode bits from the host. Where /tmp carries the setgid bit, every
+# directory made under it inherits that bit, and GNU chmod keeps it on a numeric `700`: the
+# check-home-mode case would then hand the check a 2700 config home, not the 0700 it names
+# (#9132). Clear it on this root once and stop if it will not clear. The 0700 rows are unchanged.
+chmod g-s "$T" 2>/dev/null
+[ ! -g "$T" ] || { echo "scrubbed-cell.test.sh: cannot clear the setgid bit on the fixture root $T" >&2; exit 2; }
 fails=0
 assert(){ if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
 

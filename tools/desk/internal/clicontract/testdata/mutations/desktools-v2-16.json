@@ -200,10 +200,10 @@
       "new": "\tif false && i+2 == len(args) && (args[i] == \"defaults\" || args[i] == \"hotfix\") && (args[i+1] == \"-h\" || args[i+1] == \"--help\") {"
     },
     {
-      "name": "a --kind=<k> in another flag's value position or after a bare `--` kinds the cell (the old pre-scan read the separate word only)",
+      "name": "a --kind=<k> in another flag's value position kinds the cell (the old pre-scan read the separate word only)",
       "file": "cmd/cellctl/cobra.go",
       "old": "\t\tcase eq && isFlag[i]:\n",
-      "new": "\t\tcase eq:\n"
+      "new": "\t\tcase eq && (isFlag[i] || i < end):\n"
     },
     {
       "name": "a separated --kind after a bare `--` that ends the flags kinds the cell (an operand read as the kind)",

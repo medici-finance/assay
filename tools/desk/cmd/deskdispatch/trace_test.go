@@ -55,9 +55,13 @@ func captureStderr(t *testing.T, fn func()) string {
 		}
 		done <- b.String()
 	}()
-	fn()
-	os.Stderr = old
-	_ = w.Close()
+	// Restore on every exit from fn, t.Fatal's included: a capture left installed points the
+	// stream at a pipe nobody reads, and a LATER test's write there fails with a broken pipe
+	// (#9174, TestWorldRecheckRuntime).
+	func() {
+		defer func() { os.Stderr = old; _ = w.Close() }()
+		fn()
+	}()
 	out := <-done
 	_ = r.Close()
 	return out

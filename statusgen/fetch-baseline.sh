@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Provide the baseline statusgen binary that the witness skew tests
-# (witnessv2_skew_test.go, brief statusgen/36 Verify rows 5 and 6) compare
-# against, and export it as SG_OLD_BIN. Two modes, one baseline (v1.0.52):
+# Provide an older statusgen binary and export it as SG_OLD_BIN. No test reads it any more: the
+# workflows still call this, and it goes when they stop. Two modes, one baseline (v1.0.52):
 #
 #   bash statusgen/fetch-baseline.sh [asset] [dest-dir]
 #     Download the release asset (default statusgen-linux-amd64) and verify it

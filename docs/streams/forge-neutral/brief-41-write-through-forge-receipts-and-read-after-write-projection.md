@@ -43,6 +43,62 @@ consumers:
   - "statusgen/evaluation/: out-of-scope (existing domain evaluation meaning preserved)"
   - "plugins/assay/skills/: out-of-scope (no caller wired to an unshipped service)"
   - "tools/desk/internal/forgeservice/write/contextreceipt_test.go: follow-up forge-neutral/41"
+files:
+    - workflow/store/forgeeffects.go
+    - workflow/store/forgeeffects_test.go
+    - workflow/store/forgemirror.go
+    - workflow/store/forgemirror_test.go
+    - tools/desk/internal/forgeservice/write/
+    - tools/desk/internal/forgeexecutor/
+    - tools/desk/cmd/deskfile/
+    - tools/desk/cmd/deskreply/
+    - docs/forge-service.md
+    - docs/enforcement-model.md
+    - changelog/forge-write-through.md
+    - tools/desk/internal/forgeservice/write/contextreceipt_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWriteThroughPostgresFlow$'' ./store/... > "$r" && grep -F -- ''--- PASS: TestWriteThroughPostgresFlow '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Real disposable PostgreSQL plus fake provider: intent -> executor receipt -> transaction -> mirror query at returned token. Both initial operations are visible, with provider actor/provenance and no second effect on duplicate delivery.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWriteThroughUnknownRecovery$'' ./store/... > "$r" && grep -F -- ''--- PASS: TestWriteThroughUnknownRecovery '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Inject death after send, lost ACK, provider-success/SQL-failure, restore and ambiguous lookup. Submitted unknown is held/reconciled and never blindly re-applied; persisted receipts/projection recover within declared loss policy. Partial absence and a marker alone cannot authorize retry.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMinimumObservationFlow$'' ./internal/forgeservice/... > "$r" && grep -F -- ''--- PASS: TestMinimumObservationFlow '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual HTTP operation -> caller loses reply -> authorized lookup -> minimum-token query. Delayed pre-write refresh cannot roll back data; newer external edit is shown. Permission revoked between write and lookup hides the receipt/body.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLegacyIssueCommentServiceParity$'' ./internal/forgeservice/... > "$r" && grep -F -- ''--- PASS: TestLegacyIssueCommentServiceParity '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real selected desk clients -> served service -> separate executor -> fake GitHub/GitLab. Existing guard refusal remains before contact; service outage cannot trigger direct/raw publication; execution identity and unknown semantics survive the client output.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/41
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes.
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestContextReceiptBoundary$'' ./internal/forgeservice/... > "$o" && grep -F -- ''--- PASS: TestContextReceiptBoundary '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Stale context/changed head refuses effect admission; a lost reply with unknown outcome is held/reconciled without another provider effect, even when observation bytes are reusable.
 ---
 
 # Brief 41 — Write-through forge receipts and read-after-write projection
@@ -155,14 +211,6 @@ the inherited graph-execution/19 explicitly disposable PostgreSQL harness and fa
 unavailable; no live context or silent skip. Faulty controls exercise the actual production
 boundary and independent expectation, not another implementation of the same checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd workflow && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestWriteThroughPostgresFlow$' ./store/... > "$r" && grep -F -- '--- PASS: TestWriteThroughPostgresFlow ' "$r")` | exit 0; named PASS. Real disposable PostgreSQL plus fake provider: intent -> executor receipt -> transaction -> mirror query at returned token. Both initial operations are visible, with provider actor/provenance and no second effect on duplicate delivery. |
-| 2 | check:ci +flow +mutation | `(cd workflow && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestWriteThroughUnknownRecovery$' ./store/... > "$r" && grep -F -- '--- PASS: TestWriteThroughUnknownRecovery ' "$r")` | exit 0; named PASS. Inject death after send, lost ACK, provider-success/SQL-failure, restore and ambiguous lookup. Submitted unknown is held/reconciled and never blindly re-applied; persisted receipts/projection recover within declared loss policy. Partial absence and a marker alone cannot authorize retry. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestMinimumObservationFlow$' ./internal/forgeservice/... > "$r" && grep -F -- '--- PASS: TestMinimumObservationFlow ' "$r")` | exit 0; named PASS. Actual HTTP operation -> caller loses reply -> authorized lookup -> minimum-token query. Delayed pre-write refresh cannot roll back data; newer external edit is shown. Permission revoked between write and lookup hides the receipt/body. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestLegacyIssueCommentServiceParity$' ./internal/forgeservice/... > "$r" && grep -F -- '--- PASS: TestLegacyIssueCommentServiceParity ' "$r")` | exit 0; named PASS. Real selected desk clients -> served service -> separate executor -> fake GitHub/GitLab. Existing guard refusal remains before contact; service outage cannot trigger direct/raw publication; execution identity and unknown semantics survive the client output. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/41` | exit 0; implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes. |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestContextReceiptBoundary$' ./internal/forgeservice/... > "$o" && grep -F -- '--- PASS: TestContextReceiptBoundary ' "$o")` | exit 0; named PASS. Stale context/changed head refuses effect admission; a lost reply with unknown outcome is held/reconciled without another provider effect, even when observation bytes are reusable. |
 
 ## Pre-mortem and detection
 

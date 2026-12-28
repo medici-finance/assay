@@ -28,9 +28,57 @@ sources:
   - docs/go-engineering.md
   - "freshness-checked 2026-10-30 at public main 15ab949bd6158c2a9ef469adf362f3fb5d2fca5a"
 consumers:
-  - "public thin cockpit and host: fixed-here after implementation (qualification)"
-  - "delivery-profile evidence decoder: fixed-here (export invokes the shared delivery-profiles/01 decoder; no copied parser)"
+  - "tools/desk/internal/cellapi/integration/: fixed-here (public thin cockpit and host, qualification)"
+  - "tools/desk/internal/cellapi/deliveryprofile/: fixed-here (evidence decoder; export invokes the shared delivery-profiles/01 decoder, no copied parser)"
+  - "examples/delivery-profiles/: fixed-here"
   - "milestone-support acceptance/report adapters: out-of-scope (their existing briefs own reading scoped evidence and acceptance; this delivery exports evidence only)"
+files:
+    - tools/desk/internal/cellapi/integration/
+    - tools/desk/testdata/cellapi/deliveryprofiles/
+    - tools/desk/internal/cellapi/deliveryprofile/
+    - docs/delivery-profiles.md
+    - examples/delivery-profiles/
+    - changelog/delivery-profiles-06.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileJourney$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileJourney '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Actual complete operator journey and fault matrix at exact profile subject; each hop observed; planted UI-only success and fake-labelled-real fail.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileEvidence$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileEvidence '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Production export decoded through /01 preserves mode/scope/unknowns, rejects stale/wrong subject and redacts synthetic secret sentinel; planted local path, hostname and username never survive in the exported bundle.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileJourneyCleanup$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileJourneyCleanup '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Partial startup, interrupt, repeat reset/teardown leave no owned resource; unrelated files/processes survive; failed cleanup stays visible.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief delivery-profiles/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +tools/desk/internal/cellapi/integration/: fixed-here'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +tools/desk/internal/cellapi/deliveryprofile/: fixed-here'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +examples/delivery-profiles/: fixed-here'}
+    text: pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment.
+    unmatched:
+      - Whether each out-of-scope reason holds (reviewer).
+      - Before the merge no delivery is named, so the runner holds the check; it is answered on the delivered change, the same diff the row asks about.
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: planted UI-only success and fake-labelled-real fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 06 — Qualify the complete fake-runner journey and export scoped evidence
@@ -101,12 +149,6 @@ must exercise the production seam and fail under the specified wrong-but-plausib
 mutation. Implement executable mutation recipes under the selected module's testdata,
 record actual commands/digests and restore each mutation before the next check.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileJourney$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileJourney ' "$out")` | exit 0 and named PASS. Actual complete operator journey and fault matrix at exact profile subject; each hop observed; planted UI-only success and fake-labelled-real fail. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileEvidence$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileEvidence ' "$out")` | exit 0 and named PASS. Production export decoded through /01 preserves mode/scope/unknowns, rejects stale/wrong subject and redacts synthetic secret sentinel; planted local path, hostname and username never survive in the exported bundle. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileJourneyCleanup$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileJourneyCleanup ' "$out")` | exit 0 and named PASS. Partial startup, interrupt, repeat reset/teardown leave no owned resource; unrelated files/processes survive; failed cleanup stays visible. |
-| 4 | check:ci +dereference | `statusgen --root . --consumers --brief delivery-profiles/06` | pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment. |
 
 ## Pre-mortem
 

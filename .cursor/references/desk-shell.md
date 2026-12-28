@@ -268,7 +268,7 @@ window acts as, and no other role's:
 | `worker-desk` | `worker`, `desk` | `deskdispatch` takes the claim and the model stamp as `desk`: the dispatcher attests, never the dispatched role |
 | `review-desk` (retired name `pr-review-desk`) | `reviewer`, plus `worker` if it runs `deskreply` | a review dispatch claims and stamps as `reviewer` |
 | `verify-desk` | `verifier`, `desk` | a verifier dispatch claims as `verifier` and stamps as `desk` |
-| `intake-desk` | `issue-loop`, plus `worker` if it runs `deskreply` | `deskreply` always posts as `worker` |
+| `intake-desk` | `issue-loop`, plus `worker` if it runs `deskreply` | `deskreply` posts as `worker` from this window |
 
 Add `verifier` to any window that runs `deskevidence`. A review kit claims and stamps as
 `reviewer` wherever it is dispatched, and the table gives `the-desk` no `reviewer` key:
@@ -294,9 +294,12 @@ host) per role is what makes the split a boundary.
   `$DESK_LOOP` (an operator's shell) is not checked.
 - `desktoken --no-rotate <role> --repo <slug> --cross-role "<reason>"` admits a refused mint
   and writes the loop, the role and the reason into the audit row, on every use including a
-  cache reuse. `deskreply` always posts as `worker` and `deskevidence` always lands as
+  cache reuse. `deskreply` posts as `worker` and `deskevidence` always lands as
   `verifier`, so each passes the override itself when called from another loop's window, with
-  a reason naming the verb. `deskdispatch` prints its claim commands with the override when
+  a reason naming the verb. One exception: in a `verify-desk` window, on a PR the verifier
+  App opened, `deskreply` posts as `verifier` and needs no override; if it cannot read the
+  PR's author there, it refuses (exit 6). A `verify-desk` window that replies on any other
+  PR also needs the `worker` key. `deskdispatch` prints its claim commands with the override when
   the shell that runs them (the dispatching window, or the dispatched agent's loop) does not
   take the role they name.
 - `deskpost review`, `deskpost security-review` and `deskpost finish` refuse to post a verdict

@@ -31,7 +31,8 @@ import (
 // checkCompleteRecord holds a verify-wake-v1 record (or a failed/blocked one, which must be one)
 // to "complete": WakeReceipt.Complete() true — refused naming the FIRST failing field, in
 // Complete()'s own order — plus the join keys every new verify-wake-v1 record carries. The
-// existing validateReceipt checks (blocker_ref included) run later, unchanged.
+// existing validateReceipt checks (blocker_ref included) run later, unchanged. An explicit
+// recheck must also name its repo and verifier (checkRecheckIdentity).
 func checkCompleteRecord(r deskkit.WakeReceipt, join deskkit.JoinInput) error {
 	if field := r.FirstIncompleteField(); field != "" {
 		why := "a " + r.Outcome + " record lands only as a complete " + deskkit.SchemaWakeV1 + " receipt"
@@ -40,8 +41,28 @@ func checkCompleteRecord(r deskkit.WakeReceipt, join deskkit.JoinInput) error {
 		}
 		return deskkit.Refused("refused: " + field + " — " + why)
 	}
+	if err := checkRecheckIdentity(r); err != nil {
+		return err
+	}
 	if r.Schema == deskkit.SchemaWakeV1 {
 		return deskkit.CheckWakeV1RunFields(join)
+	}
+	return nil
+}
+
+// checkRecheckIdentity refuses an explicit-recheck receipt that names no repo or no verifier.
+// `verifyloop plan` honours a recheck of a flagged brief only when both fields match, so a
+// record without one would land and then never dispatch anything (#5112). A supplied receipt is
+// validated as written, so the missing field is refused rather than filled.
+func checkRecheckIdentity(r deskkit.WakeReceipt) error {
+	if r.WakePredicate != deskkit.WakeExplicitRecheck {
+		return nil
+	}
+	for _, f := range []struct{ name, value string }{{"repo", r.Repo}, {"verifier", r.Verifier}} {
+		if strings.TrimSpace(f.value) == "" {
+			return deskkit.Refused("refused: " + f.name + " — an " + deskkit.WakeExplicitRecheck +
+				" receipt must name it, or the planner never honours the recheck")
+		}
 	}
 	return nil
 }
@@ -85,8 +106,8 @@ func checkRecordShape(raw []byte, flipVerified bool) (recordShape, error) {
 	}
 	// ParseJoinInput also runs deskkit.CheckAttempts (issue #4163): an `attempts` list
 	// is validated here and then lands byte-for-byte with the rest of the record; a refused one
-	// is exit 5 before anything is written. No redaction applies: an attempt carries no
-	// identifier beyond cause_ref, which takes blocker_ref's grammar.
+	// is exit 5 before anything is written. Its cause_ref is hidden like every other reference,
+	// see deskkit.HideReferences.
 	join, jerr := deskkit.ParseJoinInput(rec.Raw)
 	if jerr != nil {
 		return none, jerr
@@ -265,6 +286,9 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// bytes, so its name is re-derived — same stream directory, same brief number, which
 	// keeps the admission above bound to this brief.
 	evidenceRoot := receipt.EvidenceRoot(root)
+	if cerr := refuseConverted(evidenceRoot, receipt); cerr != nil {
+		return cerr
+	}
 	// The root the gates below stage into is locked before anything reads it (enterPrep is a
 	// no-op when it is the --root cmdEvidence already locked).
 	if perr := ac.enterPrep(evidenceRoot); perr != nil {
@@ -274,8 +298,12 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if derr != nil {
 		return derr
 	}
-	if !bytes.Equal(derived, rec.Raw) {
-		drec, dperr := deskkit.ParseRecord(derived)
+	// adopt takes a rewritten record on, with the name its new bytes give it.
+	adopt := func(raw []byte) error {
+		if bytes.Equal(raw, rec.Raw) {
+			return nil
+		}
+		drec, dperr := deskkit.ParseRecord(raw)
 		if dperr != nil {
 			return deskkit.Refused("refused: derived outcome record: " + dperr.Error())
 		}
@@ -298,6 +326,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 		if len(commitContent) > maxBytes {
 			return deskkit.Refused(fmt.Sprintf("refused: outcome record exceeds %d bytes (%d)", maxBytes, len(commitContent)))
 		}
+		return nil
+	}
+	if err := adopt(derived); err != nil {
+		return err
 	}
 	// The record about to land: a verify-fail / blocked record must by now be a complete
 	// verify-wake-v1 receipt (derived above, or supplied), naming the FIRST failing field
@@ -311,6 +343,22 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 			return cerr
 		}
 	}
+	// Last, because everything above looks the references up. Whatever is judged below about the
+	// run is judged on the clear record; what is staged, scanned and written is the hidden one.
+	clear := rec.Raw
+	hidden, err := deskkit.HideOutcomeReferences(clear, repoSlug, fg.RepoVisibility)
+	if err != nil {
+		return err
+	}
+	if err := adopt(hidden); err != nil {
+		return err
+	}
+	ac.addRecheck(func() error {
+		if again, err := deskkit.HideOutcomeReferences(clear, repoSlug, ac.freshForge.RepoVisibility); err != nil || !bytes.Equal(again, hidden) {
+			return changedSincePrep("the repositories the outcome record may name", err)
+		}
+		return nil
+	})
 
 	remoteExists := false
 	var remoteContent []byte
@@ -351,7 +399,7 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// the next verifier pass hold unsupported results. Idempotent existing
 	// records returned above; every NEW record needs this run's landed Evidence.
 	var outcome deskkit.WakeReceipt
-	if err := json.Unmarshal(commitContent, &outcome); err != nil {
+	if err := json.Unmarshal(clear, &outcome); err != nil {
 		return deskkit.Refused("refused: invalid outcome record: " + err.Error())
 	}
 	landedRoot, landedHead, cleanup, err := landedClosureFn(evidenceRoot, targetRepoPath, nil, commitContent, false, fg, fr, branch, receipt)
@@ -415,6 +463,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	writeInput := deskkit.WriteFileInput{
 		File: targetRepoPath, Branch: branch, Content: commitContent, ExpectedHead: landedHead,
 	}
+	// The lint below can outlast the credential admission minted (#9484).
+	if err := ac.renewCredential(); err != nil {
+		return err
+	}
 	if flipVerified {
 		paired, err := planOutcomeFlip(landedRoot, landedHead, branch, targetRepoPath, repoSlug, commitContent, fg, fr, receipt, outcome, ac.options)
 		if err != nil {
@@ -431,6 +483,10 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// wake_schema) is not receipt-validated, as today.
 	wr := outcome
 	if wr.Schema == deskkit.SchemaWakeV1 {
+		// It reads the forge after the lint above and before the write window (#9484).
+		if err := ac.renewCredential(); err != nil {
+			return err
+		}
 		if verr := receiptValidateFn(lintRoot, fg, fr, closureRef, repoSlug, wr); verr != nil {
 			return verr
 		}
@@ -482,7 +538,7 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if flipVerified {
 		writeInput.Message = "Evidence: verified transition and outcome for " + wr.Brief + ac.attestationTrailer() + commitSuffix
 	}
-	res, werr := fg.WriteFile(fr, writeInput)
+	res, werr := landWrite(fg, fr, writeInput)
 	if werr != nil {
 		return werr
 	}
@@ -644,19 +700,37 @@ func newGitOutcomeTree(root, sha string) (gitOutcomeTree, error) {
 }
 
 func (g gitOutcomeTree) PathKind(rel string) (string, error) {
+	fields, err := g.entry(rel)
+	if err != nil || fields == nil {
+		return "", err
+	}
+	return fields[1], nil
+}
+
+// PathMode is rel's git file mode (100644, 120000, 160000, ...), "" when absent.
+func (g gitOutcomeTree) PathMode(rel string) (string, error) {
+	fields, err := g.entry(rel)
+	if err != nil || fields == nil {
+		return "", err
+	}
+	return fields[0], nil
+}
+
+// entry is rel's ls-tree mode, type and object fields; nil when rel is absent.
+func (g gitOutcomeTree) entry(rel string) ([]string, error) {
 	// ls-tree distinguishes a successful absent lookup from a read failure.
 	out, err := outcomeGit(g.root, "ls-tree", "-z", g.sha, "--", ":(literal)"+rel).Output()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(out) == 0 {
-		return "", nil
+		return nil, nil
 	}
 	fields := strings.Fields(strings.SplitN(string(out), "\t", 2)[0])
 	if len(fields) != 3 {
-		return "", fmt.Errorf("unreadable input kind")
+		return nil, fmt.Errorf("unreadable input kind")
 	}
-	return fields[1], nil
+	return fields, nil
 }
 
 func (g gitOutcomeTree) ReadFile(rel string) ([]byte, error) { return gitShowAt(g.root, g.sha, rel) }

@@ -1,3 +1,7 @@
+---
+status: approved
+---
+
 # ISO 9001 stream reactivation
 
 **Status:** approved

@@ -35,6 +35,56 @@ consumers:
   - "tools/desk/cmd/cellctl: follow-up desktools-v2/16 (reference consumer)"
   - "all remaining maintained command entrypoints: follow-up desktools-v2/15 (inventory and bounded implementation-brief authoring; migration is owed to those children)"
   - "suite completion checks: follow-up desktools-v2/17 (all inventory rows must migrate or name a delivered retirement)"
+files:
+    - tools/desk/internal/cli/
+    - tools/desk/internal/clicontract/
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/streams/desktools-v2/cli-contract.md
+    - docs/streams/desktools-v2/cli-migration.json
+    - docs/streams/desktools-v2/README.md
+    - changelog/cli-foundation.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test -count=1 -v ./internal/cli
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named tests TestCLIHelpNoEffects, TestCLIConfigFlow and TestCLIReentrant PASS; each executes a command through the adapter into instrumented effects or a typed handler; Windows/POSIX fixture cases exercise option forms, paths, per-key precedence and empty/unset values
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLIInventory$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIInventory " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIInventory PASS; discovered maintained CLI set equals inventoried/routed set, including standalone modules and operator scripts
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLIRoutingMutations$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIRoutingMutations " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with TestCLIRoutingMutations PASS; added command, omitted row, orphan owner and missing final-gate dependency each cause the inner validator to fail for the planted reason
+  - id: "4"
+    class: host
+    run: statusgen --root . --lint --diff-base refs/remotes/origin/main
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every child resolves, inverse edges/waves agree, no newly introduced brief defect
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with every registered seed run; no removed or weakened inherited behavior
+  - id: "6"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
 ---
 
 # Brief 15 — Cobra and Viper foundation and complete CLI migration routing
@@ -82,14 +132,6 @@ claims that they already exist.
 7. Keep the established regression floor; update module-local testing/CI path coverage for new cross-module readers. Workflow mutations use the project's reviewed promotion path; a staged workflow is not claimed active.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd tools/desk && go test -count=1 -v ./internal/cli` | exit 0; named tests TestCLIHelpNoEffects, TestCLIConfigFlow and TestCLIReentrant PASS; each executes a command through the adapter into instrumented effects or a typed handler; Windows/POSIX fixture cases exercise option forms, paths, per-key precedence and empty/unset values |
-| 2 | check +dereference | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIInventory " "$f"` | exit 0 with TestCLIInventory PASS; discovered maintained CLI set equals inventoried/routed set, including standalone modules and operator scripts |
-| 3 | check +mutation | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIRoutingMutations$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIRoutingMutations " "$f"` | exit 0 with TestCLIRoutingMutations PASS; added command, omitted row, orphan owner and missing final-gate dependency each cause the inner validator to fail for the planted reason |
-| 4 | check | `statusgen --root . --lint --diff-base refs/remotes/origin/main` | exit 0; every child resolves, inverse edges/waves agree, no newly introduced brief defect |
-| 5 | check +flow | `bash tools/desk/internal/regression/check-floor.sh` | exit 0 with every registered seed run; no removed or weakened inherited behavior |
-| 6 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
 
 ## Pre-mortem
 
@@ -105,14 +147,6 @@ A global Viper instance contaminates a second run: row 1 repeats invocations wit
 
 Brief desktools-v2/15 (Cobra and Viper foundation and complete CLI migration routing), implemented by medici-finance/assay#2147, verified against merged main 5f5072d89 (pre-merge parent 4aac3271b used for supplementary diff-based runs). Expectations were derived from the brief Task/DoD/Verify and spec section 9 before the diff was read.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | cd tools/desk && go test -count=1 -v ./internal/cli | exit 0; TestCLIHelpNoEffects, TestCLIConfigFlow, TestCLIReentrant PASS through the adapter, Windows/POSIX option forms, per-key precedence, empty vs unset | exit 0; all three named tests PASS (164 PASS lines): help forms over absent / malformed / unterminated-quote config, precedence matrix, unset-vs-empty, long-equals / long-space / go-equals / go-space x posix and win paths, secret from env only, dash-leading and double-dash, 3 reentrant rounds with global viper holding no keys | 2026-10-04 claude-opus-5-5-verifier |
-| 2 | Verify row 2 (TestCLIInventory, captured log, grep for the top-level PASS line) | exit 0; discovered CLI set equals the routed set | exit 0; "--- PASS: TestCLIInventory (0.35s)"; log "discovered 181 entrypoints: 114 routed rows (84 go, 30 script) across 38 owners, 1 excluded rows, 66 excluded by rule"; my independent discovery of package-main dirs and script launchers matched with no missing and no extra rows | 2026-10-04 claude-opus-5-5-verifier |
-| 3 | Verify row 3 (TestCLIRoutingMutations, captured log, grep for the top-level PASS line) | exit 0; added command, omitted row, orphan owner, missing final-gate dependency each fail for the planted reason | exit 0; "--- PASS: TestCLIRoutingMutations (11.60s)", 21 subtests PASS (added desk command / module main / script / extensionless launcher, omitted row, orphan owner, missing final-gate dependency, child skips reference, budget, shipped-excluded, empty test selector) | 2026-10-04 claude-opus-5-5-verifier |
-| 4 | statusgen --root . --lint --diff-base refs/remotes/origin/main | exit 0; children resolve, inverse edges and waves agree, no new brief defect | exit 0, "LINT: PASS" (at merged main the base resolves to HEAD so it ran the full lint, 0 problems); supplementary run with diff base 4aac3271b: exit 0, "0 diff-introduced problem(s)", LINT: PASS | 2026-10-04 claude-opus-5-5-verifier |
-| 5 | bash tools/desk/internal/regression/check-floor.sh | exit 0, every registered seed runs | exit 0, "seed passes=26" (equals the 26 manifest rows above Dropped); see observation O1 for two environment-caused reds that are not attributable to #2147 | 2026-10-04 claude-opus-5-5-verifier |
-| 6 | statusgen --root . --consumers | exit 0; no consumer routing disproved | exit 0. Witnessed at #2147's PR head 13ae74e8e3bd in a clean throwaway clone; the brief file there is byte-identical to main's. The verbatim command's default base resolves to the merge-base 556aa2a914e3: 39 briefs, "summary: 474 corroborated, 0 disproved, 9 unchecked, 0 brief(s) claiming nothing". The 9 unchecked are claims unchanged since the merge-base (follow-ups owned by /15, /16, /17). At merged main the same command finds no brief diff ("nothing to corroborate"), which is could-not-check, so that run is not the witness | 2026-10-04 claude-opus-5-5-verifier |
 
 **Verifier mutations on the real tree (each reverted; restored tree re-PASSes TestCLIInventory / TestCLIConfigFlow):**
 
@@ -151,14 +185,6 @@ Risk-bearing Verify-row count: 0 (risk answers all "no"; rows check structure), 
 
 **Execution witness (statusgen verifyrun v1.0.31):**
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test -count=1 -v ./internal/cli` | pass exit=0 | sha256:f2ea507c7f39 | 2026-10-04 | assay-verifier-app[bot] @ 5f5072d89b11+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIInventory " "$f"` | pass exit=0 | sha256:9fb67eed0abd | 2026-10-04 | assay-verifier-app[bot] @ 5f5072d89b11+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIRoutingMutations$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIRoutingMutations " "$f"` | pass exit=0 | sha256:207482de067a | 2026-10-04 | assay-verifier-app[bot] @ 5f5072d89b11+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --lint --diff-base refs/remotes/origin/main` | pass exit=0 | sha256:7f69e778fc84 | 2026-10-04 | assay-verifier-app[bot] @ 5f5072d89b11+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:990299e2303e | 2026-10-04 | assay-verifier-app[bot] @ 5f5072d89b11+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers` | pass exit=0 | sha256:1c4a643cffeb | 2026-10-04 | assay-verifier-app[bot] @ 13ae74e8e3bd (on-behalf-of human:ian) (forge-identity) |
 
 Rows 1–5 were witnessed at merged main 5f5072d89b11. Row 6 was witnessed by `statusgen verifyrun --dry-run` at #2147's PR head 13ae74e8e3bd in a clean throwaway clone, because the Verify row has no fixed base and is vacuous at merged main. Its line above is copied from that run.
 
@@ -166,22 +192,10 @@ Rows 1–5 were witnessed at merged main 5f5072d89b11. Row 6 was witnessed by `s
 
 Fresh non-implementer run of the whole Verify table at merged main 2c6c21336a606e64df057294f21177f16db7b9f8, in a detached home admitted by deskdispatch --check-verifier (Verification-Attestation run 4f9cb79c7138, record medici-finance/assay#5260). All rows are class check and ran on the host with the installed statusgen v1.0.69; scratch, logs and TMPDIR were outside the home.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test -count=1 -v ./internal/cli` | pass exit=0 | sha256:2ac512664def | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIInventory " "$f"` | pass exit=0 | sha256:636ac185d658 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIRoutingMutations$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIRoutingMutations " "$f"` | pass exit=0 | sha256:62c957dfa60e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5260 run=4f9cb79c713822beeb9c768b9704daae527c91c4fbb81f0810bb54d857d2f318 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/desktools-v2/brief-15-cobra-and-viper-foundation-and-complete-cli-migration-routing.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `statusgen --root . --lint --diff-base refs/remotes/origin/main` | fail exit=1 | sha256:ec0fdb1b13bc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers` | pass exit=0 | sha256:6cf8ad2d37d0 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5260 run=4f9cb79c713822beeb9c768b9704daae527c91c4fbb81f0810bb54d857d2f318 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/desktools-v2/brief-15-cobra-and-viper-foundation-and-complete-cli-migration-routing.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:e411f86b9786 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5260 run=4f9cb79c713822beeb9c768b9704daae527c91c4fbb81f0810bb54d857d2f318 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/desktools-v2/brief-15-cobra-and-viper-foundation-and-complete-cli-migration-routing.md model=claude-opus-5-5 tier=strong
 
 The rows ran in three disjoint selections (rows 1–3, rows 4 and 6, row 5); each witness table above is its own verifyrun run at the same pinned source with the same attestation. verifyrun --check summary: 5 pass, 1 fail, 0 could-not-run/missing (of 6 Verify rows); the one fail is row 4, covered by the ruling below.
@@ -204,6 +218,32 @@ https://github.com/medici-finance/assay/issues/4823#issuecomment-6566786700
 The desk established that at medici-finance/assay 2c6c21336a60 `statusgen --root . --lint --acceptance-forge` gave "LINT: PASS", rc=0 (output sha256 a073bacbbef9ccb2c8acb0fd665c288b0aa4b07fddefb8aa57233bb6c13227d4), while plain lint gave rc=1 with exactly the desk-tools/37 and desktools-v2/65 acceptance-transition PROBLEMs. Row 4's output at the pinned source held only those two PROBLEM lines, and neither names desktools-v2/15.
 
 **VERIFY: PASS** — 6 of 6 rows pass (row 4 passing per the ruling above; all other rows pass as written)
+
+Tree-Digest: sha256:e54a8bb55688bb3138cb706e0236462fda71679e7385be5d9630f24583e0691e
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9298 run=ebd7d255917ea83436ab1dc8f2a8a64120bbf3b6c4fb3e82c5241c37c6bd35c3 source=4c5a5505f6eccc538b33eb841385f18589faf6c2 brief=docs/streams/desktools-v2/brief-15-cobra-and-viper-foundation-and-complete-cli-migration-routing.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=ebd7d255917ea83436ab1dc8f2a8a64120bbf3b6c4fb3e82c5241c37c6bd35c3 source=4c5a5505f6eccc538b33eb841385f18589faf6c2 tree=sha256:e54a8bb55688bb3138cb706e0236462fda71679e7385be5d9630f24583e0691e witness=sha256:b0fdf5d9829c262640f4c02fc27d8b64021a87910342108dfdcace3e6f8915c4 opened=2026-12-19T00:00:54Z closed=2026-12-19T00:13:25Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Re-verification of desktools-v2/15 at merged main 4c5a5505f6eccc538b33eb841385f18589faf6c2, admitted by deskdispatch --check-verifier (Verification-Attestation run ebd7d255917e, record medici-finance/assay#9298, model claude-opus-5-5, tier strong). All six Verify rows ran in one closed container-netns admission bracket from the pinned verify-runner image sha256:41fdda8a038c, with network none, a read-only root, the module cache, roster copy and git-history copy from the open step mounted read-only, and the home mounted read-only. `statusgen verifyrun --bracket-digest` on the closed witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. Risk answers are all "no" and the item is not irreversible, so no fail-first base run was required. One attempt, no re-run.
+
+verifyrun --check summary: 5 pass, 1 fail, 0 could-not-run/missing (of 6 Verify rows).
+
+**Row 4 fail and its cause.** The witness grades row 4 fail at exit 1, and that grade stands (brief rule 37, medici-finance/assay#9230). Cause, from a separately labelled diagnostic probe that gets no acceptance credit (the same command in the same image, with the same mounts and network none): exit 1, "diff-lint: base-vs-diff comparison UNAVAILABLE — 6 problem(s) reported at full strength, 0 demoted", and exactly six PROBLEM lines, each "protected table: acceptance transition: could-not-check repository authority: repository origin authority is unavailable: origin has no single fetch URL". They name agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. None names desktools-v2/15. The container's git-history copy carries no origin fetch URL, so protected-table transitions on other briefs cannot be corroborated in this lane. medici-finance/assay#4823 tracks this lane defect. This brief appears in the lint output only as a NOTICE recording the earlier row 4 fail witness from 2026-11-02.
+
+**Rows 1–3, 5 and 6** pass as written: the adapter tests (row 1), the inventory test (row 2), the routing-mutation test (row 3), the regression floor (row 5) and the consumers check (row 6).
+
+**Risk-bearing values** (re-checked at 4c5a5505f6ec; risk answers all "no", not irreversible; enumerated over the delivered CLI adapter, contract harness, migration registry and go.mod pins):
+
+- RISK-VALUE: DERIVED — final_gate = "desktools-v2/17", reference = "desktools-v2/16" @ docs/streams/desktools-v2/cli-migration.json:5-6 — spec section 9 rollout: /16 is the reference adapter every child depends on and /17 is the finish gate; row 3's missing-final-gate-dependency mutation enforces it.
+- RISK-VALUE: DERIVED — MaxSimple = 5 @ tools/desk/internal/clicontract/validate.go:17 — spec section 9 and Task 4: at most five simple binaries per child, and a complex CLI alone (validate.go:266).
+- RISK-VALUE: DERIVED — ExitUsage = 2 @ tools/desk/internal/cli/cli.go:20 — matches the Go flag package usage-error exit, so existing exit semantics are preserved.
+- RISK-VALUE: DERIVED — viper.KeyDelimiter("::") @ tools/desk/internal/cli/bind.go:262 with keyRE ^[a-z][a-z0-9-]*$ @ tools/desk/internal/cli/bind.go:87 — no declared key can contain ':', so no key splits into a nested path.
+- Dependency pins cobra v1.10.2 and viper v1.20.1 @ tools/desk/go.mod:23,25 — reversible, ranked last.
+
+**VERIFY: FAIL** — row 4: lint exit 1 from six protected-table repository-authority problems on other briefs in the container lane (medici-finance/assay#4823); rows 1–3, 5 and 6 pass
 
 ## Review
 Gate: model. Check full inventory coverage, bounded child scope and unchanged domain ownership.

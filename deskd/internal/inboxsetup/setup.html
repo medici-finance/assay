@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up your decision inbox · Assay by Medici</title>
+<style>
+:root{color-scheme:light dark;--paper:#fbfaf7;--ink:#191a1c;--muted:#525760;--line:#d6d5ce;--quiet:#f0efe9;--gold:#92670b;--blue:#234abe;--button:#193fb5;--good:#176448;--error:#99291f;--serif:Charter,Georgia,serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+@media(prefers-color-scheme:dark){:root{--paper:#16161a;--ink:#f7f6f2;--muted:#bdbec7;--line:#42424b;--quiet:#232329;--gold:#e5ba5c;--button:#3459d3;--blue:#a1baff;--good:#8ad6d2;--error:#ffa698}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+header{background:#121316;color:white}
+.bar,main{width:min(1100px,90%);margin:auto}
+.bar{display:flex;align-items:center;gap:16px;min-height:70px}
+.brand{font:600 27px/1 var(--serif);display:flex;align-items:center;gap:7px;letter-spacing:-.03em}
+.brand svg{width:41px;height:41px;margin-left:-5px}
+.place,.kicker,.number,dt{font:500 12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.095em}
+.place{border-left:1px solid #48494d;padding-left:16px;color:#e1e1e5}
+.local{margin-left:auto;display:flex;align-items:center;gap:9px;color:#dddde1;font-size:14px}
+main{padding:40px 0 32px}
+.kicker{color:var(--muted);font-size:11px;font-weight:600}
+h1,h2,h3,p,ul,dl{margin:0}
+h1{font:normal clamp(37px,4.6vw,58px)/1.09 var(--serif);letter-spacing:-.047em;margin:10px 0 13px}
+.lead{max-width:790px;color:var(--muted);font-size:18px;text-wrap:pretty;line-height:1.48}
+.lead strong{color:var(--ink);font-weight:600}
+.layout{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(340px,1fr);gap:6%;margin-top:32px}
+section{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:42px minmax(0,1fr);color:var(--muted)}
+.number{line-height:26px;font-weight:550}
+h2{font-size:17px;line-height:26px;letter-spacing:-.018em;font-weight:530}
+.done{color:var(--good)}.current{border-top:2px solid var(--ink);color:var(--ink);padding:22px 0}
+.current h2{font-size:24px;line-height:1.2;letter-spacing:-.035em;font-weight:650}
+.current .number{color:var(--gold);font-size:14px}
+.current p{margin:12px 0 17px;max-width:58ch}
+.prompt{font-weight:600;color:var(--gold);font-size:14px;margin:20px 0 10px;display:flex;align-items:center;gap:9px}
+.prompt:before{content:"";border:1.6px solid currentColor;transform:rotate(45deg);width:8px;height:8px;margin-left:2px}
+button,.button{display:inline-block;min-height:46px;padding:12px 19px;border:none;border-radius:6px;color:white;background:var(--button);font:600 15px/22px -apple-system,BlinkMacSystemFont,sans-serif;text-align:center;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.7}button:hover,.button:hover{background:#102f91}
+.secondary,.copy{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.secondary{margin-top:12px}.copy{padding:8px 12px;font-size:14px;min-height:44px}.copy:hover,.secondary:hover{background:var(--quiet)}
+:focus-visible{outline:3px solid #658cfc;outline-offset:4px}
+.current p.note,.current details,footer{font-size:14px;color:var(--muted)}
+.current p.note{margin:14px 0 4px}
+summary{color:var(--blue);font-weight:550;cursor:pointer;width:fit-content;padding:11px 0}
+code,pre,ul{font:13px/1.5 var(--mono);overflow-wrap:anywhere}
+code{font-size:.88em;background:var(--quiet);color:var(--ink);padding:2px 4px;border-radius:3px}
+pre{white-space:pre-wrap;background:var(--quiet);padding:15px;border-radius:5px}
+aside{border-top:2px solid var(--line);padding:22px 0 0;min-width:0}
+aside h2{font:600 23px/1.27 var(--serif);letter-spacing:-.02em}
+.access{font-size:15px;color:var(--muted)}
+.access p{margin-top:9px}
+.access h2,.access strong{color:var(--ink)}
+table{font-size:14px;line-height:1.43;border-collapse:collapse;margin:13px 0 0;width:100%}
+th,td{text-align:left;border-top:1px solid var(--line);padding:10px 0;vertical-align:top}
+th{width:29%;padding-right:12px;white-space:nowrap;font-weight:600;color:var(--ink)}
+.repos{border-block:1px solid var(--line);font-size:14px}.repos summary{width:100%;color:var(--ink)}
+ul{margin:2px 0 14px;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;padding:0}
+li{display:flex;align-items:center;gap:7px}li:before{content:"";width:5px;height:5px;background:var(--muted);border-radius:50%;flex:none}
+.personal{margin-top:21px}.personal h2{font-size:21px}
+.personal p{font-size:15px}
+.local-data{margin-top:9px;font-size:14px}
+.local-data p{margin:0 0 12px}
+footer{display:flex;justify-content:space-between;gap:8px 18px;flex-wrap:wrap;margin-top:28px;padding-top:17px;border-top:1px solid var(--line);font-size:13px}
+footer span:first-child{font-weight:600}
+[role=alert]:not(:empty){color:var(--error);font-weight:550;margin:16px 0}
+dt{color:var(--muted);margin-top:15px;font-size:11px}
+dd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:3px 0;flex-wrap:wrap}
+dd code{font-size:13px;padding:0;background:none}
+label{display:block;font-size:14px;font-weight:600;margin:14px 0}
+input{display:block;font:16px/1.5 var(--mono);border:1px solid var(--muted);border-radius:5px;width:100%;padding:9px;margin-top:4px;background:var(--paper);color:var(--ink)}
+[data-stage="2"] .repos{margin:0 0 20px;border-top:0}
+[data-stage="2"] .repos summary{font-size:17px;padding-top:0}
+[data-stage="2"] li{line-height:2}
+[data-stage="3"] .personal,[data-stage="4"] .personal{margin:0 0 22px}
+.access{display:flex;flex-direction:column}
+[data-stage="3"] .personal,[data-stage="4"] .personal,[data-stage="2"] .repos{order:-1}
+#grant{margin:0 0 16px;color:var(--muted);font-size:15px}
+#grant strong{color:var(--ink)}#grant a{color:var(--blue)}
+@media(max-width:850px){
+.layout{display:block;margin-top:24px}main{padding:27px 0 20px}.bar{min-height:62px;gap:11px}.place{padding-left:11px;font-size:11px}.local{font-size:13px}
+h1{margin:7px 0 11px}.lead{font-size:16px}.brand{font-size:23px}.brand svg{height:35px;width:35px}
+section{grid-template-columns:32px minmax(0,1fr);padding:14px 0}.current{padding:18px 0}.current h2{font-size:21px}.current p{max-width:none}aside{padding-top:18px;margin-top:12px}
+.current .access{margin:14px 0 18px}.current .access h2{font:600 19px/1.25 var(--serif)}.current .access p{margin:7px 0 12px}
+.current .access .personal{margin-top:12px}.current .access .personal p{font-size:14px}
+.current .access .repos{color:var(--ink)}.current .access .local-data{display:none}
+}
+@media(max-width:520px){
+.local svg{display:none}.layout{margin-top:20px}.current .access{margin-left:-32px}.current .access h2,.current .access p{margin-left:32px}
+th{white-space:normal}.current .access .repos summary{margin-left:32px;width:auto}
+ul{font-size:12px;gap:5px}.button,button:not(.copy){width:100%}.prompt{margin-top:12px}
+dd code{font-size:12px;letter-spacing:-.03em}footer{font-size:12px}.place{letter-spacing:.06em}
+}
+@media(max-width:360px){ul{grid-template-columns:1fr}.local{font-size:12px}.place{padding-left:8px}}
+
+.instructions{padding:0 0 0 1.35em;margin:15px 0 18px}
+.instructions li{display:list-item;line-height:1.48;padding-left:4px;margin:8px 0}
+.instructions li::marker{color:var(--muted);font-variant-numeric:tabular-nums}
+.instructions li:before{content:none}
+.after{border-top:1px solid var(--line);margin-top:24px;padding-top:18px}
+.after h3{margin:0;font-size:18px;letter-spacing:-.025em}
+.after p{color:var(--muted);font-size:15px}
+[data-stage="2"] .secondary{margin-top:0}
+[data-stage="2"] .current p.note{margin-top:14px}
+[data-stage="2"] .repos summary{padding-bottom:10px}
+[data-stage="2"] .current details.repos{margin:4px 0 16px;color:var(--ink)}
+[data-stage="2"] .current details.repos summary{color:var(--ink);font-size:15px}
+[data-stage="2"] .repos ul{gap:3px 10px}
+[data-stage="2"] details.repos li::before{background:var(--good)}
+.registration details{margin:8px 0 0}
+.registration details[open]{padding-bottom:8px}
+.registration .secondary{margin-top:0}
+.registration .after p{margin-bottom:12px}
+.registration summary{min-height:44px}
+.registration .copy{flex-shrink:0}
+.registration a.button{overflow-wrap:anywhere}
+@media(max-width:520px){[data-stage="2"] .current details.repos{margin-left:-32px;padding:12px 0 0;border-top:1px solid var(--line)}[data-stage="2"] .repos li{font-size:11.5px;gap:5px}}
+select{padding:10px;background:var(--paper);color:var(--ink);border:1px solid var(--line);font:inherit} .repos li{overflow-wrap:anywhere} h1{overflow-wrap:anywhere} label input[type=checkbox]{display:inline-block;width:auto;margin-right:.6em} .current form button{margin-top:10px}</style></head>
+<body data-stage="{{.Stage}}">
+<header><div class="bar"><div class="brand"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" aria-hidden="true">
+  <title>Assay mark</title>
+  <path d="M256 56 L420 138 V286 C420 384 352 442 256 470 C160 442 92 384 92 286 V138 Z"
+        fill="#D4A843" fill-opacity="0.10"
+        stroke="#D4A843" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M176 258 L232 310 L340 194"
+        fill="none" stroke="#D4A843" stroke-width="40"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg> Assay</div><span class="place">Inbox</span>
+<span class="local"><svg width="19" height="16" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="2" width="16" height="11" rx="1.5"/><path d="M10 13v3M6 16h8"/></svg>Local setup</span></div></header>
+<main>
+<div class="kicker">{{.Cell}} &nbsp; / &nbsp; GitHub setup &nbsp; / &nbsp; Step {{.Stage}} of 4</div>
+<h1>Set up your decision inbox</h1>
+<p class="lead">See open decisions for <strong>{{.Cell}}</strong>, read the discussion and find out which briefs and pull requests are waiting for an answer.</p>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+<div class="layout"><article aria-label="Setup steps">
+{{if eq .Stage 1}}
+<section class="current" aria-current="step"><span class="number">01</span><div>
+<h2>Create a read-only App for {{.Org}}</h2>
+<p>Use a trusted account already signed in to the GitHub CLI. Review the private App on GitHub, create it, then return here.</p>
+<form method="post" action="/go" target="_blank" rel="noopener">{{template "fields" .}}
+<label>GitHub account <select name="account">{{range .Roster.Trusted}}{{if $.Roster.Human .}}<option>{{.}}</option>{{end}}{{end}}</select></label>
+<button>Review App on GitHub ↗</button></form>
+<p class="note">When GitHub has created the App, <a href="/">continue to repository access</a>.</p></div></section>
+{{else}}<section class="done"><span class="number">✓</span><div><h2>Create the read-only App</h2></div></section>{{end}}
+{{if eq .Stage 2}}
+<section class="current" aria-current="step"><span class="number">02</span><div>
+<h2>Choose repositories for {{.Org}}</h2>
+<p>Install <strong>{{.App}}</strong> on <strong>{{.Org}}</strong>. Choose <strong>Only select repositories</strong> and select the names below.</p>
+<ul>{{range .Selected}}<li>{{.}}</li>{{end}}</ul>
+<a class="button" href="https://github.com/apps/{{.App}}/installations/new" target="_blank" rel="noreferrer">Install on GitHub ↗</a>
+<p>Already installed it? Check that its permissions and repository list match this cell.</p>
+<form method="post" action="/go">{{template "fields" .}}<button>Check installation</button></form>
+</div></section>
+{{else}}<section {{if gt .Stage 2}}class="done"{{end}}><span class="number">{{if gt .Stage 2}}✓{{else}}02{{end}}</span><div><h2>Choose the repositories</h2></div></section>{{end}}
+{{if eq .Stage 3}}
+<section class="current" aria-current="step"><span class="number">03</span><div>
+<h2>Connect browser sign-in</h2>
+<p>Reuse the OAuth App for this callback, or register one so people sign in with their own GitHub accounts. Check the callback below, turn off wildcard matching and generate a client secret.</p>
+<a class="button" href="{{.OAuthURL}}" target="_blank" rel="noreferrer">Review on GitHub ↗</a>
+<p class="note">Callback URL<br><code>{{.Base}}/auth/callback</code></p>
+<form method="post" action="/go" autocomplete="off">{{template "fields" .}}
+<label>Client ID<input name="client" required spellcheck="false" autocomplete="off"></label>
+<label>Client secret<input name="secret" type="password" required autocomplete="new-password"></label>
+<p class="note">These values stay in memory for this run. You can reuse the same registration next time.</p>
+<button>Use for this session</button></form></div></section>
+{{else}}<section {{if eq .Stage 4}}class="done"{{end}}><span class="number">{{if eq .Stage 4}}✓{{else}}03{{end}}</span><div><h2>Connect browser sign-in</h2></div></section>{{end}}
+{{if eq .Stage 4}}
+<section class="current" aria-current="step"><span class="number">04</span><div><h2>Open your inbox</h2>
+<p>GitHub will request <code>repo</code> access to answer private issues. This scope can also change code in other repositories your account can access.</p>
+<form method="post" action="/go">{{template "fields" .}}<label><input type="checkbox" name="enable" value="yes" required>Enable local sign-in for {{.Cell}} until I stop this process.</label>
+<button>Start inbox and sign in →</button></form></div></section>
+{{else}}<section><span class="number">04</span><div><h2>Sign in and open your inbox</h2></div></section>{{end}}
+</article>
+<aside aria-label="GitHub access"><div class="access"><div class="reader">
+<h2>Why the App needs read access</h2>
+<table><tr><th>Issues</th><td>Read decisions, options and comments.</td></tr>
+<tr><th>Pull requests</th><td>Find work waiting on a decision.</td></tr>
+<tr><th>Contents</th><td>Read briefs and stream boards. This grants access to repository files.</td></tr>
+<tr><th>Metadata</th><td>Check repository identity and access.</td></tr></table>
+</div><details class="repos" open><summary>Repository access · {{len .Repos}}</summary><ul>{{range .Repos}}<li>{{.}}</li>{{end}}</ul></details>
+<div class="personal"><h2>Who can answer?</h2>
+<p>Trusted people sign in with GitHub. Repository permissions determine what they can read. The cell’s designated answerer is <strong>{{.Answerer}}</strong>. Answering posts a comment and closes the issue.</p>
+{{if .Harness}}<p>Ask for advice sends the issue and recent comments to <strong>{{.Harness}}</strong> only when requested.</p>{{end}}
+</div></div>
+<details class="local-data"><summary>What stays on this computer?</summary><p>The App key, index and drafts stay in the cell’s local files. Sign-in sessions end when the inbox stops.</p></details></aside>
+</div><footer><span>Assay by Medici</span><span>Keep the launcher open while you use the inbox.</span></footer>
+</main></body></html>
+{{define "fields"}}<input type="hidden" name="nonce" value="{{.Nonce}}"><input type="hidden" name="stage" value="{{.Stage}}">{{end}}

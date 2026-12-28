@@ -3,7 +3,7 @@
     {
       "method": "GET",
       "path": "/search/issues",
-      "query": "q=repo%3Amedici-finance%2Fassay+is%3Aissue+flip+race+relabel\u0026per_page=200"
+      "query": "q=repo%3Amedici-finance%2Fassay+is%3Aissue+flip+race+relabel\u0026per_page=100"
     }
   ],
   "result": [

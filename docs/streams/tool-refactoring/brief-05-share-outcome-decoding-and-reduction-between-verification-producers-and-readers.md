@@ -43,6 +43,51 @@ consumers:
   - "tools/desk/cmd/deskevidence/outcome.go: follow-up tool-refactoring/05 (this brief; source implementation is still owed)"
   - "tools/desk/cmd/deskevidence/outcomerecord.go: follow-up tool-refactoring/05 (this brief; source implementation is still owed)"
   - "tools/desk/cmd/deskevidence/outcomeprotocol_test.go: follow-up tool-refactoring/05 (this brief; source implementation is still owed)"
+files:
+    - statusgen/evaluation/outcome.go
+    - statusgen/evaluation/outcome_test.go
+    - statusgen/awaiting_bucket.go
+    - tools/desk/internal/deskkit/verifyoutcomes.go
+    - tools/desk/internal/deskkit/verifywake.go
+    - tools/desk/cmd/deskevidence/outcome.go
+    - tools/desk/cmd/deskevidence/outcomerecord.go
+    - tools/desk/cmd/deskevidence/outcomeprotocol_test.go
+    - docs/contracts.md
+    - docs/library-first.md
+    - tools/desk/README.md
+    - changelog/tool-refactoring-05.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -C statusgen/evaluation -v -count=1 -timeout 5m -run ''^TestOutcomeProtocolMatrix$'' . > "$o" && grep -F -- ''--- PASS: TestOutcomeProtocolMatrix '' "$o" && grep -F -- ''--- PASS: TestOutcomeProtocolMatrix/rows:_the_reduction_of_counts,_held_rows_and_row_results '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOutcomeProtocolMatrix'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestOutcomeProtocolMatrix"; wire vocabulary and reducer matrix'
+  - id: "2"
+    class: ci
+    tags: [mutation, neighbour]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -C statusgen/evaluation -v -count=1 -timeout 5m -run ''^TestOutcomeProtocolClassGuard$'' . > "$o" && grep -F -- ''--- PASS: TestOutcomeProtocolClassGuard '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOutcomeProtocolClassGuard'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestOutcomeProtocolClassGuard"; writer/reader drift and second enum plant'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run ''^TestOutcomeProtocolFlow$'' ./cmd/deskevidence > "$o" && grep -F -- ''--- PASS: TestOutcomeProtocolFlow '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestOutcomeProtocolFlow'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestOutcomeProtocolFlow"; publication and queue reader flow'
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief tool-refactoring/05 --delivery d14b0b9429679c545d185df9d2fdf954ea0791ae --base 0e5d78dae6dfbfea84d4ea66c356d498d2428329 > "$o" && cat "$o" && grep -Fx -- ''summary: 8 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and exactly 8 corroborated, 0 disproved, 0 unchecked. Zero unchecked routes are required.
 ---
 
 # Brief 05 — Share outcome decoding and reduction between verification producers and readers
@@ -121,12 +166,6 @@ Row 4 reads the immutable delivery snapshot and its first-parent diff from local
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C statusgen/evaluation -v -count=1 -timeout 5m -run '^TestOutcomeProtocolMatrix$' . > "$o" && grep -F -- '--- PASS: TestOutcomeProtocolMatrix ' "$o" && grep -F -- '--- PASS: TestOutcomeProtocolMatrix/rows:_the_reduction_of_counts,_held_rows_and_row_results ' "$o")` | exit 0; output contains "--- PASS: TestOutcomeProtocolMatrix"; wire vocabulary and reducer matrix | check:ci +dereference |
-| 2 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C statusgen/evaluation -v -count=1 -timeout 5m -run '^TestOutcomeProtocolClassGuard$' . > "$o" && grep -F -- '--- PASS: TestOutcomeProtocolClassGuard ' "$o")` | exit 0; output contains "--- PASS: TestOutcomeProtocolClassGuard"; writer/reader drift and second enum plant | check:ci +mutation +neighbour |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestOutcomeProtocolFlow$' ./cmd/deskevidence > "$o" && grep -F -- '--- PASS: TestOutcomeProtocolFlow ' "$o")` | exit 0; output contains "--- PASS: TestOutcomeProtocolFlow"; publication and queue reader flow | check:ci +flow |
-| 4 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief tool-refactoring/05 --delivery d14b0b9429679c545d185df9d2fdf954ea0791ae --base 0e5d78dae6dfbfea84d4ea66c356d498d2428329 > "$o" && cat "$o" && grep -Fx -- 'summary: 8 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 8 corroborated, 0 disproved, 0 unchecked. Zero unchecked routes are required. | check:ci +flow |
 
 ## Definition of Done
 
@@ -275,11 +314,6 @@ Tally: 0 of 4 rows pass. Rows 1-4 are could-not-run, and no credited row failed.
 
 **VERIFY: BLOCKED** — 0/4 rows pass at 034614a8c462; no credited row failed. Row 1 is could-not-run because the test it names already exists and passes at D's first parent (added by #6872 after authoring), so it cannot show the required pre-fix red. Rows 2-3 are could-not-run because verifyrun does not read their "output contains --- PASS" Expects, so its fail-first reads a base with no such test as green (#7389). Row 4 is could-not-run because it needs a checkout at the delivery and has no admitted lane (#6978). No-credit probes at the head and at D meet every Expect.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd statusgen && GOWORK=off go test -v ./evaluation -run '^TestOutcomeProtocolMatrix$' -count=1` | pass exit=0 sandbox=container-netns | sha256:53ca720a657e | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0e5d78dae6df green rc=0 · head=034614a8c462 · delivering=d14b0b942967 output=sha256:9e745d61bce641dd8d06d5bb6e4be92e499bcfab987cba4275bc8ce6c1ed67fa log=row-000001.log |
-| 2 | `cd statusgen && GOWORK=off go test -v ./evaluation -run '^TestOutcomeProtocolClassGuard$' -count=1` | pass exit=0 sandbox=container-netns | sha256:bd982a143f10 | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0e5d78dae6df green rc=0 · head=034614a8c462 · delivering=d14b0b942967 output=sha256:b07731628e1e7d7c314e637e107151228cce0b775433bc91ed4c927c80abd62f log=row-000002.log |
-| 3 | `cd tools/desk && GOWORK=off go test -v ./cmd/deskevidence -run '^TestOutcomeProtocolFlow$' -count=1` | pass exit=0 sandbox=container-netns | sha256:454e58522e81 | 2026-11-24 | assay-verifier-app[bot] @ 034614a8c462 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0e5d78dae6df green rc=0 · head=034614a8c462 · delivering=d14b0b942967 output=sha256:1bdf8980b65c58252038ae89dbdb5753861fb54f13111edccae3819af3adaa1b log=row-000003.log |
 Tree-Digest: sha256:0d2fc44c1c8d265eb7dca088c90ea5f3c8585cc0ebd893ea66e55cd0a81eb622
 Container-Image: sha256:d3d958719dea47fc611e096612c1478bcc07376b7f9783f92433ac8faeeee380
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

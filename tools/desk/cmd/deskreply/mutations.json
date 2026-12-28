@@ -36,6 +36,24 @@
       "file": "cmd/deskreply/deskreply.go",
       "old": "\tcase deskkit.CrossRepoSame:",
       "new": "\tcase deskkit.CrossRepoSame, \"\":"
+    },
+    {
+      "name": "#9515: the verifier window posts as the verifier App on a PR it did not open",
+      "file": "cmd/deskreply/exec.go",
+      "old": "\tif deskkit.SameActor(author, verifier) {",
+      "new": "\tif true || deskkit.SameActor(author, verifier) {"
+    },
+    {
+      "name": "#9515: a PR with no readable author posts instead of refusing",
+      "file": "cmd/deskreply/exec.go",
+      "old": "\tif strings.TrimSpace(author) == \"\" {",
+      "new": "\tif false && strings.TrimSpace(author) == \"\" {"
+    },
+    {
+      "name": "#9515: the workpad search looks for the worker's comment while posting as the verifier",
+      "file": "cmd/deskreply/workpad.go",
+      "old": "deskkit.RoleAppLogin(role)",
+      "new": "deskkit.RoleAppLogin(workerRole)"
     }
   ]
 }

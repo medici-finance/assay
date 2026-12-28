@@ -70,6 +70,9 @@ type Report struct {
 	// that did not end clean can name the clean that must follow it. Absent
 	// on every other pass, which serializes exactly as before.
 	Wipe bool `json:"wipe,omitempty"`
+	// Omitted counts, by JSON name, the list entries the recorded report left
+	// out (see bounded). Absent when it left out none.
+	Omitted map[string]int `json:"omitted,omitempty"`
 	// reclaimable marks a bounded launch refusal that one explicit clean can
 	// clear: the recorded size or free-space margin, or a measurement that is
 	// aged, unstamped, future-dated, missing or overtaken by a top-level
@@ -781,10 +784,16 @@ func (m *manager) trimEntry(path string, cutoff time.Time) (int64, bool, error) 
 	}
 	if st.IsDir() {
 		size, _, err := m.verifiedTreeSize(path)
+		if m.vanished(path, err) {
+			return 0, false, nil
+		}
 		if err != nil {
 			return 0, false, fmt.Errorf("refused compiler cache directory %s: %w", path, err)
 		}
 		if err = m.removeTree(path); err != nil {
+			if m.vanished(path, err) {
+				return 0, false, nil
+			}
 			return 0, false, err
 		}
 		return size, true, nil
@@ -798,11 +807,29 @@ func (m *manager) trimEntry(path string, cutoff time.Time) (int64, bool, error) 
 	return st.Size(), true, nil
 }
 
+// vanished reports whether err means that path, a directory this pass listed,
+// was removed by its owner while the pass handled it: err is "no such file" and
+// path itself is gone now. A member missing from a directory still there, and
+// every other error, stays a refusal.
+func (m *manager) vanished(path string, err error) bool {
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	_, err = m.r.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// beforeTreeWalk is the test seam between a listed directory's own stat and the
+// walk of its members: the window in which its owner can remove it. Production
+// code never sets it.
+var beforeTreeWalk = func(string) {}
+
 // verifiedTreeSize walks a directory entry through the verified root, applying
 // checkEntry to every member, and sums its regular files. It also returns the
 // latest modification time of the entry or any member. Any violation refuses
 // the whole directory before a byte of it is removed.
 func (m *manager) verifiedTreeSize(name string) (int64, time.Time, error) {
+	beforeTreeWalk(name)
 	var total int64
 	var newest time.Time
 	err := deskkit.BoundedWalkDir(m.r.FS(), name, m.inventoryLimit(), func(path string, d fs.DirEntry, err error) error {
@@ -864,9 +891,13 @@ func (m *manager) removeTree(name string) error {
 func (m *manager) record(r Report) error {
 	// Reports are bounded to the most recent two passes: disk control must not
 	// introduce an unbounded measurement log. Rename makes each JSON complete.
-	b, err := json.MarshalIndent(r, "", "  ")
+	// Each report is bounded in size too, to what its readers accept.
+	b, err := json.MarshalIndent(r.bounded(), "", "  ")
 	if err != nil {
 		return err
+	}
+	if size := len(b) + 1; size > reportLimit {
+		return fmt.Errorf("cache report is %d bytes, over the %d its readers accept; the previous report is kept", size, reportLimit)
 	}
 	if err = m.r.Rename("report.json", "previous.json"); err != nil && !os.IsNotExist(err) {
 		return err
@@ -933,7 +964,7 @@ func Check(p Policy, dry bool) (Report, error) {
 // root, under the root's lock, bound to the marker's trust domain and to this
 // root's path. It is the under-lock half of CheckRecorded.
 func (m *manager) recordedPolicy() (*Policy, error) {
-	b, err := readMetaBounded(m.r, m.dev, "report.json", 64<<10)
+	b, err := readMetaBounded(m.r, m.dev, "report.json", reportLimit)
 	if err != nil {
 		return nil, fmt.Errorf("no recorded policy readable under the root's lock: %v", err)
 	}

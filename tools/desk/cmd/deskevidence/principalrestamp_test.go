@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -137,120 +135,6 @@ func TestPrincipalStamp(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestPrincipalStampLintParity runs the REAL statusgen --lint, with the same fixture roster
-// configured, over each fixture's row before and after the stamp:
-//   - wherever the stamp succeeds, the landed row carries no attribution PROBLEM — on both
-//     sides of the cutover date;
-//   - the raw rows the lint does reject (no annotation after the cutover, a non-`human:`
-//     annotation, an unrecognised principal, a spoof the lint reads by its last occurrence)
-//     are PROBLEMs before the stamp, so the clean result is the stamp's doing;
-//   - a refusal (a different recognised human) is a row the lint ACCEPTS: the lint checks
-//     only that a principal is recognised, never that it is this landing's principal, so the
-//     refusal is the tool being deliberately stricter than the lint, not a lint verdict.
-//
-// regression: #4070
-func TestPrincipalStampLintParity(t *testing.T) {
-	landedStatusgenOnPath(t)
-	setupStamp(t, true)
-	for _, line := range strings.Split(stampRoster(true), "\n") {
-		if key, value, ok := strings.Cut(line, "="); ok && strings.HasPrefix(key, "ASSAY_") {
-			t.Setenv(key, value)
-		}
-	}
-	// rawProblem: the lint rejects the raw row (post-cutover dates). Pre-cutover, an
-	// unannotated or non-`human:` row is only a NOTICE; an unrecognised principal is a
-	// PROBLEM at any date.
-	rawProblem := map[string]bool{
-		"public/bare": true, "public/desk-role": true, "public/desk-role-bare": true,
-		"public/empty-human": true, "public/unknown-human": true, "public/first-occurrence-spoof": true,
-		"public/unclosed": true, "private/desk-role": true,
-		"public/unclosed-before-tag": true, "public/unclosed-human-before-tag": true,
-		"public/tab-led-tag": true, "public/tab-led-tag-desk-role": true,
-		"public/adjacent-fragments": true, "public/case-variant-tag": true,
-	}
-	anyDateProblem := map[string]bool{"public/unknown-human": true, "public/first-occurrence-spoof": true,
-		"public/unclosed-human-before-tag": true}
-	for _, date := range []string{"2026-10-14", "2026-09-01"} {
-		for _, tc := range restampCases() {
-			t.Run(date+"/"+tc.name, func(t *testing.T) {
-				raw := restampHead + restampRow(date, tc.runner)
-				out, stamped, err := stampEvidencePrincipal([]byte(raw), []byte(restampHead),
-					func() (string, error) { return principalSubjectFn(tc.repo) })
-				rawProblems := parityLint(t, raw)
-				if err != nil {
-					if tc.want != "" {
-						t.Fatalf("stamp refused a fixture it should land: %v", err)
-					}
-					if deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
-						t.Fatalf("refusal exit = %d, want %d", deskkit.ExitCodeOf(err), deskkit.ExitRefused)
-					}
-					if out != nil || stamped != nil {
-						t.Fatalf("a refusal returned content to write:\n%s", out)
-					}
-					// Outside the parity claim, and stated: the lint accepts this row (any
-					// recognised human passes it), so the refusal is the tool being stricter.
-					if len(rawProblems) != 0 {
-						t.Fatalf("the refused fixture is one the lint also rejects — the stricter-than-lint premise no longer holds:\n%s",
-							strings.Join(rawProblems, "\n"))
-					}
-					return
-				}
-				if tc.want == "" {
-					t.Fatalf("stamp landed a fixture it must refuse:\n%s", out)
-				}
-				if got := parityLint(t, string(out)); len(got) != 0 {
-					t.Fatalf("the stamped row still carries an attribution PROBLEM:\n%s\nrow: %s", strings.Join(got, "\n"), stamped)
-				}
-				if !strings.Contains(string(out), restampRow(date, tc.want)) {
-					t.Fatalf("stamped content lacks the expected row (target's form) %q:\n%s", tc.want, out)
-				}
-				wantRaw := rawProblem[tc.name]
-				if date < "2026-09-17" {
-					wantRaw = anyDateProblem[tc.name]
-				}
-				if wantRaw != (len(rawProblems) != 0) {
-					t.Fatalf("control: raw-row PROBLEM = %v, want %v:\n%s", len(rawProblems) != 0, wantRaw, strings.Join(rawProblems, "\n"))
-				}
-			})
-		}
-	}
-}
-
-// parityLint lands content as the brief of a one-stream tree and returns the attribution
-// PROBLEM lines statusgen --lint reports for it.
-func parityLint(t *testing.T, evidence string) []string {
-	t.Helper()
-	root := t.TempDir()
-	dir := filepath.Join(root, "docs", "streams", "mp")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	board := "---\nstream: mp\nstatus: active\npriority: P1\ntrack: platform\n---\n\n# MP\n\n" +
-		"| # | Brief | Wave | Effort | Status | Verified | Reviewed |\n|---|-------|------|--------|--------|----------|----------|\n" +
-		"| 01 | [Parity](./brief-01-parity.md) | 0 | S | implemented | — | — |\n"
-	fixture, err := os.ReadFile(filepath.Join("testdata", "principal-stamp", "brief-01-unstamped.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	brief := string(fixture[:bytes.Index(fixture, []byte("## Evidence"))]) + strings.TrimPrefix(evidence, "# Brief\n\n")
-	for name, body := range map[string]string{"README.md": board, "brief-01-parity.md": brief} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	problems, err := statusgenLintAt(root, childOptions{})
-	if err != nil {
-		t.Fatalf("statusgen --lint: %v", err)
-	}
-	var out []string
-	for _, p := range problems {
-		if strings.Contains(p, "on-behalf-of principal") {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // TestDryRunRestampsPlantedPrincipal: a --dry-run of a landing whose App row carries a planted

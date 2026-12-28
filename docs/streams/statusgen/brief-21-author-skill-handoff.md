@@ -28,6 +28,21 @@ consumers:
   - "plugins/assay/skills/author-spec/SKILL.md, plugins/assay/skills/author-brief/SKILL.md, docs/context-handoff.md, statusgen/skillhandoff_test.go, .github/workflows/assay-statusgen.yml: follow-up statusgen/21"
   - "installed skill copies in adopter repositories: out-of-scope (publishing source does not update installed skills; adopters update pins and overlays themselves)"
 id: 334a6ed9-4e28-453c-be19-39cd67997ace
+files:
+    - plugins/assay/skills/author-spec/SKILL.md
+    - plugins/assay/skills/author-brief/SKILL.md
+    - docs/context-handoff.md
+    - statusgen/skillhandoff_test.go
+    - statusgen/testdata/contexthandoff/journeys/
+    - .github/workflows/assay-statusgen.yml
+    - changelog/statusgen-21-author-skill-handoff.md
+checks:
+  - id: "3"
+    class: ci
+    run: cd tools/skillslint && go run . --root ../..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: any non-zero exit (a violation or could-not-check) fails the row
 ---
 
 # Brief 21 — Author skills consume the shared context handoff
@@ -130,14 +145,6 @@ and a citation-test change in the same PR.
 
 The named tests are deliverables of this brief and do not exist at a435badbd.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSpecToBriefJourney$" . > "$out" && grep -F -- "--- PASS: TestContextSpecToBriefJourney " "$out")` | exit 0; named PASS; a fixture spec target flows through discover to a candidate amendment that `context check` accepts, and the same journey with one amendment removed fails although its impact row still says "amend"; mutation: let `check` accept an impact row as the amendment — the test must fail |
-| 2 | check:ci +dereference +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestSkillsCiteShippedContextVerbs$" . > "$out" && grep -F -- "--- PASS: TestSkillsCiteShippedContextVerbs " "$out")` | exit 0; named PASS; every `statusgen context` subcommand and schema version cited in both skill files resolves to the shipped dispatch and schema files; mutation: cite a nonexistent subcommand in a skill fixture — the test must fail |
-| 3 | check:ci | `cd tools/skillslint && go run . --root ../..` | exit 0; any non-zero exit (a violation or could-not-check) fails the row |
-| 4 | check:ci | `grep -q "manual bootstrap" plugins/assay/skills/author-spec/SKILL.md && grep -q "manual bootstrap" plugins/assay/skills/author-brief/SKILL.md` | exit 0; both skill files name the manual bootstrap path |
-| 5 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestSkillsProductTargetHandoff$" . > "$check_output" && grep -F -- "--- PASS: TestSkillsProductTargetHandoff " "$check_output")` | exit 0; named PASS; both skill journeys preserve separate product/architecture bindings and original context; missing extension invokes explicit bootstrap; mutation: silently drop outcome revision |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupAdmission$' ./cmd/deskdispatch > "$out" && grep -q '^--- PASS: TestPickupAdmission ' "$out")` | exit 0; actual dispatch path admits compatible/unrelated changes, holds material conflict or unavailable mandatory input with zero child launch, carries receipt into both kits, and identifies unsupported-version bootstrap; mutation: omit recheck before launch and require the refused fixture to fail |
 
 ## Pre-mortem
 
@@ -157,14 +164,6 @@ Fresh non-implementer pass, admitted by `deskdispatch --check-verifier` (rc=0, b
 
 These are the closed witness file's bytes as the three bracket steps wrote them, unedited. Host open at 20:26:16Z with a fresh module cache (digest sha256:7f8fa9800956), container run 20:26:41Z to 20:27:15Z over all six rows, host close at 20:27:35Z (rc=0). `statusgen verifyrun --bracket-digest` on the closed file reported `verdict=match` with `span-lines=tree-digest:1,container-image:1,attestation:1`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSpecToBriefJourney$" . > "$out" && grep -F -- "--- PASS: TestContextSpecToBriefJourney " "$out")` | pass exit=0 sandbox=container-netns | sha256:92e75395ed35 | 2026-11-11 | assay-verifier-app[bot] @ b856f281f758 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestSkillsCiteShippedContextVerbs$" . > "$out" && grep -F -- "--- PASS: TestSkillsCiteShippedContextVerbs " "$out")` | pass exit=0 sandbox=container-netns | sha256:754556aa10a9 | 2026-11-11 | assay-verifier-app[bot] @ b856f281f758 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/skillslint && go run . --root ../..` | pass exit=0 sandbox=container-netns | sha256:b0dae4317b4a | 2026-11-11 | assay-verifier-app[bot] @ b856f281f758 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q "manual bootstrap" plugins/assay/skills/author-spec/SKILL.md && grep -q "manual bootstrap" plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-11 | assay-verifier-app[bot] @ b856f281f758 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestSkillsProductTargetHandoff$" . > "$check_output" && grep -F -- "--- PASS: TestSkillsProductTargetHandoff " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:80515a1b7200 | 2026-11-11 | assay-verifier-app[bot] @ b856f281f758 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupAdmission$' ./cmd/deskdispatch > "$out" && grep -q '^--- PASS: TestPickupAdmission ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-11 | assay-verifier-app[bot] @ b856f281f758 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:011afe00d9b059b9d46ddfd98ea5c561ba761ec50bb9275d87a28f2ab403dde9
 Container-Image: sha256:43db6da8cd159b2c822af62bb859f1a305637c066ea1a750df16dfd5d7b99563
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -215,3 +214,13 @@ RISK-VALUE: NAMED, NOT DERIVED — pickupMaxReceipt = 8 << 20 @ tools/desk/cmd/d
 
 Gate: model (all four risk answers no). The reviewer reads both skill diffs for neutrality and for
 any weakened existing check.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The context receipts that this check tests were dropped. The check asked: The way from a plan to a changed brief works from end to end. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 2:** The context receipts that this check tests were dropped. The check asked: The two writing skills name only commands that exist. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 4:** The context receipts that this check belongs to were dropped. The check asked: Both skills name the way to start without a receipt. The driver decided on 25 December that they stay out and that the pass counts as proof of the delivery.
+- **Check 5:** The context receipts that this check tests were dropped. The check asked: The product goal and the architecture stay two separate links. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 6:** The context receipts were dropped. The check asked that a brief is started only when its receipt still holds. The driver decided on 26 December 2026 that the pass counts as proof of the delivery.

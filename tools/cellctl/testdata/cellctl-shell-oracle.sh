@@ -1470,7 +1470,9 @@ cmd_check(){
     chk "operator config home (symlink targets): $REAL_CONFIG_HOME" '[[ -d "$REAL_CONFIG_HOME" ]]'
   fi
   chk "roster: $CELL_CONFIG/roster.env" '[[ -f "$CELL_CONFIG/roster.env" ]]'
-  chk "App key symlinks resolve" '! find "$CELL_HOME/.config" -type l ! -exec test -e {} \; -print | grep -q .'
+  # find's output is captured before grep reads it (see codex_skills_discoverable): piped, an early
+  # grep exit could SIGPIPE find and, negated, report a broken link as resolved.
+  chk "App key symlinks resolve" '! ( broken="$(find "$CELL_HOME/.config" -type l ! -exec test -e {} \; -print)" && grep -q . <<<"$broken" )'
   chk "forge endpoint ($CELL_FORGE): $FORGE_API_BASE" '[[ -n "$FORGE_API_BASE" ]]'
   # the-desk's resolved model, same precedence cmd_desk uses (DESK_MODEL_the_desk, else
   # DESK_MODEL_DEFAULT). An Opus pin is a MISS with the same refusal `cellctl desk` would print.
@@ -2034,11 +2036,17 @@ oracle_codex_width(){
 # arm B (skills copied into the checkout's .agents/skills/). Checked against CELL_REPO, the
 # checkout the role worktree is cut from, since that is where the fragment/skills need to live.
 codex_skills_discoverable(){
+  # Each producer's output is captured before grep reads it: `producer | grep -q` under pipefail
+  # lets an early grep exit SIGPIPE the producer and fail a match (SC2337). Both steps must still
+  # succeed, as they had to in the pipe.
+  local listed dirs
   if command -v codex >/dev/null 2>&1 && help_has list codex_probe plugin >/dev/null 2>&1; then
-    (cd "$CELL_REPO" && codex_probe plugin list 2>/dev/null) | grep -qi 'assay' && return 0
+    listed="$(cd "$CELL_REPO" && codex_probe plugin list 2>/dev/null)" \
+      && grep -qi 'assay' <<<"$listed" && return 0
   fi
   [[ -d "$CELL_REPO/.agents/skills" ]] \
-    && find "$CELL_REPO/.agents/skills" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -q .
+    && dirs="$(find "$CELL_REPO/.agents/skills" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)" \
+    && grep -q . <<<"$dirs"
 }
 
 # ensure_codex_resident_rules <worktree>: codex has no Claude-style SessionStart hook to carry the

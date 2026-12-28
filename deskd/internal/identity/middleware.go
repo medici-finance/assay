@@ -160,7 +160,7 @@ func (g *Guard) wrap(route Route) http.Handler {
 			// [Route.Authenticated]).
 			if g.Policy != nil && g.Policy.SurfaceLoginGated() && sess == nil {
 				if route.Authenticated == nil || !route.Authenticated(r) {
-					denyUnauth(w)
+					denyUnauth(w, r)
 					return
 				}
 			}
@@ -174,7 +174,7 @@ func (g *Guard) wrap(route Route) http.Handler {
 			// with no session gets 401 (sign in); one with a session gets 404 —
 			// an unknown item, not a permission leak.
 			if sess == nil {
-				denyUnauth(w)
+				denyUnauth(w, r)
 			} else {
 				denyNotFound(w)
 			}
@@ -188,7 +188,7 @@ func (g *Guard) wrap(route Route) http.Handler {
 				route.Handler.ServeHTTP(w, r)
 				return
 			}
-			denyUnauth(w)
+			denyUnauth(w, r)
 			return
 		}
 
@@ -390,7 +390,11 @@ func itemIDFromPath(prefix, path string) string {
 	return rest
 }
 
-func denyUnauth(w http.ResponseWriter) {
+func denyUnauth(w http.ResponseWriter, r *http.Request) {
+	if browserPage(r) && (r.URL.Path == "/" || r.URL.Path == "/inbox" || strings.HasPrefix(r.URL.Path, "/item/")) {
+		renderSignIn(w, false, r.URL.RequestURI())
+		return
+	}
 	writeGate(w, http.StatusUnauthorized, map[string]any{
 		"error":    "sign in with GitHub to view this",
 		"login_at": "/auth/login",

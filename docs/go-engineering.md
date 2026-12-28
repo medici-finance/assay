@@ -145,9 +145,8 @@ Go baseline; no existing CodeQL control is removed by this choice.
 
 Before adding or upgrading a dependency/tool, follow the existing worker dependency-risk
 procedure: record publisher/source, exact version and release date, permissions and
-persistence in an issue; cite it from the PR. Preserve its minimum release-age and driver
-blessing rule. Also check licence compatibility, maintenance/security status, Go/platform
-support and transitive cost. A catalogue entry is not that version-specific assessment.
+persistence in an issue; cite it from the PR. Also check licence compatibility,
+maintenance/security status, Go/platform support and transitive cost. A catalogue entry is not that version-specific assessment.
 Promoting an indirect dependency to direct and upgrading an existing dependency use the
 same issue-based assessment; cite the prior assessment and record the changed version or
 usage rather than treating graph presence as approval.

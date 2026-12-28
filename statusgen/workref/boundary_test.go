@@ -3,14 +3,12 @@ package workref_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"go/parser"
 	"go/token"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -83,7 +81,7 @@ func TestWorkrefPublicImportBoundary(t *testing.T) {
 	// workspace assistance disabled and go.sum pinning (consumerGo). Positive
 	// named guards reject an absent test.
 	for _, consumer := range []struct{ dir, pkg, test string }{
-		{"statusgen", "./contexthandoff", "TestLegacyQIDParity"},
+		{"statusgen", "./report/milestone", "TestPlan"},
 		{"tools/desk", "./internal/deskkit", "TestSharedWorkrefTrailerParity"},
 	} {
 		out, err := consumerGo(t, filepath.Join(root, consumer.dir), "test", "-count=1", "-timeout=45s", "-v", "-run", "^"+consumer.test+"$", consumer.pkg)
@@ -112,7 +110,7 @@ func TestWorkrefPublicImportBoundary(t *testing.T) {
 		}
 	}
 	add("go.mod")
-	for _, pkg := range []string{"workref", "contexthandoff"} {
+	for _, pkg := range []string{"workref"} {
 		files, err := filepath.Glob(filepath.Join(root, "statusgen", pkg, "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -169,7 +167,7 @@ func runGo(t *testing.T, dir string, extra []string, args ...string) (string, er
 }
 
 // consumerGo tests a real consumer module of this repository. Those packages
-// import third-party modules (yaml in contexthandoff; go-git and others in
+// import third-party modules (yaml in report/milestone; go-git and others in
 // desk) that a cold module cache does not hold, so lookup cannot be disabled
 // (#4238). Workspace resolution stays off; the job's proxy and checksum
 // database are inherited, and -mod=readonly holds the child to its own
@@ -182,13 +180,7 @@ func consumerGo(t *testing.T, dir string, args ...string) (string, error) {
 
 func goChild(t *testing.T, dir string, env []string, args ...string) (string, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return runChild(t, childBudget(t, 65*time.Second), dir, env, args...)
 }
 
 const externalMain = `package main

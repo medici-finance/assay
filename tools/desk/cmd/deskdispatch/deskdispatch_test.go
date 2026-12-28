@@ -26,6 +26,16 @@ type reply struct {
 // install wires the recording seam and returns (home, root). root is a REAL directory
 // containing the consumer scripts this verb wraps, because their PRESENCE is a
 // precondition the verb checks on disk.
+// installGitHub is install for a fixture whose forge is the fake GitHub server: it names
+// allowedRepo's forge in the fixture roster, so the stamp and packet steps never resolve it from
+// the enclosing checkout's origin remote, which a verifier host does not have (#9174).
+func (s *stub) installGitHub(t *testing.T) (home, root string) {
+	t.Helper()
+	home, root = s.install(t)
+	pinFixtureForge(t, home, allowedRepo)
+	return home, root
+}
+
 func (s *stub) install(t *testing.T) (home, root string) {
 	t.Helper()
 	oldAttest := attestVerifierDispatchFn
@@ -38,6 +48,9 @@ func (s *stub) install(t *testing.T) (home, root string) {
 	oldKeyBrief := keyBriefFn
 	keyBriefFn = boardlessKeyBrief
 	t.Cleanup(func() { keyBriefFn = oldKeyBrief })
+	// The same for the harness's `spec.md`, which lies in no stream; verifiermodel_test.go has the refusal.
+	keepsRecordsFn = func(o dispatchOpts) bool { return filepath.Base(o.brief) == "spec.md" || keepsRecords(o) }
+	t.Cleanup(func() { keepsRecordsFn = keepsRecords })
 	t.Setenv("DESK_LOOP", "the-desk")
 	home = t.TempDir()
 	root = t.TempDir()
@@ -881,6 +894,7 @@ func TestCommonKitIsNotSelectableAsAClass(t *testing.T) {
 
 // EVERY class gets the common clauses. This is the assertion that stops a class kit's
 // "see the common kit" pointer from being a promise nothing keeps.
+// regression: #9505
 func TestEveryClassPromptCarriesTheCommonClauses(t *testing.T) {
 	for _, kit := range kitNames() {
 		s := &stub{}
@@ -904,6 +918,13 @@ func TestEveryClassPromptCarriesTheCommonClauses(t *testing.T) {
 			// C2's one tool-change exception, and its condition.
 			"write the IDENTICAL content to the SAME target",
 			"When the refusal itself names a data-only remedy",
+			// C8, stop a process only by a recorded id.
+			"Never use `pkill`, `killall`, or a `kill` fed by `pgrep`.",
+			"Record the process id (`$!`) when you start the process.",
+			"`ps -p <pid> -o command=`",
+			"then run `kill <pid>`.",
+			"Do not discard the output of the stop command.",
+			"leave the process running and report it",
 		} {
 			if !strings.Contains(string(body), want) {
 				t.Errorf("the %q prompt is missing the common clause %q", kit, want)

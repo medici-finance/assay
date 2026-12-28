@@ -405,30 +405,6 @@ func RawMarkerPresent(cell string) bool {
 	return false
 }
 
-// MarkerOverridesCommandSpan returns the cell's first rendered code span when a
-// honoured marker overrides it AND that first span is itself command-shaped
-// (multi-word), or "" otherwise. The shape the marker exists for has one-token
-// MENTIONS ahead of it; a multi-word first span that the marker silently
-// replaces is what a reader of the rendered table would take for the command
-// (#1808 review, SR-1808-1).
-func MarkerOverridesCommandSpan(cell string) string {
-	if len(MarkedCommands(cell)) == 0 {
-		return ""
-	}
-	spans, _ := RenderedCodeSpans(cell)
-	if len(spans) == 0 {
-		return ""
-	}
-	first := spans[0].Text
-	if _, ok := markerContent(first); ok {
-		return ""
-	}
-	if !strings.ContainsAny(first, " \t") {
-		return ""
-	}
-	return first
-}
-
 // Markup-like tags, character references and links can change which text a
 // reader sees. Keep ordinary shell redirection and bracket expressions usable.
 var plainCommandMarkup = regexp.MustCompile(`(?i)<(?:[!?]|/?[a-z][^<>]*>)|&(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);|\](?:\(|\[)`)
@@ -606,22 +582,6 @@ func ShellNoOp(cmd string) bool {
 		return true
 	}
 	return f[0] == ":" && !strings.ContainsAny(c, ";&|\n")
-}
-
-// ProseLedRemedy is the fix a prose-led NOTICE, could-not-run note or check:ci
-// refusal names for its reason: a comment-led cell needs the real command marked
-// (or stays a manual procedure); a marked comment needs the comment REPLACED, since
-// the row is already marked; any other mention needs the marker.
-func ProseLedRemedy(why string) string {
-	switch {
-	case strings.HasSuffix(why, ShellNoOpDetail):
-		return "Replace the no-op with the command that performs the check"
-	case strings.HasSuffix(why, ShellCommentMarkedWhy):
-		return "Replace the cmd:-marked comment with the command that performs the check"
-	case strings.HasSuffix(why, ShellCommentWhy):
-		return "Mark the real command with a cmd: code span where one exists; otherwise keep the row a manual procedure with its evidence, never a command that merely exits 0"
-	}
-	return "Mark the command with a cmd: code span"
 }
 
 // ShellCommentOnly reports whether a lifted command is a shell comment: its first

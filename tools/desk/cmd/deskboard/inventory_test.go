@@ -972,6 +972,7 @@ func dispatchVerbs(t *testing.T) []string {
 // verb at a time. Round 1 pinned four of the five sweeping verbs; `scope`'s own header
 // `scope` could still be deleted with the whole suite green. Rather than add a fifth
 // assertion, this asserts over the dispatcher itself.
+// regression: #9152
 func TestDispatch_VerbInventory(t *testing.T) {
 	verbs := dispatchVerbs(t)
 
@@ -1033,6 +1034,7 @@ func TestDispatch_VerbInventory(t *testing.T) {
 			}
 			if v == "review-queue" {
 				t.Setenv("DESKBOARD_GH_PRLIST_JSON", "[]")
+				plantFixtureForges(t) // review-queue resolves each repo's forge kind (#9152)
 			}
 			if class == sweepsRoots {
 				twoRoots(t)

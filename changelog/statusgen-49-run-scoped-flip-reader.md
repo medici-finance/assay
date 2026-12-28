@@ -1,4 +1,0 @@
-### Changed
-- `statusgen verifyflip` and `brief --check-verified` now credit only the latest PASS run, read from its own keyed Date/Runner table. A Verify row's hold state comes from the first word of its Result cell, so prose in Notes or in earlier runs no longer holds or admits a flip. A witness row sitting outside that table refuses as `run boundary` (statusgen/49, #8244).
-- One table of descriptive Runner forms now serves both the writers and the reader. It also admits the verifier form `(<model>, <tier> tier)`; any other parenthesised text still refuses (statusgen/49).
-- The flip and its verified outcome record land together, as one paired landing. A landed record whose source is an ancestor of the credited source no longer reads as a revision mismatch, and a non-pass record at the credited source refuses (#7048, #6734). The rule is recorded in `docs/witness-readers.md`.

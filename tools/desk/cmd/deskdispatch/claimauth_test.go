@@ -326,6 +326,7 @@ func TestClaimAcquireLineNamesTheToolAndTheCredentialSource(t *testing.T) {
 	}
 	oldErr := os.Stderr
 	os.Stderr = w
+	defer func() { os.Stderr = oldErr }() // restored even if run never returns (#9174)
 	rc := run([]string{"example--stream--07", "--root", root, "--repo", allowedRepo,
 		"--prompt-file", filepath.Join(t.TempDir(), "p.md")})
 	w.Close()

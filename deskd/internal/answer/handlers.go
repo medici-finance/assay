@@ -43,6 +43,7 @@ type EscalationLookup interface {
 
 // Handlers is the write path's HTTP surface.
 type Handlers struct {
+	Advice http.HandlerFunc
 	// Cookies uses the same browser URL policy as the OAuth session.
 	Cookies  httpsecurity.CookiePolicy
 	Service  *Service
@@ -81,6 +82,19 @@ func (h *Handlers) Handler() http.Handler {
 	mux.HandleFunc("POST /answer/{id}", h.loopback(h.requireSession(h.handleAnswer)))
 	mux.HandleFunc("GET /answer/{id}/draft", h.loopback(h.requireSession(h.handleLoadDraft)))
 	mux.HandleFunc("POST /answer/{id}/draft", h.loopback(h.requireSession(h.handleSaveDraft)))
+	if h.Advice != nil {
+		mux.HandleFunc("POST /answer/{id}/advice", h.loopback(h.requireSession(func(w http.ResponseWriter, r *http.Request, sess *Session) {
+			if h.AuthLogin == nil || r.Header.Get("X-Assay-Advice") != "1" || r.Header.Get("Origin") == "" {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+			if login, ok := h.AuthLogin(r); !ok || login != sess.Actor {
+				http.Error(w, "Sign in again", http.StatusUnauthorized)
+				return
+			}
+			h.Advice(w, r)
+		})))
+	}
 	mux.HandleFunc("POST /answer/{id}/ack", h.loopback(h.requireSession(h.handleAck)))
 	return mux
 }
@@ -275,6 +289,8 @@ func (h *Handlers) handleAnswer(w http.ResponseWriter, r *http.Request, sess *Se
 		switch {
 		case errors.Is(err, ErrRaced):
 			status = http.StatusConflict
+		case errors.Is(err, ErrNoRulingSubject):
+			status = http.StatusUnprocessableEntity
 		case errors.Is(err, ErrEmptyAnswer), errors.Is(err, ErrBadRef):
 			status = http.StatusBadRequest
 		case errors.Is(err, ErrNoCredential):
@@ -369,6 +385,8 @@ func StatusForError(err error) int {
 		return http.StatusOK
 	case errors.Is(err, ErrRaced):
 		return http.StatusConflict
+	case errors.Is(err, ErrNoRulingSubject):
+		return http.StatusUnprocessableEntity
 	case errors.Is(err, ErrEmptyAnswer), errors.Is(err, ErrBadRef):
 		return http.StatusBadRequest
 	case errors.Is(err, ErrNoCredential), errors.Is(err, ErrNotLiveHuman), errors.Is(err, ErrIntentRefused):

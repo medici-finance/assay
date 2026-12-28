@@ -1,0 +1,59 @@
+message ObjectMeta {
+  string name = 1;
+  string atespace = 2;
+  google.protobuf.Timestamp create_time = 3;
+}
+
+// --- Task ---
+
+message Task {
+  string api_version = 1;
+  string kind = 2;
+  ObjectMeta metadata = 3;
+  TaskSpec spec = 4;
+  TaskStatus status = 5;
+}
+
+message TaskSpec {
+  string image = 1;
+  repeated string command = 2;
+  repeated EnvVar env = 3;
+  ResourcesSpec resources = 4;
+  // workspaces binds one or more Workspaces, each mounted at its own path
+  // under /workspace. The first entry is the task command's working directory.
+  repeated WorkspaceRef workspaces = 5;
+  // debug enables the in-container guest services (process execution and file
+  // access) that back `ax ssh`. Off by default.
+  bool debug = 6;
+}
+
+message EnvVar {
+  string name = 1;
+  string value = 2;
+}
+
+message ResourcesSpec {
+  ResourceList requests = 1;
+  ResourceList limits = 2;
+}
+
+message ResourceList {
+  string cpu = 1;
+  string memory = 2;
+}
+
+message WorkspaceRef {
+  string name = 1;
+  string path = 2;
+  // TODO(jbd): Consider removing goal.
+  string goal = 3;
+}
+
+message TaskStatus {
+  string phase = 1;
+  string id = 2;
+  string actor = 3;
+  // json_name keeps the established `workerIP` spelling in YAML and JSON.
+  string worker_ip = 4 [json_name = "workerIP"];
+  repeated Condition conditions = 7;
+}

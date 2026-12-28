@@ -14,11 +14,12 @@ func onlyArgs(model string) []string {
 	return []string{"--stamp-only", "--repo", allowedRepo, "--pr", "77", "--model", model, "--tier", "strong"}
 }
 
+// regression: #9174
 func TestStampOnlyRoundTrip(t *testing.T) {
 	for _, model := range []string{"gpt-6-astra", "gpt-6.1-sol", "gpt-6-1-sol"} {
 		t.Run(model, func(t *testing.T) {
 			s := &stub{}
-			s.install(t)
+			s.installGitHub(t)
 			t.Setenv("DESK_LOOP", "the-desk")
 			gh := installGHStamp(t)
 			if rc := run(onlyArgs(model)); rc != 0 {
@@ -100,11 +101,12 @@ func TestStampOnlyCaller(t *testing.T) {
 	}
 }
 
+// regression: #9174
 func TestStampOnlyFailure(t *testing.T) {
 	for _, mode := range []string{"read", "timeline", "write", "drop", "after", "actor", "closed"} {
 		t.Run(mode, func(t *testing.T) {
 			s := &stub{}
-			s.install(t)
+			s.installGitHub(t)
 			t.Setenv("DESK_LOOP", "the-desk")
 			gh := installGHStamp(t)
 			switch mode {
@@ -142,6 +144,7 @@ func TestStampOnlyFailure(t *testing.T) {
 	}
 }
 
+// regression: #9174
 func TestStampOnlyRepair(t *testing.T) {
 	for _, labels := range [][]string{
 		{"authored-tier:strong"},
@@ -151,7 +154,7 @@ func TestStampOnlyRepair(t *testing.T) {
 	} {
 		t.Run(strings.Join(labels, ","), func(t *testing.T) {
 			s := &stub{}
-			s.install(t)
+			s.installGitHub(t)
 			t.Setenv("DESK_LOOP", "the-desk")
 			gh := installGHStamp(t)
 			gh.labels = append([]string{"unrelated"}, labels...)
@@ -175,9 +178,10 @@ func TestStampOnlyRepair(t *testing.T) {
 	}
 }
 
+// regression: #9174
 func TestStampOnlyDryRun(t *testing.T) {
 	s := &stub{}
-	home, _ := s.install(t)
+	home, _ := s.installGitHub(t)
 	t.Setenv("DESK_LOOP", "the-desk")
 	gh := installGHStamp(t)
 	gh.labels = []string{"authored-tier:any"}
@@ -202,9 +206,10 @@ func TestStampOnlyDryRun(t *testing.T) {
 	}
 }
 
+// regression: #9174
 func TestStampOnlyReview(t *testing.T) {
 	s := &stub{}
-	s.install(t)
+	s.installGitHub(t)
 	t.Setenv("DESK_LOOP", "pr-review-desk")
 	gh := installGHStamp(t)
 	if rc := run(append(onlyArgs("gpt-6-astra"), "--kit", "review")); rc != 0 {
@@ -269,11 +274,12 @@ func TestStampReadbackBothPaths(t *testing.T) {
 	}
 }
 
+// regression: #9174
 func TestStampOnlyAudit(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(itoa(map[bool]int{false: 0, true: 1}[fail]), func(t *testing.T) {
 			s := &stub{}
-			home, _ := s.install(t)
+			home, _ := s.installGitHub(t)
 			t.Setenv("DESK_LOOP", "the-desk")
 			gh := installGHStamp(t)
 			gh.dropWrites = fail

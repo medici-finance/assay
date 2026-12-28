@@ -1613,7 +1613,7 @@ func TestCreateRetirementMixedDiffPasses(t *testing.T) {
 	stderr := withStderrCapture(t)
 
 	writeFile(t, filepath.Join(work, "docs", "decisions.md"),
-		"# Decisions\n\nRelaying Alex's direction from https://github.com/example-org/decks/issues/16#issuecomment-1: keep the legacy adapter as the default.\n")
+		"# Decisions\n\nRelaying Alex's direction from https://github.com/example-org/other-repo/issues/16#issuecomment-1: keep the legacy adapter as the default.\n")
 	mustGit(t, work, "add", "docs/decisions.md")
 	mustGit(t, work, "commit", "-m", "re-word the decision note as a relay")
 

@@ -171,6 +171,7 @@ func (g *GitLabForge) searchBodyMarkers(repo ForgeRepo, ms markerSearch) ([]Issu
 	if ms.openOnly {
 		state = "opened"
 	}
+	var read listRead
 	for page := 1; page <= gitlabMaxIssuePage; page++ {
 		items, resp, err := cl.Issues.ListProjectIssues(repo.Slug(), &gitlab.ListProjectIssuesOptions{
 			Search: gitlab.Ptr(ms.text), In: gitlab.Ptr("description"),
@@ -199,8 +200,10 @@ func (g *GitLabForge) searchBodyMarkers(repo ForgeRepo, ms markerSearch) ([]Issu
 			}
 			out = append(out, hit)
 		}
-		if resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(items), gitlabPerPage); last {
 			return out, nil
+		} else if err != nil {
+			return nil, Unverifiable(ms.what+" search was cut short", errDecisionSearchIncomplete)
 		}
 		if resp.NextPage != int64(page+1) || len(items) == 0 {
 			return nil, Unverifiable(ms.what+" search has discontinuous pagination", errDecisionSearchIncomplete)

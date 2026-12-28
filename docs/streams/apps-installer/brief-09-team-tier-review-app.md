@@ -46,6 +46,80 @@ consumers:
   - "plugins/assay/skills/install/SKILL.md: follow-up apps-installer/07"
 version: 1
 id: 079eab46-d529-4d71-9ff9-b74478aa6e63
+files:
+    - tools/desk/cmd/deskapps/manifest.go
+    - tools/desk/cmd/deskapps/manifest_test.go
+    - tools/desk/cmd/deskapps/bindings_test.go
+    - tools/desk/cmd/deskapps/page/tier.html
+    - tools/desk/cmd/deskapps/page/setup.html
+    - tools/desk/cmd/deskclose/superseded_test.go
+    - docs/streams/apps-installer/design.md
+    - docs/streams/apps-installer/README.md
+    - docs/desk-tools/deskapps.md
+    - tools/desk/README.md
+    - docs/adopting-assay.md
+    - changelog/apps-installer-09-team-review-app.md
+checks:
+  - id: "1"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskapps/ -run ''TestManifest'' -count=1 -v 2>&1 | grep -cE -e ''team tier: 3 manifests'' -e ''team review App permissions equal family reviewer'' -e ''no tier set carries administration:write'''
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestBindingsWritten' -count=1 -v 2>&1 | grep -cE -e 'REVIEWER_APP=example-review' -e 'WORKER_APP=example-act' -e 'READ_APP=example-read'
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+    text: and the same command with `grep -c 'REVIEWER_APP=example-act'` prints 0
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskapps/ -run ''TestTeamTierBindingsResolveThroughDeskkit'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestTeamTierBindingsResolveThroughDeskkit'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the test writes apps.env through `writeBindings` for all three team specs into a temp config home, then reads it back through `deskkit.AppBinding`; logs `reviewer→example-review worker→example-act` and fails if the two are equal
+  - id: "4"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskclose/ -run ''RoleFromTokenBinding/ONE_App|TeamTierThreeApps'' -count=1 -v 2>&1 | grep -cE -e ''--- PASS: .*ONE_App'' -e ''--- PASS: TestSupersededTeamTierThreeApps'''
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: the existing one-App subtest still refuses and the new three-App team case is not refused for being one App
+  - id: "5"
+    class: host
+    run: cd tools/desk && go build -o /tmp/deskapps ./cmd/deskapps && /tmp/deskapps init --tier team --org example --no-browser --dry-run 2>&1 | grep -cE -e 'example-read' -e 'example-act' -e 'example-review'
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+  - id: "6"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskapps/ -run ''TestBindingsWritten$'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestBindingsWritten '''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the team binding test row 2 greps actually ran and passed
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: n=$(/tmp/deskapps init --tier team --org example --no-browser --dry-run 2>&1 | grep -cE -e 'example-read' -e 'example-act' -e 'example-review'); grep -F '| Bot identities' docs/streams/apps-installer/design.md | awk -F'|' '{gsub(/ /,"",$4); print $4}' | grep -qx "$n" && echo match
+    expect:
+      - {kind: stdout, op: contains, value: match}
+    text: prints `match` — the design table's Read · Act · Review identity count equals the number of Apps the tool plans (run after row 5)
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: mutations.json and the page tests stay green
+  - id: "9"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskpost/ -run ''TestNonAuthorVerdictWired'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestNonAuthorVerdictWired'''
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — deskpost still refuses a verdict whose poster is the head commit's author (layer 2, independent of the bindings)
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief apps-installer/09
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the diff
 ---
 
 # Brief 09 — Team tier gains `<prefix>-review`
@@ -125,18 +199,6 @@ facts:
 7. changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestManifest' -count=1 -v 2>&1 \| grep -cE -e 'team tier: 3 manifests' -e 'team review App permissions equal family reviewer' -e 'no tier set carries administration:write'` | 3 | check |
-| 2 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestBindingsWritten' -count=1 -v 2>&1 \| grep -cE -e 'REVIEWER_APP=example-review' -e 'WORKER_APP=example-act' -e 'READ_APP=example-read'` | 3, and the same command with `grep -c 'REVIEWER_APP=example-act'` prints 0 | check |
-| 3 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestTeamTierBindingsResolveThroughDeskkit' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamTierBindingsResolveThroughDeskkit'` | 1 — the test writes apps.env through `writeBindings` for all three team specs into a temp config home, then reads it back through `deskkit.AppBinding`; logs `reviewer→example-review worker→example-act` and fails if the two are equal | check +flow |
-| 4 | `cd tools/desk && go test ./cmd/deskclose/ -run 'RoleFromTokenBinding/ONE_App\|TeamTierThreeApps' -count=1 -v 2>&1 \| grep -cE -e '--- PASS: .*ONE_App' -e '--- PASS: TestSupersededTeamTierThreeApps'` | 2 — the existing one-App subtest still refuses and the new three-App team case is not refused for being one App | check |
-| 5 | `cd tools/desk && go build -o /tmp/deskapps ./cmd/deskapps && /tmp/deskapps init --tier team --org example --no-browser --dry-run 2>&1 \| grep -cE -e 'example-read' -e 'example-act' -e 'example-review'` | 3 | check |
-| 6 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestBindingsWritten$' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestBindingsWritten '` | 1 — the team binding test row 2 greps actually ran and passed | check |
-| 7 | `n=$(/tmp/deskapps init --tier team --org example --no-browser --dry-run 2>&1 \| grep -cE -e 'example-read' -e 'example-act' -e 'example-review'); grep -F '\| Bot identities' docs/streams/apps-installer/design.md \| awk -F'\|' '{gsub(/ /,"",$4); print $4}' \| grep -qx "$n" && echo match` | prints `match` — the design table's Read · Act · Review identity count equals the number of Apps the tool plans (run after row 5) | check +dereference |
-| 8 | `cd tools/desk && go test ./cmd/deskapps/ -count=1` | exit 0 — mutations.json and the page tests stay green | check |
-| 9 | `cd tools/desk && go test ./cmd/deskpost/ -run 'TestNonAuthorVerdictWired' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestNonAuthorVerdictWired'` | ≥ 1 — deskpost still refuses a verdict whose poster is the head commit's author (layer 2, independent of the bindings) | check |
-| 10 | `statusgen --root . --consumers --brief apps-installer/09` | exit 0 — routing claims corroborated against the diff | check |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

@@ -423,7 +423,7 @@ func TestGuardReportProbeRefusesAWritingMode(t *testing.T) {
 		t.Fatalf("refused for the wrong reason: %v", err)
 	}
 	// Positive control: the guard is a narrowing, not a blanket refusal.
-	if err := GuardReportProbe([]string{"statusgen", "--root", ".", "--json"}); err != nil {
+	if err := GuardReportProbe([]string{"statusgen", "decisions", "--root", "."}); err != nil {
 		t.Fatalf("the report guard refused a genuine read: %v", err)
 	}
 	// And everything the inherited guard refuses stays refused.

@@ -36,6 +36,57 @@ consumers:
   - "tools/desk/internal/freshview: follow-up fresh-views/02 (this brief; calls CheckFresh at each act boundary — flips to fixed-here when the implementation wires it)"
   - "tools/desk/cmd/verifyloop: follow-up fresh-views/02 (this brief; plan re-derives against the fetched head — flips to fixed-here when the implementation edits the path)"
   - "tools/desk/cmd/scanloop/coalesce.go: follow-up fresh-views/02 (this brief; coalesce queries the live open-PR set by a stable marker — flips to fixed-here when the implementation edits the path)"
+files:
+    - tools/desk/cmd/scanloop/coalesce.go
+    - "tools/desk/cmd/verifyloop/*"
+    - "tools/desk/internal/freshview/*"
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go test ./cmd/verifyloop/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/verifyloop/... -run TestPlanDropsVerifiedOnMainAdvance -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a brief flipped `verified` after the initial read is ABSENT from the emitted dispatchable list
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/scanloop/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/scanloop/... -run TestCoalesceFindsForeignCarrier -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a carrier PR carrying the stable marker but NOT in this session''s state, authored by a trusted HUMAN login (`ASSAY_TRUSTED_LOGINS`) — the #228 mode-2 hand-cut shape — is detected and coalesced (proves the cross-session flow AND that the trust gate admits roster-trusted humans, not only bot-slug authors)'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/scanloop/... -run TestCoalesceIgnoresUntrustedAuthor -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a carrier PR carrying the stable marker (or the title-shape fallback) authored OUTSIDE the roster-trusted author set (`ASSAY_TRUSTED_BOT_SLUGS` ∪ `ASSAY_TRUSTED_LOGINS`) is NOT coalesced — fold-into/defer-to never fires, a fresh carrier is still cut (proves the trust gate rejects an author in neither set; negative case alongside test 4's positive case)
+  - id: "6"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && grep -rn "scan-carrier" cmd/scanloop/ | wc -l
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "2"}
+    text: count ≥ 2 (marker written at the create site and read at the probe site)
+  - id: "7"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the diff-aware consumers gate corroborates every routing token against the branch diff (each `follow-up fresh-views/02` self-reference is satisfied by this brief; flips to `fixed-here` at implementation)
 ---
 
 # Brief 02 — read-side loop views re-derive against live main
@@ -65,15 +116,6 @@ facts:
 4. Document the stable coalesce marker where the carrier is created and where the probe reads it (a one-line comment at each site naming the other).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/verifyloop/...` | exit 0 | check:ci |
-| 2 | `cd tools/desk && go test ./cmd/verifyloop/... -run TestPlanDropsVerifiedOnMainAdvance -v` | exit 0; a brief flipped `verified` after the initial read is ABSENT from the emitted dispatchable list | check:ci +mutation |
-| 3 | `cd tools/desk && go test ./cmd/scanloop/...` | exit 0 | check:ci |
-| 4 | `cd tools/desk && go test ./cmd/scanloop/... -run TestCoalesceFindsForeignCarrier -v` | exit 0; a carrier PR carrying the stable marker but NOT in this session's state, authored by a trusted HUMAN login (`ASSAY_TRUSTED_LOGINS`) — the #228 mode-2 hand-cut shape — is detected and coalesced (proves the cross-session flow AND that the trust gate admits roster-trusted humans, not only bot-slug authors) | check +flow |
-| 5 | `cd tools/desk && go test ./cmd/scanloop/... -run TestCoalesceIgnoresUntrustedAuthor -v` | exit 0; a carrier PR carrying the stable marker (or the title-shape fallback) authored OUTSIDE the roster-trusted author set (`ASSAY_TRUSTED_BOT_SLUGS` ∪ `ASSAY_TRUSTED_LOGINS`) is NOT coalesced — fold-into/defer-to never fires, a fresh carrier is still cut (proves the trust gate rejects an author in neither set; negative case alongside test 4's positive case) | check:ci +mutation |
-| 6 | `cd tools/desk && grep -rn "scan-carrier" cmd/scanloop/ \| wc -l` | exit 0; count ≥ 2 (marker written at the create site and read at the probe site) | check:ci +neighbour |
-| 7 | `statusgen --consumers --root .` | exit 0 — the diff-aware consumers gate corroborates every routing token against the branch diff (each `follow-up fresh-views/02` self-reference is satisfied by this brief; flips to `fixed-here` at implementation) | check:ci +dereference |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

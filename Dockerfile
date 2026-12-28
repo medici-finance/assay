@@ -33,17 +33,17 @@
 #
 # This image is for RUNNING the desk loops in-container, so it bakes in git,
 # the gh CLI, ca-certificates and bash alongside the compiled binaries (bash is
-# required so `statusgen verifyrun`'s `bash -o pipefail` Verify rows execute when
-# `--in-container` re-invokes verifyrun inside this image — issue #1466). The Go
+# required so that the `bash -o pipefail` checks of a brief execute when
+# `statusgen verifyrun --sandbox container` starts this image — issue #1466). The Go
 # toolchain and the source tree are intentionally absent from the final image —
 # the compiled, stamped binaries are the product; the go-run fallback is not.
 # =============================================================================
 
 # ---- Builder --------------------------------------------------------------
-# golang:1.27.4 is the fleet's single Go toolchain and covers the `go 1.27.0`
+# golang:1.27.5 is the fleet's single Go toolchain and covers the `go 1.27.0`
 # line of every go.mod (#2918). Alpine base, CGO off -> fully static Linux binaries.
 ARG BINARY_STAGE=builder
-FROM golang:1.27.4-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 # Target GOOS/GOARCH. Defaulted so a plain `docker build` produces linux/amd64
 # without buildx; a buildx build would override these per platform.
@@ -129,7 +129,7 @@ RUN set -eux; \
 # github-cli lives in the Alpine community repo, so gh comes from apk — no
 # third-party package repo needed — in the ghbin stage, as a binary only. `bash` is required, not a
 # convenience: `statusgen verifyrun` executes every Verify row under
-# `bash -o pipefail`, and `--in-container` re-invokes verifyrun INSIDE this
+# `bash -o pipefail`, and `--sandbox container` starts each one in this
 # image, so without a pipefail-capable bash on PATH every POSIX row records
 # could-not-run (issue #1466). The per-desk images under containers/* already
 # ship /bin/bash; this combined image now matches. `file` is required for the

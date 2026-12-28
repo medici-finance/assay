@@ -11,7 +11,7 @@ import (
 
 // landedhold.go — the next step the plan prints for a LANDED-UNRECONCILED row (#5853).
 //
-// The usual step is `statusgen reconcile --backfill --apply`. But statusgen's lint HOLDS that flip
+// The usual step is `statusgen reconcile --apply`. But statusgen's lint HOLDS that flip
 // for two kinds of brief, and pointing a reader at the reconcile then only produces a red lint:
 //
 //   - the design-approval gate (spec/lifecycle-v1.md §4.4): a risk-gated brief (gate: human, or any
@@ -46,7 +46,7 @@ func landedNextStep(root, briefID string) string {
 		return "reconcile is held by statusgen's lint until the brief records " + strings.Join(keys, " and ") +
 			" — human work; `statusgen reconcile` will not flip it before then"
 	}
-	return "run `statusgen reconcile --backfill --apply` to flip the board cell"
+	return "run `statusgen reconcile --apply` to flip the board cell"
 }
 
 // reconcileHoldKeys returns the frontmatter keys the brief is missing for its reconcile flip to pass

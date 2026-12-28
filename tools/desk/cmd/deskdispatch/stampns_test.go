@@ -64,9 +64,10 @@ func assertAuthorPairApplied(t *testing.T, gh *ghStampServer) {
 }
 
 // regression: #2760
+// regression: #9174
 func TestWorkerStampKeepsReviewPair(t *testing.T) {
 	s := &stub{}
-	s.install(t)
+	s.installGitHub(t)
 	t.Setenv("DESK_LOOP", "the-desk")
 	gh := installGHStamp(t)
 	plantReviewPair(t, gh)
@@ -85,9 +86,10 @@ func TestWorkerStampKeepsReviewPair(t *testing.T) {
 // same stamp step and must also leave the review pair alone.
 //
 // regression: #2760
+// regression: #9174
 func TestDispatchStampKeepsReview(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	_, root := s.installGitHub(t)
 	plantScripts(t, root)
 	s.replies = happyReplies(t.TempDir())
 	gh := installGHStamp(t)
@@ -103,9 +105,10 @@ func TestDispatchStampKeepsReview(t *testing.T) {
 }
 
 // The review stamp leaves a standing authoring pair alone.
+// regression: #9174
 func TestReviewStampKeepsAuthorPair(t *testing.T) {
 	s := &stub{}
-	s.install(t)
+	s.installGitHub(t)
 	t.Setenv("DESK_LOOP", "pr-review-desk")
 	gh := installGHStamp(t)
 	d := roleLogin(t, deskkit.DispatcherRole)
@@ -129,9 +132,10 @@ func TestReviewStampKeepsAuthorPair(t *testing.T) {
 // pairs stand at the end, and the floor still reads the review session's model.
 //
 // regression: #2760
+// regression: #9174
 func TestBothStampsCoexist(t *testing.T) {
 	s := &stub{}
-	s.install(t)
+	s.installGitHub(t)
 	gh := installGHStamp(t)
 	steps := []struct {
 		loop string

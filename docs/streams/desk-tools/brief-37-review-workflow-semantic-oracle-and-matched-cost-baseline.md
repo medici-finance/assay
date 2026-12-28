@@ -26,6 +26,44 @@ consumers:
   - "tools/desk/cmd/reviewloop/: fixed-here (test-only production plan adapter)"
   - "tools/desk/cmd/deskdispatch/: fixed-here (test-only pre-claim round and hold adapter)"
   - "tools/desk/cmd/issueboard/: fixed-here (test-only command and HTTP enumeration adapter)"
+files:
+    - tools/desk/internal/reviewtest/
+    - tools/desk/internal/reviewtest/testdata/
+    - tools/desk/cmd/deskboard/qualification_test.go
+    - tools/desk/cmd/reviewloop/qualification_test.go
+    - tools/desk/cmd/deskdispatch/qualification_test.go
+    - tools/desk/cmd/issueboard/qualification_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - docs/review-efficiency-qualification.md
+    - changelog/desk-tools-37.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWorkflowOracle$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestWorkflowOracle '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Literal actions, exact heads, lanes and holds agree with production paths; captured command output preserves visible row order, counts, proposals, idle and round text. Wrong-head/WAIT/order/depth controls and production planner-row/dispatch-scope overlays each fail the oracle.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCostCohort$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestCostCohort '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Fixture manifest reproduces cold/steady, skew/growth, concurrency and failed/partial runs; complete parent/child CPU, wall and request coverage is explicit. Unknown costs never become zero.
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desk-tools/37 --delivery e28201023c74b5f407ae98f9833ee4f79999f1db --base f92d2e9f24251bb3ac57c6447f229916d7748dfc
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations.
+  - id: "4"
+    class: ci
+    run: (cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; the new Git-fixture package uses the shared quiet runner without weakening fixture controls or cleanup.
 ---
 
 # Brief 37 — Review workflow semantic oracle and matched cost baseline
@@ -108,12 +146,6 @@ Run from the public repository root; each named test is a planned deliverable an
 line is mandatory (zero selected tests is a failure). No authoring-time execution Evidence
 is asserted. Each test covers production flow plus the stated wrong-but-plausible mutation.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowOracle$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowOracle ' "$o")` | exit 0; named PASS. Literal actions, exact heads, lanes and holds agree with production paths; captured command output preserves visible row order, counts, proposals, idle and round text. Wrong-head/WAIT/order/depth controls and production planner-row/dispatch-scope overlays each fail the oracle. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCostCohort$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestCostCohort ' "$o")` | exit 0; named PASS. Fixture manifest reproduces cold/steady, skew/growth, concurrency and failed/partial runs; complete parent/child CPU, wall and request coverage is explicit. Unknown costs never become zero. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/37 --delivery e28201023c74b5f407ae98f9833ee4f79999f1db --base f92d2e9f24251bb3ac57c6447f229916d7748dfc` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
-| 4 | check:ci | `(cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)` | exit 0; named PASS; the new Git-fixture package uses the shared quiet runner without weakening fixture controls or cleanup. |
 
 ## Pre-mortem and detection
 
@@ -137,12 +169,6 @@ Protected-table re-derivation against the delivery parent: rows 1–3 are origin
 
 Execution witness: the admitted host adapter (declared offline after inspecting every row: local transport, disposable Git, typed fakes, no network, forge, cluster or nested container engine) refused before any container started, with `admitted-runner: refused: execution bytes/mode differ from source: scripts/windows-bootstrap-hashcheck-smoke.ps1`. That file carries the `eol=crlf` attribute, so the attested checkout writes CRLF bytes that differ from the LF blob, and the adapter by design refuses checkout conversions that change raw object bytes. No bound witness was published. This is an environment and adapter-scope limit, not an implementation result. Every row was then run by hand on the darwin host from the home root (go1.27.2, statusgen v1.0.52, warm module cache, no network sandbox); the home stayed clean afterwards.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowOracle$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowOracle ' "$o")` | pass exit=0 sandbox=none (host hand run; admitted witness refused before execution) — `--- PASS: TestWorkflowOracle (8.59s)`; four planted mutations each turned the row red | sha256:168e88e0952d | 2026-10-20 | assay-verifier-app[bot] @ f09ef6239aa1 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCostCohort$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestCostCohort ' "$o")` | fail (mutation obligation) — command exit=0 sandbox=none, `--- PASS: TestCostCohort (5.99s)`, but a planted unknown-to-zero cost mutation also exits 0 with the named PASS, so the row does not discriminate "unknown costs never become zero" | sha256:57ab19961da2 | 2026-10-20 | assay-verifier-app[bot] @ f09ef6239aa1 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/37` | could-not-check exit=2 sandbox=none — `COULD-NOT-CHECK: assay:assay:desk-tools:37 is not in the diff against f09ef6239aa1439473717f9c795aacf393e5462a, and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery. No routing claim was corroborated and none was disproved.` | sha256:22a5ec6706a0 | 2026-10-20 | assay-verifier-app[bot] @ f09ef6239aa1 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)` | author-added; execution exit=0 sandbox=none; no acceptance credit — `--- PASS: TestGitPackagesInstallQuiet (0.49s)` | sha256:fe354e66cfb8 | 2026-10-20 | assay-verifier-app[bot] @ f09ef6239aa1 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3762 run=e27c4bba367f009c51ba3de1d03cdb1cb84d601e276274fe3b5c0f90e8e8e2b0 source=f09ef6239aa1439473717f9c795aacf393e5462a brief=docs/streams/desk-tools/brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md model=claude-opus-5-5 tier=strong
 
 Mutation obligations. Each mutation below was applied alone in a throwaway clone at the attested source, the exact row command was run, and the clone was reset. The unmutated clone passed rows 1 and 2 first.
@@ -167,12 +193,6 @@ Observed source: merged main e25479a69d69 (detached home, admitted by `deskdispa
 
 The table directly below is the execution witness: `statusgen verifyrun` v1.0.63, non-dry, `--sandbox=container-netns`, run inside a closed admission bracket. The bracket was opened on the host at 2026-10-27T02:18:45Z and closed on the host at 02:20:54Z. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`. The witness bytes, including the `Admission-Bracket:` line, follow unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowOracle$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowOracle ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b65266582b27 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCostCohort$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestCostCohort ' "$o")` | pass exit=0 sandbox=container-netns | sha256:ae495113d71b | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/37 --delivery e28201023c74b5f407ae98f9833ee4f79999f1db --base f92d2e9f24251bb3ac57c6447f229916d7748dfc` | pass exit=0 sandbox=container-netns | sha256:f3051911c67b | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)` | pass exit=0 sandbox=container-netns | sha256:c16b1053dcda | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d515aab7266fbd4c6aebadc70cda8c12add58886b41248b41fc9b63dc2a03d0d
 Container-Image: sha256:955fd6c46c93ee746d8f560b4c90b172a759d2543337d8173cdaabcd2013bca4
 Verification-Attestation: medici-finance/assay#4587 run=df5c4efe3b387b8c19f9e5607d47321cbf67508d80c4e85e47a2332bf276d015 source=e25479a69d69ad678c15253309fcac6b7b0c86b0 brief=docs/streams/desk-tools/brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md model=claude-opus-5-5 tier=strong
@@ -182,12 +202,6 @@ Environment: a local docker container from image assay-verify:go1.27 (local imag
 
 Primary output (supplemental, no acceptance credit): the four row commands were re-run in a separate throwaway network-off container at the same source, with output kept for inspection.
 
-| # | Exit | Key output | Output sha256 | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | 0 | `--- PASS: TestWorkflowOracle (19.61s)`; 29 named subtests pass, among them the board, planner, dispatch and issue cases, the built-in controls `wrong-head`, `missing-WAIT`, `changed-order`, `wrong-depth` and the five printed-output controls, and the production overlays `production-reviewloop` and `production-deskdispatch` | f4c7e12680d1 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 2 | 0 | `--- PASS: TestCostCohort (7.63s)`; subtests `cold-small`, `steady-small`, `skew-growth`, `concurrent`, `partial`, `failed` and `attempts-304-and-unknown` all pass | 9e34e0210a94 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 3 | 0 | `consumers corroboration — base f92d2e9f2425..e28201023c74 (immutable delivered snapshot)`; `summary: 4 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing` | 1ee8f4cd9b35 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 4 | 0 | `--- PASS: TestGitPackagesInstallQuiet (0.96s)` | d179ba7cae9d | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
 
 The original pre-amendment row 3 command, `statusgen --root . --consumers --brief desk-tools/37`, was also run in that throwaway container. It resolved the same immutable delivered range from the committed `Verification-Table:` marker and exited 0 with the same summary line. That run is supplemental and gets no acceptance credit.
 
@@ -225,12 +239,6 @@ The table directly below is the execution witness. It was produced by `statusgen
 - `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`.
 - The witness bytes follow unchanged, including the `Admission-Bracket:` line and the tool-written Runner cells.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowOracle$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowOracle ' "$o")` | pass exit=0 sandbox=container-netns | sha256:1eed10ba3bd6 | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCostCohort$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestCostCohort ' "$o")` | pass exit=0 sandbox=container-netns | sha256:a1317d3fa02a | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/37 --delivery e28201023c74b5f407ae98f9833ee4f79999f1db --base f92d2e9f24251bb3ac57c6447f229916d7748dfc` | pass exit=0 sandbox=container-netns | sha256:f3051911c67b | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)` | pass exit=0 sandbox=container-netns | sha256:215c5e666d71 | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:967400362d17a6106bb17c36de7d9c68c9e3de682b7a814d93ecf1f748b167b5
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4680 run=291277efd810c94bce3e9a6bf3ade707b84dfbdbfa2ced8f21724414fead30c8 source=0f2b208cebc30af31269e7482b8b9159b602867d brief=docs/streams/desk-tools/brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md model=claude-opus-5-5 tier=strong
@@ -242,12 +250,6 @@ Disclosed attempt: the first container launch under this bracket was refused bef
 
 Primary output (supplemental, no acceptance credit): the four row commands were re-run in a separate network-off container, from the same pinned image at the same source, with output kept for inspection.
 
-| # | Exit | Key output | Output sha256 | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | 0 | `--- PASS: TestWorkflowOracle (52.81s)`; 29 named subtests pass. These include the board, planner, dispatch and issue cases, the built-in controls `wrong-head`, `missing-WAIT`, `changed-order` and `wrong-depth`, the five printed-output controls, and the production overlays `production-reviewloop` and `production-deskdispatch` | 01fb7044b85f | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 2 | 0 | `--- PASS: TestCostCohort (25.42s)`; subtests `cold-small`, `steady-small`, `skew-growth`, `concurrent`, `partial`, `failed` and `attempts-304-and-unknown` all pass | 124067617267 | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 3 | 0 | `consumers corroboration — base f92d2e9f2425..e28201023c74 (immutable delivered snapshot)`; `summary: 4 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing` | 1ee8f4cd9b35 | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
-| 4 | 0 | `--- PASS: TestGitPackagesInstallQuiet (1.82s)` | 6fee80709d4c | 2026-10-27 | assay-verifier-app[bot] @ 0f2b208cebc3 (claude-opus-5-5 verifier; supplemental, no acceptance credit) (on-behalf-of human:ian) |
 
 Mutation probes (supplemental, no acceptance credit). Each probe ran in a network-off container from the same pinned image, against a throwaway copy of the observed source, with exactly one change applied and then reverted.
 
@@ -301,12 +303,6 @@ The table directly below is the execution witness. It was produced by `statusgen
 - `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match`.
 - The witness bytes follow unchanged, including the `Admission-Bracket:` line and the tool-written Runner cells.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowOracle$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowOracle ' "$o")` | pass exit=0 sandbox=container-netns | sha256:baf33288552f | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCostCohort$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestCostCohort ' "$o")` | pass exit=0 sandbox=container-netns | sha256:56079c70ab06 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/37 --delivery e28201023c74b5f407ae98f9833ee4f79999f1db --base f92d2e9f24251bb3ac57c6447f229916d7748dfc` | pass exit=0 sandbox=container-netns | sha256:a8f526d1f832 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)` | pass exit=0 sandbox=container-netns | sha256:cfffba1302f0 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ea9e09df341a0d8bd1ed087777cbb72caf2bc818f7b187385030c70ea3bec5c6
 Container-Image: sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f
 Verification-Attestation: medici-finance/assay#4899 run=5ccd2ebd5758ea493032d3d16fff00f1c685ad55969bf0efd73d4d62fb0a2395 source=1304d40f5c32cae5136e87f6b1f0cbe5a008c72a brief=docs/streams/desk-tools/brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md model=claude-opus-5-5 tier=strong
@@ -396,16 +392,8 @@ Acceptance-Changes: 1=Expect,3=Command
 Verification-Table: delivery=e28201023c74b5f407ae98f9833ee4f79999f1db base=f92d2e9f24251bb3ac57c6447f229916d7748dfc original=f92d2e9f24251bb3ac57c6447f229916d7748dfc
 Acceptance-Transition: amendment=0440eb71c7c828ae894de2e221dd48608054cdb7 approval=https://github.com/medici-finance/assay/issues/5157#issuecomment-6561647076
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)` | author-added; execution exit=- sandbox=unshare; no acceptance credit | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c63121d2272bc140d306220d7ccba (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5162 run=60eb6b5b7106ae08cad86d6bd76deb580bfa9524f4f2dc83cb67a4493a8dfb23 source=ab6803d9f65c63121d2272bc140d306220d7ccba brief=docs/streams/desk-tools/brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowOracle$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowOracle ' "$o")` | pass exit=0 sandbox=container-netns | sha256:d120f22e3ebe | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCostCohort$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestCostCohort ' "$o")` | pass exit=0 sandbox=container-netns | sha256:14cf8a855fc2 | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/37 --delivery e28201023c74b5f407ae98f9833ee4f79999f1db --base f92d2e9f24251bb3ac57c6447f229916d7748dfc` | pass exit=0 sandbox=container-netns | sha256:aa29c5169c9f | 2026-11-01 | assay-verifier-app[bot] @ ab6803d9f65c (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:10f092095bf85ce892e374fe0f983b28b53adf644b8127d135f634f8707cb0fe
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5162 run=60eb6b5b7106ae08cad86d6bd76deb580bfa9524f4f2dc83cb67a4493a8dfb23 source=ab6803d9f65c63121d2272bc140d306220d7ccba brief=docs/streams/desk-tools/brief-37-review-workflow-semantic-oracle-and-matched-cost-baseline.md model=claude-opus-5-5 tier=strong
@@ -455,12 +443,6 @@ Acceptance-Changes: 1=Expect,3=Command
 Verification-Table: delivery=e28201023c74b5f407ae98f9833ee4f79999f1db base=f92d2e9f24251bb3ac57c6447f229916d7748dfc original=f92d2e9f24251bb3ac57c6447f229916d7748dfc
 Acceptance-Transition: amendment=0440eb71c7c828ae894de2e221dd48608054cdb7 approval=https://github.com/medici-finance/assay/issues/5157#issuecomment-6561647076
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowOracle$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestWorkflowOracle ' "$o")` | pass exit=0 sandbox=container-netns | sha256:4e48da0da119 | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364b3d2968b0ab3144c70eac9743778 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCostCohort$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestCostCohort ' "$o")` | pass exit=0 sandbox=container-netns | sha256:edbe8cbbc602 | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364b3d2968b0ab3144c70eac9743778 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief desk-tools/37 --delivery e28201023c74b5f407ae98f9833ee4f79999f1db --base f92d2e9f24251bb3ac57c6447f229916d7748dfc` | pass exit=0 sandbox=container-netns | sha256:494d558bbe1b | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364b3d2968b0ab3144c70eac9743778 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestGitPackagesInstallQuiet$' ./internal/gitquiet)` | author-added; execution exit=0 sandbox=container-netns; no acceptance credit | sha256:9afbd0a649e1 | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364b3d2968b0ab3144c70eac9743778 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7cfc256c7b4590e7e5b1a9f54296a203f927f0f91b9585705d579af019d71098
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

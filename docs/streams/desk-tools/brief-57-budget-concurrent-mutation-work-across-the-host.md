@@ -25,6 +25,47 @@ consumers:
   - "tools/desk/cmd/cellctl/launch.go: fixed-here (host launch and dry-run compose explicit budget inputs)"
   - "tools/desk/cmd/cellctl/envkeys.go: fixed-here (both optional inputs classified without defaults)"
   - "docs/cellctl.md: fixed-here (shared directory, total and recovery documented)"
+files:
+    - tools/desk/cmd/muhar/main.go
+    - tools/desk/cmd/muhar/budget.go
+    - tools/desk/cmd/muhar/budget_test.go
+    - tools/desk/cmd/muhar/README.md
+    - tools/desk/cmd/cellctl/env.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/budget_test.go
+    - tools/desk/cmd/cellctl/envkeys_test.go
+    - docs/cellctl.md
+    - changelog/muhar-host-budget.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow]
+    run: 'cd tools/desk && go test ./cmd/muhar -run ''^TestBudget'' -count=1 -v > "${TMPDIR:-/tmp}/dt57-budget.log" 2>&1 && grep -F -- ''--- PASS: TestBudgetBoundsTotal '' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- ''--- PASS: TestBudgetReleases '' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- ''--- PASS: TestBudgetBadConfig '' "${TMPDIR:-/tmp}/dt57-budget.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all three named PASS lines; two processes never exceed the configured total, two over-demanding processes both complete within the bound, and cancellation releases every slot
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/cellctl -run ''^TestMuharBudgetEnv$'' -count=1 -v > "${TMPDIR:-/tmp}/dt57-cell.log" 2>&1 && grep -F -- ''--- PASS: TestMuharBudgetEnv '' "${TMPDIR:-/tmp}/dt57-cell.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; explicit values propagate in both the scrubbed allowlist and the non-scrubbed launch environment, and unset configuration stays unset
+  - id: "3"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && go test ./cmd/muhar -run ''^TestSpecAnchorsLand$'' -count=1 -v > "${TMPDIR:-/tmp}/dt57-anchors.log" 2>&1 && grep -F -- ''--- PASS: TestSpecAnchorsLand '' "${TMPDIR:-/tmp}/dt57-anchors.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing specs and mutation sets remain unchanged
+  - id: "4"
+    class: host
+    tags: [flow, dereference]
+    run: 'git merge-base --is-ancestor ecee257bd06719468d82522013ff160272e85c3e 18056ac181bcda0b96f2967950884cb63e64192a && ! grep -q -e ''[:] follow-up '' docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md && o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief desk-tools/57 --delivery 18056ac181bcda0b96f2967950884cb63e64192a --base ecee257bd06719468d82522013ff160272e85c3e > "$o" 2>&1 && grep -F -e ''summary: 5 corroborated, 0 disproved, 0 unchecked'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: runner, launcher and operator documentation are all in the delivering diff
 ---
 
 # Brief 57 — Budget concurrent mutation work across the host
@@ -61,12 +102,6 @@ design-fit:
 6. Document queue-wait measurement and operator recovery. Change every consumer entry (all five) to `fixed-here` in the implementation PR.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/muhar -run '^TestBudget' -count=1 -v > "${TMPDIR:-/tmp}/dt57-budget.log" 2>&1 && grep -F -- '--- PASS: TestBudgetBoundsTotal ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetReleases ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetBadConfig ' "${TMPDIR:-/tmp}/dt57-budget.log"` | exit 0; all three named PASS lines; two processes never exceed the configured total, two over-demanding processes both complete within the bound, and cancellation releases every slot | check:ci +mutation +flow |
-| 2 | `cd tools/desk && go test ./cmd/cellctl -run '^TestMuharBudgetEnv$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-cell.log" 2>&1 && grep -F -- '--- PASS: TestMuharBudgetEnv ' "${TMPDIR:-/tmp}/dt57-cell.log"` | exit 0; named PASS; explicit values propagate in both the scrubbed allowlist and the non-scrubbed launch environment, and unset configuration stays unset | check:ci +flow |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt57-anchors.log"` | exit 0; existing specs and mutation sets remain unchanged | check:ci +neighbour |
-| 4 | `git merge-base --is-ancestor ecee257bd06719468d82522013ff160272e85c3e 18056ac181bcda0b96f2967950884cb63e64192a && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/57 --delivery 18056ac181bcda0b96f2967950884cb63e64192a --base ecee257bd06719468d82522013ff160272e85c3e > "$o" 2>&1 && grep -F -e 'summary: 5 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; runner, launcher and operator documentation are all in the delivering diff | check +flow +dereference |
 
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->
@@ -82,11 +117,6 @@ Rows 1-3 are check:ci rows. This host has no unshare network sandbox, so they ra
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all three rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/muhar -run '^TestBudget' -count=1 -v > "${TMPDIR:-/tmp}/dt57-budget.log" 2>&1 && grep -F -- '--- PASS: TestBudgetBoundsTotal ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetReleases ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetBadConfig ' "${TMPDIR:-/tmp}/dt57-budget.log"` | pass exit=0 sandbox=container-netns | sha256:4854f02aacac | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/cellctl -run '^TestMuharBudgetEnv$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-cell.log" 2>&1 && grep -F -- '--- PASS: TestMuharBudgetEnv ' "${TMPDIR:-/tmp}/dt57-cell.log"` | pass exit=0 sandbox=container-netns | sha256:f20a692f12e1 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt57-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:11ed77d4bb53 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -95,9 +125,6 @@ Admission-Bracket: run=30090ecb45f25241f56d59aefcf17d193bac8d2b409e369dc801dff9e
 
 Row 4 is a host row (check, not check:ci). It ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 4 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). The row needs two inputs. DELIVERY_HEAD was set to 612750a12406f19a96a83e6ea7687d794f772f9f, the admitted source this pass verifies; the row's own guard requires it to equal the home's HEAD, so the delivery merge itself cannot be named there in a post-merge run. DELIVERY_BASE was set to ecee257bd06719468d82522013ff160272e85c3e, the actual first parent of the delivering merge, which is an ancestor of the source. Because no later commit touches the five consumer files, the base..source diff routes them exactly as the delivering diff does. A supplemental hand capture (no acceptance credit) of the same statusgen command printed "summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing"; the same command with --delivery 18056ac181bc added reported the immutable delivered snapshot ecee257bd067..18056ac181bc and the same summary, all five entries CORROBORATED. statusgen --lint carries a NOTICE on row 4's definition, the same at this source with or without this Evidence: its consumers command pins a fixed base but no --delivery snapshot. The delivery-pinned capture above shows that gap changes no count here.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/57 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 5 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:95e9eac78778 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5955 run=30090ecb45f25241f56d59aefcf17d193bac8d2b409e369dc801dff9e6cfd4ad source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -133,11 +160,6 @@ Rows 1-3 are check:ci rows. This host has no unshare network sandbox, so they ra
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all three rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/muhar -run '^TestBudget' -count=1 -v > "${TMPDIR:-/tmp}/dt57-budget.log" 2>&1 && grep -F -- '--- PASS: TestBudgetBoundsTotal ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetReleases ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetBadConfig ' "${TMPDIR:-/tmp}/dt57-budget.log"` | pass exit=0 sandbox=container-netns | sha256:d27c9a9fa2bd | 2026-11-12 | assay-verifier-app[bot] @ d10d7fd1f275 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/cellctl -run '^TestMuharBudgetEnv$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-cell.log" 2>&1 && grep -F -- '--- PASS: TestMuharBudgetEnv ' "${TMPDIR:-/tmp}/dt57-cell.log"` | pass exit=0 sandbox=container-netns | sha256:f20a692f12e1 | 2026-11-12 | assay-verifier-app[bot] @ d10d7fd1f275 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt57-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:72b8db876554 | 2026-11-12 | assay-verifier-app[bot] @ d10d7fd1f275 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9d575d81778df39a1804c49056099ccef0011403da6d98578900f884a2afaaa1
 Container-Image: sha256:43db6da8cd159b2c822af62bb859f1a305637c066ea1a750df16dfd5d7b99563
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -146,9 +168,6 @@ Admission-Bracket: run=3229854876d2dcb52fa0f71dfa4cb928d4557c30b03a4ecfbc35f6bcc
 
 Row 4 is a host row (check, not check:ci). It ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 4 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). The row needs two inputs. DELIVERY_HEAD was set to d10d7fd1f2756b2b82b6d251dbe970b1ec0efb16, the admitted source this pass verifies; the row's own guard requires it to equal the home's HEAD, so the delivery merge itself cannot be named there in a post-merge run. DELIVERY_BASE was set to ecee257bd06719468d82522013ff160272e85c3e, the actual first parent of the delivering merge, which is an ancestor of the source. Later commits do touch three of the five consumer files (envkeys.go, the muhar README and docs/cellctl.md), so the base..source diff is wider than the delivering diff. A supplemental hand capture (no acceptance credit) with --delivery 18056ac181bcda0b96f2967950884cb63e64192a added pins the immutable delivered snapshot ecee257bd067..18056ac181bc and printed "summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing", all five entries CORROBORATED. So the delivering diff alone corroborates every consumer, and the wider range changes no count. statusgen --lint at this source still carries the NOTICE on row 4's definition that the earlier pass recorded (its consumers command pins a fixed base but no --delivery snapshot), plus an outcome-absent NOTICE on the frontmatter; both are notices, and the delivery-pinned capture above shows the first changes no count here.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/57 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 5 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:95e9eac78778 | 2026-11-12 | assay-verifier-app[bot] @ d10d7fd1f275 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6241 run=3229854876d2dcb52fa0f71dfa4cb928d4557c30b03a4ecfbc35f6bcc2218b73 source=d10d7fd1f2756b2b82b6d251dbe970b1ec0efb16 brief=docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -184,11 +203,6 @@ Rows 1-3 are check:ci rows. This host has no unshare network sandbox, so they ra
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all three rows passed. In the row 1 log, TestBudgetBoundsTotal passed in 1.28s, TestBudgetReleases in 0.12s and TestBudgetBadConfig in 0.00s. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/muhar -run '^TestBudget' -count=1 -v > "${TMPDIR:-/tmp}/dt57-budget.log" 2>&1 && grep -F -- '--- PASS: TestBudgetBoundsTotal ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetReleases ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetBadConfig ' "${TMPDIR:-/tmp}/dt57-budget.log"` | pass exit=0 sandbox=container-netns | sha256:ddf7dadd177f | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/cellctl -run '^TestMuharBudgetEnv$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-cell.log" 2>&1 && grep -F -- '--- PASS: TestMuharBudgetEnv ' "${TMPDIR:-/tmp}/dt57-cell.log"` | pass exit=0 sandbox=container-netns | sha256:f20a692f12e1 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt57-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:d298d0c8c250 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf3f991f55d0a522bcbc08983a0f8ff908262ab3891e6b58cb7c43f76d46bfa
 Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -197,9 +211,6 @@ Admission-Bracket: run=e3a14a9ef4c41c717c30a1d3fbbbfd4f0de3205a47c9f3ca56981294a
 
 Row 4 is a host row (check, not check:ci). It ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 4 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home, and the home's status stayed clean). The row needs two inputs. DELIVERY_HEAD was set to f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e, the admitted source this pass verifies; the row's own guard requires it to equal the home's HEAD, so the delivery merge itself cannot be named there in a post-merge run. DELIVERY_BASE was set to ecee257bd06719468d82522013ff160272e85c3e, the actual first parent of the delivering merge, which is an ancestor of the source. Commits after the delivery touch three of the five consumer files (envkeys.go, the muhar README and docs/cellctl.md), so the base..source diff is wider than the delivering diff. A supplemental hand capture (no acceptance credit) with --delivery 18056ac181bcda0b96f2967950884cb63e64192a added pins the immutable delivered snapshot ecee257bd067..18056ac181bc and printed "summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing", all five entries CORROBORATED. So the delivering diff alone corroborates every consumer, and the wider range changes no count. statusgen --lint at this source carries the same two NOTICEs on this brief that the earlier passes recorded: consumer-delivery-range on row 4's definition (its consumers command pins a fixed base but no --delivery snapshot) and outcome-absent on the frontmatter. Both are notices, and the delivery-pinned capture above shows the first changes no count here. The lint's three PROBLEMs are all on other briefs.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/57 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 5 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:95e9eac78778 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6409 run=e3a14a9ef4c41c717c30a1d3fbbbfd4f0de3205a47c9f3ca56981294a82e543f source=f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e brief=docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -235,12 +246,6 @@ All four rows ran in the container admission bracket, selected with --rows 1,2,3
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/muhar -run '^TestBudget' -count=1 -v > "${TMPDIR:-/tmp}/dt57-budget.log" 2>&1 && grep -F -- '--- PASS: TestBudgetBoundsTotal ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetReleases ' "${TMPDIR:-/tmp}/dt57-budget.log" && grep -F -- '--- PASS: TestBudgetBadConfig ' "${TMPDIR:-/tmp}/dt57-budget.log"` | pass exit=0 sandbox=container-netns | sha256:e7c9dbc01541 | 2026-11-18 | assay-verifier-app[bot] @ 1f5392225471 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/cellctl -run '^TestMuharBudgetEnv$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-cell.log" 2>&1 && grep -F -- '--- PASS: TestMuharBudgetEnv ' "${TMPDIR:-/tmp}/dt57-cell.log"` | pass exit=0 sandbox=container-netns | sha256:f20a692f12e1 | 2026-11-18 | assay-verifier-app[bot] @ 1f5392225471 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt57-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt57-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:08ab9454dc52 | 2026-11-18 | assay-verifier-app[bot] @ 1f5392225471 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/57 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 5 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 sandbox=container-netns | sha256:95e9eac78778 | 2026-11-18 | assay-verifier-app[bot] @ 1f5392225471 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:5846db16e271cf29d457ac6db440e41e878b2ad2a9afe9af07d254bbbb2d0fe4
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -304,6 +309,51 @@ RISK-VALUE: DERIVED — non-positive refusal = total <= 0 @ tools/desk/cmd/muhar
 RISK-VALUE: DERIVED — row 4 delivery and base = 18056ac181bcda0b96f2967950884cb63e64192a and ecee257bd06719468d82522013ff160272e85c3e @ the brief's Verify row 4 — 18056ac181bc is on this source's first-parent chain, its parents are ecee257bd067 and 4ef4dffade4a, and ecee257bd067 is its first parent, so the pins name the delivering merge and its pre-merge main.
 
 **VERIFY: BLOCKED** — 0 of 4 rows credited at merged source 77ff0f2222a2. No obligation failed. All four rows are could-not-run because no corroborated acceptance-transition approval exists yet for the post-delivery row 4 amendment 27151ae744db, and an amended protected table runs only on that approval. Blocker: human-action, covered by medici-finance/assay#4560. Gate: model. All risk answers are no.
+
+### Verification, 2026-12-18, at merged source 5e66e739c4529dd7bf911333ccdf8ea378fd5810
+
+Tree-Digest: sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9289 run=3e0190c466da21882378ce81434b35ad8021dc29baf24047c715d445590accd8 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 brief=docs/streams/desk-tools/brief-57-budget-concurrent-mutation-work-across-the-host.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=3e0190c466da21882378ce81434b35ad8021dc29baf24047c715d445590accd8 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 tree=sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d witness=sha256:57e0dfc187e38f9a0f9f1a61ad8990597f7eec24bef7420b9a6285bc376d5dc2 opened=2026-12-18T23:04:13Z closed=2026-12-18T23:17:56Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Independent verifier pass (claude-opus-5-5, strong tier, not the implementer) at merged main 5e66e739c4529dd7bf911333ccdf8ea378fd5810 under desk tools v1.0.104, darwin/arm64, KUBECONFIG=/dev/null, with the declared verifier Git environment. Admission (deskdispatch --check-verifier) returned exit 0 before any step ran. Its binding: attestation record medici-finance/assay#9289, run=3e0190c466da21882378ce81434b35ad8021dc29baf24047c715d445590accd8, source=5e66e739c4529dd7bf911333ccdf8ea378fd5810, model=claude-opus-5-5, tier=strong. deskpathguard rederive reported 4 rows, 0 author-added, all four from the base table at this source.
+
+Lane. All four rows ran in one closed container-netns admission bracket with no edit to the home between the steps: the host open step (with a fresh module cache, a git-history copy and a roster copy, all outside the home), a container run started by digest from the pinned verify-runner image sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5 with --pull never, --network none, --read-only and the flags the open step printed, and the host close step. Rows 1-3 are check:ci rows and this host has no unshare network sandbox. Row 4 reads git history, so the bracket took --git-history. statusgen verifyrun --bracket-digest on the closed witness reported verdict=match, span-lines=tree-digest:1,container-image:1,attestation:1 (witness sha256:57e0dfc187e3). The table above is that witness file's bytes, unchanged.
+
+Fail-first: none taken. The brief-wide risk block answers no to all four questions (regulatory, customer, irreversible, sensitive-data), so no row needs a base run.
+
+Observed result per row (date 2026-12-18; runner: this dispatched verifier run, admission run=3e0190c466da at source 5e66e739c452). Each row has a passing witness verdict; none is credited, for the protected-table reason below:
+- Row 1: witness pass, held deferred (human-action). exit 0 in the container; the row's own grep steps found the three named PASS lines for TestBudgetBoundsTotal, TestBudgetReleases and TestBudgetBadConfig (output sha256:304ebc7af6f2). The row's +mutation tag names the behaviour the tests cover; the row runs no mutation harness.
+- Row 2: witness pass, held deferred (human-action). exit 0; the named PASS line for TestMuharBudgetEnv was found (output sha256:f20a692f12e1).
+- Row 3: witness pass, held deferred (human-action). exit 0; the named PASS line for TestSpecAnchorsLand was found (output sha256:4082cb0c7b0e).
+- Row 4: witness pass, held deferred (human-action). exit 0 on the amended command; 18056ac181bc descends from ecee257bd067, the brief carries no follow-up consumer entry, and statusgen --consumers printed the expected summary of 5 corroborated, 0 disproved, 0 unchecked (output sha256:95e9eac78778). This is the amended row the missing approval must cover.
+
+Totals from the witness: 4 pass, 0 fail, 0 could-not-run; 0 credited, 4 held deferred on human action (outcome record: all four rows deferred, rows_passed 0).
+
+Protected closure. statusgen verifyrun --check refuses this run, exit 2. On a draft of this entry ending in a PASS line it refused with "refused — protected table: the current run has no Verification-Table marker". On this entry, ending in the BLOCKED line below, it refuses with "refused — protected table: refusing: verdict mismatch: the latest recorded verdict is VERIFY: BLOCKED, not PASS" (the protected-table verdict-mismatch refusal, medici-finance/assay#9248), so the counts above are taken from the witness. The run has no marker because a protected run could not be opened. The Verify section at this source equals the one at amendment 27151ae744db, not the delivered section at 18056ac181bc (base and original a7e2f320f8a7). A fresh host open step with the protected-record descriptor (the Verification-Table line only, delivery=18056ac181bc, base and original a7e2f320f8a7) refused before any receipt was written: "statusgen verifyrun --open-bracket: refused, no receipt written: protected table: current Verify section differs from immutable delivery". The transition route needs a corroborable machine-form driver approval of the row 4 Command amendment. As read on 2026-12-18, the decision issue medici-finance/assay#7712 (open, needs-decision, carrying this brief's acceptance-transition marker) has no comments. The prose approval cited on 2026-11-25 (medici-finance/assay#4560, now closed) does not name the record, so a transition open would refuse as it did on 2026-11-25. The run was not repeated with that descriptor. The code under test passes; only the closure authority for the amended table is missing.
+
+Needed to unblock (next actor: the driver). Post the v1 or v2 approval payload that medici-finance/assay#7712 sets out, unedited, on that issue. Then dispatch fresh, and run the bracket with the transition descriptor and --acceptance-forge.
+
+What changed since the 2026-11-25 pass. 2902 commits landed since 77ff0f2222a2. Among the delivered files, budget.go is unchanged; budget_test.go changed one line (TestBudgetSelector now starts its child through startIn instead of setting cmd.Dir); cellctl env.go and launch.go were restructured but still call muharBudgetEnv; envkeys.go gained one unrelated key (CELL_SCRATCH_ACK_ON_CLOSE). The Verify section is unchanged since the 2026-11-25 pass.
+
+Risk-bearing values. The enumeration covers the delivery diff ecee257bd067..18056ac181bc (the muhar budget, harness and main sources, the cellctl env, launch and envkeys sources, and the delivered tests), the brief's Task list and the row 4 pins. Re-read at this source:
+- the non-positive refusal, total <= 0 @ tools/desk/cmd/muhar/budget.go:35
+- the slot lock name, "slot-%d.lock" with mode 0600 @ tools/desk/cmd/muhar/budget.go:47 and tools/desk/cmd/muhar/budget.go:105
+- the lease poll interval, 25 * time.Millisecond @ tools/desk/cmd/muhar/budget.go:126
+- both keys classed envMachine in envGroupHarness @ tools/desk/cmd/cellctl/envkeys.go:101 and tools/desk/cmd/cellctl/envkeys.go:103
+- the row 4 pins, --delivery 18056ac181bcda0b96f2967950884cb63e64192a and --base ecee257bd06719468d82522013ff160272e85c3e, in the brief's Verify row 4
+
+All are reversible by an edit and a redeploy, and the item is marked irreversible: no. The slot lock name ranks first, then the non-positive refusal, then the row 4 pins. The key classification and the poll interval rank last.
+
+RISK-VALUE: DERIVED — slot lock name = "slot-%d.lock" @ tools/desk/cmd/muhar/budget.go:47 — admission is decided only by an exclusive OS lock on one stable file per slot index 0..total-1, so every process sharing the directory must compute the same names. The same format string is used at validation (line 47) and at acquisition (line 105).
+RISK-VALUE: DERIVED — non-positive refusal = total <= 0 @ tools/desk/cmd/muhar/budget.go:35 — the brief requires partial, non-positive or unreadable configuration to refuse loudly. A total of 0 or less would admit no worker and wait forever. The same line also refuses a missing key, an empty directory or a non-integer value.
+RISK-VALUE: DERIVED — row 4 delivery and base = 18056ac181bcda0b96f2967950884cb63e64192a and ecee257bd06719468d82522013ff160272e85c3e @ the brief's Verify row 4 — 18056ac181bc is on this source's first-parent chain, and its parents are ecee257bd067 (first) and 4ef4dffade4a, so the pins name the delivering merge and its pre-merge main.
+
+**VERIFY: BLOCKED** — 0 of 4 rows credited at merged source 5e66e739c452. All four rows pass on a closed container-netns witness (verdict=match), and no obligation failed. All four are held deferred: protected closure is held because the post-delivery row 4 amendment 27151ae744db has no corroborable acceptance-transition approval yet. Blocker: human-action, tracked by medici-finance/assay#7712. Gate: model. All risk answers are no.
 
 ## Failure map
 - Two runs each exceed the host total: TestBudgetBoundsTotal records the excess and fails.

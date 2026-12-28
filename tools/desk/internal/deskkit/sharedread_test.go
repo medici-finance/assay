@@ -9,6 +9,7 @@ package deskkit
 //     credential's admitted scope is refused BEFORE any request reaches the provider.
 
 import (
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -79,7 +80,16 @@ func TestAmbientTokenGuardCoversForgeread(t *testing.T) {
 // workflow-token transport (a credential admitted for ONE repository), against a fake provider
 // that records every request.
 // regression: #2395
+// regression: #9152
 func TestSharedReadLowerScope(t *testing.T) {
+	// Hermetic forge fixture (#9152): the roster names the forge, and the origin remote reads as
+	// absent, so the answer never comes from whatever checkout runs the suite. A copy with no
+	// origin remote (the verification bracket's) and a host checkout resolve the same way.
+	ciGitHubRoster(t, "example-org/own")
+	prevHost := originRemoteHost
+	originRemoteHost = func() (string, error) { return "", fmt.Errorf("no origin remote in this fixture") }
+	t.Cleanup(func() { originRemoteHost = prevHost })
+
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)

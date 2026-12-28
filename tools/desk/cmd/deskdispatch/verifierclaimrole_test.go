@@ -208,9 +208,13 @@ func captureStdoutConcurrent(t *testing.T, fn func()) string {
 			}
 		}
 	}()
-	fn()
-	os.Stdout = old
-	_ = w.Close()
+	// Restore on every exit from fn, t.Fatal's included: a capture left installed points the
+	// stream at a pipe nobody reads, and a LATER test's write there fails with a broken pipe
+	// (#9174, TestWorldRecheckRuntime).
+	func() {
+		defer func() { os.Stdout = old; _ = w.Close() }()
+		fn()
+	}()
 	wg.Wait()
 	return b.String()
 }

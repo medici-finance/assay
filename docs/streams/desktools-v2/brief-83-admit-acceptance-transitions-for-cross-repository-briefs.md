@@ -14,7 +14,10 @@ decision-issue: 6701
 ruling: "https://github.com/medici-finance/assay/issues/6701#issuecomment-6932269450"
 design: DR-crossrepo-transition
 issues: [6697]
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "In the rebuilt statusgen (medici-finance/assay#9769) the approval of a changed check is read from the repository that keeps the brief, so the acceptance-transition file that this brief extended to other repositories no longer exists; the ruling behind DR-crossrepo-transition stands and is met that way."
 version: 1
 authored: 2026-11-16 by worker-desk (authoring for #6697)
 sources:
@@ -40,9 +43,102 @@ consumers:
   - "`--in-container`, `--check`, and (under version 2 admission) `--fail-first` with `--acceptance-record`: out-of-scope (stay refused)"
   - "fail-first base selection and history-pack import for version 2 briefs: out-of-scope (delivered by #5550 and #5553)"
   - "row retirement, class or shell changes, row add, delete or renumber, and table-layout migration: out-of-scope (stay refused)"
+files:
+    - statusgen/verifyrun.go
+    - statusgen/containerbracket.go
+    - statusgen/protectedclosure.go
+    - statusgen/acceptancetransition.go
+    - statusgen/transitioncrossrepo_test.go
+    - statusgen/transitionbracket_test.go
+    - docs/brief-rules.md
+    - docs/protected-paths.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - .cursor/skills/verify-desk/SKILL.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestCrossRepoHostTransition$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestCrossRepoHostTransition '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. A version 2 host run with an approved transition plans from the tracking checkout, reads the approval from `binding.Repo` on the fake forge, and runs the planned rows in the deliverable home. For an unselected Expect drift, it judges by the original Expect. Mutation: plan against the deliverable home instead of the tracking checkout, and the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    env: tree
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestCrossRepoBracketTransition$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestCrossRepoBracketTransition '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. End to end for a version 2 receipt (open, container run, close): zero `deskdispatch`, forge and git launches inside the container step; the receipt''s `acceptance` member carries the tracking commit and brief digest equal to the binding''s; the close step appends one `Admission-Bracket:` line and `--bracket-digest` reports `verdict=match`. Mutation: drop the tracking-commit comparison in the container, and the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestCrossRepoTransitionRefusals$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestCrossRepoTransitionRefusals '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS. Each Task 5 open or container case refuses before any row runs and writes no witness, including: a tracking `origin` other than `binding.Repo`; an approval whose `repo=` or `brief=` names the deliverable repository; an approval by a bot login; an edited approval; an approval on an issue without the `acceptance-transition: <brief>` marker; and `--fail-first` with `--acceptance-record` under version 2 admission. `--acceptance-record` with `--in-container` or `--check` keeps today''s message. At the close step, after the container ran the rows: a re-planned tracking commit that differs from the receipt''s appends no `Admission-Bracket:` line, and an approval re-read that comes back unapproved, edited or unreadable appends no `Admission-Bracket:` line. Mutation: drop the `BriefSHA256` re-check after planning, and the named test must fail; mutation: accept a dirty tracking checkout, and the named test must fail; mutation: take the approval repository from the tracking checkout''s `origin` without comparing it with `binding.Repo`, and the named test must fail; mutation: skip the close-step approval re-read, and the named test must fail'
+  - id: "4"
+    class: ci
+    env: tree
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && for t in TestOpenBracketTransition TestContainerNetnsTransition TestTransitionBracketRefusals TestContainerNetnsReceipt TestCloseBracket TestBracketCredit TestBracketCreditCrossRepo TestAcceptanceTransition TestTransitionExecution TestProtectedRecordRun TestProtectedRecordRefusal TestProtectedRecordCredit TestMixedTransitionProductionFlow; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each of the 13 existing tests runs alone and prints its own named PASS; same-repository transitions, receipts and credit are unchanged
+  - id: "5"
+    class: host
+    env: host
+    run: (b=$(git merge-base refs/remotes/origin/main HEAD) && git diff --exit-code "$b" -- statusgen/containerbracket_test.go statusgen/containercredit_test.go statusgen/containercrossrepo_test.go statusgen/acceptancetransition_test.go statusgen/protectedrecord_test.go statusgen/mixedtransitionflow_test.go && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git show "$b:statusgen/transitionbracket_test.go" > "$d/base" && awk 'skip > 0 { skip--; next } /case "version2":/ { skip = 3; next } { sub(/"dropped", "version2", /, "\"dropped\", "); print }' "$d/base" > "$d/allowed" && if cmp -s "$d/base" statusgen/transitionbracket_test.go; then exit 0; else cmp -s "$d/allowed" statusgen/transitionbracket_test.go; fi)
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: 'pre-merge, on the implementation branch: exit 0. The 6 files holding row 4''s other tests are byte-identical to the merge-base, and `statusgen/transitionbracket_test.go` (which holds `TestOpenBracketTransition`, `TestContainerNetnsTransition` and `TestTransitionBracketRefusals`) is either unchanged or differs only by the removal of the `version2` case (Task 7). Any other edit to those 7 files, including a weakened assertion in a same-repository test, exits 1. Mutation evidence is in the authoring PR (#6700)'
+  - id: "6"
+    class: ci
+    env: tree
+    run: (for f in docs/brief-rules.md plugins/assay/skills/verify-desk/SKILL.md docs/protected-paths.md; do if ! grep -q -- 'cross-repository transition admission' "$f"; then exit 1; fi; done)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fail-first: at the base no file contains the phrase, so the row exits 1 there. Each of the three files names cross-repository transition admission (Task 6)'
+  - id: "7"
+    class: ci
+    env: tree
+    run: cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no Cursor-mirror drift
+  - id: "8"
+    class: host
+    env: host
+    run: statusgen --root . --consumers --brief desktools-v2/83 --base $(git merge-base refs/remotes/origin/main HEAD)
+    text: 'pre-merge, on the implementation branch: exit 0; the declared sites and follow-up references corroborate; out-of-scope judgments stay UNCHECKED and reviewer-owned'
+  - id: "9"
+    class: host
+    env: host
+    run: statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)
+    text: 'pre-merge, on the implementation branch: exit 0 with `0 diff-introduced problem(s)`'
+  - id: "10"
+    class: host
+    tags: [dereference]
+    env: host
+    run: statusgen --root . --corroborate --ruling-record docs/streams/decisions/DR-crossrepo-transition.md --ruling-brief docs/streams/desktools-v2/brief-83-admit-acceptance-transitions-for-cross-repository-briefs.md
+    expect:
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [forge]
+    text: 'exit 0 and a `CORROBORATED for desktools-v2/83` line: the design record''s `ruling:` resolves on the forge to an unedited comment by a mapped human, on a decision issue for both the record and this brief, that names both. Exit 1 when the record is absent, carries no `ruling:`, or its ruling is by a bot or unmapped login, edited, or does not name the record and the brief; exit 2 is could-not-check, never a pass. Fail-first: at the authoring head the record does not exist and the row exits 1 (#6700)'
 ---
 
 # Brief 83 — Admit acceptance transitions for cross-repository briefs
+
+> **Withdrawn 2026-12-25.** In the rebuilt statusgen (medici-finance/assay#9769) the approval of a
+> changed check is read from the repository that keeps the brief, so the acceptance-transition
+> file that this brief extended to other repositories no longer exists; the ruling behind
+> DR-crossrepo-transition stands and is met that way. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 
@@ -116,18 +212,6 @@ Written for option 1, as ruled.
 
 ## Verify
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +mutation | tree | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestCrossRepoHostTransition$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestCrossRepoHostTransition ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A version 2 host run with an approved transition plans from the tracking checkout, reads the approval from `binding.Repo` on the fake forge, and runs the planned rows in the deliverable home. For an unselected Expect drift, it judges by the original Expect. Mutation: plan against the deliverable home instead of the tracking checkout, and the named test must fail |
-| 2 | check:ci +flow +mutation | tree | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestCrossRepoBracketTransition$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestCrossRepoBracketTransition ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. End to end for a version 2 receipt (open, container run, close): zero `deskdispatch`, forge and git launches inside the container step; the receipt's `acceptance` member carries the tracking commit and brief digest equal to the binding's; the close step appends one `Admission-Bracket:` line and `--bracket-digest` reports `verdict=match`. Mutation: drop the tracking-commit comparison in the container, and the named test must fail |
-| 3 | check:ci +mutation | tree | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestCrossRepoTransitionRefusals$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestCrossRepoTransitionRefusals ' "$out")` | exit 0 and named PASS. Each Task 5 open or container case refuses before any row runs and writes no witness, including: a tracking `origin` other than `binding.Repo`; an approval whose `repo=` or `brief=` names the deliverable repository; an approval by a bot login; an edited approval; an approval on an issue without the `acceptance-transition: <brief>` marker; and `--fail-first` with `--acceptance-record` under version 2 admission. `--acceptance-record` with `--in-container` or `--check` keeps today's message. At the close step, after the container ran the rows: a re-planned tracking commit that differs from the receipt's appends no `Admission-Bracket:` line, and an approval re-read that comes back unapproved, edited or unreadable appends no `Admission-Bracket:` line. Mutation: drop the `BriefSHA256` re-check after planning, and the named test must fail; mutation: accept a dirty tracking checkout, and the named test must fail; mutation: take the approval repository from the tracking checkout's `origin` without comparing it with `binding.Repo`, and the named test must fail; mutation: skip the close-step approval re-read, and the named test must fail |
-| 4 | check:ci | tree | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestOpenBracketTransition TestContainerNetnsTransition TestTransitionBracketRefusals TestContainerNetnsReceipt TestCloseBracket TestBracketCredit TestBracketCreditCrossRepo TestAcceptanceTransition TestTransitionExecution TestProtectedRecordRun TestProtectedRecordRefusal TestProtectedRecordCredit TestMixedTransitionProductionFlow; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each of the 13 existing tests runs alone and prints its own named PASS; same-repository transitions, receipts and credit are unchanged |
-| 5 | check | host | `(b=$(git merge-base refs/remotes/origin/main HEAD) && git diff --exit-code "$b" -- statusgen/containerbracket_test.go statusgen/containercredit_test.go statusgen/containercrossrepo_test.go statusgen/acceptancetransition_test.go statusgen/protectedrecord_test.go statusgen/mixedtransitionflow_test.go && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git show "$b:statusgen/transitionbracket_test.go" > "$d/base" && awk 'skip > 0 { skip--; next } /case "version2":/ { skip = 3; next } { sub(/"dropped", "version2", /, "\"dropped\", "); print }' "$d/base" > "$d/allowed" && if cmp -s "$d/base" statusgen/transitionbracket_test.go; then exit 0; else cmp -s "$d/allowed" statusgen/transitionbracket_test.go; fi)` | pre-merge, on the implementation branch: exit 0. The 6 files holding row 4's other tests are byte-identical to the merge-base, and `statusgen/transitionbracket_test.go` (which holds `TestOpenBracketTransition`, `TestContainerNetnsTransition` and `TestTransitionBracketRefusals`) is either unchanged or differs only by the removal of the `version2` case (Task 7). Any other edit to those 7 files, including a weakened assertion in a same-repository test, exits 1. Mutation evidence is in the authoring PR (#6700) |
-| 6 | check:ci | tree | `(for f in docs/brief-rules.md plugins/assay/skills/verify-desk/SKILL.md docs/protected-paths.md; do if ! grep -q -- 'cross-repository transition admission' "$f"; then exit 1; fi; done)` | exit 0; fail-first: at the base no file contains the phrase, so the row exits 1 there. Each of the three files names cross-repository transition admission (Task 6) |
-| 7 | check:ci | tree | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | exit 0; no Cursor-mirror drift |
-| 8 | check | host | `statusgen --root . --consumers --brief desktools-v2/83 --base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0; the declared sites and follow-up references corroborate; out-of-scope judgments stay UNCHECKED and reviewer-owned |
-| 9 | check | host | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 with `0 diff-introduced problem(s)` |
-| 10 | check +dereference | host | `statusgen --root . --corroborate --ruling-record docs/streams/decisions/DR-crossrepo-transition.md --ruling-brief docs/streams/desktools-v2/brief-83-admit-acceptance-transitions-for-cross-repository-briefs.md` | exit 0 and a `CORROBORATED for desktools-v2/83` line: the design record's `ruling:` resolves on the forge to an unedited comment by a mapped human, on a decision issue for both the record and this brief, that names both. Exit 1 when the record is absent, carries no `ruling:`, or its ruling is by a bot or unmapped login, edited, or does not name the record and the brief; exit 2 is could-not-check, never a pass. Fail-first: at the authoring head the record does not exist and the row exits 1 (#6700) |
 
 Pre-mortem (threat model):
 - The plan is computed against the deliverable home, so the table, history or approval come from the wrong repository. Row 1 catches it (mutation).
@@ -146,6 +230,30 @@ The implementation must create the exact named tests. An empty go-test match is 
 ## Evidence
 
 <!-- Independent postmerge verifier records actual commands, source and outcomes here. -->
+
+Verification-Attestation: medici-finance/assay#9146 run=e3cc55813c5fd9a746036e4e6013155911d3f20cf254bc98518f38aae238a4d8 source=796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307 brief=docs/streams/desktools-v2/brief-83-admit-acceptance-transitions-for-cross-repository-briefs.md model=claude-opus-5-5 tier=strong
+
+**VERIFY: BLOCKED** — 1 of 10 rows pass (row 5); no acceptance obligation was observed to fail; rows 1-4, 6, 7, 8, 9 and 10 could not run as admitted.
+
+Post-merge verifier pass, 2026-12-18, claude-opus-5-5 (tier strong), non-implementer, at merged main 796b690b4e6ce6bf65dcea4f8cb2dc4660cb4307 (the implementation merged in PR #8890), desk-tools and statusgen v1.0.104 on a darwin-arm64 host. One attempt, all 10 rows, in one admitted host run of statusgen verifyrun (2026-12-18T14:15:07Z to 14:19:18Z). The table above is that run's witness, unedited.
+
+Row accounting:
+
+- Rows 1, 2, 3, 4, 6 and 7 (check:ci): could-not-run. The host is darwin, so the default network-off sandbox is unavailable, and the witness records each row as could-not-run with that reason. The rule-45 container-netns bracket is the only other admitted lane, and it could not be used: the pinned runner image for this release, ghcr.io/medici-finance/verify-runner v1.0.104 at sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5, is not present in the host's container engine (only v1.0.91 and v1.0.96 are), and the bracket requires it offline. No other image and no unsandboxed run were substituted. Next actor: the desk makes the pinned image available, then re-dispatches with fresh admission.
+- Row 5 (check, host): pass, exit 0. On merged main the merge-base of origin/main and HEAD is HEAD itself, so the diff is empty; the row's Expect scopes its property to the implementation branch before merge.
+- Row 8 (check, host): could-not-run. The witness records exit 2, which statusgen --consumers defines as "the diff could not be taken" (could-not-check), not a disproved claim (exit 1). The admitted run keeps only the output digest, so the in-run cause is not observed. The row's Expect is scoped to the implementation branch before merge; at merged main the base is HEAD.
+- Row 9 (check, host): could-not-run. The witness records exit 1. A labelled supplemental host diagnostic of the same command (outside admission, no acceptance credit) printed "diff-lint: base-vs-diff comparison UNAVAILABLE" and "LINT: FAIL 6 problem(s)", every one of them a could-not-check acceptance-transition authority read on another brief (agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54, graph-execution/16: "--acceptance-forge is required"). None names desktools-v2/83. The row's property, zero diff-introduced problems on the implementation branch, could not be observed post-merge.
+- Row 10 (check +dereference, host): could-not-run. The witness records exit 2, which the row's own Expect defines as could-not-check. A labelled supplemental host diagnostic of the same command (outside admission, no acceptance credit) printed "COULD-NOT-CHECK — ruling unresolvable-link: fetching comment 7389218702 on medici-finance/assay: HTTP transport error: could-not-check: no forge token variable is set and the stored forge login is not used where verifier admission is required". An admitted row receives the run's read-only verifier credential only when its own command passes --acceptance-forge, and this row's command does not, so the forge read is unavailable inside the run as authored. The ruling was not corroborated by this pass.
+
+Risk-bearing values (gate: human; risk customer yes, irreversible no; the diff touches the hermetic witness, a security control). Enumerated over the non-test statusgen files PR #8890 changed (statusgen/transitioncrossrepo.go, statusgen/containerbracket.go, statusgen/verifyrun.go, statusgen/acceptancetransition.go, statusgen/verifieradmission.go):
+
+- RISK-VALUE: DERIVED — accepted binding versions = 1 and 2 @ statusgen/containerbracket.go:1889 and :1972 — these equal the closed set the attestation package itself admits (deskcore/attestation/attestation.go:147 refuses any version other than 1 or 2), so the bracket admits exactly the bindings attestation can produce and no wider.
+- RISK-VALUE: DERIVED — cross-repository plan version = 2 @ statusgen/transitioncrossrepo.go:54 — version 2 is the two-repository binding (Repo, SourceRepo, TrackingSource, BriefSHA256) that DR-crossrepo-transition names as the only admission this plan binds to; any other version refuses before planning.
+- RISK-VALUE: NAMED, NOT DERIVED — receipt member keys tracking_source and brief_sha256 @ statusgen/containerbracket.go:1875-1876 — wire names of the receipt's acceptance member; the brief and record fix their meaning but not their spelling, and both are omitempty so a version 1 member stays byte-identical. No independent spelling source exists to derive against.
+- Brief digest algorithm sha256 @ statusgen/transitioncrossrepo.go:92 matches the binding field BriefSHA256; reversible, ranked last.
+- The origin comparison is case-insensitive (strings.EqualFold, statusgen/transitioncrossrepo.go:161), as Task 2 and the record require; it is a property with no literal inside it.
+
+Not credited here, stated so it is not read as acceptance: this pass carries no gate: human acceptance, and the brief stays at implemented.
 
 ## Review
 

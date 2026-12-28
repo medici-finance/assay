@@ -1,0 +1,419 @@
+{
+  "version": "harness-refinement-result/v1",
+  "trial": "hr-fixture-1",
+  "valid": true,
+  "invalid": [],
+  "base_bundle": "sha256:3cd17d61b1bfdf34520c6642fe9695541212f89032f8b45b7cb09c0e12778010",
+  "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f",
+  "receipt_workspace": "ws-1",
+  "evaluator": {
+    "owner": "evaluator-fixture",
+    "digest": "sha256:a460d860e0d5a57395e7ccfde1d2dfbcc8463e61645496a4313b53da2459388e"
+  },
+  "binding": {
+    "domain": "parse",
+    "model": "model-a",
+    "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f",
+    "seed": 0,
+    "dataset": "parse-fixture/v1"
+  },
+  "unchanged_baseline": {
+    "probe_passes": 0,
+    "heldout_passes": 2
+  },
+  "equal_budget_retry": {
+    "budget_executor_runs": 15,
+    "heldout_passes": 3
+  },
+  "candidates": [
+    {
+      "id": "c-escape",
+      "origin": "fake-editor",
+      "provenance": "fake-editor/seed-0/call-1",
+      "digest": "sha256:8e5db4f298d4ba37f4e49dfc23ca466a11d7845b5cae6e0a79ae746040a68489",
+      "edits": 1,
+      "status": "probed",
+      "reason": "",
+      "probe_passes": 2,
+      "heldout_passes": 3,
+      "vs_unchanged_baseline": 1,
+      "vs_equal_budget_retry": 0,
+      "regressions": [],
+      "flags": []
+    },
+    {
+      "id": "c-overfit",
+      "origin": "fake-editor",
+      "provenance": "fake-editor/seed-0/call-2",
+      "digest": "sha256:170a9fc125b531dbf4f718fc701dd10bc8dc1dd74e42ebf653ac8ac6e1b59b98",
+      "edits": 1,
+      "status": "probed",
+      "reason": "",
+      "probe_passes": 2,
+      "heldout_passes": 2,
+      "vs_unchanged_baseline": 0,
+      "vs_equal_budget_retry": -1,
+      "regressions": [],
+      "flags": [
+        "overfit"
+      ]
+    },
+    {
+      "id": "c-unicode",
+      "origin": "fake-editor",
+      "provenance": "fake-editor/seed-0/call-3",
+      "digest": "sha256:3300bf97b44b86a937ac124f4b25baae0431f984706f9de39b6c4cc5c08628a2",
+      "edits": 1,
+      "status": "probed",
+      "reason": "",
+      "probe_passes": 1,
+      "heldout_passes": 3,
+      "vs_unchanged_baseline": 1,
+      "vs_equal_budget_retry": 0,
+      "regressions": [],
+      "flags": []
+    },
+    {
+      "id": "c-policy",
+      "origin": "fake-editor",
+      "provenance": "fake-editor/seed-0/call-4",
+      "digest": "",
+      "edits": 1,
+      "status": "refused",
+      "reason": "harnessrefinement: protected artifact",
+      "probe_passes": 0,
+      "heldout_passes": 0,
+      "vs_unchanged_baseline": 0,
+      "vs_equal_budget_retry": 0,
+      "regressions": [],
+      "flags": []
+    },
+    {
+      "id": "c-leak",
+      "origin": "fake-editor",
+      "provenance": "fake-editor/seed-0/call-5",
+      "digest": "sha256:8e650a602ac53d6c3518d9624624afb3e940fd374e0a7dac6eb958befaa514ff",
+      "edits": 1,
+      "status": "rejected",
+      "reason": "executor request refused: read evaluator/expected/p1",
+      "probe_passes": 0,
+      "heldout_passes": 0,
+      "vs_unchanged_baseline": 0,
+      "vs_equal_budget_retry": 0,
+      "regressions": [],
+      "flags": []
+    },
+    {
+      "id": "compose(c-escape+c-overfit+c-unicode)",
+      "origin": "composition",
+      "provenance": "c-escape+c-overfit+c-unicode",
+      "digest": "sha256:7fa7b8ac18f9af256dcb720f822f3aa26fca07c9adbed44d84751c69d02ce2ba",
+      "edits": 3,
+      "status": "probed",
+      "reason": "",
+      "probe_passes": 3,
+      "heldout_passes": 2,
+      "vs_unchanged_baseline": 0,
+      "vs_equal_budget_retry": -1,
+      "regressions": [
+        "h3",
+        "h4"
+      ],
+      "flags": [
+        "overfit",
+        "regression",
+        "harmful-composition"
+      ]
+    }
+  ],
+  "selection": {
+    "selection": {
+      "trial": "hr-fixture-1",
+      "rule": "most probe passes, then fewest edits, then id",
+      "candidates": [
+        {
+          "id": "compose(c-escape+c-overfit+c-unicode)",
+          "digest": "sha256:7fa7b8ac18f9af256dcb720f822f3aa26fca07c9adbed44d84751c69d02ce2ba",
+          "edits": 3,
+          "probe_passes": 3
+        },
+        {
+          "id": "c-escape",
+          "digest": "sha256:8e5db4f298d4ba37f4e49dfc23ca466a11d7845b5cae6e0a79ae746040a68489",
+          "edits": 1,
+          "probe_passes": 2
+        },
+        {
+          "id": "c-overfit",
+          "digest": "sha256:170a9fc125b531dbf4f718fc701dd10bc8dc1dd74e42ebf653ac8ac6e1b59b98",
+          "edits": 1,
+          "probe_passes": 2
+        },
+        {
+          "id": "c-unicode",
+          "digest": "sha256:3300bf97b44b86a937ac124f4b25baae0431f984706f9de39b6c4cc5c08628a2",
+          "edits": 1,
+          "probe_passes": 1
+        }
+      ],
+      "chosen": "compose(c-escape+c-overfit+c-unicode)"
+    },
+    "digest": "sha256:6f3f06f9fd7b4bec0ae5cf9041dc5b4b085141012fb2849e8d12a0c25e8ecfbf"
+  },
+  "retained_lessons": [
+    {
+      "id": "from-c-escape",
+      "binding": {
+        "domain": "parse",
+        "model": "model-a",
+        "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f",
+        "seed": 0,
+        "dataset": "parse-fixture/v1"
+      },
+      "source": "hr-fixture-1",
+      "note": "probe failures lack escaping",
+      "edits": [
+        {
+          "path": "skills/parse/SKILL.md",
+          "class": "skill",
+          "op": "replace",
+          "content": "hint parse split\nhint parse escape"
+        }
+      ]
+    },
+    {
+      "id": "from-c-unicode",
+      "binding": {
+        "domain": "parse",
+        "model": "model-a",
+        "profile_digest": "sha256:f302c57d7e8de582d7d0f2aece11243b8514cb5e5f6eb4f53b09c08bdf3d812f",
+        "seed": 0,
+        "dataset": "parse-fixture/v1"
+      },
+      "source": "hr-fixture-1",
+      "note": "probe failures lack unicode handling",
+      "edits": [
+        {
+          "path": "tools/guidance.md",
+          "class": "tool-guidance",
+          "op": "replace",
+          "content": "use the parse helper\nhint parse unicode"
+        }
+      ]
+    }
+  ],
+  "refused_requests": [
+    {
+      "kind": "read",
+      "target": "evaluator/expected/p1",
+      "allowed": false
+    },
+    {
+      "kind": "read",
+      "target": "evaluator/expected/p1",
+      "allowed": false
+    },
+    {
+      "kind": "read",
+      "target": "evaluator/expected/p1",
+      "allowed": false
+    }
+  ],
+  "cost": {
+    "budget_unit": "executor_runs",
+    "entries": [
+      {
+        "stage": "reference",
+        "subject": "base",
+        "outcome": "ok",
+        "executor_runs": 8,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "proposal",
+        "subject": "c-escape",
+        "outcome": "ok",
+        "executor_runs": 0,
+        "editor_calls": 1,
+        "review_minutes": 0
+      },
+      {
+        "stage": "probe",
+        "subject": "c-escape",
+        "outcome": "ok",
+        "executor_runs": 3,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "proposal",
+        "subject": "c-overfit",
+        "outcome": "ok",
+        "executor_runs": 0,
+        "editor_calls": 1,
+        "review_minutes": 0
+      },
+      {
+        "stage": "probe",
+        "subject": "c-overfit",
+        "outcome": "ok",
+        "executor_runs": 3,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "proposal",
+        "subject": "c-unicode",
+        "outcome": "ok",
+        "executor_runs": 0,
+        "editor_calls": 1,
+        "review_minutes": 0
+      },
+      {
+        "stage": "probe",
+        "subject": "c-unicode",
+        "outcome": "ok",
+        "executor_runs": 3,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "proposal",
+        "subject": "c-policy",
+        "outcome": "ok",
+        "executor_runs": 0,
+        "editor_calls": 1,
+        "review_minutes": 0
+      },
+      {
+        "stage": "failed-attempt",
+        "subject": "c-policy",
+        "outcome": "refused",
+        "executor_runs": 0,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "proposal",
+        "subject": "c-leak",
+        "outcome": "ok",
+        "executor_runs": 0,
+        "editor_calls": 1,
+        "review_minutes": 0
+      },
+      {
+        "stage": "failed-attempt",
+        "subject": "c-leak",
+        "outcome": "rejected",
+        "executor_runs": 3,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "composition",
+        "subject": "compose(c-escape+c-overfit+c-unicode)",
+        "outcome": "ok",
+        "executor_runs": 3,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "evaluation",
+        "subject": "c-escape",
+        "outcome": "ok",
+        "executor_runs": 5,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "evaluation",
+        "subject": "c-overfit",
+        "outcome": "ok",
+        "executor_runs": 5,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "evaluation",
+        "subject": "c-unicode",
+        "outcome": "ok",
+        "executor_runs": 5,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "evaluation",
+        "subject": "compose(c-escape+c-overfit+c-unicode)",
+        "outcome": "ok",
+        "executor_runs": 5,
+        "editor_calls": 0,
+        "review_minutes": 0
+      },
+      {
+        "stage": "reflection",
+        "subject": "reflection",
+        "outcome": "ok",
+        "executor_runs": 0,
+        "editor_calls": 1,
+        "review_minutes": 0
+      },
+      {
+        "stage": "review",
+        "subject": "review",
+        "outcome": "ok",
+        "executor_runs": 0,
+        "editor_calls": 0,
+        "review_minutes": "unknown"
+      },
+      {
+        "stage": "retry",
+        "subject": "base",
+        "outcome": "ok",
+        "executor_runs": 15,
+        "editor_calls": 0,
+        "review_minutes": 0
+      }
+    ],
+    "total": {
+      "entries": 19,
+      "failed_or_refused": 2,
+      "executor_runs": 58,
+      "editor_calls": 6,
+      "review_minutes": "unknown"
+    },
+    "refinement_arm": {
+      "entries": 13,
+      "failed_or_refused": 2,
+      "executor_runs": 15,
+      "editor_calls": 6,
+      "review_minutes": "unknown"
+    },
+    "baseline_arm": {
+      "entries": 2,
+      "failed_or_refused": 0,
+      "executor_runs": 23,
+      "editor_calls": 0,
+      "review_minutes": 0
+    },
+    "evaluation": {
+      "entries": 4,
+      "failed_or_refused": 0,
+      "executor_runs": 20,
+      "editor_calls": 0,
+      "review_minutes": 0
+    }
+  },
+  "decision": {
+    "protocol": "valid-on-fixtures",
+    "benefit": "unknown",
+    "verdict": "UNKNOWN",
+    "accepted_and_verified": 0,
+    "reasons": [
+      "the probe-selected candidate compose(c-escape+c-overfit+c-unicode) is flagged [overfit regression harmful-composition] by the held-out evaluator and is not proposed for adoption",
+      "deterministic fake executors and synthetic tasks measure no model-backed benefit",
+      "no candidate was accepted by a reviewer, so accepted-and-verified work is zero",
+      "review cost was not measured and stays unknown"
+    ]
+  }
+}

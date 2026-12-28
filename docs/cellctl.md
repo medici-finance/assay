@@ -210,6 +210,13 @@ and `CLAUDE_CONFIG_DIR`; every desk verb it invokes resolves the cell's roster a
 The split is exact: identity for the tools that write, the operator's own environment for the harness
 that hosts them.
 
+The entries of the cell's own `bin/` are linked into `shim/` too, except `deskd` and `deskcli`: they
+are no desk tools, and `deskboot`'s `binary-pin` step starts no desk while `shim/` holds a program
+that is not a pinned one. The files stay in `bin/`, where `cellctl deskd` runs `deskd`
+directly. A cell launched by an earlier release still has the links; `cellctl check` names each with
+the `rm` command that ends it, to be run once. A launch that writes the shims (any but a Codex one)
+names them too, and what it left out. A scrubbed cell's `bin/` is linked whole.
+
 For Codex command subprocesses, `cellctl` composes the cell `HOME`, `USERPROFILE`
 and `ASSAY_CONFIG_HOME` directly. It first records the independently resolved
 operator config path in `CELLCTL_OPERATOR_CONFIG_HOME`; nested launches preserve
@@ -462,7 +469,7 @@ trees are fetched and moved to `origin/main` again; a tree that cannot be makes 
 `could-not-check`. A later boot reuses a tree only when moving it loses nothing: tracked changes,
 or a `HEAD` that `origin/main` does not contain, stop the boot with the path named. A root that is
 not a git checkout keeps its shared path, with a notice. The shared checkouts are fetched into and
-never moved. `CELL_VERIFY_SHARED_ROOTS=1` in `cell.env` restores the shared checkouts; the dry run
+never moved. Every tree is wired with the verifier App's commit identity, App-only origin and credential helper (`deskwt wire-role`) when it is cut and again on every refresh, so a tree whose admin entry was re-created without its worktree config is repaired before use; a tree that cannot be wired refuses the boot or the pass with a named error and never falls back to the operator's global helper or identity. This couples cellctl to the installed `deskwt`: a `deskwt` that predates `wire-role` fails the boot closed with `deskwt wire-role failed (...): if the installed deskwt predates wire-role ..., upgrade the installed desk-tools; or set CELL_VERIFY_SHARED_ROOTS=1`, and a missing `deskwt` fails it with `verify root <name>: could not give <tree> the verifier App identity and credential helper (no installed deskwt in <bin dir> or on PATH) — refused rather than leave it on the operator's global ones`. Both hold in the default configuration, until the installed desk-tools include `wire-role` or the cell sets `CELL_VERIFY_SHARED_ROOTS=1`. `wire-role` stamps `user.*`, `author.*` and `committer.*` at worktree scope, which outranks the global config under any `HOME`, so an operator's global `author.*` or `committer.*` cannot author commits in the root; a root whose effective identity is still overridden by `GIT_AUTHOR_*` or `GIT_COMMITTER_*` in the environment is refused by `wire-role` itself. `CELL_VERIFY_SHARED_ROOTS=1` in `cell.env` restores the shared checkouts; the dry run
 prints the planned map on a `[dry-run] verify roots:` line. The trees share the root's object
 database, so the refresh before each pass is what keeps them current: a window without a cadence
 gets the boot refresh only.

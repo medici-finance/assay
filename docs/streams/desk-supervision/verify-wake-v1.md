@@ -52,7 +52,7 @@ retired — see desk-supervision/24's Task step 8). Either shape's content is ex
 | `blocker_ref` | issue/PR/action the blocker points at |
 | `wake_predicate` | the checkable wake condition, one of the closed set below |
 | `deadline` | RFC3339/date, for `declared-deadline-reached` |
-| `recheck_reason` | required for `explicit-recheck-with-reason` |
+| `recheck_reason` | required for `explicit-recheck-with-reason`, which `deskevidence` also refuses without `repo` and `verifier` |
 | `prs` | the merged changes that delivered the brief: a list of `{repo, number, merge_sha}`, or — on a landed record, written by the writer only — `{withheld}` for a change the register's audience may not see. **Verifier-asserted, writer-dereferenced** (see "Join keys") |
 | `prs_unknown_reason` | closed set (`no-pr-delivery`); required exactly when `prs` is an explicit empty list, and valid only then |
 | `verifier_tier` | `any` or `strong` — the tier the run was admitted at; never a vendor or model name. Must equal the admitted binding's tier when it carries one |
@@ -185,7 +185,7 @@ could-not-check until an authorized online reader supplies it).
 | State | When | Scheduling effect |
 |---|---|---|
 | **hold** | a complete receipt whose wake condition is not met | a VISIBLE `wait` row naming the blocker + next actor; excluded from costly dispatch |
-| **fire** | the wake condition was met (input/Verify-def changed, possibly with the tool too; action completed, deadline reached, explicit recheck) | dispatch the affected work |
+| **fire** | the wake condition was met (input/Verify-def changed, possibly with the tool too, unless `docs/verify-wake.md` holds a source-only change behind its blocker; action completed, deadline reached, explicit recheck) | dispatch the affected work |
 | **could-not-check** | a declared input could not be read | surfaced as could-not-check — never rounded up to unchanged, never an empty queue or a pass |
 | **unclassified** | a legacy or incomplete receipt (missing schema/id, unknown vocabulary, or an empty input scope for `relevant-input-changed`) | eligible for exactly one ordinary classification pass; never a fabricated hold |
 

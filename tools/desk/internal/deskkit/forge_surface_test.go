@@ -391,3 +391,44 @@ func TestForgeNoPassthrough(t *testing.T) {
 		}
 	})
 }
+
+// Register keys include the function but not the source line. Two findings
+// on different lines of runObserved can therefore have the same registered key.
+// regression: #9402
+func TestRegisteredRunnerOnce(t *testing.T) {
+	desk := false
+	for _, root := range processLaunchAuditRoots {
+		desk = desk || root.Dir == deskTreeRoot && root.Prefix == ""
+	}
+	if !desk {
+		t.Fatal("process audit dropped the desk tree")
+	}
+	count := func(roots []auditRoot) int {
+		t.Helper()
+		findings, err := scanAudit(roots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, f := range findings {
+			if f.Key() == movedRunnerKey {
+				n++
+			}
+		}
+		return n
+	}
+	if n := count(processLaunchAuditRoots); n != 1 {
+		t.Fatalf("audited %d launches with key %s, want one", n, movedRunnerKey)
+	}
+
+	// Scan deduplicates by line and kind. Distinct lines in the same
+	// function must still produce distinct findings with the same key.
+	root := t.TempDir()
+	src := "package process\nimport \"os/exec\"\nfunc runObserved(name string) { exec.Command(name)\nexec.Command(name) }\n"
+	if err := os.WriteFile(filepath.Join(root, "run.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n := count([]auditRoot{{root, "loopadmin/process/", "duplicate launch fixture"}}); n != 2 {
+		t.Fatalf("audited %d launches in duplicate fixture, want two", n)
+	}
+}

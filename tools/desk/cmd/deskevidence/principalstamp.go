@@ -2,10 +2,9 @@ package main
 
 // On-behalf-of principal stamp for App-run Evidence rows.
 //
-// statusgen's attribution lint requires every App-authored Evidence row dated at or after
-// its cutover to carry the `on-behalf-of human:<subject>` annotation in its Runner cell
-// (statusgen/attribution.go, principalAttributionProblems). verifyrun renders that
-// annotation when it writes a witness row, but a row that reaches this tool any other way
+// Every App-authored Evidence row carries the `on-behalf-of human:<subject>` annotation in its
+// Runner cell. This tool alone asks for it: statusgen asks the same of a run record, not of a row
+// in a table. verifyrun rendered that annotation when it wrote a witness row, but a row that reaches this tool any other way
 // (a transcribed table, a re-run assembled from several witnesses) can arrive without it —
 // and the only remedy was to hand-edit the Runner cell, which is exactly the kind of
 // model-written attribution the annotation exists to replace.
@@ -74,6 +73,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -84,7 +84,7 @@ var evidenceSeparatorRe = regexp.MustCompile(`^[\s:|-]+$`)
 var evidenceCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // runnerSourceTags are the trailing runner-source parentheticals verifyrun renders after
-// the on-behalf-of annotation (statusgen/verifyrun.go runnerSource* constants).
+// the on-behalf-of annotation (as statusgen wrote it).
 var runnerSourceTags = []string{"(forge-identity)", "(ci-env)", "(git-config)"}
 
 const onBehalfOfCellMarker = "on-behalf-of"
@@ -1871,6 +1871,30 @@ func showsAttribution(line string) bool {
 	})
 }
 
+var (
+	// attestedBriefRe matches a whole Verification-Attestation line in either version verifyrun
+	// writes (statusgen's attestationV1Re and attestationV2Re); group 1 is its brief= value.
+	attestedBriefRe = regexp.MustCompile(`^Verification-Attestation: \S+#[0-9]+ run=\S+ ` +
+		`(?:source-repo=\S+ source=\S+ tracking-source=\S+|source=\S+) brief=(\S+) model=\S+ tier=\S+$`)
+	// plainBriefPathRe is a brief path a renderer shows exactly as written: ASCII letters,
+	// digits, `.`, `-` and `/`, so no markup, entity, escape, tag or emphasis.
+	plainBriefPathRe = regexp.MustCompile(`^[A-Za-z0-9./-]+$`)
+)
+
+// withoutAttestedBrief returns line with the brief path of a witness's Verification-Attestation
+// line replaced by a neutral placeholder, so the path a run writes (which can name the
+// on-behalf-of annotation itself) is never read as attribution text; any other line is returned
+// unchanged. Only a line that is exactly an attestation line, whose brief value is a plain path,
+// is changed, and only that one value: every other field, and any text after the tier, is still
+// read whole by showsAttribution.
+func withoutAttestedBrief(line string) string {
+	m := attestedBriefRe.FindStringSubmatchIndex(line)
+	if m == nil || !plainBriefPathRe.MatchString(line[m[2]:m[3]]) {
+		return line
+	}
+	return line[:m[2]] + "brief.md" + line[m[3]:]
+}
+
 // linkSyntax reports whether s holds Markdown link, image or autolink syntax a renderer shows
 // as other text.
 func linkSyntax(s string) bool {
@@ -1932,7 +1956,8 @@ func gfmDelimiter(line string, n int) bool {
 //
 // A note line is any other line outside a table (prose after a blank line, a heading), or a
 // pipe-less line closing a table that shows no App-run or on-behalf-of text (a renderer shows
-// it as a one-cell row). A `|`-led line under no header is shown as text and read by the lint
+// it as a one-cell row). The brief path of a witness's attestation line is not read for that
+// text (see withoutAttestedBrief). A `|`-led line under no header is shown as text and read by the lint
 // with its last cell as Runner, so it is let through only when no other cell shows as an
 // App-run Runner cell, and only when it is not a separator line (which the lint reads only
 // directly under a header). An added line may also not hold a raw HTML table or heading tag,
@@ -2028,7 +2053,7 @@ func evidenceLayoutProblem(lines []string, start, end int, onBranch map[string]b
 			continue
 		}
 		if !piped {
-			if added(k) && showsAttribution(lines[i]) {
+			if added(k) && showsAttribution(withoutAttestedBrief(lines[i])) {
 				return i, "it closes a table without a blank line, so a renderer shows it as a one-cell row, and it shows App-run or on-behalf-of text the lint never reads as a row"
 			}
 			continue
@@ -2592,8 +2617,7 @@ func needsPrincipalStamp(cell, subject string) (stampVerdict, string) {
 
 // rosterHumanLogin returns the login a principal names when the roster recognises it as a
 // human — a login in the human set, or a neutral name the human-login map carries for one —
-// and "" otherwise. KEEP IN SYNC with statusgen's onBehalfOfPrincipalRecognised
-// (statusgen/principal.go), which accepts exactly these two forms.
+// and "" otherwise.
 func rosterHumanLogin(principal string) string {
 	p := strings.ToLower(strings.TrimSpace(principal))
 	if p == "" {
@@ -2611,11 +2635,8 @@ func rosterHumanLogin(principal string) string {
 	return ""
 }
 
-// onBehalfOfPrincipalOf is statusgen's parse of a cell's annotation (statusgen/principal.go,
-// onBehalfOfPrincipalOf), copied so the stamp classifies a cell exactly as the lint reads it:
-// the LAST case-insensitive `on-behalf-of human:` occurrence; the principal runs to `)`,
-// whitespace or `|`, lowercased. KEEP IN SYNC — TestPrincipalStampLintParity runs the real
-// lint against this reading.
+// onBehalfOfPrincipalOf reads the annotation of a cell: the LAST case-insensitive `on-behalf-of human:` occurrence; the principal runs to `)`,
+// whitespace or `|`, lowercased.
 func onBehalfOfPrincipalOf(cell string) (string, bool) {
 	const marker = onBehalfOfCellMarker + " human:"
 	idx := strings.LastIndex(strings.ToLower(cell), marker)
@@ -2767,10 +2788,8 @@ func briefBodyStart(lines []string) (from int, closed bool) {
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return 0, true
 	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
-			return i + 1, true
-		}
+	if end := fact.FrontEnd(lines); end > 0 {
+		return end + 1, true
 	}
 	return 0, false
 }

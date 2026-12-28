@@ -1,2 +1,0 @@
-### Fixed
-- The cellctl parity harness (`tools/cellctl/tests/parity.test.sh`) now runs when invoked as `sh parity.test.sh`. A POSIX preamble re-executes the file under `bash` when it starts under dash or bash in POSIX mode, so a Verify row spelled with `sh` reaches the parity matrix instead of stopping with exit 2 on bash syntax. The parity assertion and its exit codes are unchanged, and a missing `bash` still exits 2.

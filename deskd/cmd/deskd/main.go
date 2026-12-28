@@ -31,10 +31,13 @@ import (
 	"flag"
 	"fmt"
 	"github.com/medici-finance/assay/deskd/internal/humanid"
+	"github.com/medici-finance/assay/deskd/internal/inboxsetup"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -43,6 +46,7 @@ import (
 	"github.com/medici-finance/assay/deskd/config/intentkeys"
 	"github.com/medici-finance/assay/deskd/config/schema"
 	"github.com/medici-finance/assay/deskd/internal/adapter"
+	"github.com/medici-finance/assay/deskd/internal/advice"
 	"github.com/medici-finance/assay/deskd/internal/answer"
 	"github.com/medici-finance/assay/deskd/internal/contract"
 	"github.com/medici-finance/assay/deskd/internal/custody"
@@ -53,6 +57,7 @@ import (
 	"github.com/medici-finance/assay/deskd/internal/index"
 	"github.com/medici-finance/assay/deskd/internal/local"
 	"github.com/medici-finance/assay/deskd/internal/mcp"
+	"github.com/medici-finance/assay/deskd/internal/priority"
 	"github.com/medici-finance/assay/deskd/internal/serve"
 	"github.com/medici-finance/assay/deskd/internal/terminal"
 	"github.com/medici-finance/assay/deskd/web"
@@ -136,20 +141,56 @@ const terminalAttachUsage = "deskd's own terminal attach lifecycle (the service 
 
 func main() {
 	var (
-		humanLogin = flag.String("human-login", "", "accountable human GitHub login; absent disables human operations (no credential is stored)")
-		configPath = flag.String("config", "config/cells.yaml", "cells.yaml path")
-		idxPath    = flag.String("index", "deskd-index.db", "SQLite index path")
-		addr       = flag.String("addr", "127.0.0.1:8787", "listen address (localhost by default)")
-		interval   = flag.Duration("interval", index.DefaultInterval, "poll interval (floor 60s applies to derived deadlines)")
-		apiBase    = flag.String("api", "https://api.github.com", "GitHub API base")
-		once       = flag.Bool("once", false, "run a single poll cycle, print its result as JSON, and exit")
-		rebuild    = flag.Bool("rebuild-derived", false, "drop the derived cache before polling; the local read/ack table is untouched")
-		authMode   = flag.String("auth", string(identity.AuthLoopback), "how callers are authenticated: loopback (the machine boundary; the only mode a loopback --addr needs) or bearer (validate the /mcp caller's Authorization: Bearer token against the viewer OAuth App; /v1 and the data routes stay gated by the viewer session, not the bearer — contract doc §10.2). A non-loopback --addr REQUIRES bearer")
-		attachFlag = flag.String("terminal-attach", string(terminal.AttachModeConfigured), terminalAttachUsage)
-		tokensDir  = flag.String("tokens-dir", "", "directory holding one per-org read-token file (the service contract), re-read at the top of EVERY poll cycle and on every permission-querier and fleet-map read, so a rotated token needs no restart. One file per owner, named <ORG> (uppercase, '-'->'_' — the same suffix as DESKD_GITHUB_TOKEN_<ORG>). Absent (the default) keeps the env source (DESKD_GITHUB_TOKEN[_<ORG>]), unchanged")
-		intentKeys = flag.String("intent-keys", intentkeys.DefaultPath, "the reviewed intent-keys file (the authorization contract): the ONLY source of trusted ed25519 keys for signed intents on /v1. Missing, empty or invalid ⇒ no key trusted ⇒ every signed intent refused")
+		setupCell   = flag.String("setup-cell", "", "open attended GitHub inbox setup for one cell on this computer")
+		setupRoot   = flag.String("inbox-dir", "", "private local inbox state directory")
+		setupRoster = flag.String("inbox-roster", "", "selected cell roster.env")
+		humanLogin  = flag.String("human-login", "", "accountable human GitHub login; absent disables human operations (no credential is stored)")
+		configPath  = flag.String("config", "config/cells.yaml", "cells.yaml path")
+		idxPath     = flag.String("index", "deskd-index.db", "SQLite index path")
+		addr        = flag.String("addr", "127.0.0.1:8787", "listen address (localhost by default)")
+		interval    = flag.Duration("interval", index.DefaultInterval, "poll interval (floor 60s applies to derived deadlines)")
+		apiBase     = flag.String("api", "https://api.github.com", "GitHub API base")
+		once        = flag.Bool("once", false, "run a single poll cycle, print its result as JSON, and exit")
+		rebuild     = flag.Bool("rebuild-derived", false, "drop the derived cache before polling; the local read/ack table is untouched")
+		authMode    = flag.String("auth", string(identity.AuthLoopback), "how callers are authenticated: loopback (the machine boundary; the only mode a loopback --addr needs) or bearer (validate the /mcp caller's Authorization: Bearer token against the viewer OAuth App; /v1 and the data routes stay gated by the viewer session, not the bearer — contract doc §10.2). A non-loopback --addr REQUIRES bearer")
+		attachFlag  = flag.String("terminal-attach", string(terminal.AttachModeConfigured), terminalAttachUsage)
+		tokensDir   = flag.String("tokens-dir", "", "directory holding one per-org read-token file (the service contract), re-read at the top of EVERY poll cycle and on every permission-querier and fleet-map read, so a rotated token needs no restart. One file per owner, named <ORG> (uppercase, '-'->'_' — the same suffix as DESKD_GITHUB_TOKEN_<ORG>). Absent (the default) keeps the env source (DESKD_GITHUB_TOKEN[_<ORG>]), unchanged")
+		intentKeys  = flag.String("intent-keys", intentkeys.DefaultPath, "the reviewed intent-keys file (the authorization contract): the ONLY source of trusted ed25519 keys for signed intents on /v1. Missing, empty or invalid ⇒ no key trusted ⇒ every signed intent refused")
 	)
 	flag.Parse()
+	var setupProfile *inboxsetup.Profile
+	var localSettings inboxsetup.Settings
+	var ln net.Listener
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *setupCell != "" {
+		if *once || *rebuild || *authMode != string(identity.AuthLoopback) || *apiBase != "https://api.github.com" || *tokensDir != "" || *humanLogin != "" || os.Getenv(oauthRedirectEnv) != "" || os.Getenv(writeTokenEnv) != "" || os.Getenv(recordTokenEnv) != "" || os.Getenv(legacyRecordTokenEnv) != "" {
+			fatal(1, "inbox setup requires the local GitHub profile without write credentials, callback overrides or identity overrides")
+		}
+		cfg, err := schema.Load(*configPath)
+		if err != nil {
+			fatal(1, "inbox config: %v", err)
+		}
+		setupProfile, err = inboxsetup.New(cfg, *setupCell, *addr, *setupRoot, *setupRoster, os.Getenv("CELL_HARNESS"))
+		if err != nil {
+			fatal(1, "inbox: %v", err)
+		}
+		*humanLogin = setupProfile.Answerer
+		*attachFlag = "off"
+		*idxPath = filepath.Join(setupProfile.Root, "index.db")
+		ln, err = net.Listen("tcp", setupProfile.Addr)
+		if err != nil {
+			fatal(1, "inbox address: %v", err)
+		}
+		defer func() { _ = ln.Close() }()
+		settings, clean, err := setupProfile.Run(ctx, ln, os.Getenv(oauthClientEnv), os.Getenv(oauthSecretEnv))
+		if err != nil {
+			fatal(1, "setup: %v", err)
+		}
+		defer clean()
+		*tokensDir = settings.Tokens
+		localSettings = settings
+	}
 	if err := humanid.Configure(*humanLogin); err != nil {
 		fatal(1, "%v", err)
 	}
@@ -174,6 +215,11 @@ func main() {
 		fatal(1, "config %s did not load: %v", *configPath, err)
 	}
 
+	if setupProfile != nil {
+		if len(cfg.Cells) != 1 || cfg.Cells[0].Name != setupProfile.Cell || cfg.Cells[0].AllowAnonymousRead || !slices.Equal(cfg.Cells[0].Repos, setupProfile.Repos) || !strings.EqualFold(cfg.Cells[0].AnswerAsLogin(), setupProfile.Answerer) {
+			fatal(1, "inbox config changed during setup")
+		}
+	}
 	db, err := index.Open(*idxPath)
 	if err != nil {
 		fatal(1, "index %s did not open: %v", *idxPath, err)
@@ -269,18 +315,19 @@ func main() {
 	answerKeys, _ := intentkeys.LoadOrEmpty(*intentKeys)
 	answerVerifiers := pollAnswerVerifiers(cfg, answerKeys)
 
+	decisions := &priority.Feed{Source: fetcher}
+	if setupProfile != nil {
+		decisions.CellRoster = &setupProfile.Roster
+	}
 	poller := &index.Poller{
 		DB:       db,
-		Fetcher:  fetcher,
+		Fetcher:  decisions,
 		Config:   cfg,
 		Dir:      dir,
 		Interval: *interval,
 		Events:   eventBus,
 		Answers:  answerVerifiers,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	if *once {
 		res := poller.PollOnce(ctx)
@@ -369,8 +416,7 @@ func main() {
 	userSessions := identity.NewSessionStore(nil)
 	oauthCfg := oauthConfigFromEnv(*addr, *apiBase)
 
-	// The ROLLOUT GATE (the service contract Task 9, the authorization contract,
-	// the authorization contract). The per-user path is OFF on every cell that has not
+	// For ordinary launches the per-user path is OFF on every cell that has not
 	// set `per_user_identity: enabled`, and the env vars above are a
 	// PRECONDITION for serving what the config already permitted — never the
 	// enable. Before this, `if oauthCfg.Configured()` was the whole switch,
@@ -378,7 +424,21 @@ func main() {
 	// convention rather than of code.
 	rollout := buildCellRollout(cfg)
 
+	// Only the attended loopback wizard can grant a one-process opt-in
+	// without the YAML flag, dev environment or proving-cell allowlist.
+	// Run has verified each reader and received explicit confirmation.
+	// Roster checks below apply before any local session is issued.
+	if setupProfile != nil {
+		oauthCfg.ClientID, oauthCfg.ClientSecret = localSettings.ClientID, localSettings.Secret
+		rollout = &cellRollout{enabled: []string{setupProfile.Cell}, byRepo: map[string]bool{}}
+		for _, repo := range setupProfile.Repos {
+			rollout.byRepo[repo] = true
+		}
+	}
 	auth := identity.NewAuth(oauthCfg, userSessions, nil)
+	if setupProfile != nil {
+		auth.Trusted = setupProfile.Roster.Verified
+	}
 	auth.Rollout = rollout
 	switch {
 	case perUserSignInEnabled(oauthCfg, rollout):
@@ -440,7 +500,7 @@ func main() {
 	if perUserSignInEnabled(oauthCfg, rollout) {
 		authLogin = authLoginFn(userSessions)
 	}
-	answerH := (&answer.Handlers{
+	answerHandlers := &answer.Handlers{
 		Cookies:  httpsecurity.CookiesForURL(oauthCfg.RedirectURL),
 		Service:  answerSvc,
 		Sessions: sessions,
@@ -453,7 +513,7 @@ func main() {
 		// other.
 		CredentialFor: humanCredential,
 		AuthLogin:     authLogin,
-	}).Handler()
+	}
 
 	// P2: the free-text human write POST /comment/{id} is GONE from the
 	// service. The enumerated allow-list is {answer, ack, send, session} (internal/contract);
@@ -481,10 +541,21 @@ func main() {
 	// token plumbing, no new daemon: [fleet.Cache] does a live bounded read
 	// per request, falling back to its own in-memory last-good snapshot
 	// (marked Stale) only when that live read fails.
-	webSrv, err := web.New(web.Deps{DB: db, Config: cfg, WebMCPDev: webMCPDev, Viewer: guard, Fleet: fleetCache})
+	discussion, _ := fetcher.(adapter.DiscussionReader) // nil in the offline envelope
+	var adviser advice.Provider
+	if discussion != nil && authLogin != nil {
+		if setupProfile != nil {
+			adviser = advice.New(setupProfile.Cell, setupProfile.Harness)
+		}
+	}
+	webSrv, err := web.New(web.Deps{Decisions: decisions, Advice: adviser, DB: db, Config: cfg, WebMCPDev: webMCPDev, Viewer: guard, Fleet: fleetCache, Discussion: discussion})
 	if err != nil {
 		fatal(1, "web console did not initialise: %v", err)
 	}
+	if adviser != nil {
+		answerHandlers.Advice = webSrv.ServeAdvice
+	}
+	answerH := answerHandlers.Handler()
 	htmlConsole := webSrv.Handler()
 	jsonAPI := serve.New(db, cfg, guard)
 	// The VERSIONED read surface (the service contract, increment 2): the typed
@@ -630,7 +701,9 @@ func main() {
 	fmt.Fprintf(os.Stderr, "deskd: identities held — read %s, write %s (%s); auth=%s\n",
 		readSourceDesc, writeTokenEnv, mcp.AppIdentity, mode)
 
-	ln, err := net.Listen("tcp", *addr)
+	if ln == nil {
+		ln, err = net.Listen("tcp", *addr)
+	}
 	if err != nil {
 		fatal(1, "listen: %v", err)
 	}

@@ -25,7 +25,7 @@ exec-tier: strong
 exec-tier-why: "The change crosses about 45 Go source files, two binaries' on-disk state, three spec closed sets, a skill bundle and its mirrors. If any reader misses the alias, a stop flag, claim or inbox silently stops matching, and that failure shows up as a quiet pass, not an error."
 domain: complicated
 outcome: none
-version: 1
+version: 2
 id: 9a74aa56-1059-4e4e-bd53-d59b62b0f0f9
 consumers:
   - "tools/desk/internal/deskkit/loopnames.go: fixed-here (this brief: review-desk canonical, pr-review-desk retired alias)"
@@ -83,6 +83,127 @@ consumers:
   - "tools/release/images.py: out-of-scope (carries the published image name; same release-images-v1 contract deferral as images_contract.py)"
   - "CHANGELOG.md: out-of-scope (historical release record; never rewritten)"
   - "docs/quality/QUALITY.md: out-of-scope (generated from historical metrics; regenerated, never hand-edited)"
+files:
+    - tools/desk/internal/deskkit/loopnames.go
+    - tools/desk/internal/deskkit/roletoken.go
+    - tools/desk/internal/deskkit/addressto.go
+    - tools/desk/cmd/issueboard/board.go
+    - tools/desk/cmd/cellctl/cell.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/deskwt/roleinit.go
+    - tools/desk/cmd/deskclaim-ref/claim.go
+    - tools/desk/internal/comms/laneacl.go
+    - statusgen/intakeexits.go
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - tools/skillslint/
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run "^TestReviewDeskRenameAliasHolds$" -count=1 -v > "${TMPDIR:-/tmp}/b53-alias.log" 2>&1 && grep -F -e "--- PASS: TestReviewDeskRenameAliasHolds " "${TMPDIR:-/tmp}/b53-alias.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Cases: with a temp HOME holding only `STOP.pr-review-desk`, and separately holding only the cell-scoped `STOP.cell.<cell>.pr-review-desk` under `ASSAY_CELL=<cell>`, the kill-switch guard for `DESK_LOOP=review-desk` reports halted each time, and the reverse (`STOP.review-desk` against `DESK_LOOP=pr-review-desk`) also halts. Both spellings canonicalize to `review-desk` and resolve token role `reviewer`. With no flag, it is not halted. An unknown name stays exit 6'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run "^TestReviewDeskAliasRemovedTurnsRed$" -count=1 -v > "${TMPDIR:-/tmp}/b53-alias-neg.log" 2>&1 && grep -F -e "--- PASS: TestReviewDeskAliasRemovedTurnsRed " "${TMPDIR:-/tmp}/b53-alias-neg.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Negative control: the row-1 assertions are run against a registry copy with the `pr-review-desk` alias deleted, and the held `STOP.pr-review-desk` and `STOP.cell.<cell>.pr-review-desk` must then each fail to halt `DESK_LOOP=review-desk`. That proves row 1 depends on the alias, not on a coincidence'
+  - id: "3"
+    class: ci
+    tags: [flow, dereference]
+    run: 'cd tools/skillslint && go test . -run "^TestReviewDeskSkillStopCheckHonoursRetiredName$" -count=1 -v > "${TMPDIR:-/tmp}/b53-shellstop.log" 2>&1 && grep -F -e "--- PASS: TestReviewDeskSkillStopCheckHonoursRetiredName " "${TMPDIR:-/tmp}/b53-shellstop.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. The test extracts both per-loop stop-check lines (loop-wide and cell-scoped) from BOTH `plugins/assay/skills/review-desk/SKILL.md` (planned) and the stub, and runs them under `sh` with a temp HOME, `ASSAY_CELL=<cell>` and `DESK_LOOP=review-desk`. With `STOP.pr-review-desk` present, and separately with `STOP.cell.<cell>.pr-review-desk` present, it exits 0 and prints the active-stop line. With no flag it falls through. This is the independent layer that does not use deskkit
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run "^TestDeskRoleAliasResolvesToReviewDesk$" -count=1 -v > "${TMPDIR:-/tmp}/b53-cellctl.log" 2>&1 && grep -F -e "--- PASS: TestDeskRoleAliasResolvesToReviewDesk " "${TMPDIR:-/tmp}/b53-cellctl.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Against a fixture cell, `DRY_RUN=1 cellctl desk <cell> pr-review-desk` exits 0 and prints role `review-desk`, `/assay:review-desk` and `DESK_LOOP=review-desk`, reusing the existing `worktrees/pr-review-desk` and `DESK_MODEL_pr_review_desk` pin. `CELL_ROLES` holding both spellings plans ONE review window. An unknown role is still refused
+  - id: "5"
+    class: ci
+    tags: [neighbour, flow]
+    run: grep -q -F -e 'pr-review-desk) echo review-desk' tools/cellctl/testdata/cellctl-shell-oracle.sh && bash tools/cellctl/tests/review-desk-alias.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The bash oracle, run against a fixture cell with stubbed `claude` and `deskwt` (the `house-cell.test.sh` pattern), treats `cellctl desk <cell> pr-review-desk` exactly like the Go port: one `review-desk` window, `DESK_LOOP=review-desk`, old worktree reused. An unknown role is still refused'
+  - id: "6"
+    class: ci
+    tags: [flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/issueboard/ -run "^TestToReviewerReachesReviewDeskSweep$" -count=1 -v > "${TMPDIR:-/tmp}/b53-inbox.log" 2>&1 && grep -F -e "--- PASS: TestToReviewerReachesReviewDeskSweep " "${TMPDIR:-/tmp}/b53-inbox.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Fixture issues labelled `to:reviewer`, `to:pr-review-desk`, `to:review-desk`, and `to:reviewer` + `to:pr-review-desk` all appear in the reviewer inbox swept by a `DESK_LOOP=review-desk` session and by a `DESK_LOOP=pr-review-desk` session. `to:worker` is absent. `to:reviewer` + `to:worker` stays indeterminate. `AddressedToLabel("pr-review-desk")` is still refused
+  - id: "7"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskwt/ -run "^TestRoleInitReusesRetiredReviewWorktree$" -count=1 -v > "${TMPDIR:-/tmp}/b53-wt.log" 2>&1 && grep -F -e "--- PASS: TestRoleInitReusesRetiredReviewWorktree " "${TMPDIR:-/tmp}/b53-wt.log" && go test ./cmd/deskclaim-ref/ -run "^TestClaimHeldByRetiredReviewSessionAdvances$" -count=1 -v > "${TMPDIR:-/tmp}/b53-claim.log" 2>&1 && grep -F -e "--- PASS: TestClaimHeldByRetiredReviewSessionAdvances " "${TMPDIR:-/tmp}/b53-claim.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and both PASS lines. `role-init review-desk` reuses an existing role worktree whose directory and branch use the old `pr-review-desk` prefix, and prune attributes it to the review role. An old-prefix review worktree with unmerged work is KEPT by prune. With `ASSAY_CELL=acme`, a claim held by `acme-pr-review` is advanced by `acme-review`. These are still refused (exit 5): a claim held by `acme-worker`; a claim held by another cell''s review session; and the collision case, where a session of a cell named `acme-pr` (`ASSAY_CELL=acme-pr`, owner `acme-pr-review`) tries to advance a claim that cell `acme` recorded with its cell marker, even though the owner strings match exactly'
+  - id: 7b
+    class: ci
+    tags: [flow, neighbour, dereference]
+    run: p=; if [ "$(id -u)" = 0 ]; then p='setpriv --inh-caps=-all --bounding-set=-all'; fi; $p bash plugins/assay/scripts/inbound-monitor.test.sh && $p bash plugins/assay/scripts/pr-monitor.test.sh && $p bash plugins/assay/scripts/tick-summary.test.sh && grep -q -F -e " review-desk:reviewer" plugins/assay/scripts/inbound-monitor.test.sh && grep -q -F -e "pr-review-desk:reviewer" plugins/assay/scripts/inbound-monitor.test.sh && grep -q -F -e " review-desk:reviewer" plugins/assay/scripts/pr-monitor.test.sh && grep -q -F -e "pr-review-desk:reviewer" plugins/assay/scripts/pr-monitor.test.sh && grep -q -F -e "tick role=review-desk " plugins/assay/scripts/tick-summary.test.sh && grep -q -F -e "tick role=pr-review-desk " plugins/assay/scripts/tick-summary.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: All three shell suites pass, and each carries cases for BOTH spellings (the leading space keeps the new-name grep from matching inside the old name). The monitors map `DESK_LOOP=review-desk` and `DESK_LOOP=pr-review-desk` to `ROLE=reviewer`, so neither falls into the `*)` arm. `tick-summary.sh validate` accepts a well-formed tick line under either role name and still rejects malformed ones
+  - id: "8"
+    class: ci
+    run: 'cd tools/skillslint && go run . --root ../.. > "${TMPDIR:-/tmp}/b53-skillslint.log" 2>&1 && grep -e ''^RETIRED-NAME: PASS'' "${TMPDIR:-/tmp}/b53-skillslint.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the delivered tree. The retired-name gate runs (its summary line is present in the log) and reports zero bare `pr-review-desk` / `pr_review_desk` outside the allowlist
+  - id: "9"
+    class: ci
+    tags: [mutation, dereference]
+    run: 'cd tools/skillslint && go test . -run "^TestRetiredReviewNameGate$" -count=1 -v > "${TMPDIR:-/tmp}/b53-gate.log" 2>&1 && grep -F -e "--- PASS: TestRetiredReviewNameGate " "${TMPDIR:-/tmp}/b53-gate.log" && ! grep -F -e "--- SKIP" "${TMPDIR:-/tmp}/b53-gate.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS, no SKIP. Positive control: in a temp tree, a planted bare `pr-review-desk` in a non-allowlisted doc makes the gate exit 1 and name that `file:line`. The same token in the stub, an allowlisted registry file or a historical-record path passes. A stale allowlist entry exits 1. A missing root exits 2'
+  - id: "10"
+    class: ci
+    tags: [neighbour, flow]
+    run: (cd tools/desk && GOWORK=off go test ./internal/comms ./cmd/scanloop -run '^(TestLaneACLFoldsRetiredReviewName|TestACLCompiledMatchesSourceDiff|TestIntakeExitAcceptsBothReviewNames)$' -count=1 -v) && cd statusgen && GOWORK=off go test ./cli -run '^(TestLintNamesAWrongTriager)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLaneACLFoldsRetiredReviewName \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestACLCompiledMatchesSourceDiff \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIntakeExitAcceptsBothReviewNames \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLintNamesAWrongTriager \('}
+    text: 'Lane: `pr-review-desk` to `worker-desk` is allowed, and `review-desk` to `pr-review-desk` is a refused self-message. The compiled ACL still matches `laneacl.yaml`. Intake entries whose triager is `pr-review-desk` (already written) and `review-desk` (new) both pass in scanloop and in `statusgen --lint`, and an unlisted name such as `reviewer-desk` is refused in both'
+  - id: "11"
+    class: host
+    tags: [dereference]
+    run: 'test -f plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: review-desk" plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: pr-review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && grep -q -F -e "/assay:review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && test "$(wc -l < plugins/assay/skills/pr-review-desk/SKILL.md)" -lt 60'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The canonical skill home exists under the new name, and the stub exists under the old name, redirects to `/assay:review-desk` and stays thin. Presence only: the review gate judges the stub''s wording and routing narrowness'
+  - id: "12"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go test ./internal/deskkit/ ./internal/comms/ ./internal/cellcontainer/ ./internal/tick/ ./internal/weight/ ./cmd/cellctl/ ./cmd/deskwt/ ./cmd/deskclaim-ref/ ./cmd/issueboard/ ./cmd/fanoutloop/ ./cmd/deskflip/ ./cmd/deskautolane/ ./cmd/scanloop/ ./cmd/commsloop/ ./cmd/reviewloop/ ./cmd/deskboard/ -count=1 -timeout 900s && cd ../../statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Neighbour suites stay green, including the existing `TestIssueLoopRenameAliasHolds` and `TestHeldFlagSurvivesTheBatchFanoutRename`
+  - id: "13"
+    class: host
+    tags: [flow, dereference, risk-bearing]
+    run: git merge-base --is-ancestor d99aaaf5cb10c39a265016483be3957796e3fbaa HEAD && test -f tools/desk/internal/deskkit/reviewdeskrename_test.go && test -f tools/cellctl/tests/review-desk-alias.test.sh && git cat-file -e "d99aaaf5cb10c39a265016483be3957796e3fbaa:docs/streams/desk-tools/brief-53-rename-pr-review-desk-to-review-desk.md" && echo "follow-ups=$(git show "d99aaaf5cb10c39a265016483be3957796e3fbaa:docs/streams/desk-tools/brief-53-rename-pr-review-desk-to-review-desk.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/53 --delivery "d99aaaf5cb10c39a265016483be3957796e3fbaa" --base "4cb868b12420cb6d18dee2db664968848cb15439"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 50 corroborated, 0 disproved, 5 unchecked\b'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Exact delivering head/base, no deferred route left, and all 50 owed sites corroborated by the implementation diff. The 5 unchecked entries are the out-of-scope judgements (the two image-contract files, CHANGELOG, generated quality file, and the digest-pinned implementation-v1 pattern; amended at delivery). The reviewer confirms that none of them has a live reader the rename breaks
+  - id: 13b
+    class: model
+    target: Are the 5 unchecked entries that check 13 counts exactly the two image-contract files, CHANGELOG, the generated quality file and the digest-pinned implementation-v1 pattern, and has none of them a live reader that the rename breaks? A good answer names each entry, and the place where it is read or the search that found no reader.
 ---
 
 # Brief 53 — Rename pr-review-desk to review-desk without breaking live windows or adopters
@@ -175,26 +296,45 @@ New test names below are planned contracts. A named PASS assertion must fail if 
 
 Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVERY_BASE` from this brief's actual delivering PR, as described in `docs/brief-rules.md`. An absent binding or an empty diff is could-not-check, never acceptance.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ -run "^TestReviewDeskRenameAliasHolds$" -count=1 -v > "${TMPDIR:-/tmp}/b53-alias.log" 2>&1 && grep -F -e "--- PASS: TestReviewDeskRenameAliasHolds " "${TMPDIR:-/tmp}/b53-alias.log"` | exit 0, named PASS. Cases: with a temp HOME holding only `STOP.pr-review-desk`, and separately holding only the cell-scoped `STOP.cell.<cell>.pr-review-desk` under `ASSAY_CELL=<cell>`, the kill-switch guard for `DESK_LOOP=review-desk` reports halted each time, and the reverse (`STOP.review-desk` against `DESK_LOOP=pr-review-desk`) also halts. Both spellings canonicalize to `review-desk` and resolve token role `reviewer`. With no flag, it is not halted. An unknown name stays exit 6 | check:ci +flow +dereference |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run "^TestReviewDeskAliasRemovedTurnsRed$" -count=1 -v > "${TMPDIR:-/tmp}/b53-alias-neg.log" 2>&1 && grep -F -e "--- PASS: TestReviewDeskAliasRemovedTurnsRed " "${TMPDIR:-/tmp}/b53-alias-neg.log"` | exit 0, named PASS. Negative control: the row-1 assertions are run against a registry copy with the `pr-review-desk` alias deleted, and the held `STOP.pr-review-desk` and `STOP.cell.<cell>.pr-review-desk` must then each fail to halt `DESK_LOOP=review-desk`. That proves row 1 depends on the alias, not on a coincidence | check:ci +mutation |
-| 3 | `cd tools/skillslint && go test . -run "^TestReviewDeskSkillStopCheckHonoursRetiredName$" -count=1 -v > "${TMPDIR:-/tmp}/b53-shellstop.log" 2>&1 && grep -F -e "--- PASS: TestReviewDeskSkillStopCheckHonoursRetiredName " "${TMPDIR:-/tmp}/b53-shellstop.log"` | exit 0, named PASS. The test extracts both per-loop stop-check lines (loop-wide and cell-scoped) from BOTH `plugins/assay/skills/review-desk/SKILL.md` (planned) and the stub, and runs them under `sh` with a temp HOME, `ASSAY_CELL=<cell>` and `DESK_LOOP=review-desk`. With `STOP.pr-review-desk` present, and separately with `STOP.cell.<cell>.pr-review-desk` present, it exits 0 and prints the active-stop line. With no flag it falls through. This is the independent layer that does not use deskkit | check:ci +flow +dereference |
-| 4 | `cd tools/desk && go test ./cmd/cellctl/ -run "^TestDeskRoleAliasResolvesToReviewDesk$" -count=1 -v > "${TMPDIR:-/tmp}/b53-cellctl.log" 2>&1 && grep -F -e "--- PASS: TestDeskRoleAliasResolvesToReviewDesk " "${TMPDIR:-/tmp}/b53-cellctl.log"` | exit 0, named PASS. Against a fixture cell, `DRY_RUN=1 cellctl desk <cell> pr-review-desk` exits 0 and prints role `review-desk`, `/assay:review-desk` and `DESK_LOOP=review-desk`, reusing the existing `worktrees/pr-review-desk` and `DESK_MODEL_pr_review_desk` pin. `CELL_ROLES` holding both spellings plans ONE review window. An unknown role is still refused | check:ci +flow |
-| 5 | `bash tools/cellctl/tests/review-desk-alias.test.sh` | exit 0. The bash oracle, run against a fixture cell with stubbed `claude` and `deskwt` (the `house-cell.test.sh` pattern), treats `cellctl desk <cell> pr-review-desk` exactly like the Go port: one `review-desk` window, `DESK_LOOP=review-desk`, old worktree reused. An unknown role is still refused | check:ci +neighbour +flow |
-| 6 | `cd tools/desk && go test ./cmd/issueboard/ -run "^TestToReviewerReachesReviewDeskSweep$" -count=1 -v > "${TMPDIR:-/tmp}/b53-inbox.log" 2>&1 && grep -F -e "--- PASS: TestToReviewerReachesReviewDeskSweep " "${TMPDIR:-/tmp}/b53-inbox.log"` | exit 0, named PASS. Fixture issues labelled `to:reviewer`, `to:pr-review-desk`, `to:review-desk`, and `to:reviewer` + `to:pr-review-desk` all appear in the reviewer inbox swept by a `DESK_LOOP=review-desk` session and by a `DESK_LOOP=pr-review-desk` session. `to:worker` is absent. `to:reviewer` + `to:worker` stays indeterminate. `AddressedToLabel("pr-review-desk")` is still refused | check:ci +flow +dereference |
-| 7 | `cd tools/desk && go test ./cmd/deskwt/ -run "^TestRoleInitReusesRetiredReviewWorktree$" -count=1 -v > "${TMPDIR:-/tmp}/b53-wt.log" 2>&1 && grep -F -e "--- PASS: TestRoleInitReusesRetiredReviewWorktree " "${TMPDIR:-/tmp}/b53-wt.log" && go test ./cmd/deskclaim-ref/ -run "^TestClaimHeldByRetiredReviewSessionAdvances$" -count=1 -v > "${TMPDIR:-/tmp}/b53-claim.log" 2>&1 && grep -F -e "--- PASS: TestClaimHeldByRetiredReviewSessionAdvances " "${TMPDIR:-/tmp}/b53-claim.log"` | exit 0 and both PASS lines. `role-init review-desk` reuses an existing role worktree whose directory and branch use the old `pr-review-desk` prefix, and prune attributes it to the review role. An old-prefix review worktree with unmerged work is KEPT by prune. With `ASSAY_CELL=acme`, a claim held by `acme-pr-review` is advanced by `acme-review`. These are still refused (exit 5): a claim held by `acme-worker`; a claim held by another cell's review session; and the collision case, where a session of a cell named `acme-pr` (`ASSAY_CELL=acme-pr`, owner `acme-pr-review`) tries to advance a claim that cell `acme` recorded with its cell marker, even though the owner strings match exactly | check:ci +flow |
-| 7b | `bash plugins/assay/scripts/inbound-monitor.test.sh && bash plugins/assay/scripts/pr-monitor.test.sh && bash plugins/assay/scripts/tick-summary.test.sh && grep -q -F -e " review-desk:reviewer" plugins/assay/scripts/inbound-monitor.test.sh && grep -q -F -e "pr-review-desk:reviewer" plugins/assay/scripts/inbound-monitor.test.sh && grep -q -F -e " review-desk:reviewer" plugins/assay/scripts/pr-monitor.test.sh && grep -q -F -e "pr-review-desk:reviewer" plugins/assay/scripts/pr-monitor.test.sh && grep -q -F -e "tick role=review-desk " plugins/assay/scripts/tick-summary.test.sh && grep -q -F -e "tick role=pr-review-desk " plugins/assay/scripts/tick-summary.test.sh` | exit 0. All three shell suites pass, and each carries cases for BOTH spellings (the leading space keeps the new-name grep from matching inside the old name). The monitors map `DESK_LOOP=review-desk` and `DESK_LOOP=pr-review-desk` to `ROLE=reviewer`, so neither falls into the `*)` arm. `tick-summary.sh validate` accepts a well-formed tick line under either role name and still rejects malformed ones | check:ci +flow +neighbour +dereference |
-| 8 | `cd tools/skillslint && go run . --root ../.. > "${TMPDIR:-/tmp}/b53-skillslint.log" 2>&1` | exit 0 on the delivered tree. The retired-name gate runs (its summary line is present in the log) and reports zero bare `pr-review-desk` / `pr_review_desk` outside the allowlist | check:ci |
-| 9 | `cd tools/skillslint && go test . -run "^TestRetiredReviewNameGate$" -count=1 -v > "${TMPDIR:-/tmp}/b53-gate.log" 2>&1 && grep -F -e "--- PASS: TestRetiredReviewNameGate " "${TMPDIR:-/tmp}/b53-gate.log" && ! grep -F -e "--- SKIP" "${TMPDIR:-/tmp}/b53-gate.log"` | exit 0, named PASS, no SKIP. Positive control: in a temp tree, a planted bare `pr-review-desk` in a non-allowlisted doc makes the gate exit 1 and name that `file:line`. The same token in the stub, an allowlisted registry file or a historical-record path passes. A stale allowlist entry exits 1. A missing root exits 2 | check:ci +mutation +dereference |
-| 10 | `cd tools/desk && go test ./internal/comms/ -run "^TestLaneACLFoldsRetiredReviewName$" -count=1 -v > "${TMPDIR:-/tmp}/b53-lane.log" 2>&1 && grep -F -e "--- PASS: TestLaneACLFoldsRetiredReviewName " "${TMPDIR:-/tmp}/b53-lane.log" && go test ./internal/comms/ -run "^TestACLCompiledMatchesSourceDiff$" -count=1 -v > "${TMPDIR:-/tmp}/b53-acl.log" 2>&1 && grep -F -e "--- PASS: TestACLCompiledMatchesSourceDiff " "${TMPDIR:-/tmp}/b53-acl.log" && go test ./cmd/scanloop/ -run "^TestIntakeExitAcceptsBothReviewNames$" -count=1 -v > "${TMPDIR:-/tmp}/b53-scan.log" 2>&1 && grep -F -e "--- PASS: TestIntakeExitAcceptsBothReviewNames " "${TMPDIR:-/tmp}/b53-scan.log" && cd ../../statusgen && go test . -run "^TestIntakeExitAcceptsBothReviewNames$" -count=1 -v > "${TMPDIR:-/tmp}/b53-sg.log" 2>&1 && grep -F -e "--- PASS: TestIntakeExitAcceptsBothReviewNames " "${TMPDIR:-/tmp}/b53-sg.log"` | exit 0 and every PASS line. Lane: `pr-review-desk` to `worker-desk` is allowed, and `review-desk` to `pr-review-desk` is a refused self-message. The compiled ACL still matches `laneacl.yaml`. Intake-exit records whose triager is `pr-review-desk` (already written) and `review-desk` (new) both validate in scanloop and statusgen, and an unlisted name such as `reviewer-desk` is refused | check:ci +neighbour +flow |
-| 11 | `test -f plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: review-desk" plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: pr-review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && grep -q -F -e "/assay:review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && test "$(wc -l < plugins/assay/skills/pr-review-desk/SKILL.md)" -lt 60` | exit 0. The canonical skill home exists under the new name, and the stub exists under the old name, redirects to `/assay:review-desk` and stays thin. Presence only: the review gate judges the stub's wording and routing narrowness | check +dereference |
-| 12 | `cd tools/desk && go test ./internal/deskkit/ ./internal/comms/ ./internal/cellcontainer/ ./internal/tick/ ./internal/weight/ ./cmd/cellctl/ ./cmd/deskwt/ ./cmd/deskclaim-ref/ ./cmd/issueboard/ ./cmd/fanoutloop/ ./cmd/deskflip/ ./cmd/deskautolane/ ./cmd/scanloop/ ./cmd/commsloop/ ./cmd/reviewloop/ ./cmd/deskboard/ -count=1 -timeout 900s && cd ../../statusgen && go test ./... -count=1` | exit 0. Neighbour suites stay green, including the existing `TestIssueLoopRenameAliasHolds` and `TestHeldFlagSurvivesTheBatchFanoutRename` | check:ci +neighbour |
-| 13 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-53-rename-pr-review-desk-to-review-desk.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/53 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 50 corroborated, 0 disproved, 5 unchecked' "$o"` | exit 0. Exact delivering head/base, no deferred route left, and all 50 owed sites corroborated by the implementation diff. The 5 unchecked entries are the out-of-scope judgements (the two image-contract files, CHANGELOG, generated quality file, and the digest-pinned implementation-v1 pattern; amended at delivery). The reviewer confirms that none of them has a live reader the rename breaks | check +flow +dereference |
 
 ## Evidence
 
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no implementation test executed. -->
+
+Tree-Digest: sha256:8d0d2c6ef414504c4a377828893c058a021105f4f1e02fd8e0edb86bd7cf9fdb
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:caad7b7f90e696bbca8d62d6a78719a90fd3710b7401341624667d2befd808d7
+Verification-Attestation: medici-finance/assay#9176 run=a7c71d3f0711848fe9f96574dbd43ed3301d630d34af38c730c9304c9a67c935 source=772b0027af4c19f42b9bb5f2458ca2ecfdb5578f brief=docs/streams/desk-tools/brief-53-rename-pr-review-desk-to-review-desk.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=a7c71d3f0711848fe9f96574dbd43ed3301d630d34af38c730c9304c9a67c935 source=772b0027af4c19f42b9bb5f2458ca2ecfdb5578f tree=sha256:8d0d2c6ef414504c4a377828893c058a021105f4f1e02fd8e0edb86bd7cf9fdb witness=sha256:2aa75d1968ad1262e7a00b75a2fa028281be776fae2a30deb360a0c9ef589b01 opened=2026-12-18T16:04:23Z closed=2026-12-18T16:44:11Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Attempt 1: started 2026-12-18T16:04:23Z, finished 2026-12-18T16:44:11Z, rows_run 14, disposition uncredited (credit-unchecked: credit is not checked until the record lands). Source 772b0027af4c19f42b9bb5f2458ca2ecfdb5578f is merged main containing medici-finance/assay#8352 (merge d99aaaf5cb10c39a265016483be3957796e3fbaa). The witness above was produced by `statusgen verifyrun` v1.0.104 with sandbox container-netns, image sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5, `--fail-first --delivering-commit d99aaaf5cb10c39a265016483be3957796e3fbaa` and a history pack. The fail-first base is the merge's first parent, 4cb868b12420cb6d18dee2db664968848cb15439. Every row received the delivery binding of medici-finance/assay#8352 as full ids: DELIVERY_HEAD=7c4961f10a5af2eb26ebd0c49c3b93ee00d3eb3c (the PR head) and DELIVERY_BASE=f76229fe6e1c59cbef47548fcbde6c13be02440e (its merge-base with the base). The bracket digest reads verdict=match.
+
+Per-row grading (head, then base). Each row is recorded as the witness and the fail-first rules grade it:
+
+- Rows 1, 2, 3, 4, 6, 7, 9 and 10: pass. Each passes at head and is red rc=1 at base. The named test is absent at the base (no base `.go` file declares it), so `go test -run` matched nothing and the PASS grep failed; the base state is noted as `absent`. Row 10's second test, TestACLCompiledMatchesSourceDiff, exists at the base, but the row stops at its first test, TestLaneACLFoldsRetiredReviewName, which does not.
+- Row 7b: pass. It passes at head and is red rc=1 at base, and the base red is substantive. The three monitor test scripts pass at the base (base log row-000007.log), but the base copies lack the asserted new-name pairs ` review-desk:reviewer` and `tick role=review-desk `.
+- Row 11: pass. It passes at head and is red rc=1 at base, because `plugins/assay/skills/review-desk/SKILL.md` is absent at the base (state `absent`).
+- Row 5: held, could-not-run. It passes at head, but the base cell reads `unproven`. `tools/cellctl/tests/review-desk-alias.test.sh` is absent at the base. The runner grades a script it cannot open as could-not-run at base, not red, because its `absent` proof covers only the Go test PASS shape. The fail-first obligation this `customer: yes` brief owes is not discharged.
+- Row 8: fail, on row strength. It is green at base (rc=0) and passes at head, so the witness grades it non-discriminating. Every row of a `customer: yes` brief owes its own fail-first proof, and this row has none. The brief names row 9 as this gate's mutation control. Row 9 is red at base and passes at head, but that does not discharge row 8.
+- Row 12: fail. The witness grades it `fail exit=1` at head and `red rc=1` at base. The cause is the runner lane, tracked in medici-finance/assay#9177. A no-credit rerun of the same command in the same image and mounts fails only the 13 tests that issue names, each on a precondition the lane does not supply, and no test fails on a rename assertion. The preconditions:
+  - no origin remote in the mounted history ("cannot resolve which forge serves example-org/...", plus the four scanloop TestRun_* tests);
+  - "No user exists for uid 501";
+  - corpus commits "not reachable from HEAD";
+  - "SG_OLD_BIN is unset".
+  The base red has the same lane cause.
+- Row 13: fail, a check-definition defect. The witness grades it `fail exit=1` at head and `red rc=1` at base. A no-credit probe in the same image shows that both delivery variables arrive (DELIVERY_HEAD=7c4961f10a5af2eb26ebd0c49c3b93ee00d3eb3c, DELIVERY_BASE=f76229fe6e1c59cbef47548fcbde6c13be02440e) and the ancestry clause passes. The clause `HEAD = DELIVERY_HEAD` fails, because a post-merge verifier home is merged main, not the PR head. The consumers check at merged main also reads "49 corroborated, 1 disproved, 5 unchecked". The disproved entry, `changelog/review-desk-rename.md`, was later folded into the changelog and removed by commit c4106a797e. Bound to the merge (`--delivery d99aaaf5cb10c39a265016483be3957796e3fbaa --base 4cb868b12420cb6d18dee2db664968848cb15439`), the same check reads "summary: 50 corroborated, 0 disproved, 5 unchecked", exit 0. The row as written cannot pass on merged main.
+
+Counts: 14 Verify rows. 10 pass (1-4, 6, 7, 7b, 9-11), 3 fail (8, 12, 13) and 1 is held could-not-run (5).
+
+Blockers: rows 5, 8 and 13 are tracked in medici-finance/assay#9202 (check definition), and row 12 in medici-finance/assay#9177 (runner lane). Closure also stays behind this brief's `gate: human` review. Supplemental probes earn no credit and discharge no row. Their outputs stay in the verifier host's scratch logs and are not landed.
+
+RISK-VALUE: ENUMERATED — canonicalLoopNames["review-desk"] = {"pr-review-desk"} @ tools/desk/internal/deskkit/loopnames.go:87; loopTokenRoles["review-desk"] = "reviewer" @ tools/desk/internal/deskkit/roletoken.go:44; widthPolicies["review-desk"] Default 5, DeclaredMax 10 @ tools/desk/internal/deskkit/width.go:234; retiredReviewSessionMark = "-pr-review" @ tools/desk/internal/deskkit/retiredreviewsession.go:22; stamp length len("20060102T150405Z") @ tools/desk/internal/deskkit/retiredreviewsession.go:69; ROLES list carrying both review-desk and pr-review-desk @ plugins/assay/scripts/tick-summary.sh:58; skill stop-check loop over "$DESK_LOOP" review-desk pr-review-desk @ plugins/assay/skills/review-desk/SKILL.md:230; review-desk lane entry @ tools/desk/internal/comms/laneacl.yaml:26.
+RISK-VALUE: RANKED — all reversible (irreversible: no). Highest customer exposure: the registry alias at loopnames.go:87, because without it a held STOP flag under the retired name no longer halts the renamed window. Next come the token-role mapping and the retired-session marker, then the shell ROLES list and the skill stop loop. Lowest: the width 5/10 values, an operational knob whose values did not change, only its key.
+RISK-VALUE: DERIVED — canonicalLoopNames["review-desk"] = {"pr-review-desk"} @ tools/desk/internal/deskkit/loopnames.go:87 — derived from the brief's Interface contract and the worker-desk and intake-desk rename precedent. Rows 1 and 2 exercise it (the alias holds; removing it turns red); both are red at base and pass at head.
+
+**VERIFY: FAIL**: 10 of 14 rows pass at head with a base red (1-4, 6, 7, 7b, 9-11). Row 8 fails on row strength (green at base). Row 12 fails in the runner lane (medici-finance/assay#9177). Row 13 is a check-definition defect, and row 5 is held could-not-run with an unproven base (medici-finance/assay#9202).
 
 ## Failure map
 

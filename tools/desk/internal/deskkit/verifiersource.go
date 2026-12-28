@@ -105,7 +105,7 @@ func verifierOwnWorkTree(home string) error {
 		return Refused("verifier home has no git work tree of its own (core.bare); a Verify row's git would fail instead of reading the home")
 	}
 	resolved, err := filepath.EvalSymlinks(strings.TrimSuffix(string(top), "\n"))
-	if err != nil || resolved != home {
+	if err != nil || verifierSpelling(resolved) != home {
 		return Refused("verifier home's git work tree is not the home itself; a Verify row would read " + strings.TrimSpace(string(top)))
 	}
 	_, err = verifierGitBytes(home, "config", "--get-all", "core.worktree")
@@ -122,11 +122,15 @@ func verifierOwnWorkTree(home string) error {
 // verifierHome resolves root to the directory the home names (given: absolute,
 // links resolved) and to the spelling git itself reports for it (home). A
 // case-insensitive or Windows file system admits several spellings of one
-// directory (letter case, slash direction, short names) and git reports the one
-// on disk, so the home takes git's spelling whenever both name the same
-// directory: the record, every later check and git's own view then compare as
-// one string, whichever spelling a caller passed. A root git resolves to any
-// other directory keeps its own spelling, and verifierOwnWorkTree refuses it.
+// directory (letter case, slash direction, short names), so both are put in
+// the directory's one spelling (verifierSpelling) before anything compares or
+// binds them: git reports the on-disk name on macOS and Windows but the
+// caller's spelling on Linux over a case-insensitive mount, and only a
+// spelling read from the file system itself is the same on all of them. The
+// home takes git's answer whenever both name the same directory: the record,
+// every later check and git's own view then compare as one string, whichever
+// spelling a caller passed. A root git resolves to any other directory keeps
+// its own spelling, and verifierOwnWorkTree refuses it.
 func verifierHome(root string) (given, home string, err error) {
 	given, err = filepath.Abs(root)
 	if err != nil {
@@ -136,6 +140,7 @@ func verifierHome(root string) (given, home string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	given = verifierSpelling(given)
 	top, err := verifierGitBytes(given, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return given, given, nil
@@ -144,7 +149,66 @@ func verifierHome(root string) (given, home string, err error) {
 	if err != nil || !verifierSameDir(resolved, given) {
 		return given, given, nil
 	}
-	return given, resolved, nil
+	return given, verifierSpelling(resolved), nil
+}
+
+// verifierSpelling returns the one spelling of the existing path p (absolute,
+// links resolved) that the file system itself lists: each component is kept
+// when its parent directory lists it under exactly that name, and otherwise
+// replaced by the single entry of that parent that is the same file
+// (os.SameFile on the entry itself, so a symbolic link to it never counts). A
+// name the file system resolves by folding (letter case on a case-insensitive
+// mount, a Windows short name) thus becomes the name stored on disk, while a
+// directory that merely differs in case on a case-sensitive file system is
+// listed under its own name and keeps it: identity, never a spelling rule,
+// decides. A component that cannot be resolved this way (an unreadable parent,
+// no entry or more than one entry with its identity) keeps the caller's
+// spelling, so the binding is never looser than the spelling it was given.
+func verifierSpelling(p string) string {
+	vol := filepath.VolumeName(p)
+	rest := p[len(vol):]
+	if !strings.HasPrefix(rest, string(filepath.Separator)) {
+		return p
+	}
+	out := vol + string(filepath.Separator)
+	for _, name := range strings.Split(strings.Trim(rest, string(filepath.Separator)), string(filepath.Separator)) {
+		if name == "" {
+			continue
+		}
+		out = filepath.Join(out, verifierEntryName(out, name))
+	}
+	return out
+}
+
+// verifierEntryName is the name under which dir lists its entry name (see
+// verifierSpelling), or name itself when that is not exactly one entry.
+func verifierEntryName(dir, name string) string {
+	f, err := os.Open(dir)
+	if err != nil {
+		return name
+	}
+	names, err := f.Readdirnames(-1)
+	_ = f.Close()
+	if err != nil || slices.Contains(names, name) {
+		return name
+	}
+	want, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil {
+		return name
+	}
+	found := ""
+	for _, n := range names {
+		if fi, err := os.Lstat(filepath.Join(dir, n)); err == nil && os.SameFile(want, fi) {
+			if found != "" {
+				return name
+			}
+			found = n
+		}
+	}
+	if found == "" {
+		return name
+	}
+	return found
 }
 
 // verifierSameDir reports whether two paths name one directory: by the file

@@ -14,6 +14,7 @@ import (
 )
 
 // regression: #6455
+// regression: #9132
 func TestShellOracleParity(t *testing.T) {
 	t.Parallel()
 	suite, err := filepath.Abs("../../../cellctl/tests/parity.test.sh")

@@ -67,13 +67,13 @@ existing principal. Selecting that principal preserves the existing custody,
 per-cell `answer_as`, repository, role, origin and capability checks. Custody
 keeps its case-insensitive, whitespace-trimmed login comparison and returns the
 canonical configured identity; the writer verifies that canonical identity.
-An `answer_as` entry alone cannot enable an unconfigured process. The current proving-cell allowlist is exactly `assay` and `house`; it is
+An `answer_as` entry alone cannot enable an unconfigured process. For regular launches the proving-cell allowlist is exactly `assay` and `house`; it is
 code-owned, not configurable. Namespace restrictions are unchanged. Consumer pins,
 runbooks and runtime cutover require separate acceptance; this PR performs none.
 
-## Loopback sign-in for a private proving cell
+## Regular launches with loopback sign-in for a private proving cell
 
-The current policy permits per-user sign-in for private cells named exactly
+Outside the attended setup wizard, per-user sign-in is limited to private cells named exactly
 `assay` or `house`. Their configuration must explicitly set
 `per_user_identity: enabled` and declare a development environment. Merely
 having a development environment or OAuth variables never enables sign-in.
@@ -148,3 +148,49 @@ published or triggered. Full automatic test coverage is therefore pending.
 No current consumer is declared retired and no source repository is modified.
 Publication checks cover the complete proposed tracked tree and outward text;
 private provenance and the source consumer inventory remain outside this tree.
+
+## Local GitHub inbox preview
+
+Launch the browser setup from an attended shell with the matching cellctl release.
+
+```sh
+cellctl deskd <cell> --setup
+```
+
+Open the loopback URL printed by the launcher. Setup reads the selected cell's
+single-cell YAML, its repository list, and its own roster. The launcher uses
+the cell's deskd address. Give concurrent cells distinct loopback ports.
+The process owns the port through sign-in. Stop it with Ctrl-C.
+
+- Install the matching deskd binary in the cell's bin directory. The launcher
+  looks for deskd.exe on Windows. Put deskapps, desktoken, gh and jq on PATH.
+  Configure gh for the trusted GitHub account that registers the App.
+  The optional advice button uses the cell's selected Codex or Claude CLI
+  when available. It sends the issue and recent discussion only on request.
+- The host launch applies to GitHub.com organization repositories and cells
+  that permit operator-side tools. Container, peer, scrubbed and Kubernetes
+  compatibility profiles keep their existing isolation rules. The cell needs
+  its own cells YAML and a private roster.env with ASSAY_BLESS_LOGIN and
+  optional ASSAY_TRUSTED_LOGINS. Supply trusted bot slugs for bot-authored
+  decisions. Keep the roster in the selected cell's config home.
+- Register a private reader for each organization. Select only the listed
+  repositories. Setup checks exact repository coverage and the four read
+  permissions. It stores App registration state under the cell's inbox
+  directory. Never commit that directory. Setup refreshes every reader at final confirmation, then every 45 minutes.
+- Use a separate browser OAuth App. Its callback must match the displayed
+  loopback URL. The wizard keeps the client secret in memory for this run.
+  Reuse the registration on restart. GitHub's repo scope extends beyond the
+  selected repositories. Confirm that access before signing in.
+- Local sign-in requires a separate explicit confirmation on each run. Only
+  rostered human logins can sign in. Pinned numeric account IDs must also
+  match. The existing repository permission checks still apply. Only the
+  trusted answer_as login, defaulting to the roster's blessing login, can
+  start answering. The cell's blessing authority still determines whether
+  a previous reply counts as a ruling. Restart after a roster change.
+
+The attended wizard is a separate sign-in opt-in for this process only.
+On an eligible host cell, confirmation on `127.0.0.1` replaces the regular
+`per_user_identity: enabled` flag, the development environment requirement
+and the proving-cell allowlist. The wizard grants no terminal access and
+leaves the cell YAML and regular launch policy unchanged. Stopping the
+process ends the opt-in.

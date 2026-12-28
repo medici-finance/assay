@@ -1,0 +1,31 @@
+	if geminiKey := r.lookupGeminiKey(ctx, atespace); geminiKey != "" {
+		extraEnv[geminiSecretKey] = geminiKey
+	}
+
+	// Only launch configuration belongs in the template; status changes
+	// must not create new golden snapshots.
+	launchTask := proto.Clone(task).(*v1alpha1.Task)
+	launchTask.Status = nil
+	if taskYAML, err := yaml.Marshal(launchTask); err == nil {
+		extraEnv["AX_TASK_YAML"] = string(taskYAML)
+	}
+
+	// Inject the bound Workspace specs as a multi-document YAML stream.
+	if wsYAML, err := marshalWorkspaces(workspaces); err == nil && wsYAML != "" {
+		extraEnv["AX_WORKSPACES_YAML"] = wsYAML
+	}
+
+	// If a custom image, workspace, or extra environment is specified, provision or use a dedicated ActorTemplate
+	if task.Spec != nil && (task.Spec.Image != "" || len(extraEnv) > 0) {
+		slog.Info("ensuring custom ActorTemplate for task", "image", task.Spec.Image)
+		customTemplateName := taskTemplateName(task.Metadata.Name, task.Spec.Image, extraEnv)
+
+		tmpl, err := r.client.EnsureActorTemplateWithImage(ctx, templateAtespace, templateName, atespace, customTemplateName, task.Spec.Image, extraEnv)
+		if err != nil {
+			slog.Warn("could not create custom ActorTemplate, falling back to default template", "error", err)
+		} else if tmpl != nil && tmpl.Metadata != nil {
+			templateAtespace = tmpl.Metadata.Atespace
+			templateName = tmpl.Metadata.Name
+			slog.Info("using custom ActorTemplate for actor", "templateAtespace", templateAtespace, "templateName", templateName)
+		}
+	}

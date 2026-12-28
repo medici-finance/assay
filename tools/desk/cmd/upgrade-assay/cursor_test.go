@@ -163,12 +163,10 @@ func TestCursorFetchOptIn(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "releases", "v0.13.0."+cursorbundle.AssetName)); err != nil {
 		t.Fatal(err)
 	}
-	old := cursorFetchFunc
-	t.Cleanup(func() { cursorFetchFunc = old })
 	calls := 0
 	var stdout, stderr bytes.Buffer
 	url := "https://github.com/medici-finance/assay/releases/download/v0.13.0/" + cursorbundle.AssetName
-	cursorFetchFunc = func(got string) ([]byte, error) {
+	d := deps{fetch: noFetch(t), cursorFetch: func(got string) ([]byte, error) {
 		calls++
 		if got != url {
 			t.Fatalf("wrong selected release URL %s", got)
@@ -177,15 +175,15 @@ func TestCursorFetchOptIn(t *testing.T) {
 			t.Fatal("fetch occurred before target announcement")
 		}
 		return raw, nil
-	}
+	}}
 	args := []string{"--root", root, "--to", "v0.13.0", "--harness", "cursor", "--dry-run"}
 	before := snapshot(t, root)
-	if code := run(args, &stdout, &stderr); code != exitArtifactsGone || calls != 0 {
+	if code := runWith(args, &stdout, &stderr, d); code != exitArtifactsGone || calls != 0 {
 		t.Fatalf("offline request: exit %d calls %d", code, calls)
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if code := run(append(args, "--fetch"), &stdout, &stderr); code != 0 || calls != 1 {
+	if code := runWith(append(args, "--fetch"), &stdout, &stderr, d); code != 0 || calls != 1 {
 		t.Fatalf("explicit request: exit %d calls %d: %s", code, calls, stderr.String())
 	}
 	if snapshot(t, root) != before {
