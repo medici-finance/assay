@@ -280,7 +280,7 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	// section's own Next act (`fix, cite <ref>`) so the blocker is not lost. DELIBERATELY absent from
 	// DISPATCH above.
 	if rework := f.awaitingReworkRows(); len(rework) > 0 {
-		fmt.Fprintf(out, "\n=== AWAITING REWORK, owner worker: %d row(s) — the next act says what is owed; NOT dispatched as IMPLEMENT (#5853) ===\n", len(rework))
+		fmt.Fprintf(out, "\n=== AWAITING REWORK, owner worker: %d row(s) — verification failed with a cited blocker; NOT dispatched as IMPLEMENT (#5853) ===\n", len(rework))
 		for _, r := range rework {
 			act := r.NextAct
 			if act == "" || act == "—" {
