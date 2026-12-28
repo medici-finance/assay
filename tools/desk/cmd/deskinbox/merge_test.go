@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -177,7 +179,18 @@ func human(name string, id int) obj {
 func review(by obj, state, commit, body, at string) obj {
 	return obj{"author": by, "state": state, "commit": obj{"oid": commit}, "body": body, "submittedAt": at}
 }
-func nodes(of ...obj) obj          { return obj{"pageInfo": obj{"hasNextPage": false}, "nodes": of} }
+func nodes(of ...obj) obj { return obj{"pageInfo": obj{"hasNextPage": false}, "nodes": of} }
+
+// closes are the issues that GitHub links to a pull request.
+func closes(items ...string) obj {
+	of := []obj{}
+	for _, item := range items {
+		repo, n, _ := strings.Cut(item, "#")
+		number, _ := strconv.Atoi(n)
+		of = append(of, obj{"number": number, "repository": obj{"nameWithOwner": repo}})
+	}
+	return obj{"totalCount": len(of), "nodes": of}
+}
 func more(of ...obj) obj           { return obj{"pageInfo": obj{"hasNextPage": true}, "nodes": of} }
 func file(path, change string) obj { return obj{"path": path, "changeType": change} }
 func checks(total int, of ...obj) obj {
@@ -206,7 +219,7 @@ func good(n int, change ...obj) obj {
 		"createdAt": fmt.Sprintf("2026-01-01T00:00:%02dZ", n%60), "isCrossRepository": false,
 		"baseRefName": "main", "headRefName": "work", "headRefOid": head1,
 		"mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "additions": 5, "deletions": 5, "changedFiles": 1,
-		"author": app("example-worker"), "labels": nodes(), "reviews": nodes(approval),
+		"author": app("example-worker"), "labels": nodes(), "reviews": nodes(approval), "closes": closes(),
 		"files":   nodes(file("app/main.go", "MODIFIED")),
 		"commits": checks(1, ran("build", "COMPLETED", "SUCCESS")),
 	}
@@ -828,7 +841,6 @@ func TestMergeNeedsAListOfPlaces(t *testing.T) {
 	}
 }
 
-// ordered gives example-org/open a clone with one order, which the driver merged.
 // inClone runs git in root, or without one in the clone of example-org/open, and returns what it said last.
 func inClone(t *testing.T, root string, commands ...string) (said string) {
 	t.Helper()
@@ -854,6 +866,7 @@ func withoutTree(t *testing.T) {
 	}
 }
 
+// ordered gives example-org/open a clone with one order, which the driver merged.
 func ordered(t *testing.T, f *fakeGitHub, order string) {
 	t.Helper()
 	root := t.TempDir()
@@ -894,31 +907,34 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		}
 	}
 	const vague = "naming a brief in a way that can't be read, while an order holds one"
+	about := func(item string) string {
+		return "perhaps about example-org/" + item + ", which a standing order holds"
+	}
 	for name, c := range map[string]struct {
 		order  string
 		change func(f *fakeGitHub)
 		why    string
 	}{
-		"its brief":                       {named("example-org/inner:a/01"), body("Brief: a/01"), held},
-		"its stream":                      {named("example-org/inner:a/*"), body("Brief: a/01"), held},
-		"its brief by colons":             {named("example-org/inner:a/01"), body("Brief: x:inner:a:01"), held},
-		"its brief by colons elsewhere":   {named("example-org/open:a/01"), body("Brief: x:open:a:01"), held},
-		"its issue":                       {named("example-org/inner#5"), body("Issue: #5"), held},
-		"the issue it closes elsewhere":   {named("example-org/open#5"), body("Fixes: example-org/open#5"), held},
-		"an issue outside the roster":     {named("example-org/other#5"), body("Fixes: example-org/other#5"), held},
+		"its brief":                       {named("example-org/inner:a/01"), body("Brief: a/01"), about("inner:a/01")},
+		"its stream":                      {named("example-org/inner:a/*"), body("Brief: a/01"), about("inner:a/*")},
+		"its brief by colons":             {named("example-org/inner:a/01"), body("Brief: x:inner:a:01"), about("inner:a/01")},
+		"its brief by colons elsewhere":   {named("example-org/open:a/01"), body("Brief: x:open:a:01"), about("open:a/01")},
+		"its issue":                       {named("example-org/inner#5"), body("Issue: #5"), about("inner#5")},
+		"the issue it closes elsewhere":   {named("example-org/open#5"), body("Fixes: example-org/open#5"), about("open#5")},
+		"an issue outside the roster":     {named("example-org/other#5"), body("Fixes: example-org/other#5"), about("other#5")},
 		"a free issue outside the roster": {named("example-org/other#5"), body("Fixes: example-org/other#6"), ""},
-		"a brief elsewhere":               {named("example-org/open:a/01"), body("Cross-repo-brief: x:a/01"), held},
-		"a stream outside the roster":     {named("example-org/other:a/*"), body("Cross-repo-brief: x:a/01"), held},
-		"two lines":                       {named("example-org/inner:a/01"), body("Issue: #5\nBrief: a/01"), held},
+		"a brief elsewhere":               {named("example-org/open:a/01"), body("Cross-repo-brief: x:a/01"), about("open:a/01")},
+		"a stream outside the roster":     {named("example-org/other:a/*"), body("Cross-repo-brief: x:a/01"), about("other:a/*")},
+		"two lines":                       {named("example-org/inner:a/01"), body("Issue: #5\nBrief: a/01"), about("inner:a/01")},
 		"another brief":                   {named("example-org/inner:a/02"), body("Brief: a/01"), ""},
 		"same name in another repository": {named("example-org/open:a/01"), body("Brief: a/01"), ""},
 		"unreadable brief":                {named("example-org/inner:a/02"), body("Issue: #5\nBrief: the first of a"), vague},
 		"unreadable brief elsewhere":      {named("example-org/inner:a/02"), body("Issue: #5\nCross-repo-brief: a/01"), vague},
-		"its brief in capitals":           {named("example-org/inner:a/01"), body("Brief: A/01"), held},
-		"a number that no order can have": {named("example-org/inner:a/*"), body("Brief: a/1"), vague},
-		"the same elsewhere":              {named("example-org/open:a/*"), body("Cross-repo-brief: x:a/1"), vague},
-		"an issue with a zero in front":   {named("example-org/inner#5"), body("Issue: #05"), held},
-		"it only writes the brief":        {named("example-org/inner:a/01"), body("Authors: a/01"), ""},
+		"its brief in capitals":           {named("example-org/inner:a/01"), body("Brief: A/01"), about("inner:a/01")},
+		"a number that no order can have": {named("example-org/inner:a/*"), body("Brief: a/1"), about("inner:a/*")},
+		"the same elsewhere":              {named("example-org/open:a/*"), body("Cross-repo-brief: x:a/1"), about("open:a/*")},
+		"an issue with a zero in front":   {named("example-org/inner#5"), body("Issue: #05"), about("inner#5")},
+		"it writes the brief":             {named("example-org/inner:a/01"), body("Authors: a/01"), about("inner:a/01")},
 		"held from another repository":    {hold, func(*fakeGitHub) {}, held},
 		"ended":                           {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = issue("closed", obj{}) }, ""},
 		"a pull request is no issue": {hold, func(f *fakeGitHub) {
@@ -982,6 +998,63 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 			}
 		})
 	}
+	// While an order holds an issue or a brief, whatever could mean it holds the pull request.
+	const issue5, brief1, all = "inner#5", "inner:a/01", "inner:a/*"
+	for _, c := range []struct{ item, title, body, branch, why string }{
+		{issue5, "", "Fixes #5", "", about(issue5)}, {issue5, "", "Closes #5", "", about(issue5)}, {issue5, "", "fixes: #5", "", about(issue5)},
+		{issue5, "", "Resolves #5.", "", about(issue5)}, {issue5, "", "Issue: #5 (part)", "", about(issue5)}, {issue5, "", "Issue: #7, #5", "", about(issue5)},
+		{issue5, "", "Fixes: #7, #5", "", about(issue5)}, {issue5, "", "Issue: example-org/inner#5", "", about(issue5)},
+		{issue5, "", "Fixes: https://github.com/example-org/inner/issues/5", "", about(issue5)}, {issue5, "", "Issue: https://github.com/example-org/inner/issues/5#issuecomment-7", "", about(issue5)},
+		{issue5, "", "fixes #5", "", about(issue5)}, {issue5, "", "Fixes example-org/inner#5", "", about(issue5)}, {issue5, "", "Fixes: #5, #6", "", about(issue5)},
+		{issue5, "", "Issue: #5, #6", "", about(issue5)}, {issue5, "", "**Issue:** #5", "", about(issue5)}, {issue5, "", "issue: #5", "", about(issue5)},
+		{issue5, "", "fix 5", "", about(issue5)}, {issue5, "", "GH-5", "", about(issue5)}, {issue5, "", "gh5", "", about(issue5)}, {issue5, "", "- [x] (#5)", "", about(issue5)},
+		{issue5, "", "**#5**, _#5_", "", about(issue5)}, {issue5, "", "```\n#5\n```", "", about(issue5)}, {issue5, "", "[the issue](../issues/5)", "", about(issue5)},
+		{issue5, "", "Fixes #\u200b5", "", about(issue5)}, {issue5, "", "Fixes &#35;&#53;", "", about(issue5)}, {issue5, "", "|Issue|\r\n|5|", "", about(issue5)}, {issue5, "", "Issue\n5", "", about(issue5)},
+		{issue5, "Mend it (#5)", "", "", about(issue5)}, {issue5, "", "", "feat/issue-5", about(issue5)}, {issue5, "", "", "feat/issue5_again", about(issue5)}, {issue5, "", "", "5-mend-it", about(issue5)},
+		{issue5, "", "Fixes #15, #50, #155 and 5th", "", ""}, {issue5, "Mend it", "It names nothing.", "work", ""},
+		{"open#5", "", "Fixes example-org/open#5", "", about("open#5")}, {"open#5", "", "https://github.com/example-org/open/issues/5", "", about("open#5")},
+		{"open#5", "", "Fixes x#5", "", about("open#5")}, {"open#5", "", "Fixes #5 in the open one", "", about("open#5")},
+		{"open#5", "", "Fixes #5", "", ""}, {"open#5", "", "Fixes inner#5", "", ""}, {"open#5", "", "Fixes example-org/inner#5", "", ""},
+		{brief1, "", "brief: a/01", "", about(brief1)}, {brief1, "", "**Brief:** a/01", "", about(brief1)}, {brief1, "", "- Brief: a/01", "", about(brief1)},
+		{brief1, "", "Brief : a/01", "", about(brief1)}, {brief1, "", "```\nBrief: a/01\n```", "", about(brief1)}, {brief1, "", "Brief: `a/01`", "", about(brief1)},
+		{brief1, "", "Brief: a/01 (part)", "", about(brief1)}, {brief1, "", "Brief: a/02, a/01", "", about(brief1)}, {brief1, "", "Brief: a/02 and 01", "", about(brief1)},
+		{brief1, "", "Brief: a:01", "", about(brief1)}, {brief1, "", "Brief: a/1", "", about(brief1)}, {brief1, "", "It carries out A/01.", "", about(brief1)}, {brief1, "", "Brief 1 of stream a", "", about(brief1)},
+		{brief1, "", "docs/streams/a/brief-01-x.md", "", about(brief1)}, {brief1, "", "[it](https://github.com/example-org/inner/blob/main/docs/streams/a/brief-01-x.md)", "", about(brief1)},
+		{brief1, "", "a&#47;01", "", about(brief1)}, {brief1, "a/01: mend it", "", "", about(brief1)}, {brief1, "", "", "feat/inner--a--01", about(brief1)}, {brief1, "", "", "a-01-again", about(brief1)},
+		{brief1, "", "Brief: the first\nBrief: b/01", "", vague}, {brief1, "", "Brief: b/01\nBrief: the first", "", vague}, {brief1, "", "Brief:", "", vague}, {brief1, "", "**Brief:** the first", "", vague}, {brief1, "", "* brief - see above: this one", "", ""}, {brief1, "", "Brief: a/01b", "", about(brief1)},
+		{brief1, "", "Brief: a/02\n\n1. It mends the list.", "", ""}, {brief1, "", "**Brief:** `a/02`", "", ""}, {brief1, "", "Brief: a/101", "", ""}, {brief1, "", "Brief: b/01", "", ""}, {brief1, "Mend it", "It names nothing.", "work", ""},
+		{all, "", "a, the seventh brief (07)", "", about(all)}, {all, "", "Brief: a", "", vague}, {all, "", "Brief: b/01", "", ""},
+		{"inner:big-train/03", "", "the big train, brief 3", "", about("inner:big-train/03")}, {"inner:big-train/03", "", "", "feat/big_train_3", about("inner:big-train/03")},
+		{"open:a/01", "", "Cross-repo: `a/01`", "", about("open:a/01")}, {"open:a/01", "", "a/01 of example-org/open", "", about("open:a/01")}, {"open:a/01", "", "see x:a/01", "", about("open:a/01")},
+		{"open:a/01", "", "see inner:a/01", "", ""},
+	} {
+		f, run := mergeWorld(t, good(1, obj{"title": cmp.Or(c.title, "Mend it"), "body": c.body, "headRefName": cmp.Or(c.branch, "work"), "reviews": nodes(approval, secured)}))
+		f.asked = []string{"example-org/inner"}
+		f.rest["/repos/example-org/open/issues/60"] = issue("open", obj{})
+		ordered(t, f, named("example-org/"+c.item))
+		if _, out := run("1\ny\n"); (len(f.merges) == 0) != (c.why != "") || c.why != "" && !waits(out, c.why) {
+			t.Errorf("%+v\n%s", c, out)
+		}
+	}
+	// GitHub says more about issues than the text. If it does not say all, that matters only for a held one.
+	const unlinked = "with linked issues that could not be read, while an order holds one"
+	for _, c := range []struct {
+		item   string
+		closes any
+		why    string
+	}{
+		{issue5, closes("example-org/inner#7", "Example-Org/Inner#5"), held}, {"open#5", closes("example-org/open#5"), held}, {issue5, closes("example-org/open#5"), ""},
+		{issue5, closes("example-org/inner#7"), ""}, {issue5, obj{"totalCount": 2, "nodes": closes("example-org/inner#7")["nodes"]}, unlinked}, {issue5, nil, unlinked},
+		{issue5, obj{"totalCount": 101, "nodes": closes("example-org/inner#5")["nodes"]}, held}, {brief1, nil, ""}, {"inner:release", nil, ""},
+	} {
+		f, run := mergeWorld(t, good(1, obj{"body": "It names nothing.", "closes": c.closes, "reviews": nodes(approval, secured)}))
+		f.asked = []string{"example-org/inner"}
+		f.rest["/repos/example-org/open/issues/60"] = issue("open", obj{})
+		ordered(t, f, named("example-org/"+c.item))
+		if _, out := run("all\ny\n"); (len(f.merges) == 0) != (c.why != "") || c.why != "" && !waits(out, c.why) {
+			t.Errorf("%+v\n%s", c, out)
+		}
+	}
 	// Which brief it is does not matter while no order holds a brief.
 	for _, item := range []string{"example-org/inner#2", "example-org/inner:release"} {
 		f, run := mergeWorld(t, good(1))
@@ -1012,6 +1085,26 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 	}
 }
 
+// alone is a list of processes in which nothing started this one.
+func alone() (string, error) { return fmt.Sprintf("%d 0 deskinbox\n", os.Getpid()), nil }
+
+func TestMergeReadsTheOrdersAtEachTry(t *testing.T) {
+	f, run := mergeWorld(t, good(1))
+	ordered(t, f, "kind: hold\nitems: [\"example-org/inner#9\"]\nuntil: {merged: \"example-org/open#60\"}\nwhy: Not yet.\n")
+	f.rest["/repos/example-org/open/pulls/60"] = obj{"number": 60, "state": "open"}
+	reads := 0
+	f.before = func(f *fakeGitHub, _ []int) {
+		reads++
+		f.pulls["example-org/inner"][1]["mergeable"] = map[bool]string{true: "UNKNOWN", false: "MERGEABLE"}[reads == 2]
+		if reads == 2 { // the first try to merge it has to wait for GitHub, and meanwhile an order comes
+			addOrder(t, f, "b", "kind: hold\nitems: [\"example-org/inner#1\"]\nuntil: {merged: \"example-org/open#60\"}\nwhy: Not yet.\n")
+		}
+	}
+	if _, out := run("all\ny\n"); reads != 3 || len(f.merges) != 0 || !strings.Contains(out, "inner#1: it is not ready any more: held by a standing order") {
+		t.Errorf("%d reads, %v\n%s", reads, f.merges, out)
+	}
+}
+
 func TestMergeIsForTheDriver(t *testing.T) {
 	f, _ := mergeWorld(t)
 	was := mergeToken
@@ -1019,7 +1112,7 @@ func TestMergeIsForTheDriver(t *testing.T) {
 	mergeToken = func() (string, error) { return "his-login", nil }
 	list := processes
 	t.Cleanup(func() { processes = list })
-	processes = func() string { return "" }
+	processes = alone
 	for _, key := range agentSigns {
 		t.Setenv(key, "")
 	}
@@ -1053,19 +1146,34 @@ func TestMergeIsForTheDriver(t *testing.T) {
 	above := func(name string) string {
 		return fmt.Sprintf("    1     0 init\n   40     1 %s\n   41    40 -zsh\n%5d    41 deskinbox\n   50     1 claude\n", name, os.Getpid())
 	}
-	for name, refused := range map[string]bool{"claude": true, "/opt/some place/codex": true, "cursor-agent": true, "terminal": false, "claude-notes": false} {
-		processes = func() string { return above(name) }
+	for name, refused := range map[string]bool{
+		"claude": true, "/opt/some place/codex": true, "cursor-agent": true, "terminal": false, "claude-notes": false, "vim claude": false, "tmux new -s codex": false,
+		"node /usr/local/bin/claude --resume": true, "node --max-old-space-size=4096 /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js": true,
+		"npm exec @openai/codex": true, "/usr/bin/node /opt/cursor-agent/versions/1/index.js": true, "/opt/claude/versions/2.1.0 -p": true, "node /srv/app/server.js": false,
+	} {
+		processes = func() (string, error) { return above(name), nil }
 		if _, err := admitDriver(); deskkit.IsRefused(err) != refused {
 			t.Errorf("started by %s: %v", name, err)
 		}
 	}
-	processes = func() string { return "" }
+	for name, broken := range map[string]func() (string, error){
+		"ps fails":               func() (string, error) { s, _ := alone(); return s, errors.New("no such file") },
+		"ps says nothing":        func() (string, error) { return "", nil },
+		"ps leaves this one out": func() (string, error) { return "1 0 init\n", nil },
+	} {
+		processes = broken
+		if token, err := admitDriver(); !deskkit.IsRefused(err) || token != "" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	processes = alone
 	// An App token may not even ask who it is.
 	f.status, f.user = 403, obj{"login": "ada", "id": 2001, "type": "User"}
 	if _, err := admitDriver(); !deskkit.IsRefused(err) {
 		t.Error(err)
 	}
-	if self := regexp.MustCompile(fmt.Sprintf(`(?m)^ *%d +%d +\S`, os.Getpid(), os.Getppid())); runtime.GOOS != "windows" && !self.MatchString(list()) {
+	said, _ := list()
+	if self := regexp.MustCompile(fmt.Sprintf(`(?m)^ *%d +%d +\S`, os.Getpid(), os.Getppid())); runtime.GOOS != "windows" && !self.MatchString(said) {
 		t.Error("ps does not list this process and its parent")
 	}
 	mergeToken = func() (string, error) { return "", nil }
@@ -1112,7 +1220,7 @@ func TestMergeRefusesWhatIsNotInTheRoster(t *testing.T) {
 	mergeToken = func() (string, error) { return "his-login", nil }
 	list := processes
 	t.Cleanup(func() { processes = list })
-	processes = func() string { return "" }
+	processes = alone
 	for _, key := range agentSigns {
 		t.Setenv(key, "")
 	}

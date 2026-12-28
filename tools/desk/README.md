@@ -2443,17 +2443,25 @@ deskinbox merge owner/repo ...  # only these of them
 - Of a text by somebody else, such as a title, it prints only characters that show something, and
   cuts it so that it does not reach the end of the line. What goes on in the next line starts with a bar.
 - It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
-  is started for. An order holds a pull request by its number, by the issue it names, and by the brief
-  that it carries out or the stream of that brief. A brief of another repository is held by an order
-  on a brief of that name in any repository. While an order holds a brief, a pull request whose `Brief:`
-  or `Cross-repo-brief:` line can't be read is not ready. An `Authors:` line does not count: whoever
-  writes a brief does not carry it out.
+  is started for. An order holds a pull request by its number, by an issue that GitHub links to it, and
+  by its title, its description and the name of its branch.
+- While an order holds an issue, a brief or a stream, everything in those three texts that could mean
+  it holds the pull request:
+  - the number of the issue, wherever it stands on its own;
+  - the name of the stream with the number of the brief near it, in any spelling;
+  - a line that starts with `Brief:` or `Cross-repo-brief:` and does not name exactly one brief;
+  - for one in another repository, only if the text also points there.
+
+  So it also holds one that only mentions the thing or writes the brief, and a small number holds more.
+  "Waiting" says what each one may be about. If it is not, change the order or merge it on GitHub.
+- A pull request that names nothing in these places is listed. Not read are its commit messages, the
+  names of its files, and numbers inside a range such as 3-7.
 - A repository that ever had an order needs a freshly fetched clone with its whole history
   here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
   Without a clone, only GitHub's list of changes says that a repository never had one, and that list
   does not show a folder that a merge commit dropped.
-- It refuses sessions that show themselves as a desk, agent or workflow, and every login but the
-  roster's `ASSAY_BLESS_LOGIN`. It is not a barrier against a program that runs as the driver. If its
+- It refuses sessions that show themselves as a desk, agent or workflow, a machine where `/bin/ps`
+  does not list what started it, and every login but the roster's `ASSAY_BLESS_LOGIN`. It is not a barrier against a program that runs as the driver. If its
   input or output is not a terminal, it only lists.
 
 It exits 0 when everything chosen was merged, or nothing was chosen; 5 when some were left out or

@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"maps"
 	"net/http"
@@ -39,7 +40,6 @@ import (
 
 	"github.com/medici-finance/assay/deskcore/riskpath"
 	standing "github.com/medici-finance/assay/statusgen/orders"
-	"github.com/medici-finance/assay/statusgen/workref/trailers"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/orders"
 	"github.com/medici-finance/assay/tools/desk/internal/reviewflow"
@@ -109,7 +109,11 @@ type mergePull struct {
 	Author                                     *mergeActor
 	Labels                                     mergeList[struct{ Name string }]
 	Files                                      mergeList[mergeFile]
-	Reviews                                    mergeList[struct {
+	Closes                                     *mergeList[struct { // the issues that GitHub links
+		Number     int
+		Repository struct{ NameWithOwner string }
+	}]
+	Reviews mergeList[struct {
 		State, Body, SubmittedAt string
 		Author                   *mergeActor
 		Commit                   struct{ Oid string }
@@ -134,7 +138,7 @@ type mergePull struct {
 	number   int      // its place in the list
 }
 
-const mergeFields = `fragment F on PullRequest{number title body state isDraft createdAt lastEditedAt isCrossRepository baseRefName headRefName headRefOid mergeable mergeStateStatus additions deletions changedFiles author{login typename:__typename} labels(first:100){pageInfo{hasNextPage} nodes{name}} reviews(first:100){pageInfo{hasNextPage} nodes{state body submittedAt author{login typename:__typename ...on User{databaseId}} commit{oid}}} files(first:100){pageInfo{hasNextPage} nodes{path changeType}} commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){totalCount nodes{status conclusion app{slug} checkRuns(filterBy:{checkType:LATEST}){totalCount}}} statusCheckRollup{contexts(first:100){totalCount nodes{typename:__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}`
+const mergeFields = `fragment F on PullRequest{number title body state isDraft createdAt lastEditedAt isCrossRepository baseRefName headRefName headRefOid mergeable mergeStateStatus additions deletions changedFiles author{login typename:__typename} labels(first:100){pageInfo{hasNextPage} nodes{name}} closes:closingIssuesReferences(first:100){totalCount nodes{number repository{nameWithOwner}}} reviews(first:100){pageInfo{hasNextPage} nodes{state body submittedAt author{login typename:__typename ...on User{databaseId}} commit{oid}}} files(first:100){pageInfo{hasNextPage} nodes{path changeType}} commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){totalCount nodes{status conclusion app{slug} checkRuns(filterBy:{checkType:LATEST}){totalCount}}} statusCheckRollup{contexts(first:100){totalCount nodes{typename:__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}`
 
 const mergeOpenQuery = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft}}}}`
 
@@ -285,68 +289,80 @@ func (p *mergePull) filesWhole() bool {
 		})
 }
 
-// orderNames are the names by which an order could hold p: its number, its issue and its brief. A brief of
-// another repository is looked for wherever an order holds a brief, because its short name for that
-// repository is not told here. vague: a brief is held somewhere, and which one p names is unreadable.
-// An `Authors:` line is no such name, since writing a brief is not the work that it describes.
-func (m *merger) orderNames(p *mergePull) (names []string, vague bool) {
-	names = orders.Items(p.repo, "", strconv.Itoa(p.Number))
-	var homes []string // of the held briefs
+// mergeHeld says whether an order holds p. Beyond its number and the issues that GitHub links to it, only
+// its texts say what it is about. So while an order holds an issue or a brief, whatever could mean that one
+// holds p. One held for nothing costs a look, and one that slipped through is merged.
+func (m *merger) mergeHeld(p *mergePull) string {
+	switch err := m.held.Hold("", orders.Items(p.repo, "", strconv.Itoa(p.Number))...); {
+	case deskkit.IsRefused(err):
+		return "held by a standing order"
+	case err != nil:
+		return "held, because not all standing orders could be read"
+	}
+	text := p.Title + "\n" + p.Body + "\n" + p.HeadRefName
+	text = strings.ToLower(text + "\n" + html.UnescapeString(text))
+	issue, brief := false, false
 	for _, o := range m.held.Orders {
 		for _, item := range o.Items {
-			if x, _ := standing.ItemOf(item); x.Brief != "" && o.Kind == standing.Hold && !o.Ended {
-				homes = append(homes, x.Repo)
+			x, _ := standing.ItemOf(item)
+			if o.Kind != standing.Hold || o.Ended || x.Release {
+				continue
+			}
+			issue, brief = issue || x.Number > 0, brief || x.Brief != ""
+			if x.Number > 0 && p.Closes != nil {
+				for _, i := range p.Closes.Nodes {
+					if i.Number == x.Number && strings.EqualFold(i.Repository.NameWithOwner, x.Repo) {
+						return "held by a standing order"
+					}
+				}
+			}
+			if couldMean(text, p.repo, x) {
+				return "perhaps about " + item + ", which a standing order holds"
 			}
 		}
 	}
-	for _, t := range trailers.Scan([]byte(p.Body)) {
-		stream, nn, ok := deskkit.SplitBriefTrailer(t.Value)
-		in := []string{p.repo}
-		switch t.Kind {
-		case deskkit.TrailerIssue:
-			names = append(names, orders.Items(cmp.Or(t.Repo, p.repo), "", t.Value)...)
-			continue
-		case deskkit.TrailerCrossRepoBrief:
-			_, stream, nn, ok = deskkit.SplitCrossRepoBriefTrailer(t.Value)
-			in = homes
-		case deskkit.TrailerBrief:
-			if strings.Count(t.Value, ":") > 1 { // it names a repository, too
-				in = append(in, homes...)
-			}
-		default:
-			continue
-		}
-		key := strings.ToLower(stream) + "/" + nn
-		ok = ok && len(orders.Items(p.repo, key)) > 0 // a name that no order could have is not readable either
-		vague = vague || !ok && len(homes) > 0
-		for _, repo := range in {
-			names = append(names, orders.Items(repo, key)...)
-		}
+	if issue && (p.Closes == nil || p.Closes.TotalCount != len(p.Closes.Nodes)) {
+		return "with linked issues that could not be read, while an order holds one"
 	}
-	return names, vague
-}
-
-// mergeHeld says whether an order holds p. Orders are read only from the roster's repositories, so for a
-// name in another one it is enough that no order has it.
-func (m *merger) mergeHeld(p *mergePull) string {
-	names, vague := m.orderNames(p)
-	unread := false
-	for _, name := range names {
-		err := m.held.Hold("", name)
-		if deskkit.IsRefused(err) {
-			return "held by a standing order"
+	for _, line := range mergeBriefLine.FindAllStringSubmatch(text, -1) {
+		_, _, read := deskkit.SplitBriefTrailer(line[2])
+		if line[1] != "" {
+			_, _, _, read = deskkit.SplitCrossRepoBriefTrailer(line[2])
 		}
-		repo, _, _ := strings.Cut(strings.Replace(name, "#", ":", 1), ":")
-		unread = unread || err != nil && slices.ContainsFunc(deskkit.AllowedRepos(), func(r string) bool { return strings.EqualFold(r, repo) })
-	}
-	switch {
-	case unread:
-		return "held, because not all standing orders could be read"
-	case vague:
-		return "naming a brief in a way that can't be read, while an order holds one"
+		if brief && !read {
+			return "naming a brief in a way that can't be read, while an order holds one"
+		}
 	}
 	return ""
 }
+
+// mergeBriefLine finds the lines that are to name a brief, however they are written.
+var mergeBriefLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(cross[^a-z0-9\n]?repo[^a-z0-9\n]?)?briefs?[^a-z0-9\n]*:[^a-z0-9\n]*(.*?)[^a-z0-9\n]*$`)
+
+// couldMean says whether text, in small letters and from a pull request of repo, could mean x. The number of
+// an issue counts wherever it stands on its own. The number of a brief counts near the name of its stream,
+// before or after it, whatever is between them. If x lies in another repository, text also has to
+// point there: by that repository's name, by a short name before the reference, or by the word cross-repo.
+func couldMean(text, repo string, x standing.Item) bool {
+	pattern := fmt.Sprintf(`(?:([\w.-]+)[#:]|^|[^0-9])0*%d(?:[^0-9a-z]|$)`, x.Number)
+	if x.Brief != "" {
+		stream, n, _ := strings.Cut(x.Brief, "/")
+		stream = strings.ReplaceAll(regexp.QuoteMeta(stream), "-", `[^a-z0-9]{0,3}`)
+		if n = "0*" + cmp.Or(strings.TrimLeft(n, "0"), "0"); strings.HasSuffix(x.Brief, "*") {
+			n = `[0-9]+`
+		}
+		pattern = `(?:([\w.-]+):|^|[^a-z0-9])` + stream + `(?:[^a-z0-9](?:[^0-9]{0,23}|[^\n]{0,23}[^0-9\n]))?` + n + `(?:[^0-9]|$)` +
+			`|(?:^|[^0-9])` + n + `[^a-z0-9\n](?:[^\n]{0,23}[^a-z0-9\n])?` + stream + `(?:[^a-z0-9]|$)`
+	}
+	_, home, _ := strings.Cut(strings.ToLower(repo), "/")
+	_, there, _ := strings.Cut(strings.ToLower(x.Repo), "/")
+	points := strings.EqualFold(repo, x.Repo) || strings.Contains(text, there) || mergeCrossRepo.MatchString(text)
+	return slices.ContainsFunc(regexp.MustCompile(pattern).FindAllStringSubmatch(text, -1), func(ref []string) bool {
+		return points || ref[1] != "" && ref[1] != home
+	})
+}
+
+var mergeCrossRepo = regexp.MustCompile(`cross[^a-z0-9]?repo`)
 
 // mergeReady says why p can't be merged now, or "".
 func (m *merger) mergeReady(r mergeRepo, p *mergePull) string {
@@ -1194,25 +1210,52 @@ var mergeToken = driverLogin
 // agentSigns are the variables that show a desk, an agent or a workflow.
 var agentSigns = []string{"DESK_LOOP", "DESK_SESSION", "AI_AGENT", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "CURSOR_AGENT", "GITHUB_ACTIONS"}
 
-// processes lists this machine's processes with number, parent and program. "" where ps can't say it.
-var processes = func() string {
-	out, _ := exec.Command("ps", "-axo", "pid=,ppid=,comm=").Output()
-	return string(out)
+// processes lists this machine's processes with number, parent and command line.
+var processes = func() (string, error) {
+	out, err := exec.Command("/bin/ps", "-axwwo", "pid=,ppid=,args=").Output()
+	return string(out), err
 }
 
-// agentAbove names the agent's program that this one was started by, directly or through others.
-func agentAbove() string {
-	parent, program := map[string]string{}, map[string]string{}
-	for line := range strings.Lines(processes()) {
+// agentAbove names the agent that started this one, directly or through others.
+func agentAbove() (string, error) {
+	list, err := processes()
+	if err != nil {
+		return "", err
+	}
+	parent, command := map[string]string{}, map[string][]string{}
+	for line := range strings.Lines(list) {
 		if f := strings.Fields(line); len(f) > 2 {
-			parent[f[0]], program[f[0]] = f[1], filepath.Base(strings.Join(f[2:], " "))
+			parent[f[0]], command[f[0]] = f[1], f[2:]
 		}
 	}
 	pid := strconv.Itoa(os.Getpid())
+	if parent[pid] == "" {
+		return "", errors.New("the list of processes lacks this one")
+	}
 	for range 100 { // the list isn't of one moment, so it could go in a circle
 		pid = parent[pid]
-		if slices.Contains([]string{"claude", "codex", "cursor-agent"}, program[pid]) {
-			return program[pid]
+		if name := agentIn(command[pid]); name != "" {
+			return name, nil
+		}
+	}
+	return "", nil
+}
+
+// agentIn finds an agent's program in a command line, also one that an interpreter runs. A word without a
+// slash is only a program if it comes first.
+func agentIn(command []string) string {
+	for i, word := range command {
+		parts := strings.Split(word, "/")
+		if last := parts[len(parts)-1]; (i == 0 || len(parts) > 1) && (last == "claude" || last == "codex") {
+			return last
+		}
+		for _, name := range []string{"cursor-agent", "claude-code", "claude-agent-sdk", "@anthropic-ai", "@openai"} {
+			if slices.Contains(parts, name) {
+				return name
+			}
+		}
+		if strings.Contains(word, "/claude/versions/") {
+			return "claude"
 		}
 	}
 	return ""
@@ -1225,7 +1268,11 @@ func admitDriver() (string, error) {
 			return "", deskkit.Refused("this is for the driver's own terminal, and " + key + " is set here")
 		}
 	}
-	if agent := agentAbove(); agent != "" {
+	agent, err := agentAbove()
+	if err != nil {
+		return "", deskkit.Refused("this is for the driver's own terminal, and what started it could not be read: " + err.Error())
+	}
+	if agent != "" {
 		return "", deskkit.Refused("this is for the driver's own terminal, and " + agent + " has started it")
 	}
 	token, err := mergeToken()
@@ -1252,9 +1299,11 @@ func newMergeCommand(out, stderr io.Writer) *cobra.Command {
 		Long: "For the driver, in his own terminal and with his own `gh` login. Shows the pull requests that the\n" +
 			"review desk released at their current commit, that are green and free of conflicts, and that no order\n" +
 			"holds; names what the others wait for; asks which ones to merge, asks once more, and merges them one\n" +
-			"by one. The answer `all` leaves out the risky ones, and `everything` names them again and takes them,\n" +
-			"too. Each is read again right before; one that changed is left out. Without repositories it takes\n" +
-			"those of the roster. If the input or output is no terminal, it only lists.",
+			"by one. An order on an issue or a brief holds what mentions it in the title, the description or the\n" +
+			"branch, or closes it; one that names nothing there is listed. The answer `all` leaves out the risky\n" +
+			"ones, and `everything` names them again and takes them, too. Each is read again right before; one that\n" +
+			"changed is left out. Without repositories it takes those of the roster. If the input or output is no\n" +
+			"terminal, it only lists.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, repos []string) error {
 			deskkit.PerfCommand(perfVerbs, "merge")
