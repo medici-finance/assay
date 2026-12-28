@@ -1,9 +1,9 @@
 # First real run
 
 What you need, and every step in order. Do it on a **test repository** first: a private copy of the real one. The fleet has
-not run on real GitHub, on a company's GitLab or with a real model yet, so expect to stop at the first surprise.
+not run on real GitHub, on gitlab.com, on a company's GitLab or with a real model yet, so expect to stop at the first surprise.
 
-It works with GitHub and with a GitLab server of your own; the setting `FORGE` chooses. One installation works on one repository. For
+It works with GitHub, with gitlab.com and with a GitLab server of your own; the setting `FORGE` chooses. One installation works on one repository. For
 GitLab, do [2 and 3 for GitLab](#2-and-3-for-gitlab) instead of steps 2 and 3, and use the second command in step 5.
 
 Keys go from your computer straight into the cluster. Never paste one into a chat, an issue or a pull request.
@@ -84,6 +84,9 @@ Make them members of this project only, not of the group. For each, make an acce
 most three months, and save it in a file. When a token ends, the fleet stops writing and says so, and nothing is lost; `install.sh --renew FORGE_TOKEN`
 (or `REVIEWER_FORGE_TOKEN`) puts the new one in. For Reviews, note the user name and the number that *User ID* shows on its profile.
 
+**gitlab.com.** Each account is a user there with a confirmed address, and counts as a member of the group: a private group of the free plan takes only a
+few. Everything else is as on a server of your own.
+
 **The way there.** The cluster has to reach the server over https. If no public authority signed its certificate, get the one that signed it as a PEM file.
 
 ## 4. Build the images and push them
@@ -122,13 +125,13 @@ FORGE_TOKEN_FILE=landing.token \
 REVIEWER_FORGE_TOKEN_FILE=reviews.token \
 fleet/deploy/install.sh --context CLUSTER \
   --image REGISTRY/fleet:trial1 --set WORKER_IMAGE=REGISTRY/fleet-worker-go:trial1 \
-  --set FORGE=gitlab --set FORGE_URL=https://GITLAB-SERVER \
+  --set FORGE=gitlab --set FORGE_URL=https://gitlab.com \
   --set FLEET_REPO=GROUP/PROJECT \
   --set REVIEWER=USER-NAME:USER-NUMBER \
   --set FLEET_ON_BEHALF_OF=ROSTER-NAME
 ```
 
-Put `FORGE_CA_FILE=authority.pem` in front if the server's certificate needs it. A server below a path is given with it, as in
+For a server of your own, `FORGE_URL` is its address. Put `FORGE_CA_FILE=authority.pem` in front if the server's certificate needs it. A server below a path is given with it, as in
 `https://example.com/gitlab`, and a project inside several groups as `GROUP/SUBGROUP/PROJECT`.
 
 Delete the `.pem` and `.token` files afterwards. After this, nothing runs yet: no model budget is set and no brief is taken in.
