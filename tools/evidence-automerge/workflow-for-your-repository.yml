@@ -14,7 +14,7 @@ on:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
-# The commit of Assay whose helper runs here, all 40 characters. The helper gets a token that can
+# The commit of the published Assay release whose helper runs here, all 40 characters. The helper gets a token that can
 # merge, so this is a commit and never a branch or a tag.
 env:
   HELPER: PUT-THE-COMMIT-HERE
@@ -44,9 +44,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/evidence-automerge
 
-      - name: Check that it is that commit
+      - name: Check that it is that commit, and of a release
         run: |
           [ "$(git -C assay rev-parse HEAD)" = "${HELPER}" ] || { echo "::error::HELPER has to be a full commit of Assay"; exit 1; }
+          git ls-remote https://github.com/medici-finance/assay 'refs/tags/v*' | cut -f1 | grep -qxF -- "${HELPER}" \
+            || { echo "::error::HELPER has to be the commit of a published release of Assay"; exit 1; }
 
       - name: Find ready pull requests
         id: candidates
@@ -81,9 +83,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/evidence-automerge
 
-      - name: Check that it is that commit
+      - name: Check that it is that commit, and of a release
         run: |
           [ "$(git -C assay rev-parse HEAD)" = "${HELPER}" ] || { echo "::error::HELPER has to be a full commit of Assay"; exit 1; }
+          git ls-remote https://github.com/medici-finance/assay 'refs/tags/v*' | cut -f1 | grep -qxF -- "${HELPER}" \
+            || { echo "::error::HELPER has to be the commit of a published release of Assay"; exit 1; }
 
       # Pull requests are only read, so this token can't approve.
       - name: Mint the merging App's token

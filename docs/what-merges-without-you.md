@@ -122,14 +122,17 @@ not be the one who reviewed it. An agent can prepare step 4 as a draft pull requ
 4. Copy [`workflow-for-your-repository.yml`](../tools/evidence-automerge/workflow-for-your-repository.yml)
    to `.github/workflows/evidence-automerge.yml`. Set `HELPER` in it to the commit of the Assay release that you use:
    `gh api repos/medici-finance/assay/commits/vX.Y.Z --jq .sha`. The release has to contain this workflow file.
+   Compare `HELPER` with what this command prints before you merge the pull request. The commit has to be one of
+   a published release, or the workflow stops.
 5. A ruleset of `main` has to require at least one approval and at least one check. Without either
-   the lane merges nothing. Older branch protection rules without a ruleset don't count.
+   the lane merges nothing. Older branch protection rules without a ruleset don't count. A required check
+   that is named `leak-sweep` has to be a commit status, not a job, or the lane holds everything.
 6. Give the answer, `evidence`.
 
 **When something is missing,** the job fails, names what is missing (for example the role), and merges nothing.
 
-**To update it,** set `HELPER` to the commit of a newer release, in a pull request that you merge. Nothing updates it by
-itself, because that code gets the token that merges. Look at what changed first:
+**To update it,** set `HELPER` to the commit of a newer release, in a pull request that you merge. Compare it
+with what the command of step 4 prints before you do. Nothing updates it by itself, because that code gets the token that merges. Look at what changed first:
 `https://github.com/medici-finance/assay/compare/OLD...NEW`, under `tools/evidence-automerge/`. If the workflow file
 changed too, copy it again.
 

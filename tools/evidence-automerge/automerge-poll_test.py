@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 import importlib.util
 from unittest.mock import patch
@@ -1470,22 +1471,43 @@ class OtherRepositoriesTests(unittest.TestCase):
         self.assertEqual(re.findall(r"^  HELPER: (.+)$", text, re.M), ["PUT-THE-COMMIT-HERE"])
         self.assertEqual(re.findall(r"^          (repository|ref|path|persist-credentials): (.+)$", text, re.M),
                          [("repository", "medici-finance/assay"), ("ref", "${{ env.HELPER }}"), ("path", "assay"), ("persist-credentials", "false")] * 2)
-        checks = re.findall(r"      - name: Check that it is that commit\n        run: \|\n          (.+)\n", text)
-        self.assertEqual(len(checks), 2)
-        for part in text.split("      - name: Fetch the helper\n")[1:]:
-            self.assertRegex(part, r"^.*\n(?:          .*\n|        with:\n)+\n      - name: Check that it is that commit\n")
+        name = "      - name: Check that it is that commit, and of a release\n"
+        self.assertEqual(text.count(name), 2)
+        parts = text.split("      - name: Fetch the helper\n")[1:]
+        for part in parts:
+            self.assertRegex(part, r"^.*\n(?:          .*\n|        with:\n)+\n" + re.escape(name))
+        checks = [textwrap.dedent(part.split(name + "        run: |\n")[1].split("\n\n")[0]) for part in parts]
         with tempfile.TemporaryDirectory() as directory:
             def git(*args):
                 return subprocess.run(["git", "-C", directory + "/assay", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                                       check=True, text=True, capture_output=True).stdout.strip()
             os.mkdir(directory + "/assay")
             git("init", "-q", "-b", "main")
-            git("commit", "-q", "--allow-empty", "-m", "one")
-            head = git("rev-parse", "HEAD")
+            heads = {}
+            for tag in (["v1.0.0"], ["-a", "-m", "two", "v2.0.0"], ["other"], None):
+                git("commit", "-q", "--allow-empty", "-m", "one")
+                if tag:
+                    git("tag", *tag)
+                heads[tag and tag[-1]] = git("rev-parse", "HEAD")
+            tag_object = git("rev-parse", "v2.0.0")
+            # The copy itself stands in for the public repository.
+            there = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="url." + directory + "/assay.insteadOf",
+                         GIT_CONFIG_VALUE_0="https://github.com/medici-finance/assay")
+            light, annotated, head = heads["v1.0.0"], heads["v2.0.0"], heads[None]
             for check in checks:
-                for helper, code in ((head, 0), (head[:12], 1), ("main", 1), ("PUT-THE-COMMIT-HERE", 1), ("", 1)):
-                    result = subprocess.run(["bash", "-e", "-c", check], env=dict(os.environ, HELPER=helper), cwd=directory, text=True, capture_output=True, timeout=10)
-                    self.assertEqual(result.returncode, code, helper)
+                for at, helper, says in ((light, light, ""), (annotated, annotated, ""), (head, head, "published release"),
+                                         (heads["other"], heads["other"], "published release"), (light, light[:12], "full commit"),
+                                         (light, "v1.0.0", "full commit"), (light, "main", "full commit"), (annotated, tag_object, "full commit"),
+                                         (light, annotated, "full commit"), (light, "PUT-THE-COMMIT-HERE", "full commit"), (light, "", "full commit")):
+                    with self.subTest(helper=helper, says=says):
+                        git("checkout", "-q", at)
+                        result = subprocess.run(["bash", "-e", "-c", check], env=dict(there, HELPER=helper), cwd=directory, text=True, capture_output=True, timeout=10)
+                        self.assertEqual(result.returncode, 1 if says else 0, result.stdout + result.stderr)
+                        self.assertIn(says, result.stdout)
+                # When the releases can't be read, no commit is one of them.
+                git("checkout", "-q", light)
+                gone = dict(there, HELPER=light, GIT_CONFIG_KEY_0="url." + directory + "/gone.insteadOf")
+                self.assertEqual(subprocess.run(["bash", "-e", "-c", check], env=gone, cwd=directory, capture_output=True, timeout=10).returncode, 1)
 
     def test_it_looks_for_evidence_alone(self):
         with patch.dict(globals(), WORKFLOW=self.FILE), tempfile.TemporaryDirectory() as directory:
