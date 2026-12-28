@@ -1,6 +1,6 @@
 # Dependency-update alerting for the desk tools' git stack.
 #
-# gitcore, statusgen, qualgen and the desk tools each require go-git.
+# gitcore, statusgen, qualgen, the desk tools and the fleet each require go-git.
 # tools/desk/internal/gitexec/ratchet_test.go fails the build if one of them pins go-git
 # below v5.19.2, the highest fixed version the Go vulnerability database lists for go-git
 # v5 (GO-2026-6213 and GO-2026-6214), or if a module that requires a go-git library is
@@ -17,6 +17,7 @@ updates:
       - /gitcore
       - /statusgen
       - /qualgen
+      - /fleet
     schedule:
       interval: weekly
     allow:
