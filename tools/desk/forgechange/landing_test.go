@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/tools/desk/forgechange"
 	"github.com/medici-finance/assay/tools/desk/forgechange/forgetest"
@@ -298,6 +299,15 @@ func TestOddChanges(t *testing.T) {
 		}
 		if open, err := c.IsOpen(t.Context(), 3); err == nil || !strings.Contains(err.Error(), "another number") {
 			t.Errorf("%s: another change is open: %v, %v", kind, open, err)
+		}
+	}
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			_, _ = fmt.Fprint(w, `[{"state":"open","body":"no number"}]`)
+		})
+		if got, err := landing(t, f.Config("worker")).OpenPRs(t.Context()); err == nil {
+			t.Errorf("%s: a change without a number is passed over: %v", kind, got)
 		}
 	}
 	f := forgetest.New(t, "github")
@@ -620,6 +630,41 @@ func TestGitHubApprovesOnlyTheHead(t *testing.T) {
 	try(two, false)
 }
 
+func TestGitHubReviewThatIsNoApproval(t *testing.T) {
+	f := forgetest.New(t, "github")
+	f.Push("a", one)
+	n := f.Open(forgetest.Change{Branch: "a"})
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if r.Method == "POST" {
+			_, _ = fmt.Fprintf(w, `{"id":1,"state":"PENDING","commit_id":%q}`, one)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := landing(t, f.Config(reviewer)).Approve(t.Context(), n, one, ""); err == nil || errors.Is(err, forgechange.ErrRefused) || errors.Is(err, forgechange.ErrMoved) {
+		t.Errorf("a review that approves nothing: %v", err)
+	}
+}
+
+func TestErrorIsOneLine(t *testing.T) {
+	const answer = "begin\r\n2030-01-01 INFO approved\u2028next\u0085next\u2029next\v\x1b[31m\u009b2J\u202e\u2066\u200b\ufeffend"
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			http.Error(w, answer, http.StatusBadGateway)
+		})
+		_, err := landing(t, f.Config("worker")).Ref(t.Context(), "a")
+		if err == nil || !strings.Contains(err.Error(), "begin 2030-01-01 INFO approved next next next") || !strings.HasSuffix(err.Error(), "end") {
+			t.Fatalf("%s: %q", kind, err)
+		}
+		for _, r := range err.Error() {
+			if r != ' ' && !unicode.IsGraphic(r) || unicode.In(r, unicode.Zl, unicode.Zp, unicode.Cf) {
+				t.Errorf("%s: %U is in the error %q", kind, r, err)
+			}
+		}
+	}
+}
+
 // The text of an error may show the forge's answer. The errors within may not, since a caller who checks the text doesn't see them.
 // Every request of every call gets each of these answers once.
 func TestAnswerStaysOutOfInnerErrors(t *testing.T) {
@@ -728,7 +773,7 @@ func TestLandingPauseHasAnEnd(t *testing.T) {
 	for value, want := range map[string]time.Duration{
 		"7200": time.Hour, "9223372036854775807": time.Hour, "99999999999999999999999": time.Hour, "1e400": time.Hour,
 		time.Now().Add(100 * 24 * time.Hour).UTC().Format(http.TimeFormat): time.Hour,
-		"-5": time.Second, "NaN": time.Minute, "soon": time.Minute, "": time.Hour,
+		"-5": time.Second, "NaN": time.Hour, "soon": time.Hour, "": time.Hour, // what can't be read leaves the reset
 	} {
 		for _, kind := range kinds {
 			f := forgetest.New(t, kind)

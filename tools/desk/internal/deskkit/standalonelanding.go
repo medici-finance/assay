@@ -26,9 +26,11 @@ import (
 // "nobody knows", so no request is repeated here and every doubt is an error.
 
 var (
-	// ErrStandaloneMoved: what was asked for no longer is where the caller expected it. Nothing was written.
+	// ErrStandaloneMoved: what was asked for no longer is where the caller expected it. Nothing was written, except by Approve on
+	// GitLab, which may have withdrawn an older approval.
 	ErrStandaloneMoved = errors.New("ref moved")
-	// ErrStandaloneRefused: the forge definitely rejected the request. Nothing was written.
+	// ErrStandaloneRefused: the forge definitely rejected the request. Nothing was written, except by Approve on GitLab, which
+	// takes several requests: the ones before may have been carried out.
 	ErrStandaloneRefused = errors.New("refused by forge")
 )
 
@@ -167,7 +169,7 @@ func (s landingSecret) hide(in string) string {
 // text makes an answer fit to be shown and kept. It hides before it cuts, and cuts only at white space: half a secret would not be
 // found, neither here nor by a caller who knows more secrets than this one.
 func (s landingSecret) text(in string) string {
-	in = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, ""))))
+	in = strings.TrimSpace(s.hide(landingOneLine(in)))
 	if from := len(in) - 1000; from > 0 {
 		space := strings.IndexFunc(in[from-1:], unicode.IsSpace)
 		if space < 0 {
@@ -176,6 +178,24 @@ func (s landingSecret) text(in string) string {
 		in = "..." + strings.TrimSpace(in[from-1+space:])
 	}
 	return in
+}
+
+// landingUnseen says that a character shows as nothing: white space of any kind, control and format characters, and fillers.
+func landingUnseen(r rune) bool {
+	return unicode.In(r, unicode.White_Space, unicode.C, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// landingOneLine keeps an answer from shaping the log or terminal that it ends up in: one line, and nothing in it that can't be seen.
+func landingOneLine(in string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case landingUnseen(r):
+			return -1
+		}
+		return r
+	}, StripControl(strings.ToValidUTF8(in, "")))
 }
 
 // landingError is every outcome but a rate limit. Without a kind the outcome is unknown.
@@ -372,12 +392,10 @@ func landingWait(kind ForgeKind, h http.Header, now time.Time) time.Duration {
 			reset = h.Get("X-Ratelimit-Reset")
 		}
 	}
-	if v := h.Get("Retry-After"); v != "" {
-		if n, ok := number(v); ok {
-			wait = n
-		} else if at, err := http.ParseTime(v); err == nil {
-			wait = at.Sub(now).Seconds()
-		}
+	if n, ok := number(h.Get("Retry-After")); ok {
+		wait = n
+	} else if at, err := http.ParseTime(h.Get("Retry-After")); err == nil {
+		wait = at.Sub(now).Seconds()
 	} else if n, ok := number(reset); ok {
 		wait = n - float64(now.UnixMilli())/1000
 	}
@@ -559,7 +577,8 @@ func (c *StandaloneLanding) FindPR(ctx context.Context, branch string) (int, err
 	return p.number(), nil
 }
 
-// OpenPR opens a draft against main, or returns the number of the one that is open already.
+// OpenPR opens a draft against main, or returns the number of the one that is open already. It neither scans the title and the body
+// nor looks at who can see the repository: that is up to the caller.
 func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body string) (int, error) {
 	branch, err := landingBranch(branch)
 	if err != nil {
@@ -613,11 +632,13 @@ func gitlabDraftTitle(title string) string {
 }
 
 // gitlabPlainText keeps GitLab from reading a line of a text as a command, which it would run with the rights of the account.
-// The backslash is not shown. GitLab drops carriage returns before it looks, so they go first.
+// The backslash is not shown. GitLab drops carriage returns before it looks, so they go first. A command counts as leading behind
+// anything that can't be seen, since whoever handles the text later may take that away. For the same reason this is the last thing
+// that happens to a text before it is sent.
 func gitlabPlainText(s string) string {
 	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
 	for i, l := range lines {
-		if rest := strings.TrimLeft(l, " \t"); strings.HasPrefix(rest, "/") {
+		if rest := strings.TrimLeftFunc(l, landingUnseen); strings.HasPrefix(rest, "/") {
 			lines[i] = l[:len(l)-len(rest)] + `\` + rest
 		}
 	}
@@ -674,7 +695,7 @@ func (c *StandaloneLanding) OpenPRs(ctx context.Context) ([]StandaloneOpenPR, er
 	}
 	all, seen, last, odd := []StandaloneOpenPR{}, 0, 0, false
 	err := landingList(ctx, c, c.changes(), q, func(rows []landingChange) error {
-		if seen > 0 && len(rows) > 0 {
+		if seen > 0 { // also when this page is empty: then all that was on it may have moved up
 			if err := c.stillAt(ctx, q, seen, last); err != nil {
 				return err
 			}

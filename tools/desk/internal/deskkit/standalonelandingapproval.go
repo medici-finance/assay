@@ -41,7 +41,8 @@ type landingReview struct {
 	} `json:"user"`
 }
 
-// Approved reports whether the account has an approval of exactly this commit. In doubt it says no.
+// Approved reports whether the account has an approval of exactly this commit. In doubt it says no. It doesn't look whether the change
+// is open, comes from a fork or goes to main.
 func (c *StandaloneLanding) Approved(ctx context.Context, n int, sha, login string) (bool, error) {
 	if err := landingCommit(n, sha); err != nil {
 		return false, err
@@ -153,7 +154,8 @@ func (c *StandaloneLanding) gitlabNoted(ctx context.Context, n int, sha, login s
 	return found && err == nil, err
 }
 
-// Approve gives an approval of exactly this commit, with a text.
+// Approve gives an approval of exactly this commit, with a text. It neither scans the text nor looks at who can see the repository, and
+// doesn't look whether the change is open, comes from a fork or goes to main: all that is up to the caller.
 func (c *StandaloneLanding) Approve(ctx context.Context, n int, sha, body string) error {
 	if err := landingCommit(n, sha); err != nil {
 		return err
@@ -231,7 +233,7 @@ func (c *StandaloneLanding) gitlabApprove(ctx context.Context, p landingChange, 
 	var note struct {
 		ID int64 `json:"id"`
 	}
-	text := strings.TrimSpace(gitlabPlainText(body) + "\n\n" + fmt.Sprintf(landingApprovalMark, sha))
+	text := gitlabPlainText(strings.TrimSpace(body + "\n\n" + fmt.Sprintf(landingApprovalMark, sha)))
 	_, err = c.send(ctx, http.MethodPost, c.change(n)+"/notes", nil, map[string]string{"body": text}, &note)
 	var failed *landingError
 	if errors.As(err, &failed) {

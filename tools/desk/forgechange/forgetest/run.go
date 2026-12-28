@@ -75,6 +75,8 @@ func Run(t *testing.T, kind string, dial func(*testing.T, forgechange.LandingCon
 		{"every open change", suite.openPRs},
 		{"an endless list", suite.endless},
 		{"a list that moves", suite.moving},
+		{"a list that breaks off", suite.brokenPage},
+		{"no command in a text", suite.commands},
 		{"each outcome of each call", suite.outcomes},
 		{"a lost answer", suite.lost},
 		{"whose credential", suite.who},
@@ -170,8 +172,12 @@ func (s suite) find(t *testing.T) {
 	f.End(closed, "closed")
 	f.End(merged, "merged")
 	must(t, open)(c.FindPR(t.Context(), "a"))
+	elsewhere := f.Open(Change{Branch: "a", Base: "other"})
+	must(t, open)(c.FindPR(t.Context(), "a"))
 	f.End(open, "closed")
-	must(t, merged)(c.FindPR(t.Context(), "a"))
+	must(t, elsewhere)(c.FindPR(t.Context(), "a"))
+	f.End(elsewhere, "closed")
+	must(t, elsewhere)(c.FindPR(t.Context(), "a"))
 	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) { // a forge that ignores the filter
 		q := r.URL.Query()
 		q.Del("head")
@@ -225,6 +231,30 @@ func (s suite) close(t *testing.T) {
 	}
 	if err := c.ClosePR(t.Context(), 99); err == nil {
 		t.Fatal("closed a change that isn't there")
+	}
+}
+
+// commands puts something that can't be seen before a command, at the start of a text and later.
+func (s suite) commands(t *testing.T) {
+	f, c, r := s.start(t)
+	for i, lead := range []string{"", " ", "\t", "\r", "\v", "\f", "\x00", "\x1b", "\u0085", "\u00a0", "\u00ad", "\u034f", "\u115f", "\u1680", "\u2003", "\u200b", "\u200e", "\u2028",
+		"\u2029", "\u202e", "\u2060", "\u3000", "\u3164", "\ufe0f", "\ufeff", "\u00a0\ufeff \u200b", "\n\u00a0", "\u00a0\n"} {
+		branch := fmt.Sprint("b", i)
+		f.Push(branch, SHA("one"))
+		body := lead + "/close\ntext\n" + lead + "/Merge"
+		n, err := c.OpenPR(t.Context(), branch, "t", body)
+		ok(t, err)
+		ok(t, r.Approve(t.Context(), n, SHA("one"), body))
+		must(t, true)(r.Approved(t.Context(), n, SHA("one"), reviewer))
+		got := f.Change(n)
+		if len(got.Commands) > 0 {
+			t.Errorf("behind %q the forge ran %q", lead, got.Commands)
+		}
+		for _, text := range append(got.Texts(), got.Body) {
+			if !strings.Contains(text, "/close") || !strings.Contains(text, "/Merge") {
+				t.Errorf("behind %q the text became %q", lead, text)
+			}
+		}
 	}
 }
 
@@ -337,21 +367,70 @@ func (s suite) endless(t *testing.T) {
 }
 
 func (s suite) moving(t *testing.T) {
+	for _, tc := range []struct {
+		open  int
+		close []int
+	}{{150, []int{3}}, {101, []int{3}}, {101, []int{3, 4}}, {102, []int{3, 4}}, {200, []int{100}}, {201, []int{150}}} {
+		for after := 1; after <= 4; after++ { // closed right after this answer
+			f, c, _ := s.start(t)
+			for i := range tc.open {
+				f.Open(Change{Branch: fmt.Sprint("b", i)})
+			}
+			var answers atomic.Int32
+			f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+				forge.ServeHTTP(w, r)
+				if int(answers.Add(1)) == after {
+					for _, n := range tc.close { // all later ones move up, and some may be on no page
+						f.End(n, "closed")
+					}
+				}
+			})
+			all := func() (missing []int, err error) {
+				got, err := c.OpenPRs(t.Context())
+				for n := 1; n <= tc.open; n++ {
+					if !slices.Contains(tc.close, n) && !slices.ContainsFunc(got, func(p forgechange.OpenPR) bool { return p.Number == n }) {
+						missing = append(missing, n)
+					}
+				}
+				return missing, err
+			}
+			if missing, err := all(); err == nil && len(missing) > 0 {
+				t.Errorf("%d changes, %v closed after answer %d: %v are open and missing, and no error", tc.open, tc.close, after, missing)
+			}
+			f.Around(nil)
+			for _, n := range tc.close {
+				f.End(n, "closed")
+			}
+			if missing, err := all(); err != nil || len(missing) > 0 {
+				t.Errorf("%d changes, %v closed: %v are missing, %v", tc.open, tc.close, missing, err)
+			}
+		}
+	}
+}
+
+// brokenPage: a list whose second page fails isn't complete with the first.
+func (s suite) brokenPage(t *testing.T) {
 	f, c, _ := s.start(t)
-	for i := range 150 {
+	for range 101 {
+		f.End(f.Open(Change{Branch: "a"}), "closed")
+	}
+	for i := range 101 {
 		f.Open(Change{Branch: fmt.Sprint("b", i)})
 	}
-	var once sync.Once
-	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
-		forge.ServeHTTP(w, r)
-		once.Do(func() { f.End(3, "closed") }) // all later ones move up by one, and one is on neither page
-	})
-	if got, err := c.OpenPRs(t.Context()); err == nil && !slices.ContainsFunc(got, func(p forgechange.OpenPR) bool { return p.Number == 101 }) {
-		t.Fatal("an open change is missing, and no error")
-	}
-	got, err := c.OpenPRs(t.Context())
-	if err != nil || len(got) != 149 {
-		t.Fatal(len(got), err)
+	for _, status := range []int{http.StatusBadGateway, http.StatusNotFound} {
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			if r.URL.Query().Get("page") == "2" {
+				http.Error(w, "{}", status)
+				return
+			}
+			forge.ServeHTTP(w, r)
+		})
+		if got, err := c.OpenPRs(t.Context()); err == nil {
+			t.Errorf("a second page with %d: %d changes and no error", status, len(got))
+		}
+		if n, err := c.FindPR(t.Context(), "a"); err == nil {
+			t.Errorf("a second page with %d: change %d and no error", status, n)
+		}
 	}
 }
 

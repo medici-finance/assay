@@ -65,6 +65,18 @@ func TestStandaloneTransportRejectsRedirectResponse(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "forge returned a redirect") || response != nil {
 		t.Fatalf("redirect reached the provider: %v", err)
 	}
+	for _, elsewhere := range []string{"http://api.github.com/user", "https://example.com/user"} {
+		if request, err = http.NewRequest(http.MethodGet, elsewhere, nil); err != nil {
+			t.Fatal(err)
+		}
+		response, err = transport.RoundTrip(request)
+		if response != nil {
+			_ = response.Body.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "left its configured HTTPS origin") {
+			t.Fatalf("%s: %v", elsewhere, err)
+		}
+	}
 }
 
 // standaloneEntrypointSites finds both qualified and unqualified references to
