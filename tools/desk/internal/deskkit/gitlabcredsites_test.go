@@ -253,11 +253,14 @@ func reconcileGitLabCredSites(sites []gitlabCredSite, tests map[string]bool, reg
 			continue
 		}
 		seen[s.key] = true
-		list := register
 		if strings.HasSuffix(s.key, "|read") {
-			list = reads
+			if _, ok := reads[s.key]; !ok {
+				problems = append(problems, "UNLISTED GitLab credential site — a handler reads the credential of a request; "+
+					"if it is a stand-in for the tests, list it in gitlabCredReads: "+s.pos+" "+s.key)
+			}
+			continue
 		}
-		if _, ok := list[s.key]; !ok {
+		if _, ok := register[s.key]; !ok {
 			problems = append(problems, "UNLISTED GitLab credential site — a custom-header or body credential is forwarded "+
 				"on a followed redirect; route the call through a no-redirect client, add a cross-host redirect wire test, "+
 				"and list it in gitlabCredSites: "+s.pos+" "+s.key)
