@@ -4237,7 +4237,7 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 				UpdatedAt: gitlabNoteTime(n.UpdatedAt),
 				// An internal note is readable only by project members of Reporter rank and up.
 				// `confidential` is the name that older instances give the same flag.
-				Internal: n.Internal || n.Confidential,
+				Internal: n.Internal || n.Confidential, //nolint:staticcheck // an older server sends only the old name
 			}
 			if kind == TargetChange {
 				c.ID = gitlabNoteID(repo, number, n.ID)
