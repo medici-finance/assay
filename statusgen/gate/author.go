@@ -129,7 +129,7 @@ func (s *subject) anotherVerifier(fact.Status) []Reason {
 		if p.bound != this {
 			return fail("approval-elsewhere", "human", "the comment is about other runs, or about another revision of the brief")
 		} else if p.by.Same(author) != fact.Fail {
-			return fail("own-brief", "human", p.by.Login+" wrote the brief and cannot accept it for somebody else")
+			return fail("own-brief", "human", "whoever wrote the brief cannot accept it for somebody else")
 		}
 		return nil
 	})
@@ -138,7 +138,7 @@ func (s *subject) anotherVerifier(fact.Status) []Reason {
 	} else if s.t.Forge == nil {
 		return unknown("forge-unread", "operator", "the forge was not read, so whether a person accepted that only the author of the brief verified it is not known")
 	}
-	return append(fail("own-brief", "verifier", author.Login+" wrote this brief, and nobody else ran a check of it that counts; let another verifier run them, or let another mapped person comment \"approve "+
+	return append(fail("own-brief", "verifier", author.Called()+" wrote this brief, and nobody else ran a check of it that counts; let another verifier run them, or let another mapped person comment \"approve "+
 		string(s.b.ID)+" "+scopeOwnBrief+" "+this+"\" on the pull request that delivered the work, or on "+s.theIssue()), why...)
 }
 

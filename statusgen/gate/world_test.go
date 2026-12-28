@@ -15,8 +15,8 @@ import (
 )
 
 var (
-	ada      = fact.Actor{Login: "ada", UID: 1, Kind: "human"}
-	mallory  = fact.Actor{Login: "mallory", UID: 6, Kind: "human"}
+	ada      = fact.Actor{Login: "ada-login", UID: 1, Kind: "human"}
+	mallory  = fact.Actor{Login: "mallory-login", UID: 6, Kind: "human"}
 	builder  = fact.Actor{Login: "builder[bot]", UID: 10, Kind: "app"}
 	verifier = fact.Actor{Login: "verifier[bot]", UID: 11, Kind: "app"}
 	reviewer = fact.Actor{Login: "reviewer[bot]", UID: 12, Kind: "app"}
@@ -259,7 +259,18 @@ func guardedBrief(b *tree.Brief) {
 	b.Gate, b.Risk.Customer = "human", true
 }
 
+// nameless: the board is public, so no reason names the login of a person, which in these tests ends in
+// "-login".
+func nameless(rs []Reason) {
+	for _, r := range rs {
+		if strings.Contains(r.Detail, "-login") {
+			panic(r.Code + " names a login: " + r.Detail)
+		}
+	}
+}
+
 func has(rs []Reason, code string) bool {
+	nameless(rs)
 	for _, r := range rs {
 		if r.Code == code {
 			return true
@@ -269,6 +280,7 @@ func has(rs []Reason, code string) bool {
 }
 
 func codes(rs []Reason) string {
+	nameless(rs)
 	var s []string
 	for _, r := range rs {
 		s = append(s, r.Code)

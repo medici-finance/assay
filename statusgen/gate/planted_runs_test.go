@@ -88,11 +88,11 @@ func TestWhoIsStrongEnough(t *testing.T) {
 		"an old record that says nothing":      {model, "", "", fact.Imported, ""},
 		"an old record that says weak":         {model, "weak", "", fact.Imported, "weak-tier"},
 		"a person":                             {ada, "", "", fact.Recorded, ""},
-		"a person of no number":                {fact.Actor{Login: "eve", Kind: "human"}, "", "", fact.Recorded, "tier-unknown"},
+		"a person of no number":                {fact.Actor{Login: "eve-login", Kind: "human"}, "", "", fact.Recorded, "tier-unknown"},
 	} {
 		w := newWorld()
 		w.Config.Strong = []string{"big-one"}
-		w.Config.Humans["eve"] = fact.Actor{Login: "eve", Kind: "human"}
+		w.Config.Humans["eve"] = fact.Actor{Login: "eve-login", Kind: "human"}
 		s := New(w.Tree).subject(w.brief("1", guardedBrief))
 		if got := codes(s.strongEnough(&fact.Event{By: c.by, Basis: c.basis, Run: &fact.Run{Tier: c.tier, Model: c.model}}, "")); got != c.code {
 			t.Errorf("%s: %q, want %q", name, got, c.code)
@@ -118,9 +118,9 @@ func TestAFailureIsOfItsCheck(t *testing.T) {
 
 func TestWhoMayReview(t *testing.T) {
 	w := newWorld()
-	w.Config.Humans["eve"], w.Config.Bots["reviewer"] = fact.Actor{Login: "eve", Kind: "human"}, fact.Actor{Login: "r[bot]"}
+	w.Config.Humans["eve"], w.Config.Bots["reviewer"] = fact.Actor{Login: "eve-login", Kind: "human"}, fact.Actor{Login: "r[bot]"}
 	g := New(w.Tree)
-	for a, want := range map[fact.Actor]bool{ada: true, {Login: "eve", Kind: "human"}: false, {Login: "r[bot]"}: false, mallory: false} {
+	for a, want := range map[fact.Actor]bool{ada: true, {Login: "eve-login", Kind: "human"}: false, {Login: "r[bot]"}: false, mallory: false} {
 		if g.mayReview(a) != want {
 			t.Errorf("%s: not %v", a.Login, want)
 		}
