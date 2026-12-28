@@ -69,6 +69,10 @@ ANSWERS = {"": [], "none": [], " , ": [], "evidence": ["evidence"], "versions": 
 NO_ANSWERS = ("everything", "evidence,none", "Evidence", "evidence versions", "evidence,versoins", "low risk", "yes")
 
 
+def record(brief="01", stream="example", digit="0", kind="run", ext="json"):
+    return "docs/streams/" + stream + "/records/" + brief + "/20261012T000000Z-" + kind + "-" + digit * 40 + "." + ext
+
+
 def pr(**changes):
     data = {"number": 1, "node_id": "PR_example", "user": {"login": "assay-verifier-app[bot]"},
             "draft": False, "state": "open", "base": {"ref": "main"}}
@@ -246,7 +250,8 @@ class PollTests(unittest.TestCase):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual([c["category"] for c in json.loads(out["matrix"])["include"]], [k for k in want if k != "low-risk"])
-                self.assertEqual(self.summary, "The operator lets these merge without a person: " + (", ".join(sorted(want)) or "nothing") + ".\n")
+                self.assertEqual(self.summary, "AUTOMERGE_CATEGORIES, as this run got it: " + (", ".join(sorted(want)) or "nothing")
+                                 + ". Right before each merge the repository's own value decides.\n")
         for enabled in NO_ANSWERS:
             with self.subTest(enabled=enabled):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
@@ -323,7 +328,8 @@ class CleanMergeTests(unittest.TestCase):
                           "conclusion": "SUCCESS", "completedAt": "2026-10-12T00:00:00Z",
                           "id": "check-1", "appId": "app-1", "workflowId": "workflow-1", "runAttempt": 1,
                           "checkSuiteId": "suite-1", "checkSuiteCreatedAt": "2026-10-12T00:00:00Z"}]}
-        self.files = [[{"filename": "docs/streams/example/brief-01.md", "status": "modified"}]]
+        self.files = [[{"filename": record(), "status": "added"}]]
+        self.modes = {}
         self.review_counter = 0
         self.reviews = [[self.review("Security-Review: pass", "COMMENTED"), self.review("Verdict: approve", "APPROVED")]]
         self.calls = []
@@ -360,6 +366,12 @@ class CleanMergeTests(unittest.TestCase):
             if isinstance(self.answer, Exception):
                 raise self.answer
             return {"name": "AUTOMERGE_CATEGORIES", "value": self.answer}
+        if "/git/trees/" in args[-1]:
+            head, folder = args[-1].removeprefix("repos/example/project/git/trees/").split(":")
+            self.assertEqual((args[:-1], head), (["api"], self.head))
+            files = [file["filename"] for page in self.files for file in page]
+            return {"truncated": False, "tree": [{"path": "import.jsonl", "mode": "120000", "type": "blob"}] + [
+                {"path": path.rpartition("/")[2], "mode": self.modes.get(path, "100644")} for path in files if path.rpartition("/")[0] == folder]}
         if "/contents/" in args[-1]:
             return self.contents[args[-1]]
         if "/commits/" in args[-1]:
@@ -479,15 +491,42 @@ class CleanMergeTests(unittest.TestCase):
                 self.assertEqual(self.run_merge(), 0)
                 self.assertEqual(self.writes(), [])
 
-    def test_clean_merge_requires_docs_scope_on_every_page(self):
-        self.metadata["changed_files"] = 2
-        for file in ({"filename": "tools/run.sh"}, {"filename": "docs/streams/FINDINGS.md"},
-                     {"filename": "docs/streams/INTAKE.md"}, {"filename": "docs/streams/../run.sh"},
-                     {"filename": "docs/streams/example/x.md", "status": "renamed", "previous_filename": "tools/run.sh"}):
-            with self.subTest(file=file):
-                self.files = [[{"filename": "docs/streams/example/brief-01.md"}], [file]]
-                self.calls.clear()
-                self.assertEqual(self.run_merge(), 0)
+    def test_the_lane_merges_only_new_records_of_checks(self):
+        good = {"filename": record(), "status": "added"}
+        other = {"filename": record("02a", "desk.tools-v2", "f"), "status": "added"}
+        self.files, self.metadata["changed_files"] = [[good], [other]], 2
+        self.assertEqual(self.run_merge(), 0)
+        self.assertEqual(len(self.writes()), 1)
+        for path in ("tools/run.sh", "STATUS.md", "docs/orders.md", "docs/streams/FINDINGS.md", "docs/streams/INTAKE.md", "docs/streams/.pod-probes",
+                     "docs/streams/example/README.md", "docs/streams/example/brief-01-a.md", "docs/streams/example/rulings.md",
+                     "docs/streams/example/scoping.md", "docs/streams/findings/F-1.md", "docs/streams/verify-outcomes/example/01-20261012T000000Z-0123456789ab.json",
+                     record(kind="state"), record(kind="approval"), record(kind="check-change"), record(kind="delivery"), record(ext="jsonl"),
+                     record(digit="g"), record() + "x", "x/" + record(), record() + "\n", record("01/02"), record(".."), record(stream=".."), record(stream="a/b"),
+                     "docs/streams/example/records/01/import.jsonl", "docs/streams/example/records/01/x-" + record().rpartition("/")[2]):
+            for files in ([[{"filename": path, "status": "added"}], [good]], [[good], [{"filename": path, "status": "added"}]]):
+                with self.subTest(files=files):
+                    self.files = files
+                    self.held(says="not a new record of a check: " + repr(path))
+        for status in ("modified", "removed", "renamed", "copied", "changed", "unchanged", None):
+            with self.subTest(status=status):
+                self.files = [[good], [dict(other, status=status, previous_filename=record("03"))]]
+                self.held(says="not a new record of a check")
+        self.files, self.metadata["changed_files"] = [[{"filename": "f%d" % i, "status": "added"} for i in range(7)]], 7
+        self.held(says="'f4' and 2 more")
+
+    def test_a_record_is_a_plain_file(self):
+        good, other = ({"filename": record(brief), "status": "added"} for brief in ("01", "02"))
+        self.files, self.metadata["changed_files"] = [[good, other]], 2
+        for mode in ("120000", "160000", "100755", "040000", None):
+            for path in (record("01"), record("02")):
+                with self.subTest(mode=mode, path=path):
+                    self.modes = {path: mode}
+                    self.held(says="a link, a submodule")
+        self.modes = {}
+        for broken in ({"truncated": True}, {"truncated": None}, {"tree": []}):
+            with self.subTest(broken=broken), patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
+                answer = lambda args, body=None: {**self.call(args, body), **broken} if "/git/trees/" in args[-1] else self.call(args, body)
+                self.assertEqual(self.logged(answer), 1)
                 self.assertEqual(self.writes(), [])
 
     def test_clean_merge_holds_on_bad_or_pending_checks(self):
@@ -682,7 +721,7 @@ class CleanMergeTests(unittest.TestCase):
         self.files = {"not": "pages"}
         self.assertEqual(self.run_merge(), 1)
         self.assertEqual(self.writes(), [])
-        self.files = [[{"filename": "docs/streams/example/brief-01.md"}]]
+        self.files = [[{"filename": record(), "status": "added"}]]
         self.merge_result = {"merged": False, "sha": "c" * 40, "message": "head or protection changed"}
         self.assertEqual(self.run_merge(), 1)
 
@@ -1011,11 +1050,10 @@ class CleanMergeTests(unittest.TestCase):
                 self.impl.pages(value)
         self.files, self.metadata["changed_files"] = [["a file"]], 1
         self.held(1)
-        for files in ([], [{"filename": None}], [{"filename": "docs/streams/./x"}], [{"filename": "docs/streams//x"}]):
-            with self.subTest(files=files):
-                self.assertFalse(self.impl.docs_only(files))
-        with self.assertRaisesRegex(ValueError, "changed-file entry"):
-            self.impl.docs_only(["a file"])
+        self.assertFalse(self.impl.only_records([]))
+        for file in ("a file", {"filename": None}, {}):
+            with self.subTest(file=file), self.assertRaisesRegex(ValueError, "changed-file entry"):
+                self.impl.only_records([file])
         for sha in ("main", None, "A" * 40):
             with self.subTest(sha=sha):
                 self.setUp()
@@ -1239,6 +1277,8 @@ if args[:2] == ["api", "--method"]:
     print(json.dumps({"merged": True, "sha": "c" * 40}))
 elif args == ["api", "repos/example/project/actions/variables/AUTOMERGE_CATEGORIES"]:
     print(json.dumps({"value": "evidence"}))
+elif args == ["api", "repos/example/project/git/trees/" + "a" * 40 + ":docs/streams/example/records/01"]:
+    print(json.dumps({"truncated": False, "tree": [{"path": data["files"][0][0]["filename"].rpartition("/")[2], "mode": "100644"}]}))
 elif args[-1].endswith("/contents/docs?ref=main"):
     print(json.dumps([{"name": "streams"}]))
 elif args[-1].endswith("/commits/" + "c" * 40):

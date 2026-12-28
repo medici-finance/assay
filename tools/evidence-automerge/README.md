@@ -5,7 +5,7 @@
 
 | Category | Opened by | Content rule |
 |---|---|---|
-| `evidence` | the verify desk's App | every changed file is under `docs/streams/`, none is a generated single-writer artifact |
+| `evidence` | the verify desk's App | it only adds [records of checks](../../docs/what-merges-without-you.md#what-a-record-of-a-check-is), as plain files |
 | `versions` | the release App, from the branch `release-train/pins` | the head is exactly the commit that a rebuild from the latest signed release gives (`desktrain check`) |
 
 **Neither merges unless the operator's answer names it**
@@ -73,11 +73,13 @@ did not.
 - By category: the repository variable `AUTOMERGE_CATEGORIES`, for example `evidence` or
   `evidence,versions`. Unset and `none` mean nothing. An unknown word fails the round and
   merges nothing. `low-risk` is a known word, but this lane merges no such change. Each round
-  prints the answer that it followed.
+  prints the value that it got, and each merge the answer that it followed.
 
 **Upgrade note.** Unset used to mean `evidence`. Whoever already runs a copy of the staged
 workflow has to set the variable and give the App the right to read Variables (steps 1 and 3
-below), or nothing merges any more.
+below), or nothing merges any more. Evidence in a brief, in a stream README or under
+`docs/streams/verify-outcomes/` no longer merges at all: only a stream that keeps records is
+served.
 
 ## Activation
 

@@ -1,13 +1,16 @@
 package main
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // automergeSetting is where the operator says what may be merged without a person
 // (docs/what-merges-without-you.md). It is a repository variable on GitHub and a project variable on GitLab.
 const automergeSetting = "AUTOMERGE_CATEGORIES"
 
 var (
-	automergeNamedRe  = regexp.MustCompile(`\b` + automergeSetting + `\b`)
+	automergeNamedRe  = regexp.MustCompile(`(?i)\b` + automergeSetting + `\b`)
 	gitlabVariableRe  = regexp.MustCompile(`\bglab\b[^|;&\n]*\bvariable\s+(set|create|update|delete|remove)\b`)
 	gitlabVariablesRe = regexp.MustCompile(`\bprojects/[^\s"']+/variables\b`)
 	fleetMergeModeRe  = regexp.MustCompile(`\bfleet\s+set\b[^|;&\n]*\bmerge_mode=`)
@@ -16,6 +19,7 @@ var (
 // automergeRefusal keeps the operator's answer out of every session's hands: a session that could give it
 // would decide for itself which of its changes need no person.
 func automergeRefusal(command string) (Verdict, bool) {
+	command = strings.ReplaceAll(command, "\\\n", " ")
 	api := variablesAPIRe.MatchString(command) || gitlabVariablesRe.MatchString(command)
 	variable := repoVariableRe.MatchString(command) || gitlabVariableRe.MatchString(command) || api && apiWriteRe.MatchString(command)
 	if !(automergeNamedRe.MatchString(command) && variable) && !fleetMergeModeRe.MatchString(command) {

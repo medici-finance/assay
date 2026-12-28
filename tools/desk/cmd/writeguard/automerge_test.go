@@ -17,6 +17,8 @@ func TestWhatMergesAloneIsTheOperators(t *testing.T) {
 		"glab api -X PUT projects/7/variables/AUTOMERGE_CATEGORIES -f value=low-risk":        true,
 		"fleet set max_workers=1 merge_mode=auto":                                            true,
 		"kubectl -n fleet exec deploy/fleet-controller -- fleet set merge_mode=approve":      true,
+		"gh variable set automerge_categories --body evidence":                               true,
+		"gh \\\n  variable \\\n  set AUTOMERGE_CATEGORIES -b none":                           true,
 		"gh variable get AUTOMERGE_CATEGORIES":                                               false,
 		"gh api repos/a/b/actions/variables/AUTOMERGE_CATEGORIES":                            false,
 		"glab variable get AUTOMERGE_CATEGORIES":                                             false,

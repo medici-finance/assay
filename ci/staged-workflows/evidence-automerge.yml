@@ -1,8 +1,9 @@
 name: evidence-automerge
 # Merges reviewed pull requests of two narrow kinds, each opened by one App:
 #
-#   evidence  the verify desk's Evidence pull requests. Every changed file is under
-#             `docs/streams/` and none is a generated single-writer artifact.
+#   evidence  the verify desk's Evidence pull requests that only add records of checks
+#             (docs/what-merges-without-you.md). The path test in this file is a first
+#             filter, shared with changelog-check.yml; the merge step decides.
 #   versions  the release train's version pull requests. The head is exactly the
 #             commit that a rebuild from the latest signed release gives.
 #
@@ -24,7 +25,7 @@ name: evidence-automerge
 #
 # THE OPERATOR'S ANSWER decides what merges here: the repository variable
 # `AUTOMERGE_CATEGORIES` (docs/what-merges-without-you.md). Unset means nothing. Each round
-# prints the answer that it followed. Pull requests keep opening and wait for a person.
+# prints the value that it got. Pull requests keep opening and wait for a person.
 #
 # TOKENS. The App's key lives in the `release-app` Environment, which admits only
 # main. Its token is minted only in the merging job, for this repository, after the
@@ -101,8 +102,9 @@ jobs:
           if enabled - {"evidence", "versions", "low-risk", "none"} or "none" in enabled and len(enabled) > 1:
               raise SystemExit("could-not-check: AUTOMERGE_CATEGORIES names an unknown kind")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("The operator lets these merge without a person: "
-                        + (", ".join(sorted(enabled - {"none"})) or "nothing") + ".\n")
+              out.write("AUTOMERGE_CATEGORIES, as this run got it: "
+                        + (", ".join(sorted(enabled - {"none"})) or "nothing")
+                        + ". Right before each merge the repository's own value decides.\n")
           authors = {os.environ[kind.upper() + "_AUTHOR"]: kind for kind in enabled - {"low-risk", "none"}}
           candidates = {}
           for page in pages:

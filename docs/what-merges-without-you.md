@@ -5,7 +5,7 @@ One question for the operator, asked when Assay is installed. The answer can be 
 | Answer | What it means | Value |
 |---|---|---|
 | **Nothing** | You merge everything yourself. This is also what counts when nobody answered, or when the answer can't be read. | `none`, or not set |
-| **Records and version pins** | Reviewed records of checks (whatever the verifier's App changes under `docs/streams/`), and version updates that a rebuild from the signed release confirms, are merged by themselves. | `evidence,versions` |
+| **Records and version pins** | Reviewed [records of checks](#what-a-record-of-a-check-is), and version updates that a rebuild from the signed release confirms, are merged by themselves. | `evidence,versions` |
 | **Also low-risk changes** | The same, and also changes that meet every point [below](#what-low-risk-means). | `evidence,versions,low-risk` |
 
 Everything else waits for you, whatever you answer. You can also allow only one kind, for example
@@ -35,18 +35,35 @@ the access rights are what really limits it. Don't let agents work under a perso
 **Who changed it.** GitHub notes the person and the time as `repo.update_actions_variable` (also `create`
 and `remove`): in the organisation's audit log, which its owners can read, and in the security log of the
 person who did it. For a repository that belongs to a person there is only the second. The note does not hold
-the value. Each round of the merging workflow prints the answer that it followed, so the older ones are there.
+the value. Each round of the merging workflow prints the variable as that run got it, and the answer that a merge
+followed. The older ones can be read there for as long as GitHub keeps the logs.
+
+**An answer with `versions` in it is your decision** that an App may merge version pins without a person.
+No other approval of that is asked for. GitHub doesn't keep the value, so note it with your other decisions.
+
+## What a record of a check is
+
+A **new** file that statusgen wrote for one run of a brief's checks:
+`docs/streams/<stream>/records/<NN>/<time>-run-<digest>.json`. The lane merges a pull request of the
+verifier's App only if it adds such files and does nothing else.
+
+Everything else under `docs/streams/` waits for you, also when the verifier's App changes it: briefs with
+their checks and frontmatter, rulings, registers, READMEs, and the records of approvals, deliveries and
+changes of state. So does a change to a record that exists, a link, and a submodule. In a stream without a
+`records/` directory the results stand in the brief itself, so there you merge them.
 
 ## What "low-risk" means
 
-This is the only definition; every tool and page uses it. A change is low-risk when **all** of this is true:
+This is the only definition. A tool may merge a change as low-risk only when it checks every point. A change
+is low-risk when **all** of this is true, read from the brief as it stands on `main` without the change:
 
 - it delivers a brief with `gate: model`;
 - all four risk questions of that brief are answered, and each answer is "no";
 - the brief needs no strong model;
 - it changes only files that the brief names;
+- it changes no brief;
 - it touches no [protected path](protected-paths.md);
-- another account than the author's approved it, at exactly the commit that is merged;
+- another account than the author's approved it, at the last commit of the pull request;
 - every check at that commit has finished, and passed.
 
 What can't be determined is not low-risk.
@@ -56,7 +73,7 @@ What can't be determined is not low-risk.
 | What merges | Follows the answer |
 |---|---|
 | The lane for records and version pins ([README](../tools/evidence-automerge/README.md)) | yes, once its staged workflow is live. The older workflow that runs in this repository until then does not read it: disable that workflow to stop it |
-| The fleet, the only thing that merges low-risk changes | **not yet**, and it is not part of a release yet. The answer is meant to be its upper limit: its own `merge_mode` can be stricter, never wider. Until it reads the answer, `merge_mode=approve` is what keeps it from merging alone |
+| The fleet, the only thing that merges low-risk changes | **not yet**, and it is not part of a release yet. The answer is meant to be its upper limit: its own `merge_mode` can be stricter, never wider. Until it reads the answer, `merge_mode=approve` is what keeps it from merging alone. It does not check every point of "low-risk" yet |
 | `deskautolane` and its `ASSAY_AUTOAPPROVE_*` keys | merges nothing in this release |
 
 **Without the fleet the third answer does the same as the second.**
