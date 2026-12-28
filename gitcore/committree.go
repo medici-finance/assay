@@ -17,6 +17,12 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
+// ErrObjects: an object that CommitTree needs could not be read or written. Every other error of it
+// is about the change that was asked for.
+var ErrObjects = errors.New("git's objects could not be read or written")
+
+func objects(err error) error { return fmt.Errorf("%w: %w", ErrObjects, err) }
+
 // TreeChange changes one path. Exactly one of Content, Object and Delete is set.
 type TreeChange struct {
 	Path    string
@@ -45,7 +51,7 @@ func (r *Repo) CommitTree(c TreeCommit) (string, error) {
 	}
 	parent, err := r.repo.CommitObject(plumbing.NewHash(c.Parent))
 	if err != nil {
-		return fail(err)
+		return fail(objects(err))
 	}
 	root := &treeEdit{}
 	for _, ch := range c.Changes {
@@ -64,7 +70,7 @@ func (r *Repo) CommitTree(c TreeCommit) (string, error) {
 	commit := &object.Commit{Author: who, Committer: who, Message: strings.TrimRight(c.Message, "\n") + "\n", TreeHash: tree, ParentHashes: []plumbing.Hash{parent.Hash}}
 	h, err := r.store(commit)
 	if err != nil {
-		return fail(err)
+		return fail(objects(err))
 	}
 	return h.String(), nil
 }
@@ -116,7 +122,7 @@ func (r *Repo) writeTree(base plumbing.Hash, edit *treeEdit) (plumbing.Hash, err
 	if !base.IsZero() {
 		t, err := r.repo.TreeObject(base)
 		if err != nil {
-			return plumbing.ZeroHash, err
+			return plumbing.ZeroHash, objects(err)
 		}
 		for _, e := range t.Entries {
 			entries[e.Name] = e
@@ -157,7 +163,7 @@ func (r *Repo) writeTree(base plumbing.Hash, edit *treeEdit) (plumbing.Hash, err
 			h := plumbing.NewHash(ch.Object)
 			o, err := r.repo.Storer.EncodedObject(plumbing.AnyObject, h)
 			if err != nil {
-				return plumbing.ZeroHash, fmt.Errorf("%s: %w", name, err)
+				return plumbing.ZeroHash, fmt.Errorf("%s: %w", name, objects(err))
 			}
 			mode := filemode.Regular
 			if o.Type() == plumbing.TreeObject {
@@ -176,7 +182,7 @@ func (r *Repo) writeTree(base plumbing.Hash, edit *treeEdit) (plumbing.Hash, err
 			}
 			h, err := r.storeBlob(ch.Content)
 			if err != nil {
-				return plumbing.ZeroHash, err
+				return plumbing.ZeroHash, objects(err)
 			}
 			entries[name] = object.TreeEntry{Name: name, Mode: mode, Hash: h}
 		}
@@ -189,7 +195,11 @@ func (r *Repo) writeTree(base plumbing.Hash, edit *treeEdit) (plumbing.Hash, err
 		t.Entries = append(t.Entries, e)
 	}
 	sort.Sort(object.TreeEntrySorter(t.Entries))
-	return r.store(t)
+	h, err := r.store(t)
+	if err != nil {
+		return h, objects(err)
+	}
+	return h, nil
 }
 
 func (r *Repo) storeBlob(b []byte) (h plumbing.Hash, err error) {

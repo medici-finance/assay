@@ -128,6 +128,9 @@ func (s *Site) check(rel Release, head, from, main string) (Change, error) {
 	}
 	base, err := s.Repo.MergeBase(main, head)
 	if err != nil {
+		if strings.Contains(err.Error(), "no common ancestor") {
+			return Change{}, fmt.Errorf("%w: %s does not grow from main", ErrDiffers, head)
+		}
 		return Change{}, unread(err)
 	}
 	return Check(s.input(rel, base), head, main)

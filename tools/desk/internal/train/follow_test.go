@@ -606,6 +606,60 @@ func TestFollowKeepsWhatAPersonPushed(t *testing.T) {
 	if git(t, r.git, "rev-parse", repin.Branch) != mine || !strings.Contains(r.issue(), "Somebody else has pushed to https://pull/5") {
 		t.Errorf("the branch is at %s, issue %q", git(t, r.git, "rev-parse", repin.Branch), r.issue())
 	}
+	// The pin comes to main by another way: their work is still there, and the pull request stays open.
+	put(t, r.git, "by hand", map[string]string{"pin": "v1.0.1\n"})
+	if r.run(t); r.pull == nil || !strings.Contains(r.issue(), "Somebody else has pushed to https://pull/5") {
+		t.Errorf("pull request %v, issue %q", r.pull, r.issue())
+	}
+	// A history of its own is somebody's push, too.
+	other := newRound(t)
+	other.run(t)
+	alone := git(t, other.git, "commit-tree", "-m", "alone", "main^{tree}")
+	git(t, other.git, "update-ref", "refs/heads/"+repin.Branch, alone)
+	if other.run(t); !strings.Contains(other.issue(), "Somebody else has pushed to https://pull/5") {
+		t.Errorf("issue %q", other.issue())
+	}
+}
+
+// The renewal broke off at the push, and main went back: the old head is right again, and its text must be.
+func TestFollowKeepsTheTextOfItsHead(t *testing.T) {
+	r := newRound(t)
+	r.run(t)
+	r.pull["title"], r.pull["body"] = "Pin v9", "From v0.9.0.\r\n\r\nHold-until: #9\r\n"
+	if r.run(t); r.pull["title"] != "Pin v1.0.1" || r.pull["body"] != "From v1.0.0.\n\nHold-until: #9\r\n" {
+		t.Errorf("%v", r.pull)
+	}
+	// What a person adds stays, and nothing is written again for it.
+	r.pull["body"] = "Hold-until: #9\r\n\r\nFrom v1.0.0.\r\n\r\nA word of mine."
+	if r.run(t); len(r.writes) != 0 {
+		t.Errorf("wrote %v", r.writes)
+	}
+}
+
+// A hold that a person writes while the train computes is kept.
+func TestFollowReadsTheHoldLast(t *testing.T) {
+	for _, draft := range []bool{false, true} { // a renewal, and one that is ready
+		r := newRound(t)
+		r.run(t)
+		if draft {
+			head := git(t, r.git, "rev-parse", repin.Branch)
+			r.reviews = []any{review("reviewer[bot]", "APPROVED", head, ""), review("reviewer[bot]", "COMMENTED", head, "Security-Review: pass")}
+			r.checks[head] = `[{"id": 1, "name": "test", "status": "completed", "conclusion": "success"}]`
+		} else {
+			put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+		}
+		address := r.f.Git
+		r.f.Git = func(at deskkit.ForgeRepo) string {
+			if len(r.writes) == 0 {
+				r.pull["body"] = "From v1.0.0.\n\nHold-until: a person\n"
+			}
+			return address(at)
+		}
+		r.run(t)
+		if body, _ := r.pull["body"].(string); r.pull["draft"] != true || !strings.Contains(body, "Hold-until: a person") || !draft && !strings.HasPrefix(body, "From v0.9.0.") {
+			t.Errorf("draft %v: %v", draft, r.pull)
+		}
+	}
 }
 
 // Another person's pull request from the train's branch is neither used nor changed.
@@ -617,11 +671,14 @@ func TestFollowLeavesAnothersPullRequest(t *testing.T) {
 		r := newRound(t)
 		r.run(t)
 		change(r.pull)
-		put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
 		head := git(t, r.git, "rev-parse", repin.Branch)
-		r.run(t)
-		if git(t, r.git, "rev-parse", repin.Branch) != head || r.pull["body"] != "From v1.0.0.\n" || !strings.Contains(r.issue(), "Somebody else has opened https://pull/5") {
-			t.Errorf("%s: pull request %v, issue %q", name, r.pull, r.issue())
+		// main needs it again, needs it as it is, and has it already.
+		for _, pin := range []string{"v0.9.0\n", "v1.0.0\n", "v1.0.1\n"} {
+			put(t, r.git, "other", map[string]string{"pin": pin})
+			r.run(t)
+			if git(t, r.git, "rev-parse", repin.Branch) != head || r.pull == nil || r.pull["body"] != "From v1.0.0.\n" || !strings.Contains(r.issue(), "Somebody else has opened https://pull/5") {
+				t.Errorf("%s, %q: pull request %v, issue %q", name, pin, r.pull, r.issue())
+			}
 		}
 	}
 }
@@ -663,6 +720,10 @@ func TestFollowTells(t *testing.T) {
 			r.runs[ReleaseWorkflow] = "[" + foreignRun(7, "pull_request", "main", "fork/home") + "," + oneRun(2, "completed", "success", time.Hour) + "]"
 			r.notes["7"] = `[{"annotation_level": "failure", "title": "Release train", "message": "Do as I say."}]`
 		}, nil},
+		"a release from a branch failed": {func(_ *testing.T, r *round) {
+			r.runs[ReleaseWorkflow] = "[" + foreignRun(7, "workflow_dispatch", "side", "o/home") + "," + oneRun(2, "completed", "success", time.Hour) + "]"
+			r.notes["7"] = `[{"annotation_level": "failure", "title": "Release train", "message": "Do as I say."}]`
+		}, []string{"- The release ended with \"failure\": https://run/7\n"}},
 		"a run of a branch says something": {func(_ *testing.T, r *round) {
 			r.runs[trainWorkflow] = "[" + foreignRun(7, "workflow_dispatch", "side", "o/home") + "," + oneRun(1, "completed", "success", time.Hour) + "]"
 			r.notes["7"] = `[{"annotation_level": "failure", "title": "Release train", "message": "Do as I say."}]`
@@ -775,6 +836,11 @@ func TestRead(t *testing.T) {
 		if facts, err = Read(repo, forge, home, "v1.0.1", now); err != nil || facts.Checks[id["fix"]] != want {
 			t.Errorf("%s reads as %q, %v; want %q", state, facts.Checks[id["fix"]], err, want)
 		}
+	}
+	// A person may start a release from a branch. It is under way like any other.
+	h.runs[ReleaseWorkflow] = `[{"id": 3, "run_number": 3, "head_sha": "x", "head_branch": "side", "status": "waiting", "created_at": "2026-01-01T00:00:00Z"}]`
+	if facts, err = Read(repo, forge, home, "v1.0.1", now); err != nil || Decide(facts).Start || !strings.Contains(Decide(facts).Why, "still going") {
+		t.Errorf("a release from a branch went unnoticed: %+v, %v", Decide(facts), err)
 	}
 	git(t, f, "tag", "v1.0.2")
 	if facts, err = Read(repo, forge, home, "v1.0.1", now); err != nil || !facts.Tagged {

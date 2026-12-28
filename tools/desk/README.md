@@ -3944,10 +3944,17 @@ It asks that of the built program `internal/orders/check`, as every workflow doe
 since the clone was made, it starts nothing and leaves it to the next look. The workflow's own token starts
 the release: it holds `actions: write` for that, and can only read everything else.
 
-`release.yml` then builds and tests, and its job `smoke-gate` waits for the smoke test of exactly
+`release.yml` then builds and tests. While the repository variable `ASSAY_RELEASE_TRAIN` is `on`, its job `smoke-gate` waits for the smoke test of exactly
 that commit. Only after that does it ask for approval. There is one exception: a person who starts
 `release.yml` by hand can set `without_smoke_test`. Then it asks at once, and the approval page says whether
-the test passed, failed, still runs, did not run or could not be read. A program can't set it. When a program
+the test passed, failed, still runs, did not run or could not be read. A run that was started by an account that ends in `[bot]` can't set it.
+
+With the variable not `on` nobody runs the test. `smoke-gate` then waits for nothing, and a person approves the
+release as before the train; a run that the train itself had started stops there. A run that is waiting already
+when the variable changes keeps the old value: it waits for 5 hours at most and then stops before the approval.
+Cancel it and start the release again.
+
+When a program
 started the run, the one who approved is recorded as the one who authorized the release. That is then the only
 person who takes part: GitHub's rule that nobody approves the run that they started themselves
 no longer means two people.
@@ -3960,7 +3967,8 @@ Nobody else's review counts, and changes requested at that head stand until ther
 rule of `deskflip`, without its exceptions (`internal/deskkit/reviewergrant.go`). It becomes a draft again when it
 is made again or GitHub does not let it merge. It is made again only when it isn't right any more, never
 because something could not be read. When somebody else has pushed to that
-branch or opened the pull request, it leaves both alone. It keeps one issue in the house, "The release train
+branch or opened the pull request, it leaves both alone. While no pull request is open, the branch
+is the train's and it overwrites what lies there. It keeps one issue in the house, "The release train
 needs you", with one sentence for each thing that needs a person, and closes it when nothing does. To refuse
 a pin, write `Hold-until: a person` on a line of its own in the text of the pull request. A closed one is opened again.
 Its tokens are those of an App; that of a person is refused. `DESKTRAIN_TOKEN` holds one line

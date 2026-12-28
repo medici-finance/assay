@@ -82,7 +82,7 @@
     {
       "name": "a person's work on the branch is overwritten",
       "file": "internal/train/follow.go",
-      "old": "if header, _, _ := strings.Cut(string(raw), \"\\n\\n\"); !strings.Contains(header, \"\\nauthor \"+c.Author+\" \") {",
+      "old": "if header, _, _ := strings.Cut(string(raw), \"\\n\\n\"); !strings.Contains(header, \"\\nauthor \"+author+\" \") {",
       "new": "if false && len(raw) > 0 {"
     },
     {
@@ -196,8 +196,8 @@
     {
       "name": "a hold in its text is not read",
       "file": "internal/train/follow.go",
-      "old": "if err := deskkit.HoldUntilGate(pull.Body, repo, forge); err != nil {",
-      "new": "if err := deskkit.HoldUntilGate(\"\", repo, forge); err != nil {"
+      "old": "deskkit.HoldUntilGate(now.Body, repo, forge)",
+      "new": "deskkit.HoldUntilGate(\"\", repo, forge)"
     },
     {
       "name": "what GitHub says after the draft is not read",
@@ -262,13 +262,13 @@
     {
       "name": "a renewal goes on without its text",
       "file": "internal/train/follow.go",
-      "old": "Body: deskkit.KeepHoldUntil(c.Body, open.Body)}); err != nil {\n\t\t\t\treturn \"\", err",
-      "new": "Body: deskkit.KeepHoldUntil(c.Body, open.Body)}); err != nil {\n\t\t\t\t_ = err"
+      "old": "\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\treturn \"\", err",
+      "new": "\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\t_ = err"
     },
     {
       "name": "a renewal lifts a hold",
       "file": "internal/train/follow.go",
-      "old": "deskkit.KeepHoldUntil(c.Body, open.Body)",
+      "old": "deskkit.KeepHoldUntil(c.Body, now.Body)",
       "new": "c.Body"
     },
     {
@@ -322,13 +322,13 @@
     {
       "name": "somebody else's pull request is changed",
       "file": "internal/train/follow.go",
-      "old": "!strings.HasPrefix(c.Author, open.Author.Login+\" <\") || ",
+      "old": "!strings.HasPrefix(author, open.Author.Login+\" <\") || ",
       "new": ""
     },
     {
       "name": "a pull request that goes somewhere else is changed",
       "file": "internal/train/follow.go",
-      "old": " || open.BaseRef != site.Main",
+      "old": " || open.BaseRef != main",
       "new": ""
     },
     {
@@ -338,10 +338,10 @@
       "new": "header := string(raw)"
     },
     {
-      "name": "runs of other branches count",
+      "name": "a branch can speak for the train",
       "file": "internal/deskkit/forge_github_train.go",
-      "old": " || branch != \"\" && r.HeadBranch != branch",
-      "new": ""
+      "old": "Main: r.HeadBranch == \"main\"}",
+      "new": "Main: true}"
     },
     {
       "name": "runs of another repository count",
@@ -360,6 +360,42 @@
       "file": "cmd/desktrain/main.go",
       "old": "if now.SHA != head {",
       "new": "if false {"
+    },
+    {
+      "name": "a hold that was written meanwhile is lost",
+      "file": "internal/train/follow.go",
+      "old": "deskkit.KeepHoldUntil(c.Body, now.Body)",
+      "new": "deskkit.KeepHoldUntil(c.Body, pull.Body)"
+    },
+    {
+      "name": "a hold that was written meanwhile does not hold",
+      "file": "internal/train/follow.go",
+      "old": "deskkit.HoldUntilGate(now.Body, repo, forge)",
+      "new": "deskkit.HoldUntilGate(pull.Body, repo, forge)"
+    },
+    {
+      "name": "the text of another head stays",
+      "file": "internal/train/follow.go",
+      "old": "if open.Title != c.Title || !strings.Contains(plain(open.Body), plain(c.Body)) {",
+      "new": "if false {"
+    },
+    {
+      "name": "somebody else's pull request is closed",
+      "file": "internal/train/follow.go",
+      "old": "if open != nil && (err == nil || errors.Is(err, repin.ErrDone)) {",
+      "new": "if open != nil && err == nil {"
+    },
+    {
+      "name": "what another branch says is told",
+      "file": "internal/train/follow.go",
+      "old": "\tif r.Main {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "another branch hides that the train stands still",
+      "file": "internal/train/follow.go",
+      "old": "starts = slices.DeleteFunc(starts, other)",
+      "new": "_ = other"
     }
   ]
 }

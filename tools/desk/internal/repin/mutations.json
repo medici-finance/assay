@@ -150,6 +150,18 @@
       "file": "internal/repin/site.go",
       "old": "s.Status(at, r.Status)\n\tif err != nil {\n\t\treturn \"\", unread(err)",
       "new": "s.Status(at, r.Status)\n\tif err != nil {\n\t\treturn \"\", err"
+    },
+    {
+      "name": "a folder in place of a file is unread for ever",
+      "file": "internal/repin/repin.go",
+      "old": "!strings.HasPrefix(id, \"100\")",
+      "new": "false"
+    },
+    {
+      "name": "a history of its own is unread for ever",
+      "file": "internal/repin/site.go",
+      "old": "if strings.Contains(err.Error(), \"no common ancestor\") {",
+      "new": "if false {"
     }
   ]
 }

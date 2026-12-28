@@ -1,6 +1,7 @@
 package gitcore
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,7 +115,13 @@ func TestCommitTreeRefuses(t *testing.T) {
 		c := TreeCommit{Parent: base, Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: ch}
 		if h, err := r.CommitTree(c); err == nil {
 			t.Errorf("%s: made %s", name, h)
+		} else if errors.Is(err, ErrObjects) != (name == "object missing") {
+			t.Errorf("%s: %v", name, err)
 		}
+	}
+	missing := TreeCommit{Parent: strings.Repeat("1", 40), Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{ok}}
+	if _, err := r.CommitTree(missing); !errors.Is(err, ErrObjects) {
+		t.Errorf("a parent that is not there: %v", err)
 	}
 	if h, err := r.CommitTree(TreeCommit{Parent: "HEAD", Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{ok}}); err == nil {
 		t.Errorf("a name instead of an id made %s", h)

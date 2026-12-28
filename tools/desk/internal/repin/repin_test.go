@@ -242,6 +242,12 @@ func TestMakeThenCheck(t *testing.T) {
 		}
 		tw.site.Fetch, tw.site.Get, tw.site.Status = fetch, get, state
 	}
+	// A history of its own is an answer: not this one.
+	alone := git(t, tw.forge, "commit-tree", "-m", "alone", "main^{tree}")
+	git(t, tw.forge, "update-ref", "refs/heads/"+Branch, alone)
+	if got, err := tw.site.Make(rel, alone); err != nil || got.Head == "" || got.Head == alone {
+		t.Errorf("with a history of its own: %v, %v", got.Head, err)
+	}
 	git(t, tw.forge, "update-ref", "refs/heads/"+Branch, "main")
 	if got, err := tw.site.Make(rel, c.Head); !errors.Is(err, ErrUnread) || got.Head != "" {
 		t.Errorf("when the branch has moved: %v, %v", got.Head, err)
@@ -270,7 +276,7 @@ func TestMakeThenCheck(t *testing.T) {
 	}
 	// Once it is merged there is nothing left to do.
 	git(t, tw.forge, "merge", "-q", "--no-ff", "-m", "merge", Branch)
-	if _, err := tw.site.Make(rel, ""); !errors.Is(err, ErrDone) {
+	if got, err := tw.site.Make(rel, ""); !errors.Is(err, ErrDone) || got.Author != c.Author {
 		t.Errorf("after the merge: %v", err)
 	}
 }
@@ -383,6 +389,7 @@ func TestMakeRefuses(t *testing.T) {
 		"a way out of the tree":    {change: rules("notes/{new}.md", "../{new}.md"), want: "../v1.0.1.md"},
 		"into .git":                {change: rules("notes/{new}.md", ".git/{new}"), want: ".git/v1.0.1"},
 		"nobody to vouch":          {change: rules("  by: gate\n", ""), want: "record needs"},
+		"a folder for a file":      {change: func(files, _ map[string]string) { delete(files, "pins"); files["pins/x"] = "x\n" }, want: "is not a file"},
 		"no rules":                 {change: func(files, _ map[string]string) { delete(files, RulesPath) }, want: RulesPath},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -394,7 +401,7 @@ func TestMakeRefuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.want) || c.is != nil && !errors.Is(err, c.is) || got.Head != "" {
 				t.Errorf("got %q, %v; want %q (%v)", got.Head, err, c.want, c.is)
 			}
-			if c.is == nil && (errors.Is(err, ErrNotYet) || errors.Is(err, ErrDone)) {
+			if c.is == nil && (errors.Is(err, ErrNotYet) || errors.Is(err, ErrDone) || errors.Is(err, ErrUnread)) {
 				t.Errorf("%v reads like patience, and it needs a person", err)
 			}
 		})

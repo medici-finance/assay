@@ -71,15 +71,20 @@ func TestReleaseTrainForgeChecksItsWrites(t *testing.T) {
 
 // The runs of a workflow file that a pull request, a branch or a fork brings are not the train's, and
 // many of them don't hide its own.
-func TestWorkflowRunsAreMains(t *testing.T) {
+func TestWorkflowRunsAreOfThisRepository(t *testing.T) {
 	one := func(id int, event, branch, repo string) string {
 		return fmt.Sprintf(`{"id": %d, "status": "completed", "created_at": "2026-01-0%dT00:00:00Z", "event": %q, "head_branch": %q, "head_repository": {"full_name": %q}}`, id, id, event, branch, repo)
 	}
-	all := strings.Join([]string{one(1, "schedule", "main", "o/r"), one(2, "push", "v1.0.0", "o/r"), one(3, "workflow_dispatch", "main", "O/r"),
-		one(4, "pull_request", "main", "fork/r"), one(5, "workflow_dispatch", "side", "o/r"), one(6, "push", "main", "fork/r"), one(7, "pull_request_target", "main", "o/r")}, ",")
-	asked := map[string]string{}
+	answers := map[string]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked[r.URL.Query().Get("event")] = r.URL.Query().Get("branch")
+		q := r.URL.Query()
+		if q.Has("branch") {
+			t.Errorf("asked for one branch: %s", r.URL)
+		}
+		all, asked := answers[q.Get("event")]
+		if !asked {
+			t.Errorf("asked for %s", r.URL)
+		}
 		_, _ = w.Write([]byte(`{"workflow_runs": [` + all + `]}`))
 	}))
 	defer srv.Close()
@@ -88,19 +93,23 @@ func TestWorkflowRunsAreMains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	was := all
-	for _, all = range []string{one(1, "", "main", "o/r"), one(1, "push", "v1.0.0", "")} {
-		if runs, err := f.WorkflowRuns(ForgeRepo{Owner: "o", Name: "r"}, "release.yml"); err == nil {
-			t.Errorf("a run that does not say where it comes from was taken for none: %v", runs)
-		}
-	}
-	all = was
+	good := map[string]string{"schedule": one(1, "schedule", "main", "o/r"), "push": one(2, "push", "v1.0.0", "o/r"),
+		"workflow_dispatch": one(3, "workflow_dispatch", "main", "O/r") + "," + one(4, "workflow_dispatch", "side", "o/r")}
+	maps.Copy(answers, good)
 	runs, err := f.WorkflowRuns(ForgeRepo{Owner: "o", Name: "r"}, "release.yml")
-	if err != nil || len(runs) != 3 || runs[0].ID != "3" || runs[1].ID != "2" || runs[2].ID != "1" {
-		t.Errorf("%+v, %v", runs, err)
+	got := ""
+	for _, r := range runs {
+		got += fmt.Sprintf("%s %t ", r.ID, r.Main)
 	}
-	if want := map[string]string{"schedule": "main", "workflow_dispatch": "main", "push": ""}; !maps.Equal(asked, want) {
-		t.Errorf("asked for %v", asked)
+	if err != nil || got != "4 false 3 true 2 false 1 true " {
+		t.Errorf("%s, %v", got, err)
+	}
+	for _, bad := range []string{one(1, "", "main", "o/r"), one(1, "push", "v1.0.0", ""), one(1, "push", "v1.0.0", "o/renamed"), one(1, "pull_request", "main", "o/r")} {
+		maps.Copy(answers, good)
+		answers["push"] = bad
+		if runs, err := f.WorkflowRuns(ForgeRepo{Owner: "o", Name: "r"}, "release.yml"); err == nil {
+			t.Errorf("%s was taken: %v", bad, runs)
+		}
 	}
 }
 

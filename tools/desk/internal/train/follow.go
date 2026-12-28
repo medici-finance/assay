@@ -149,6 +149,11 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 	}
 	late := f.Now.Sub(rel.Time) >= Patience
 	c, err := site.Make(rel, head)
+	if open != nil && (err == nil || errors.Is(err, repin.ErrDone)) {
+		if s, err := others(repo, open, c.Author, site.Main); err != nil || s != "" {
+			return s, err
+		}
+	}
 	switch {
 	case errors.Is(err, repin.ErrDone):
 		f.Log("%s pins %s.", slug, rel.Tag)
@@ -167,21 +172,11 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 	case err != nil:
 		return fmt.Sprintf("The pull request for %s in %s could not be made: %v.", rel.Tag, slug, err), nil
 	}
-	if open != nil && (!strings.HasPrefix(c.Author, open.Author.Login+" <") || open.BaseRef != site.Main) {
-		return fmt.Sprintf("Somebody else has opened %s from the train's branch, or changed where it goes. A person has to close it.", open.URL), nil
-	}
 	if c.Head != head {
 		const branch = ":refs/heads/" + repin.Branch
 		var still []string
 		if open != nil {
 			still = []string{head + branch}
-			raw, err := repo.RawCommit(head)
-			if err != nil {
-				return "", err
-			}
-			if header, _, _ := strings.Cut(string(raw), "\n\n"); !strings.Contains(header, "\nauthor "+c.Author+" ") {
-				return fmt.Sprintf("Somebody else has pushed to %s. The train leaves it alone from here, so a person has to finish it.", open.URL), nil
-			}
 			// The push comes last. Until then the head is the old one, so the next round does again
 			// whatever broke off here.
 			if !open.Draft {
@@ -189,7 +184,7 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 					return "", err
 				}
 			}
-			if err := with.Forge.EditChange(p.Repo, open.Number, deskkit.EditChangeInput{Title: c.Title, Body: deskkit.KeepHoldUntil(c.Body, open.Body)}); err != nil {
+			if err := f.write(p.Repo, open, c); err != nil {
 				return "", err
 			}
 		}
@@ -208,6 +203,12 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 	if c.Head != head {
 		f.Log("%s: made %s again.", slug, open.URL)
 	} else if open.Draft {
+		// A renewal may have broken off, and main gone back to what it was: then the text is of the other one.
+		if open.Title != c.Title || !strings.Contains(plain(open.Body), plain(c.Body)) {
+			if err := f.write(p.Repo, open, c); err != nil {
+				return "", err
+			}
+		}
 		if s, err := f.ready(p.Repo, open); err != nil || s != "" {
 			return s, err
 		}
@@ -218,8 +219,41 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 	return "", nil
 }
 
+// others says when the open pull request isn't the train's own: opened by somebody else, into another
+// branch, or with a commit of somebody else at its head.
+func others(repo *gitcore.Repo, open *deskkit.PullRequest, author, main string) (string, error) {
+	if !strings.HasPrefix(author, open.Author.Login+" <") || open.BaseRef != main {
+		return fmt.Sprintf("Somebody else has opened %s from the train's branch, or changed where it goes. A person has to close it.", open.URL), nil
+	}
+	raw, err := repo.RawCommit(open.HeadSHA)
+	if err != nil {
+		return "", err
+	}
+	if header, _, _ := strings.Cut(string(raw), "\n\n"); !strings.Contains(header, "\nauthor "+author+" ") {
+		return fmt.Sprintf("Somebody else has pushed to %s. The train leaves it alone from here, so a person has to finish it.", open.URL), nil
+	}
+	return "", nil
+}
+
+// write gives the pull request the title and the text of c. It reads the text again right before, so
+// that a hold that a person has just written isn't lost.
+func (f *Follower) write(repo deskkit.ForgeRepo, pull *deskkit.PullRequest, c repin.Change) error {
+	forge := f.Access[repo].Forge
+	now, err := forge.GetPullRequest(repo, pull.Number)
+	if err != nil {
+		return err
+	}
+	pull.Title, pull.Body = c.Title, deskkit.KeepHoldUntil(c.Body, now.Body)
+	return forge.EditChange(repo, pull.Number, deskkit.EditChangeInput{Title: pull.Title, Body: pull.Body})
+}
+
+// plain is a text without what GitHub may change in it.
+func plain(text string) string { return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n")) }
+
 // ready takes the pull request out of its draft when it is approved and green at its head, under the
-// rules of the desks' own flip. The job that merges looks at the reviews themselves.
+// rules of the desks' own flip. The job that merges looks at the reviews itself. All commits of the train
+// for one release carry the release's time, so that time doesn't show whether a review is about this one or
+// about an earlier one of the same release. That the content is right is shown by making it again.
 func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (string, error) {
 	forge := f.Access[repo].Forge
 	reviews, err := forge.ReviewsAtHead(repo, pull.Number)
@@ -261,7 +295,11 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 	if held {
 		return fmt.Sprintf("GitHub does not let %s merge, though it is approved and green. Its last comment says why.", pull.URL), nil
 	}
-	if err := deskkit.HoldUntilGate(pull.Body, repo, forge); err != nil {
+	now, err := forge.GetPullRequest(repo, pull.Number)
+	if err != nil {
+		return "", err
+	}
+	if err := deskkit.HoldUntilGate(now.Body, repo, forge); err != nil {
 		f.Log("%s stays a draft: %v", pull.URL, err)
 		return "", nil
 	}
@@ -304,10 +342,12 @@ func (f *Follower) readyBackstop(repo deskkit.ForgeRepo, pull *deskkit.PullReque
 // runs says what stopped in the workflows before the pull requests.
 func (f *Follower) runs() ([]string, error) {
 	var needs []string
+	other := func(r deskkit.WorkflowRun) bool { return !r.Main }
 	starts, err := f.Access[f.Home].Forge.WorkflowRuns(f.Home, trainWorkflow)
 	if err != nil {
 		return nil, err
 	}
+	starts = slices.DeleteFunc(starts, other)
 	switch i := slices.IndexFunc(starts, func(r deskkit.WorkflowRun) bool { return r.Status == "completed" }); {
 	case len(starts) == 0 || f.Now.Sub(starts[0].Created) > Silence:
 		needs = append(needs, fmt.Sprintf("The release train in %s has not looked for new changes for %s.", f.Home.Slug(), hours(Silence)))
@@ -337,7 +377,7 @@ func (f *Follower) runs() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range smokes {
+	for _, r := range slices.DeleteFunc(smokes, other) {
 		if r.Status == "completed" && r.Created.After(last.Created) && !fine(r) {
 			s, err := f.stopped(f.House, r, "The smoke test")
 			if err != nil {
@@ -357,9 +397,12 @@ func fine(r deskkit.WorkflowRun) bool {
 // stopped returns the sentences that a run left for a person, or one of its own when it failed
 // without any.
 func (f *Follower) stopped(repo deskkit.ForgeRepo, r deskkit.WorkflowRun, what string) ([]string, error) {
-	said, err := f.Access[repo].Forge.RunNotices(repo, r.ID, Notice)
-	if err != nil {
-		return nil, err
+	var said []string
+	if r.Main { // the text of another branch's workflow is not the train's
+		var err error
+		if said, err = f.Access[repo].Forge.RunNotices(repo, r.ID, Notice); err != nil {
+			return nil, err
+		}
 	}
 	for i := range said {
 		said[i] += " " + r.URL

@@ -35,8 +35,14 @@ func unread(err error) error {
 // file returns the text of the file at p in rev. That there is none is an answer, and any other
 // error is ErrUnread.
 func file(r *gitcore.Repo, rev, p string) (string, error) {
-	if _, err := entry(r, rev, p); err != nil {
-		return "", err
+	id, err := r.EntryID(rev, p)
+	switch {
+	case err != nil:
+		return "", unread(err)
+	case id == "":
+		return "", fmt.Errorf("there is no %s in %s", p, rev)
+	case !strings.HasPrefix(id, "100"):
+		return "", fmt.Errorf("%s in %s is not a file", p, rev)
 	}
 	text, err := r.FileAt(rev, p)
 	return text, unread(err)
@@ -92,12 +98,12 @@ type build struct {
 }
 
 // Build makes the commits on top of in.Base and returns the last one. It writes objects into
-// in.Repo and moves no branch.
+// in.Repo and moves no branch. With ErrDone it still says whose the commits would be.
 func Build(in Input) (Change, error) {
 	b := &build{Input: in, rel: in.Release, paths: map[string]bool{RulesPath: true}, taken: map[string]string{}}
 	c, err := b.run()
 	if err != nil {
-		return Change{}, fmt.Errorf("%s: %w", in.Release.Tag, err)
+		return Change{Author: c.Author}, fmt.Errorf("%s: %w", in.Release.Tag, err)
 	}
 	return c, nil
 }
@@ -122,7 +128,7 @@ func (b *build) run() (Change, error) {
 		return none, err
 	}
 	if !newer {
-		return none, fmt.Errorf("%s is pinned: %w", b.old, ErrDone)
+		return Change{Author: b.author()}, fmt.Errorf("%s is pinned: %w", b.old, ErrDone)
 	}
 	for _, w := range b.rules.Wait {
 		if _, err := b.find(b.Base, w); err != nil {
@@ -144,7 +150,7 @@ func (b *build) run() (Change, error) {
 		}
 		b.made = append(b.made, at)
 	}
-	ch := Change{Head: at, Old: b.old, Commits: b.made, Author: b.rules.Author.Name + " <" + b.rules.Author.Email + ">", globs: b.globs}
+	ch := Change{Head: at, Old: b.old, Commits: b.made, Author: b.author(), globs: b.globs}
 	if ch.Title, err = b.expand(b.rules.Pull.Title, plain); err != nil {
 		return none, err
 	}
@@ -157,6 +163,8 @@ func (b *build) run() (Change, error) {
 	sort.Strings(ch.Paths)
 	return ch, nil
 }
+
+func (b *build) author() string { return b.rules.Author.Name + " <" + b.rules.Author.Email + ">" }
 
 // find returns the only group (or, without one, the whole) of the only match.
 func (b *build) find(rev string, p Place) (string, error) {
@@ -304,7 +312,11 @@ func (b *build) commit(parent string, c CommitRule) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return b.Repo.CommitTree(gitcore.TreeCommit{Parent: parent, Message: msg, Name: b.rules.Author.Name, Email: b.rules.Author.Email, When: b.rel.Time, Changes: changes})
+	id, err := b.Repo.CommitTree(gitcore.TreeCommit{Parent: parent, Message: msg, Name: b.rules.Author.Name, Email: b.rules.Author.Email, When: b.rel.Time, Changes: changes})
+	if errors.Is(err, gitcore.ErrObjects) {
+		err = unread(err)
+	}
+	return id, err
 }
 
 func (b *build) edit(at, p string, e Edit) ([]gitcore.TreeChange, error) {
