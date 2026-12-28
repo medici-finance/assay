@@ -125,7 +125,7 @@ func (s suite) ref(t *testing.T) {
 	must(t, SHA("one"))(c.Ref(t.Context(), "fleet/a-1.2"))
 	must(t, "")(c.Ref(t.Context(), "fleet/a"))
 	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
-		fmt.Fprintf(w, `{"ref":"refs/heads/other","name":"other","object":{"sha":%q},"commit":{"id":%[1]q}}`, SHA("one"))
+		_, _ = fmt.Fprintf(w, `{"ref":"refs/heads/other","name":"other","object":{"sha":%q},"commit":{"id":%[1]q}}`, SHA("one"))
 	})
 	_, err := c.Ref(t.Context(), "fleet/a-1.2")
 	s.unknown(t, err)
@@ -547,10 +547,10 @@ func (s suite) secrets(t *testing.T) {
 	f, _, r := s.start(t)
 	all := Token(reviewer) + " " + basic("x-access-token", Token(reviewer)) + " " + basic("oauth2", Token(reviewer))
 	for _, status := range []int{200, 401, 404, 409, 422, 500} {
-		for _, pad := range []int{0, 900, 960, 985} { // an error that is cut must not be cut in the middle of a secret
+		for _, pad := range []int{0, 900, 960, 985, 5000} { // an error that is cut must not be cut in the middle of a secret
 			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 				w.WriteHeader(status)
-				fmt.Fprintf(w, "%s%s", all, strings.Repeat("x", pad))
+				_, _ = fmt.Fprintf(w, "%s%s", all, strings.Repeat("x", pad))
 			})
 			for op, call := range calls(t.Context(), r) {
 				err := call()

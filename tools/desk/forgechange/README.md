@@ -98,7 +98,7 @@ Every call takes a context. The credential is asked for every single request, so
 |---|---|
 | `ErrMoved` | The change isn't at the expected commit. Nothing was written. |
 | `ErrRefused` | The forge definitely rejected the request. Nothing was written, except as described for `Approve` on GitLab. |
-| `RateLimited{After}` | Nothing was written. Pause before any further write. The pause is the forge's own, else a minute. |
+| `RateLimited{After}` | Nothing was written, with the same exception. Pause before any further write. The pause is the forge's own, else a minute. |
 | any other | Unknown: a write may have happened. Look before trying again. |
 
 A server error, a timeout and a 401 are unknown. A 401 says that the credential isn't accepted, which every request will find until it is mended. The text of an error has at most the last 1000 characters of the forge's answer, without the credential.
