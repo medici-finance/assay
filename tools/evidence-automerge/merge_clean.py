@@ -560,6 +560,11 @@ def merge_once(call, repo, pr, node, kind, apps):
 
 
 def run(call=command_json):
+    # The older workflow names neither a category nor any App. It has no lane, and nobody has to act on that.
+    # A caller that names one of them, even with nothing in it, wants the lane, and is told what is missing.
+    if not {"CATEGORY", ROSTER, "MERGING_APP"} & set(os.environ):
+        print("clean merge held: no lane is set up in this workflow, so it merges nothing")
+        return 0
     try:
         repo, pr, node = (os.environ[k] for k in ("REPO", "PR", "PR_NODE_ID"))
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[1-9][0-9]*", pr) or not node:

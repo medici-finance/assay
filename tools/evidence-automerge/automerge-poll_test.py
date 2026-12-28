@@ -1285,6 +1285,36 @@ class CleanMergeTests(unittest.TestCase):
             del os.environ["ASSAY_TRUSTED_BOT_SLUGS"]
             self.held(1, "release, reviewer, verifier")
 
+    def test_a_workflow_without_the_lane_stays_green_and_one_that_wants_it_does_not(self):
+        settings = ("CATEGORY", "ASSAY_TRUSTED_BOT_SLUGS", "MERGING_APP")
+        with patch.dict(os.environ):
+            for name in settings:
+                os.environ.pop(name, None)
+            self.held(0)
+            self.assertEqual(self.log, "clean merge held: no lane is set up in this workflow, so it merges nothing\n")
+            self.assertEqual(self.calls, [])
+            # An unset variable reaches a job as an empty value.
+            for name, value in ((settings[0], "evidence"), (settings[0], ""), (settings[1], ""), (settings[2], ""), (settings[2], "assay-release-app")):
+                with self.subTest(name=name, value=value), patch.dict(os.environ, {name: value}):
+                    self.held(1, "unknown category" if (name, value) == ("CATEGORY", "") else "names no App for the role release, reviewer, verifier")
+
+    def test_the_live_workflow_ends_green_and_merges_nothing(self):
+        """The step of the live workflow with its own settings; the stub of gh fails on any call."""
+        text = (ROOT / ".github/workflows/evidence-automerge.yml").read_text()
+        if "secrets.RELEASE_APP_PRIVATE_KEY" in text:
+            self.skipTest("the staged lane is live")
+        with tempfile.TemporaryDirectory() as directory, patch.dict(globals(), WORKFLOW=ROOT / ".github/workflows/evidence-automerge.yml"):
+            name = "Complete clean Evidence merge"
+            keys = re.findall(r"^          (\w+): ", text.split("- name: " + name + "\n")[1].split("        run: |\n")[0], re.M)
+            self.assertEqual(sorted(keys), ["GH_TOKEN", "PR", "PR_NODE_ID", "REPO"])
+            Path(directory, "gh").write_text("#!/bin/sh\nexit 1\n")
+            Path(directory, "gh").chmod(0o700)
+            env = {k: v for k, v in os.environ.items() if k not in ("CATEGORY", "ASSAY_TRUSTED_BOT_SLUGS", "MERGING_APP")}
+            env.update(dict.fromkeys(keys, "1"), REPO="example/project", PATH=directory + os.pathsep + os.environ["PATH"])
+            result = subprocess.run(["bash", "-e", "-c", step(name)], env=env, cwd=ROOT, text=True, capture_output=True, timeout=10)
+            self.assertEqual((result.returncode, result.stdout.count("\n")), (0, 1), result.stdout + result.stderr)
+            self.assertIn("no lane is set up", result.stdout)
+
     def test_a_complete_roster_changes_nothing_here(self):
         self.assertEqual({role: a["login"] for role, a in self.impl.lane_apps("evidence").items()},
                          {role: "assay-" + role + "-app[bot]" for role in ("verifier", "reviewer", "release")})

@@ -94,8 +94,8 @@ served.
 ## Activation
 
 `ci/staged-workflows/evidence-automerge.yml` is the proposal; the live copy is unchanged
-until a maintainer copies it over (step 6). The older live copy does not name the Apps to the helper, so where
-it calls the helper, the job fails and merges nothing.
+until a maintainer copies it over (step 6). The older live copy names no App to the helper, so where
+it calls the helper, that says that no lane is set up, merges nothing and ends green.
 
 First see which of the three roles this repository names already, with the read-only command in
 [step 1 there](../../docs/what-merges-without-you.md#the-lane-in-your-repository). Then the steps, once and in this order:
