@@ -3,8 +3,11 @@
   order is a small file in `docs/orders/` that he merges: `hold` (leave these briefs, pull requests
   or the next release out), `first`, `limit` or `job`, each with its reason and its end (a merged pull
   request, a closed issue, an installed version or a day). `deskdispatch`, `fanoutloop plan`,
-  `deskboard dispatch` and `verifyloop plan` follow them, `deskroster width` applies a limit,
+  `deskboard dispatch` and `verifyloop plan` follow them, `deskroster width` and the planners' numbers follow a limit,
   `deskboot` prints them, and the new `deskboard orders` shows what is in force and what has ended.
-  Only the driver's own merge can free anything; what cannot be read stops new work. A repository
-  that never had the folder sees no change.
+  A hold ends when its `until` comes, whoever brings that about, or when the driver merges a change of
+  the folder without it. Work whose orders cannot be read does not start. That includes a shallow
+  checkout, a folder in `DESK_ROOTS` without a repository, and work of a repository that is no
+  configured root, also when there is no order at all. No release asks the orders yet: until #10143
+  connects it, a hold on a release is only shown.
 - `statusgen --lint` has a new rule, `order-reads`: an order reads, and names work that exists.

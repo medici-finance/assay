@@ -13,7 +13,7 @@ import (
 // useOrders gives the tool these standing orders; stops says why they could not be read.
 func useOrders(t *testing.T, stops []string, os ...format.Order) {
 	t.Helper()
-	list := &orders.List{Stops: stops}
+	list := &orders.List{Stops: stops, Roots: []deskkit.RootConfig{{Repo: "example-org/app"}, {Repo: "example-org/web"}, {Repo: "example-org/tracker"}}}
 	for _, o := range os {
 		o.Name, o.Why = o.Kind, "The repair comes first."
 		list.Orders = append(list.Orders, orders.Order{Order: o, Repo: "example-org/orders", Waits: "the repair"})
@@ -62,6 +62,8 @@ func TestOrdersVerb(t *testing.T) {
 		{"--check example-org/app:release", "The repair comes first", deskkit.ExitRefused},
 		{"--check example-org/web:release", "ORDER HOLD", 0},
 		{"--check example-org/web:release --check example-org/app:release", "The repair comes first", deskkit.ExitRefused},
+		{"--check example-org/other:release", "is no configured root", deskkit.ExitUnverifiable},
+		{"--check example-org/web:release --check example-org/other#1", "is no configured root", deskkit.ExitUnverifiable},
 		{"--check nonsense", "no item", deskkit.ExitUnverifiable},
 	} {
 		var out, errs bytes.Buffer
@@ -70,17 +72,38 @@ func TestOrdersVerb(t *testing.T) {
 			t.Errorf("orders %s: exit %d, want %d and %q\n%s%s", tc.args, code, tc.code, tc.says, &out, &errs)
 		}
 	}
-	useOrders(t, []string{"the forge is down"})
 	standingOrders = func(string) *orders.List {
-		return &orders.List{Roots: make([]deskkit.RootConfig, 3), Absent: []string{"example-org/console"}}
+		return &orders.List{Roots: []deskkit.RootConfig{{Repo: "example-org/app"}, {Repo: "example-org/web"}, {Repo: "example-org/console"}}, Absent: []string{"example-org/console"}}
 	}
 	var none, out bytes.Buffer
-	if code := run([]string{"orders"}, &none, &none); code != 0 || !strings.Contains(none.String(), "no standing order is in force (2 configured root(s) read)\nNOT READ example-org/console") {
+	if code := run([]string{"orders"}, &none, &none); code != 0 || !strings.Contains(none.String(), "no standing order is in force (2 configured root(s) read)\nORDERS NOT READ example-org/console") {
 		t.Errorf("exit %d\n%s", code, &none)
 	}
+	if code := run([]string{"orders", "--check", "example-org/console#1"}, &out, &out); code != deskkit.ExitUnverifiable {
+		t.Errorf("an item of a repository that is not here: exit %d\n%s", code, &out)
+	}
+	out.Reset()
 	useOrders(t, []string{"the forge is down"})
 	if code := run([]string{"orders"}, &out, &out); code != deskkit.ExitUnverifiable || !strings.Contains(out.String(), "ORDERS UNREAD") {
 		t.Errorf("exit %d\n%s", code, &out)
+	}
+}
+
+// A limit lowers the lanes and their ceiling, so that no advice goes above it. Unread orders blind the row.
+func TestThroughputFollowsALimit(t *testing.T) {
+	throughputFixture(t)
+	before := stage(t, runThroughput(t), "verify")
+	useOrders(t, nil, format.Order{Kind: format.Limit, AtOnce: 1, For: format.Words{"verify-desk"}})
+	rep := runThroughput(t)
+	if s := stage(t, rep, "verify"); s.Slots != 1 || s.MaxSlots != 1 || !strings.HasPrefix(s.SlotsSource, "order:") || s.BoundBy != s.SlotsSource || s.Blind != before.Blind {
+		t.Errorf("%+v", s)
+	}
+	if s := stage(t, rep, "dispatch"); s.Slots < 2 {
+		t.Errorf("a limit for another desk counts: %+v", s)
+	}
+	useOrders(t, []string{"the forge is down"})
+	if s := stage(t, runThroughput(t), "verify"); !strings.Contains(s.Blind, "ORDERS UNREAD") {
+		t.Errorf("%+v", s)
 	}
 }
 

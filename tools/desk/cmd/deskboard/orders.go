@@ -57,12 +57,9 @@ func cmdOrders(desk string, check []string) (*Report, error) {
 	}
 	return &Report{value: list, unread: len(list.Stops) > 0, render: func(w io.Writer) {
 		text := list.Text(desk)
-		if text == "" {
-			text = fmt.Sprintf("no standing order is in force (%d configured root(s) read)\n", len(list.Roots)-len(list.Absent))
+		if text == list.NotRead() {
+			_, _ = fmt.Fprintf(w, "no standing order is in force (%d configured root(s) read)\n", len(list.Roots)-len(list.Absent))
 		}
 		_, _ = fmt.Fprint(w, text)
-		for _, r := range list.Absent {
-			_, _ = fmt.Fprintf(w, "NOT READ %s: this machine has no checkout of its main branch\n", r)
-		}
 	}}, nil
 }

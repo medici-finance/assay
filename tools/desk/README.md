@@ -2127,8 +2127,8 @@ desk CAN see.
 ## deskboard orders — the driver's standing orders
 
 A standing order is one YAML file directly in `docs/orders/` on the main branch of a configured
-repository. The driver gives it by merging it. A repository without that folder has no orders, and
-nothing changes for it.
+repository. The driver gives it by merging it. A repository that never had that folder has no orders. Its
+work goes on as before, if its checkout can be read (see "What cannot be read").
 
 ```yaml
 kind: hold                          # hold, first, job or limit
@@ -2145,38 +2145,55 @@ why: The command that runs these checks is being repaired.
 |---|---|---|---|
 | `hold` | leave these out | `items` | `deskdispatch` refuses before the claim (exit 5); `fanoutloop plan`, `deskboard dispatch` and `verifyloop plan` do not offer them |
 | `first` | take these before anything else, in this order | `items`, `for` | the same three planners; the review desk reads it at boot and at every tick, and no tool sorts its queue |
-| `limit` | no more than this many at once | `at-once`, `for` | `deskroster width` prints the lower number |
+| `limit` | no more than this many at once | `at-once`, `for` | `deskroster width` and `capacity`, `fanoutloop plan`, `deskboard throughput` and the repair admission of `deskdispatch` use the lower number |
 | `job` | do this once | `text`, `for` | the desk, which reads it at boot and at every tick |
 
-Every order says `why`, and in `until` what ends it: `merged` (pull requests), `closed` (issues),
+Every order says `why`, and in `until` what ends it: `merged` (pull requests, each merged into the
+default branch of its repository), `closed` (issues),
 `installed` (these desk tools are that release or a later one) or `day` (the last day it holds, UTC).
-With several, all must have come. A pull request that is closed without a merge ends nothing. An
+With several, all must have come. **It does not matter who brings that about:** whoever may merge that
+pull request or close that issue ends the order with it. A pull request that is closed without a merge,
+or merged into another branch, ends nothing. An
 order that has ended does nothing, also when its issue is opened again; `deskboard orders` names it, so that somebody can delete the file.
 
 `deskboard orders` prints what is in force, `--desk <name>` only what that desk has to follow, and
-`--check <item>` exits 5 when an order holds the item and 6 when that could not be checked.
+`--check <item>` exits 5 when an order holds the item and 6 when that could not be checked. An item of
+a repository outside the roster is named with `CHECK`, because a misspelt one holds nothing.
 
 **Who can give one.** The orders count as they were in the newest change of the folder that the
-blessing authority (`ASSAY_BLESS_LOGIN`, by login and id) merged. From a later change by anybody
+blessing authority (`ASSAY_BLESS_LOGIN`, by login and id) merged into main. From a later change by anybody
 else only holds and limits count, on top of his. Lifting a hold, raising a limit, a job and an
-order of work wait until he has merged a change of the folder, which then counts as a whole. That
+order of work wait until he has merged a change of the folder, which then counts as a whole: with it he also puts into force what others changed there before. That
 goes for the folder itself too: his orders stay when somebody else deletes it, and when he deletes
 it, there are none. `deskboard orders` shows what waits: `NOT IN FORCE: waits for the driver's merge`,
-and at an order of his that somebody took away or changed, that it stays.
+and at an order of his that somebody took away or changed, that it stays. The reason of an order that
+somebody else merged is not printed; the file has it.
 
-**What cannot be read frees nothing.** A file that does not read, a forge that does not say who
-merged, or a checkout that is behind: no new work starts, and the tools say why. An end that cannot
+**What cannot be read frees nothing.** No new work starts, and the tools say why, when a file does not
+read, the forge does not say who merged, a checkout is behind or has only a part of the history
+(`git fetch --unshallow`), or a repository is there and cannot be read. A root counts as absent only when
+its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
+starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
+nothing of that repository; the same goes for work of a repository that is no configured root. While a hold on
+anything but a release is in force, work whose name no order could spell does not start. An end that cannot
 be asked: a hold and a limit stay, a job and an order of work wait. Work that runs is not touched.
 `statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
 
 A workflow of the repository asks with `internal/orders/check`, which needs only the job's token.
 Another repository takes it as `orders-check` from the linux-amd64 desk tools of a release.
 It sees the orders of its own repository, so an order about a pull request or a release that a
-workflow handles belongs into that repository.
+workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
+has no installed tools: such a hold stays in the check until the driver removes it.
 
-Limits: a dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
-not by one on its brief. A checkout with a part of the history asks the forge whether the folder ever
-changed, and then needs the whole history. A desk sees a change after its checkout was fetched; when the folder is there, a checkout
+Limits: an order holds what it names on every machine that has the repository with the order. A machine
+without that repository does not know the hold, so put a hold into the repository whose work it names.
+Who changed the folder is known for changes that reach main through a pull request; main has to be
+protected against direct and forced pushes. A dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
+not by one on its brief. A limit lowers the numbers that a desk works from; no dispatch is refused because
+of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
+the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
+merged stops new work until then too, also when it is mended. `order-reads` looks at
+briefs of its own repository only. A desk sees a change after its checkout was fetched; when the folder is there, a checkout
 that is behind is noticed, and when it is the first order, it is not. A dry run of `deskdispatch`
 does not read the orders. `reviewloop plan` reads no forge and so no orders; `deskdispatch` holds a
 review. The planners leave a held brief out after the queue was cut to size, so it still takes its place there.

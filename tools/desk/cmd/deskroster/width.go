@@ -128,6 +128,21 @@ func setReserve(rawLoop string, reserve map[string]int, setBy string, now time.T
 // standingOrders reads the driver's standing orders, which can limit a width. main() sets it; nil in tests.
 var standingOrders func(tool string) *orders.List
 
+// followLimit lowers a width to the limit of an order and names it. It says on standard error when a limit
+// could be missing.
+func followLimit(loop string, width int) (n int, by string) {
+	if standingOrders == nil {
+		return width, ""
+	}
+	list := standingOrders("deskroster")
+	n, by, unread := list.Width(loop, width)
+	if unread != "" {
+		unread += "\n"
+	}
+	_, _ = fmt.Fprint(os.Stderr, unread, list.NotRead())
+	return n, by
+}
+
 // cmdWidth is the read/reserve verb: `deskroster width --role <loop>` is a PURE READ of the
 // effective width and reservation; `deskroster width --role <loop> --reserve
 // resume=N,rework=M` is the ONE write this otherwise-pure-read verb makes, SETTING the
@@ -208,10 +223,9 @@ func cmdWidth(args []string) error {
 		return lerr
 	}
 	reserveMap, sourceLabel, expiresLabel := entryDisplay(canonical, entry, fresh)
-	if standingOrders != nil {
-		if most, by := standingOrders("deskroster").AtOnce(canonical); most > 0 && most < width {
-			width, sourceLabel = most, "order:"+by
-		}
+	width, by := followLimit(canonical, width)
+	if by != "" {
+		sourceLabel = by
 	}
 
 	fmt.Printf("width=%d reserve=%s (source=%s, expires=%s)\n",

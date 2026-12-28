@@ -42,7 +42,7 @@ func TestCheck(t *testing.T) {
 	git("remote", "add", "origin", "https://github.com/example-org/app.git")
 	git("update-ref", "refs/remotes/origin/main", sha)
 
-	merged, sent := false, 0
+	merged, base, sent := false, "scratch", 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sent++
 		switch p := r.URL.Path; {
@@ -51,9 +51,11 @@ func TestCheck(t *testing.T) {
 		case strings.HasSuffix(p, "/commits"), strings.HasSuffix(p, sha+"/pulls"):
 			_, _ = fmt.Fprintf(w, `[{"sha": %q, "number": 3}]`, sha)
 		case strings.HasSuffix(p, "/pulls/3"):
-			_, _ = fmt.Fprintf(w, `{"number": 3, "merged": true, "merge_commit_sha": %q, "merged_by": {"login": "driver", "id": 1}}`, sha)
+			_, _ = fmt.Fprintf(w, `{"number": 3, "base": {"ref": "main"}, "merged": true, "merge_commit_sha": %q, "merged_by": {"login": "driver", "id": 1}}`, sha)
 		case strings.HasSuffix(p, "/pulls/7"):
-			_, _ = fmt.Fprintf(w, `{"number": 7, "merged": %v}`, merged)
+			_, _ = fmt.Fprintf(w, `{"number": 7, "base": {"ref": %q}, "merged": %v}`, base, merged)
+		case p == "/repos/example-org/app":
+			_, _ = fmt.Fprint(w, `{"default_branch": "main"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -85,6 +87,8 @@ func TestCheck(t *testing.T) {
 	check(deskkit.ExitUnverifiable, "no item", "example-org/app#6", "example-org/other#6")
 	check(deskkit.ExitUnverifiable, "usage")
 	merged = true
+	check(deskkit.ExitRefused, "The repair comes first", "example-org/app:release")
+	base = "main"
 	check(deskkit.ExitOK, "", "example-org/app:release")
 
 	for _, bad := range [][2]string{
@@ -102,6 +106,13 @@ func TestCheck(t *testing.T) {
 		})
 	}
 	check(deskkit.ExitUnverifiable, "could not check", "--root", filepath.Join(root, "none"), "example-org/app#6")
+	// a checkout that never had the folder, behind what the forge knows
+	behind := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "x"},
+		{"remote", "add", "origin", "https://github.com/example-org/app.git"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
+		git(append([]string{"-C", behind}, args...)...)
+	}
+	check(deskkit.ExitUnverifiable, "fetch it", "--root", behind, "example-org/app#6")
 	srv.Close()
 	check(deskkit.ExitUnverifiable, "could not be read", "example-org/app#6")
 }
