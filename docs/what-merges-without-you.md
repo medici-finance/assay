@@ -8,8 +8,8 @@ One question for the operator, asked when Assay is installed. The answer can be 
 | **Records and version pins** | Reviewed [records of checks](#what-a-record-of-a-check-is), and version updates that a rebuild from the signed release confirms, are merged by themselves. | `evidence,versions` |
 | **Also low-risk changes** | The same, and also changes that meet every point [below](#what-low-risk-means). | `evidence,versions,low-risk` |
 
-**In a new installation nothing merges by itself yet, whatever you answer.** Nothing that follows the answer is
-set up there ([below](#who-follows-the-answer)). You can answer in advance.
+**In a new installation nothing merges by itself, whatever you answer,** until you set up
+[the lane in your repository](#the-lane-in-your-repository). You can answer in advance.
 
 Everything else waits for you, whatever you answer. You can also allow only one kind, for example
 `evidence`. A word that is not in this table allows nothing, not even what stands next to it.
@@ -73,9 +73,8 @@ What can't be determined is not low-risk.
 
 ## Who follows the answer
 
-A new installation has none of these. The lane works only with this project's own
-Apps, so copying its workflow is not enough. Until there is a lane for your own Apps, you merge everything
-yourself.
+A new installation has none of these. You can set up the first one [for your own
+Apps](#the-lane-in-your-repository). Until then you merge everything yourself.
 
 | What merges | Follows the answer |
 |---|---|
@@ -88,6 +87,56 @@ yourself.
 The answer is about merging pull requests. Generated status files, and the records that the verifier's App
 commits where `main` allows it, are no merges;
 [the control matrix](autonomy-control-matrix.md) lists them with their own switches.
+
+## The lane in your repository
+
+It merges records of checks, on GitHub. Version pins stay with this project, so there the answer `versions` does nothing.
+It needs three Apps, each of them another one:
+
+| Role | What the App does |
+|---|---|
+| `verifier` | opens the pull requests with the records |
+| `reviewer` | gives the approval and the security pass |
+| `release` | merges, and does nothing else in this lane |
+
+One App in two roles, also in a role that is not in this table, stops the lane: whoever writes or merges a change must
+not be the one who reviewed it. An agent can prepare step 4 as a draft pull request. The other steps are yours.
+
+1. See which roles your repository names already. This only reads:
+
+   ```sh
+   gh api repos/OWNER/REPO/actions/variables/ASSAY_TRUSTED_BOT_SLUGS --jq '.value as $v | ("verifier", "reviewer", "release") as $r | $r + (if any($v | splits("[,;\\s]+"); ascii_downcase | startswith($r + "=")) then ": there" else ": MISSING" end)'
+   ```
+
+   If the answer is 404, the repository itself has no such variable. One of the organisation counts too. Its
+   owners read it with `orgs/OWNER/actions/variables/ASSAY_TRUSTED_BOT_SLUGS` in place of the path above.
+2. Create the App that merges. It gets Contents read and write; Pull requests, Checks, Commit statuses,
+   Actions and Variables read; nothing more. Install it on this repository only. Put it on no bypass list of a
+   ruleset. If `main` limits who can push, add it there. Create the Environment `release-app`, let only the
+   branch `main` deploy to it, and put the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` there and nowhere else.
+3. Complete the variable `ASSAY_TRUSTED_BOT_SLUGS`: keep what stands in it and add each missing role as
+   `role=slug:number`, with commas between them. The number is that of the App's account, not the App ID:
+   `gh api 'users/SLUG[bot]' --jq .id`. Whoever can write this variable decides whose approval counts, so
+   it needs the same care as the answer, and `writeguard` refuses the usual commands for it too. Everything that
+   reads the variable treats an App in it as one of yours.
+4. Copy [`workflow-for-your-repository.yml`](../tools/evidence-automerge/workflow-for-your-repository.yml)
+   to `.github/workflows/evidence-automerge.yml`. Set `HELPER` in it to the commit of the Assay release that you use:
+   `gh api repos/medici-finance/assay/commits/vX.Y.Z --jq .sha`. The release has to contain this workflow file.
+5. A ruleset of `main` has to require at least one approval and at least one check. Without either
+   the lane merges nothing. Older branch protection rules without a ruleset don't count.
+6. Give the answer, `evidence`.
+
+**When something is missing,** the job fails, names what is missing (for example the role), and merges nothing.
+
+**To update it,** set `HELPER` to the commit of a newer release, in a pull request that you merge. Nothing updates it by
+itself, because that code gets the token that merges. Look at what changed first:
+`https://github.com/medici-finance/assay/compare/OLD...NEW`, under `tools/evidence-automerge/`. If the workflow file
+changed too, copy it again.
+
+**To stop it,** answer `none`, or disable the workflow.
+
+If a file other than a README lies in `docs/orders/` on `main`, the lane merges nothing: it has no reader for
+orders in your repository.
 
 ## GitLab
 

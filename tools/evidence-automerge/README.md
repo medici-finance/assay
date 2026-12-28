@@ -3,6 +3,10 @@
 `merge_clean.py` merges one reviewed pull request of a named category. The workflow
 `evidence-automerge.yml` finds the candidates on `main` and calls it for one at a time.
 
+Another operator's repository gets the same helper through
+[`workflow-for-your-repository.yml`](workflow-for-your-repository.yml), for records of checks alone
+([how to set it up](../../docs/what-merges-without-you.md#the-lane-in-your-repository)).
+
 | Category | Opened by | Content rule |
 |---|---|---|
 | `evidence` | the verify desk's App | it only adds [records of checks](../../docs/what-merges-without-you.md#what-a-record-of-a-check-is), as plain files |
@@ -10,6 +14,10 @@
 
 **Neither merges unless the operator's answer names it**
 ([What may be merged without you?](../../docs/what-merges-without-you.md)).
+
+**Whose Apps** these are says the variable `ASSAY_TRUSTED_BOT_SLUGS`, in the roles `verifier`, `reviewer` and
+`release`, as `role=slug:number`. The helper compares the login and the account number. A role that is missing, named
+twice, incomplete or shared with another role is an error that names the role, and nothing merges.
 
 Everything else is the same for both. The helper reads the pull request, its files, its
 reviews and its checks, compares the content, and then does all of it a second time
@@ -19,7 +27,8 @@ right before the write. It holds the merge unless all of these are true:
   APPROVED, CLEAN and MERGEABLE;
 - the reviewer App's approval and its security pass both stand at the current head, and
   no blocker or undeclared decision is left;
-- every check at the head has finished and none failed. For `versions`, every check that
+- a ruleset of `main` requires at least one approval, and at least one check;
+- every check at the head has finished and none failed. For `evidence`, `leak-sweep` must be there if `main` requires it. For `versions`, every check that
   `main` requires, or that the workflow names in `REQUIRED_CHECKS`, must be there and
   successful: a missing, skipped or neutral one holds the merge, and so does an empty list;
 - it touches nothing under `docs/orders/`, and no order on `main` holds it. The workflow builds the reader of the orders as soon as
@@ -43,7 +52,7 @@ made by the release App instead:
 - it is on **no** ruleset bypass list, so the required approval and the required checks
   bind it as they bind a person on that list who has no bypass;
 - its key is in the Environment `release-app`, which admits only `main`, and nowhere else.
-  The job checks that the token really is this App's before it merges;
+  The helper checks that the token is that of the App with the role `release` before it merges;
 - its token is minted only in the merging job, for this repository, and can only read pull
   requests. So the token that merges cannot approve.
 
@@ -59,8 +68,8 @@ With contents write, the App can also push to branches that no rule protects and
 direct push to `main` is refused only by the rulesets that require a pull request and the
 checks. Whoever changes those rulesets changes what this App can do.
 
-In a repository whose `main` requires no review, GitHub gives no answer about reviews, and
-the helper holds. Such a repository has to require one first.
+In a repository whose `main` requires no approval through a ruleset, the helper merges nothing. Such a
+repository has to require one first.
 
 The board-writer App has no part in this lane any more. It can bypass the rulesets.
 
@@ -77,14 +86,19 @@ did not.
 
 **Upgrade note.** Unset used to mean `evidence`. Whoever already runs a copy of the staged
 workflow has to set the variable and give the App the right to read Variables (steps 1 and 3
-below), or nothing merges any more. Evidence in a brief, in a stream README or under
+below), or nothing merges any more. The merge step also has to pass `ASSAY_TRUSTED_BOT_SLUGS`
+and `MERGING_APP` to the helper, as the staged workflow does. Evidence in a brief, in a stream README or under
 `docs/streams/verify-outcomes/` no longer merges at all: only a stream that keeps records is
 served.
 
 ## Activation
 
 `ci/staged-workflows/evidence-automerge.yml` is the proposal; the live copy is unchanged
-until a maintainer copies it over (step 6). The steps, once and in this order:
+until a maintainer copies it over (step 6). The older live copy does not name the Apps to the helper, so where
+it calls the helper, the job fails and merges nothing.
+
+First see which of the three roles this repository names already, with the read-only command in
+[step 1 there](../../docs/what-merges-without-you.md#the-lane-in-your-repository). Then the steps, once and in this order:
 
 1. Give the App these rights and no others for this lane:
 
@@ -102,7 +116,9 @@ until a maintainer copies it over (step 6). The steps, once and in this order:
    may exist for the whole repository**: a workflow on any branch could read it. The staged
    `release-on-merge.yml` (`docs/streams/decisions/DR-release-by-merge.md`, not approved)
    wants them there, for an App with contents write alone. Do not activate it with this key.
-3. Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
+3. Add the roles that are missing to the variable `ASSAY_TRUSTED_BOT_SLUGS`, and keep what stands in it. `release` is the
+   App of step 1. The number is that of its account: `gh api 'users/SLUG[bot]' --jq .id`.
+   Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
    has the reader of the orders, that reader cannot decide without it, and every merge of
    the lane fails. Then the operator answers what may merge, in their own terminal:
    `gh variable set AUTOMERGE_CATEGORIES -R OWNER/REPO --body evidence,versions`. Without this

@@ -340,8 +340,11 @@ on their own, has under-reported.
 
 **Ask "What may be merged without you?"** as `docs/what-merges-without-you.md` puts it: nothing (the
 default, also without an answer), only records of checks and version pins, or also low-risk changes
-(needs the fleet). Everything else waits for them. Say that a new installation has nothing yet that merges by
-itself, so every answer means nothing there for now and is given in advance. Give them the command; never run it yourself. On
+(needs the fleet). Everything else waits for them. Say that a new installation has nothing that merges by
+itself, so every answer means nothing until the lane for their own Apps is set up. Give them the command; never run it yourself. If
+they want records of checks to merge, offer the lane ("The lane in your repository" on the same page): run its read-only
+first step, show which roles are missing, and prepare the workflow file as a **draft** pull request with
+`HELPER` set to the full commit of the release you install. The App, its key, the variables and the merge are theirs. On
 GitLab there is nothing to set yet.
 
 ## The plugin↔statusgen pairing
