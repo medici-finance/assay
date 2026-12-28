@@ -81,7 +81,7 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 		return fmt.Errorf("nothing was installed: %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
 	}
 	tag := pins[0].tag
-	fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", p.installed, at, tag)
+	_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", p.installed, at, tag)
 	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); ok && order < 0 && !allowOlder {
 		return errors.New("nothing was installed: the pin is older than the installed release; add --allow-older if you mean to go back")
 	}
@@ -89,13 +89,13 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 		if err := p.replace(pins, tag); err != nil {
 			return fmt.Errorf("nothing was installed: %w", err)
 		}
-		fmt.Fprintf(p.stdout, "%s is installed\n", tag)
+		_, _ = fmt.Fprintf(p.stdout, "%s is installed\n", tag)
 	}
 	// A copy earlier on the user's PATH would go on answering in place of the installed one.
 	hidden := "for t in deskinstall statusgen qualgen; do w=$(command -v $t); [ -z \"$w\" ] || [ \"$w\" = " + deskkit.ShellQuote(p.bin) +
 		"/$t ] || echo \"WARNING: your shell runs $w, not the installed $t\"; done"
 	if err := p.asUser(p.user, hidden, p.stdout, p.stderr); err != nil {
-		fmt.Fprintf(p.stderr, "WARNING: could not check which programs your shell runs: %v\n", err)
+		_, _ = fmt.Fprintf(p.stderr, "WARNING: could not check which programs your shell runs: %v\n", err)
 	}
 	sync := at + ":tools/plugin-sync.sh"
 	if err := p.asUser(p.user, "if "+git+"cat-file -e "+sync+" 2>/dev/null; then bash -c \"$("+git+"show "+sync+")\" plugin-sync --repo "+
@@ -135,7 +135,7 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(next) }() // the new one after a failure, the old one after success
-	fmt.Fprintln(p.stdout, "downloading and checking it; this can take some minutes")
+	_, _ = fmt.Fprintln(p.stdout, "downloading and checking it; this can take some minutes")
 	// Its messages say "installed" about the new directory, which is not in place yet.
 	if err := installFn(Options{DestDir: next, Fetch: p.fetch, Out: io.Discard, TrustedRoot: p.trust, pins: pins, noHooks: true}); err != nil {
 		return err
@@ -161,7 +161,7 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		if err := os.Link(from, to); err != nil { // the same bytes, owner and mode
 			return err
 		}
-		fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
+		_, _ = fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
 	}
 	return swapDirs(next, p.bin)
 }

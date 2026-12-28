@@ -76,17 +76,17 @@ var installFn = Install
 func dispatch(o options, stdout, stderr io.Writer) int {
 	if o.pinned != "" {
 		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder}) {
-			fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older beside it")
+			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older beside it")
 			return deskkit.ExitRefused
 		}
 		if err := newPinnedInstall(stdout, stderr).run(o.pinned, o.allowOlder); err != nil {
-			fmt.Fprintf(stderr, "deskinstall: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "deskinstall: %v\n", err)
 			return deskkit.ExitRefused
 		}
 		return deskkit.ExitOK
 	}
 	if o.allowOlder {
-		fmt.Fprintln(stderr, "deskinstall: --allow-older requires --pinned")
+		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older requires --pinned")
 		return deskkit.ExitRefused
 	}
 	if o.harness != "" {

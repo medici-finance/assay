@@ -90,7 +90,7 @@ func newPinnedFixture(t *testing.T) *pinnedFixture {
 			if user != "someone" {
 				t.Errorf("ran as %q", user)
 			}
-			fmt.Fprintln(stdout, map[bool]string{true: "Welcome back"}[strings.Contains(script, "rev-parse")])
+			_, _ = fmt.Fprintln(stdout, map[bool]string{true: "Welcome back"}[strings.Contains(script, "rev-parse")])
 			cmd := exec.Command("bash", "-c", script)
 			cmd.Stdout, cmd.Stderr = stdout, stderr
 			return cmd.Run()
