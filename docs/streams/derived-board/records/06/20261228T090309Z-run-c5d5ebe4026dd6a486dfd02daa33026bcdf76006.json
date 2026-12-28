@@ -1,0 +1,123 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "derived-board/06",
+  "at": "2026-12-28T09:03:09Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "d7b4b687b2e8a9f992f17352501cb9b6536bee7f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b8d56f0a8298b82e8f1e651f0aa01ccda5021c08773babdc3fc12e051c512aff",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "2",
+        "hash": "6179e46f938212de7d7e5eb0054372847dbec92f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e55c79e34787771297efd67eab52a5e911e19b43f75eb6e4fac8a456e4818972",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "3",
+        "hash": "b2aff35507f23193f0d1b6ea2c58a5414bda372b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dedfaf1f56eca9b85a5f6fd3ecaec787306b2d0e7a5aedd9aca5e571e6385e60",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "4",
+        "hash": "c268eba10120adb79b44adcf6e75880da1bcc418",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:8835b1e0dc24ec0cfb29ac52b9a7844691e310bf6ede4a4ad7d1388d9dd6e8c1",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "4b",
+        "hash": "e0d70d134b2ddec0b6e4ad352b8335e00ae2276c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:69987e65af30bcc427675d0c736c1d2f0c49a44d64254ccfb550fcb4087f33d3",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "5",
+        "hash": "f084fcb80d16ef8a066e5f8d1fd5cf3e549a209c",
+        "result": "pass",
+        "exit": 1,
+        "output": "sha256:91c2f5eba6e5b4518d09ed58c0b4512e1db774f5c6fc444cbfe5a49a343ceceb",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "6",
+        "hash": "0618f262647b7a0313fe819ac8b0a83983976905",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:72b8ffb1ab25c6da4060b2823cddd278800b355a380b5573e10fe0c6498a9392",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "7",
+        "hash": "b4a5f21abc2acaaa4ca673b171dfa9aca98f4f0e",
+        "result": "unknown",
+        "exit": 3,
+        "output": "sha256:01a8ac8c1c445cc6e95c98902f0a70d971211be2cae310a573e85bcee7e27311",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "check-definition",
+          "ref": "exit 3 means the command could not look"
+        }
+      },
+      {
+        "id": "8",
+        "hash": "e243dabb70e3eb8e4b2fb5a9de4dd8dd84a7b3e1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "9",
+        "hash": "35b3e4d912a0895e5f86d6862e91c0a5992bf166",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "none",
+        "base": "pass"
+      }
+    ],
+    "started": "2026-12-28T08:59:39Z",
+    "verdict": "unknown",
+    "base_commit": "d3443d49d529df295e92bff01135c8c6add9fa7b",
+    "blocker": {
+      "kind": "check-definition",
+      "ref": "7: exit 3 means the command could not look"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
