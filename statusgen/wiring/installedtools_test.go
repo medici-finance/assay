@@ -13,7 +13,7 @@ import (
 var (
 	// inTemp is a path in the job's temporary folder, with all that stands before it on its line.
 	inTemp = regexp.MustCompile(`^(.*?)"?\$(?:RUNNER_TEMP|\{RUNNER_TEMP\})"?/([\w./-]+)`)
-	builds = regexp.MustCompile(`\bgo build\b[^;&|]*\s-o\s+$`)
+	builds = regexp.MustCompile(`\bgo\s+(?:-C\s+\S+\s+)?build\b[^;&|]*\s-o\s+$`)
 	// starts is what may stand before a program: the start of a command, then variables or a command that runs another.
 	starts = regexp.MustCompile(`(?:^|[;&|({]|\b(?:then|do|else|if|while|until|exec|time|!)\s)\s*(?:(?:\w+=[^\s(]*|env|-u\s+\w+|timeout\s+\S+|exec|time|bash|sh)\s+)*$`)
 	// places are words whose argument is a folder or a file, not a program.
@@ -101,6 +101,9 @@ func TestStagedJobsStartWhatTheyBuiltPlant(t *testing.T) {
 		starts, wrong     int
 	}{
 		{"where it was built", build, `"${RUNNER_TEMP}/bin/statusgen" --lint`, 1, 0},
+		{"built with -C", `go -C statusgen build -o "${RUNNER_TEMP}/bin/statusgen" .`, `"${RUNNER_TEMP}/bin/statusgen" --lint`, 1, 0},
+		{"built with -C, the old folder", `go -C statusgen build -o "${RUNNER_TEMP}/bin/statusgen" .`, `"${RUNNER_TEMP}/statusgen" --lint`, 1, 1},
+		{"tested with -C, not built", `go -C statusgen test -o "${RUNNER_TEMP}/bin/statusgen" .`, `"${RUNNER_TEMP}/bin/statusgen" --lint`, 2, 2},
 		{"the old folder", build, `"${RUNNER_TEMP}/statusgen" --lint`, 1, 1},
 		{"without braces", build, `$RUNNER_TEMP/statusgen --lint`, 1, 1},
 		{"without a token", build, `board() { env -u TOKEN "${RUNNER_TEMP}/statusgen" "$@"; }`, 1, 1},
