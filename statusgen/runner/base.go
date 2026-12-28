@@ -18,11 +18,16 @@ import (
 // the delivery fixed it. A command can conceal an empty test invocation or
 // turn the consumer checker's refusal into exit 1.
 func decideBase(c fact.Check, e evidence, offline bool, gaps []string, brought bool) answer {
+	// The watch can see an empty selection even when the command hid its
+	// output. Keep a successful parent exit in that case: the gate needs
+	// to report "also passes without the work". Only veto a false red.
+	hollow := e.hollow
+	e.hollow = false
 	a := decide(c, e, offline, gaps, brought)
 	if a.result != fact.Fail {
 		return a
 	}
-	if e.hollow || ranNoTests(c.Run, e.Outcome) {
+	if hollow || ranNoTests(c.Run, e.Outcome) {
 		return unknown(BlockDefinition, "the selected Go tests did not run without the delivery")
 	}
 	if needs.ConsumerCheck(c.Run) {

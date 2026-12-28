@@ -17,6 +17,7 @@ func TestFailFirstRefusalGuard(t *testing.T) {
 		{"statusgen --consumers --delivery abcdef0", 2, false, fact.Unknown},
 		{"statusgen --consumers || exit 1", 1, false, fact.Unknown},
 		{"go test -run TestMissing && false", 1, true, fact.Unknown},
+		{"go test -run TestAdded . >/dev/null", 0, true, fact.Pass},
 		{"test -f feature", 1, false, fact.Fail},
 		{"statusgen --consumers", 0, false, fact.Pass},
 	} {
