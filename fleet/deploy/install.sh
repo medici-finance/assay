@@ -17,6 +17,7 @@
 # On a GitLab server (--set FORGE=gitlab --set FORGE_URL=https://...) instead of App keys:
 #   FORGE_TOKEN / FORGE_TOKEN_FILE and, with --set REVIEWER=..., REVIEWER_FORGE_TOKEN / REVIEWER_FORGE_TOKEN_FILE
 #   FORGE_CA_FILE (PEM), only if no public authority signed the server's certificate
+# If your registry asks for a login to pull: REGISTRY_USER and REGISTRY_TOKEN / REGISTRY_TOKEN_FILE; give them again to change them
 # All other secrets are generated. Existing secret values are never printed, and changed only with
 #   --renew KEY   as in --renew FORGE_TOKEN, when that token runs out
 # --set keys are listed in base/fleet.env. Settings already in the cluster are kept unless set again
@@ -24,7 +25,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,28s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,29s/^# \{0,1\}//p' "$0"; exit 2; }
 context= test= image= sets= renew= merging= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
@@ -174,8 +175,24 @@ if ! has DATABASE_URL; then
   printf 'postgres://fleet:%s@%s:5432/fleet?sslmode=disable' "$pw" "$host" >"$tmp/new/DATABASE_URL"
 fi
 
+if [ -n "${REGISTRY_USER:-}" ]; then
+  [ -n "$image" ] || die "REGISTRY_USER also needs --image, which names the registry"
+  registry=${image%%/*} pull=${REGISTRY_TOKEN:-}
+  case $registry in "$image"|*[!A-Za-z0-9.:-]*) die "--image names no registry" ;; *.*|*:*|localhost) ;; *) registry=https://index.docker.io/v1/ ;; esac
+  [ -n "$pull" ] || [ -z "${REGISTRY_TOKEN_FILE:-}" ] || pull=$(cat "$REGISTRY_TOKEN_FILE")
+  if [ -z "$pull" ] && [ -t 0 ]; then read -rs -p "Token with which the cluster pulls from $registry (not shown): " pull; echo; fi
+  [ -n "$pull" ] || die "REGISTRY_TOKEN is needed: set REGISTRY_TOKEN or REGISTRY_TOKEN_FILE"
+  printf '{"auths":{"%s":{"auth":"%s"}}}' "$registry" "$(printf '%s:%s' "$REGISTRY_USER" "$pull" | base64 | tr -d '\n')" >"$tmp/pull.json"
+fi
+
 # --- apply ---
 k apply -f "$here/base/namespaces.yaml" >/dev/null
+if [ -f "$tmp/pull.json" ]; then
+  for ns in fleet fleet-work; do
+    k -n $ns create secret generic fleet-pull --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$tmp/pull.json" --dry-run=client -o yaml | k apply -f - >/dev/null
+  done
+  echo "secret fleet-pull: set in fleet and fleet-work"
+fi
 k label --overwrite namespace fleet fleet-work app.kubernetes.io/part-of=assay-fleet >/dev/null
 if [ -n "$(ls "$tmp/new")" ]; then
   if [ -z "$have" ] && [ -z "$(k -n fleet get secret fleet-secrets --ignore-not-found -o name)" ]; then

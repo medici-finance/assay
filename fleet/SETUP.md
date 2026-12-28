@@ -112,6 +112,22 @@ fleet/deploy/build.sh --worker-go --modules .
 for i in fleet fleet-worker-go; do docker tag $i:dev REGISTRY/$i:trial1 && docker push REGISTRY/$i:trial1; done
 ```
 
+**GitHub's registry.** There `REGISTRY` is `ghcr.io/OWNER`, in small letters. Your login needs the right to write packages:
+
+```sh
+gh auth refresh -h github.com -s write:packages
+```
+
+```sh
+gh auth token | docker login ghcr.io -u YOUR-LOGIN --password-stdin
+```
+
+If the push ends with `permission_denied: create_package`, you may not create packages under that OWNER. Use your own login as OWNER, or ask an owner of the
+organization to allow it (*Settings → Packages*). A new package is private. Leave it so.
+
+**A private image.** The cluster then needs a login to pull it. Make a classic token on GitHub with only `read:packages`, or the like at another registry, and put
+`REGISTRY_USER=YOUR-LOGIN` in front of the command in step 5. It asks for the token without showing it.
+
 ## 5. Install
 
 `--context` names the cluster, and nothing else is touched. It asks for no key that a file already gives, prints none, and asks for the
