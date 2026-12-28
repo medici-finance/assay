@@ -296,6 +296,50 @@ func TestGitLabWithoutApprovals(t *testing.T) {
 	}
 }
 
+// replaced answers the requests that end in one of these paths, and leaves the rest to the fake.
+func replaced(f *forgetest.Fake, answers map[string]string) {
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		for path, body := range answers {
+			if method, end, _ := strings.Cut(path, " "); r.Method == method && strings.HasSuffix(r.URL.Path, end) {
+				if body == "401" {
+					w.WriteHeader(http.StatusUnauthorized)
+				}
+				fmt.Fprint(w, body)
+				return
+			}
+		}
+		forge.ServeHTTP(w, r)
+	})
+}
+
+func TestGitLabOddAnswers(t *testing.T) {
+	f, c, n := gitlabChange(t)
+	f.ApproveByHand(n, reviewer)
+	replaced(f, map[string]string{"GET /notes": fmt.Sprintf(`[{"system":true,"author":{"username":%q},"created_at":"2031-01-01T00:00:00Z","body":"<!-- assay:approved-commit %s -->"}]`, reviewer, one)})
+	approved(t, c, n, one, false)
+
+	replaced(f, map[string]string{"POST /notes": "{}"})
+	if err := c.Approve(t.Context(), n, one, ""); err == nil {
+		t.Error("a note without a number")
+	}
+	replaced(f, map[string]string{"GET /user": "{}"})
+	if me, err := c.Who(t.Context()); err == nil {
+		t.Errorf("%+v is nobody", me)
+	}
+	f, c, n = gitlabChange(t)
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/approve") {
+			replaced(f, map[string]string{"GET /user": "401"}) // the credential ends just now
+			http.Error(w, "{}", http.StatusUnauthorized)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := c.Approve(t.Context(), n, one, ""); err == nil || errors.Is(err, forgechange.ErrRefused) {
+		t.Errorf("a bad credential: %v", err)
+	}
+}
+
 func TestGitLabTakesARefusedCloseOrDraftForWhatItIs(t *testing.T) {
 	f, c, n := gitlabChange(t)
 	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {

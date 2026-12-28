@@ -323,7 +323,7 @@ func (f *Fake) forge(w http.ResponseWriter, r *http.Request) {
 }
 
 // page cuts a list as both forges do, and names the next page as each does.
-func page(r *http.Request, rows []any) answer {
+func page[T any](r *http.Request, rows []T, show func(T) any) answer {
 	size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
 	n, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	if size < 1 || size > 100 {
@@ -338,21 +338,20 @@ func page(r *http.Request, rows []any) answer {
 		h.Set("Link", fmt.Sprintf(`<https://%s%s?%s>; rel="next"`, r.Host, r.URL.EscapedPath(), q.Encode()))
 		h.Set("X-Next-Page", strconv.Itoa(n+1))
 	}
-	return answer{200, append([]any{}, rows[from:to]...), h}
+	shown := []any{}
+	for _, row := range rows[from:to] {
+		shown = append(shown, show(row))
+	}
+	return answer{200, shown, h}
 }
 
 // list returns the changes in the order asked for, newest first by default.
-func (f *Fake) list(oldestFirst bool, want func(*Change) bool) []any {
-	var rows []any
-	for _, c := range f.changes {
-		if want(c) {
-			rows = append(rows, f.show(c))
-		}
-	}
+func (f *Fake) list(r *http.Request, oldestFirst bool, want func(*Change) bool) answer {
+	rows := slices.DeleteFunc(slices.Clone(f.changes), func(c *Change) bool { return !want(c) })
 	if !oldestFirst {
 		slices.Reverse(rows)
 	}
-	return rows
+	return page(r, rows, func(c *Change) any { return f.show(c) })
 }
 
 func (f *Fake) show(c *Change) map[string]any {
@@ -413,13 +412,13 @@ func (f *Fake) github(r *http.Request, rest, who string, text func(string) strin
 	case r.Method+rest == "GET":
 		return answer{status: 200, body: map[string]string{"full_name": f.repository()}}
 	case r.Method+rest == "GET/pulls":
-		return page(r, f.list(q.Get("direction") == "asc", func(c *Change) bool {
+		return f.list(r, q.Get("direction") == "asc", func(c *Change) bool {
 			head := "example-org:" + c.Branch
 			if c.Fork {
 				head = "stranger:" + c.Branch
 			}
 			return (q.Get("state") == "all" || c.State == "open") && (q.Get("head") == "" || q.Get("head") == head)
-		}))
+		})
 	case r.Method+rest == "POST/pulls":
 		if f.refs[text("head")] == "" {
 			return says(422, "Validation Failed: head invalid")
@@ -437,11 +436,9 @@ func (f *Fake) github(r *http.Request, rest, who string, text func(string) strin
 		}
 		return answer{status: 200, body: f.show(c)}
 	case op == "GET reviews":
-		var rows []any
-		for _, v := range c.reviews {
-			rows = append(rows, map[string]any{"state": v.state, "commit_id": v.sha, "user": map[string]string{"login": v.login}})
-		}
-		return page(r, rows)
+		return page(r, c.reviews, func(v review) any {
+			return map[string]any{"state": v.state, "commit_id": v.sha, "user": map[string]string{"login": v.login}}
+		})
 	case op == "POST reviews":
 		sha := text("commit_id")
 		if !slices.ContainsFunc(c.versions, func(v version) bool { return v.sha == sha }) || text("event") != "APPROVE" {
@@ -484,9 +481,9 @@ func (f *Fake) gitlab(r *http.Request, rest, who string, text func(string) strin
 	case r.Method+rest == "GET":
 		return answer{status: 200, body: map[string]string{"path_with_namespace": f.repository()}}
 	case r.Method+rest == "GET/merge_requests":
-		return page(r, f.list(oldestFirst, func(c *Change) bool {
+		return f.list(r, oldestFirst, func(c *Change) bool {
 			return (q.Get("state") == "all" || c.State == "open") && (q.Get("source_branch") == "" || q.Get("source_branch") == c.Branch)
-		}))
+		})
 	case r.Method+rest == "POST/merge_requests":
 		branch := text("source_branch")
 		if len([]rune(text("title"))) > 255 {
@@ -507,11 +504,9 @@ func (f *Fake) gitlab(r *http.Request, rest, who string, text func(string) strin
 		}
 		return answer{status: 200, body: f.show(c)}
 	case op == "GET versions":
-		var rows []any
-		for _, v := range slices.Backward(c.versions) {
-			rows = append(rows, map[string]any{"head_commit_sha": v.sha, "created_at": v.at})
-		}
-		return page(r, rows)
+		rows := slices.Clone(c.versions)
+		slices.Reverse(rows)
+		return page(r, rows, func(v version) any { return map[string]any{"head_commit_sha": v.sha, "created_at": v.at} })
 	case op == "GET approvals":
 		return f.approvals(c, 200)
 	case op == "POST approve":
@@ -530,14 +525,13 @@ func (f *Fake) gitlab(r *http.Request, rest, who string, text func(string) strin
 		c.reviews = slices.Delete(c.reviews, approval, approval+1)
 		return f.approvals(c, 201)
 	case op == "GET notes":
-		var rows []any
-		for _, n := range c.notes {
-			rows = append(rows, map[string]any{"body": n.body, "system": false, "author": map[string]string{"username": n.login}, "created_at": n.at})
-		}
+		rows := slices.Clone(c.notes)
 		if !oldestFirst {
 			slices.Reverse(rows)
 		}
-		return page(r, rows)
+		return page(r, rows, func(n note) any {
+			return map[string]any{"body": n.body, "system": false, "author": map[string]string{"username": n.login}, "created_at": n.at}
+		})
 	case op == "POST notes":
 		c.notes = append(c.notes, note{who, c.commands(text("body")), f.now()})
 		return answer{status: 201, body: map[string]any{"id": len(c.notes)}}

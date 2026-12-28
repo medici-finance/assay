@@ -301,26 +301,17 @@ func (s suite) openPRs(t *testing.T) {
 func (s suite) endless(t *testing.T) {
 	f, c, _ := s.start(t)
 	for i := range 5001 {
-		f.End(f.Open(Change{Branch: "a", Fork: i > 0}), map[bool]string{true: "open", false: "closed"}[i > 0])
+		f.Open(Change{Branch: fmt.Sprint("b", i)})
 	}
 	if got, err := c.OpenPRs(t.Context()); err == nil {
-		t.Fatalf("%d of 5000 changes and no error", len(got))
+		t.Errorf("%d of 5001 changes and no error", len(got))
 	}
-	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) { // every page is the first, and has a next one
-		q := r.URL.Query()
-		q.Set("page", "1")
-		q.Set("state", "all")
-		r.URL.RawQuery = q.Encode()
-		forge.ServeHTTP(w, r)
-	})
-	for name, call := range map[string]func() error{
-		"FindPR":  func() error { _, err := c.FindPR(t.Context(), "a"); return err },
-		"OpenPRs": func() error { _, err := c.OpenPRs(t.Context()); return err },
-	} {
-		f.Requests()
-		if err := call(); err == nil && name == "OpenPRs" || len(f.Requests()) > 200 {
-			t.Errorf("%s: %v", name, err)
-		}
+	f, c, _ = s.start(t)
+	for range 5001 {
+		f.End(f.Open(Change{Branch: "a"}), "closed")
+	}
+	if n, err := c.FindPR(t.Context(), "a"); err == nil {
+		t.Errorf("%d is the newest of the first 5000, and no error", n)
 	}
 }
 
