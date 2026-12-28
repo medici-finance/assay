@@ -29,6 +29,8 @@ const (
 	mainRef = "refs/remotes/origin/main"
 	// maxLater is how many changes of the folder may follow the last one that the driver merged.
 	maxLater = 10
+	// longHistory is how many commits without the folder are worth a line in Options.Seen.
+	longHistory = 500
 )
 
 // Forge is what this package reads of a forge.
@@ -47,7 +49,8 @@ type Options struct {
 	Version string // of the installed desk tools
 	Now     time.Time
 	// Seen is a file that remembers which pull requests were merged and which issues were closed, so
-	// that an order that has ended costs no more reads. "" keeps nothing.
+	// that an order that has ended costs no more reads, and up to which commit a repository never had
+	// the folder. "" keeps nothing.
 	Seen string
 	// Strict is for whoever merges or releases: it asks the forge even where the checkout has no folder,
 	// so that neither the first order nor the loss of the whole folder is missed.
@@ -65,11 +68,16 @@ type Order struct {
 	Unread string `json:"unread,omitempty"`
 	// Foreign: the driver did not merge it.
 	Foreign bool `json:"foreign,omitempty"`
+	// Waiting: a job or an order of work that somebody else added. It is not in force.
+	Waiting bool `json:"waiting,omitempty"`
+	// Gone: somebody else took it away or changed it. It is still in force.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // List is every order of the configured repositories.
 type List struct {
-	Roots  []deskkit.RootConfig `json:"roots"` // whose folders were asked for
+	Roots  []deskkit.RootConfig `json:"roots"`            // whose folders were asked for
+	Absent []string             `json:"absent,omitempty"` // those of them that this machine has no checkout of
 	Orders []Order              `json:"orders"`
 	Stops  []string             `json:"stops,omitempty"` // why no new work may start
 }
@@ -114,7 +122,8 @@ type answer struct {
 	why  string // could not be read
 }
 
-// Load reads the orders of every root. A root without the folder has none and costs no forge read.
+// Load reads the orders of every root. A root that never had the folder has none and costs no forge read,
+// unless its checkout has only a part of the history.
 func Load(o Options) *List {
 	l := &loader{Options: o, forges: map[string]Forge{}, seen: map[string]bool{}, unmet: map[string]answer{}}
 	if o.Seen != "" {
@@ -126,6 +135,9 @@ func Load(o Options) *List {
 	list := &List{Roots: o.Roots}
 	for _, r := range o.Roots {
 		found, err := l.root(r)
+		if errors.Is(err, errNotHere) {
+			list.Absent, err = append(list.Absent, r.Repo), nil
+		}
 		list.Orders = append(list.Orders, found...)
 		if err != nil {
 			list.Stops = append(list.Stops, fmt.Sprintf("the orders of %s could not be read: %v", r.Repo, err))
@@ -134,73 +146,125 @@ func Load(o Options) *List {
 	return list
 }
 
+// errNotHere is a root without a checkout of main on this machine.
+var errNotHere = errors.New("this machine has no checkout of its main branch")
+
+// root reads the history of the folder from its newest state back to the newest one that the driver
+// merged. A state without the folder is a state like any other, so that nobody but him lifts his orders
+// by deleting it, for good or for a moment.
 func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 	repo, err := gitcore.Open(r.Path)
 	if err != nil {
 		return nil, l.unlessNone(r.Path, err)
 	}
-	tip, err := repo.Resolve(mainRef)
+	h, err := repo.Resolve(mainRef)
 	if err != nil {
 		return nil, l.unlessNone(r.Path, err)
 	}
-	folder := func(rev string) (string, error) {
-		entries, err := repo.TreeEntries(rev, false, true)
-		if err != nil || !slices.ContainsFunc(entries, func(e gitcore.TreeEntry) bool { return e.Path == "docs" }) {
-			return "", err
+	tip := h.String()
+	if l.Strict {
+		if changed, err := l.current(repo, r.Repo, tip); err != nil || !changed {
+			return nil, err
 		}
-		id, err := repo.TreeishID(rev, orders.Dir)
-		if err != nil { // docs is there and reads, so only the folder in it can be missing
-			return "", nil
-		}
-		return id, nil
-	}
-	at, err := folder(tip.String())
-	if err != nil || at == "" && !l.Strict {
-		return nil, err
-	}
-	if changed, err := l.current(repo, r.Repo, tip.String()); err != nil || at == "" && !changed {
-		return nil, err
-	} else if !changed {
-		return nil, errors.New("the forge names no commit that changed " + orders.Dir)
 	}
 	var out []Order
-	for rev, later := tip.String(), 0; ; {
-		parents, err := repo.ParentHashes(rev)
+	var newest []orders.Order
+	n := 0
+	err = l.changes(repo, r.Repo, tip, func(rev string) (more bool, err error) {
+		if n++; n == 1 && !l.Strict {
+			if changed, err := l.current(repo, r.Repo, tip); err != nil {
+				return false, err
+			} else if !changed {
+				return false, errors.New("the forge names no commit that changed " + orders.Dir)
+			}
+		}
+		his, err := l.driverMerged(r.Repo, rev)
 		if err != nil {
-			return out, err
+			return false, err
 		}
-		before := ""
-		if len(parents) > 0 {
-			if before, err = folder(parents[0]); err != nil {
-				return out, fmt.Errorf("its history ends too early: %w", err)
+		state, err := read(repo, rev)
+		if err != nil {
+			return false, err
+		}
+		if n == 1 {
+			newest = state
+		}
+		for _, o := range state {
+			if his || n == 1 || o.Kind == orders.Hold || o.Kind == orders.Limit {
+				out = l.add(out, Order{Order: o, Repo: r.Repo, Foreign: !his, Gone: !has(newest, o),
+					Waiting: !his && o.Kind != orders.Hold && o.Kind != orders.Limit})
 			}
 		}
-		if before != at {
-			his, err := l.driverMerged(r.Repo, rev)
-			if err != nil {
-				return out, err
+		if !his && n == maxLater {
+			return false, fmt.Errorf("the driver merged none of the last %d changes of %s", maxLater, orders.Dir)
+		}
+		return !his, nil
+	})
+	for i := range out {
+		if out[i].Waiting {
+			out[i].Text = "" // nobody is to follow it
+		}
+	}
+	if n == 0 && err != nil && !l.Strict { // the history is cut off, and only the forge knows whether there ever was an order
+		_, none := repo.TreeishID(tip, orders.Dir)
+		if changed, no := l.current(repo, r.Repo, tip); none != nil && no == nil && !changed {
+			return nil, nil
+		}
+	}
+	if n == 0 && err == nil && l.Strict {
+		err = errors.New("the forge names a change of " + orders.Dir + " that main does not show")
+	}
+	return out, err
+}
+
+func has(state []orders.Order, o orders.Order) bool {
+	return slices.ContainsFunc(state, func(x orders.Order) bool { return reflect.DeepEqual(x, o) })
+}
+
+// changes calls visit for each change of the folder on the main line, newest first, for as long as it
+// wants more. A long stretch that never had the folder is walked once and remembered.
+func (l *loader) changes(repo *gitcore.Repo, name, tip string, visit func(rev string) (more bool, err error)) error {
+	passed := map[string]gitcore.PathCommit{} // commits of side branches come in between
+	next, none, length := tip, "", 0
+	never := func(rev string) string { return strings.ToLower("none " + name + " " + rev) }
+	var failed error
+	err := repo.PathHistory(tip, orders.Dir, func(c gitcore.PathCommit) bool {
+		c.Message = ""
+		passed[c.Hash] = c
+		for c, ok := passed[next]; ok; c, ok = passed[next] {
+			if l.seen[never(next)] {
+				next = ""
+				break
 			}
-			found, err := read(repo, rev)
-			if err != nil {
-				return out, err
+			parent, before := "", ""
+			if len(c.Parents) > 0 {
+				parent, before = c.Parents[0], c.ParentPathIDs[0]
 			}
-			for _, o := range found {
-				if his || o.Kind == orders.Hold || o.Kind == orders.Limit {
-					out = l.add(out, r.Repo, o, !his)
+			if c.PathID != before {
+				none, length = "", 0
+				var more bool
+				if more, failed = visit(next); !more || failed != nil {
+					parent = ""
+				}
+			} else if c.PathID == "" {
+				if length++; none == "" {
+					none = next
 				}
 			}
-			if later++; his || before == "" {
-				return out, nil
-			}
-			if later == maxLater {
-				return out, fmt.Errorf("the driver merged none of the last %d changes of %s", maxLater, orders.Dir)
-			}
-			at = before
-		} else if len(parents) == 0 {
-			return out, errors.New("the forge names a change of " + orders.Dir + " that main does not show")
+			next = parent
 		}
-		rev = parents[0]
+		return next != ""
+	})
+	if err = errors.Join(failed, err); err != nil {
+		return err
 	}
+	if next != "" {
+		return errors.New("the history of main has a gap")
+	}
+	if length > longHistory {
+		l.remember(never(none))
+	}
+	return nil
 }
 
 // current says whether the folder was ever changed, and fails for a checkout that was not fetched since:
@@ -226,7 +290,7 @@ func (l *loader) unlessNone(root string, err error) error {
 		return err
 	}
 	if _, none := os.Stat(filepath.Join(root, filepath.FromSlash(orders.Dir))); errors.Is(none, os.ErrNotExist) {
-		return nil
+		return errNotHere
 	}
 	return err
 }
@@ -253,13 +317,12 @@ func read(repo *gitcore.Repo, rev string) (out []orders.Order, err error) {
 	return out, nil
 }
 
-func (l *loader) add(out []Order, repo string, o orders.Order, foreign bool) []Order {
-	n := Order{Order: o, Repo: repo, Foreign: foreign}
-	if i := slices.IndexFunc(out, func(x Order) bool { return x.Repo == repo && reflect.DeepEqual(x.Order, o) }); i >= 0 {
-		out[i].Foreign = out[i].Foreign && foreign
+func (l *loader) add(out []Order, n Order) []Order {
+	if i := slices.IndexFunc(out, func(x Order) bool { return x.Repo == n.Repo && reflect.DeepEqual(x.Order, n.Order) }); i >= 0 {
+		out[i].Foreign, out[i].Waiting = out[i].Foreign && n.Foreign, out[i].Waiting && n.Waiting
 		return out
 	}
-	n.Ended, n.Waits, n.Unread = l.end(o.Until)
+	n.Ended, n.Waits, n.Unread = l.end(n.Until)
 	return append(out, n)
 }
 
@@ -487,7 +550,7 @@ func (o Order) place(x orders.Item) int {
 
 // now: a job or an order of work is followed only while it is known that it has not ended.
 func (o Order) now() bool {
-	return !o.Ended && (o.Unread == "" || o.Kind == orders.Hold || o.Kind == orders.Limit)
+	return !o.Ended && !o.Waiting && (o.Unread == "" || o.Kind == orders.Hold || o.Kind == orders.Limit)
 }
 
 func (o Order) where() string { return o.Repo + ":" + path.Join(orders.Dir, o.Name+".yaml") }
@@ -499,6 +562,9 @@ func (o Order) reason() string {
 	}
 	if o.Foreign {
 		s += " The driver did not merge it."
+	}
+	if o.Gone {
+		s += " Somebody else took it away or changed it; it stays until the driver merges a change of the folder."
 	}
 	return s
 }
@@ -513,7 +579,7 @@ func (l *List) Text(desk string) string {
 		fmt.Fprintf(&b, "ORDERS UNREAD: start nothing new. %s\n", line(s))
 	}
 	for _, o := range l.Orders {
-		if !o.forDesk(desk) || o.Ended {
+		if !o.forDesk(desk) || o.Ended || o.Waiting {
 			continue
 		}
 		word := strings.ToUpper(o.Kind)
@@ -538,7 +604,10 @@ func (l *List) Text(desk string) string {
 		}
 	}
 	for _, o := range l.Orders {
-		if desk == "" && o.Ended {
+		if desk == "" && o.Waiting && !o.Ended {
+			fmt.Fprintf(&b, "NOT IN FORCE: waits for the driver's merge: %s %s for %s\n", o.Kind, o.where(), strings.Join(o.For, ", "))
+		}
+		if desk == "" && o.Ended && !o.Gone {
 			fmt.Fprintf(&b, "ENDED %s: %s has come. The file can be deleted.\n", o.where(), o.Waits)
 		}
 	}

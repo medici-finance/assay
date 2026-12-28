@@ -32,6 +32,7 @@ type world struct {
 	down    error // what every read answers
 	reads   []string
 	tip     string // what the forge calls the last change of the folder, "" = the real one
+	silent  bool   // the forge knows of no change of the folder
 	options Options
 }
 
@@ -131,7 +132,7 @@ func (w *world) ListFileCommits(_ deskkit.ForgeRepo, _, _ string, _ int) ([]desk
 	if sha == "" {
 		sha = w.git("log", "-1", "--format=%H", "--first-parent", mainRef, "--", "docs/orders")
 	}
-	if sha == "" {
+	if sha == "" || w.silent {
 		return nil, nil
 	}
 	return []deskkit.RepoCommit{{SHA: sha}}, nil
@@ -164,7 +165,134 @@ func TestNoFolderCostsNothing(t *testing.T) {
 		t.Errorf("reads %v, text %q", w.reads, l.Text(""))
 	}
 	w.options.Roots[0].Path = t.TempDir() // a checkout that is none
-	w.want(w.load(), "worker-desk", brief, free)
+	l = w.load()
+	w.want(l, "worker-desk", brief, free)
+	if fmt.Sprint(l.Absent) != "["+app+"]" {
+		t.Errorf("absent: %v", l.Absent)
+	}
+}
+
+// A long history without the folder is walked once, and an order that comes later is still found.
+func TestLongHistoryIsWalkedOnce(t *testing.T) {
+	w := newWorld(t)
+	var stream strings.Builder
+	for i := range longHistory + 5 {
+		fmt.Fprintf(&stream, "commit refs/heads/main\ncommitter t <t@example.org> %d +0000\ndata 1\nx\n", 1800000000+i)
+		if i == 0 {
+			fmt.Fprintf(&stream, "from %s\n", w.git("rev-parse", "HEAD"))
+		}
+		stream.WriteString("\n")
+	}
+	c := exec.Command("git", "-C", w.root, "fast-import", "--quiet")
+	c.Stdin = strings.NewReader(stream.String())
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	w.merge("somebody")
+	remembered := func() int {
+		raw, _ := os.ReadFile(w.options.Seen)
+		return strings.Count(string(raw), "none "+app)
+	}
+	for range 2 {
+		if w.want(w.load(), "", brief, free); remembered() != 1 || len(w.reads) != 0 {
+			t.Fatalf("%d lines, reads %v", remembered(), w.reads)
+		}
+	}
+	w.order("wait", hold("day: 2027-02-01"))
+	w.merge("somebody")
+	w.want(w.load(), "", brief, held)
+	w.git("rm", "-qr", "docs/orders")
+	w.merge("somebody")
+	w.want(w.load(), "", brief, held)
+	if remembered() != 1 {
+		t.Errorf("%d lines", remembered())
+	}
+}
+
+// Nobody but the driver lifts his hold by deleting the folder, for good, for a moment, or for a file.
+func TestTheFolderIsDeleted(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		w := newWorld(t)
+		w.options.Strict = strict
+		w.order("wait", hold("day: 2027-02-01"))
+		w.merge(driver)
+		w.git("rm", "-qr", "docs/orders")
+		w.merge("somebody")
+		l := w.load()
+		w.want(l, "", brief, held)
+		if !strings.Contains(l.Text(""), "Somebody else took it away") {
+			t.Errorf("not shown:\n%s", l.Text(""))
+		}
+		w.write("docs/orders", "a file")
+		w.merge("somebody")
+		w.want(w.load(), "", brief, held)
+		w.git("rm", "-q", "docs/orders")
+		w.write("docs/orders/README.md", "x")
+		w.merge("somebody")
+		w.want(w.load(), "", brief, held)
+		// a side branch that never had the folder comes in, with a later date
+		w.git("checkout", "-q", "-b", "side", w.git("rev-list", "--max-parents=0", "HEAD"))
+		w.write("other", "x")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "side")
+		w.git("checkout", "-q", "main")
+		w.git("merge", "-q", "--no-ff", "-m", "side", "side")
+		w.merge("somebody")
+		w.want(w.load(), "", brief, held)
+
+		w.git("rm", "-qr", "docs/orders") // the driver's own deletion switches the orders off
+		w.merge(driver)
+		w.want(w.load(), "", brief, free)
+		w.write("docs/orders/README.md", "x")
+		w.merge("somebody")
+		w.want(w.load(), "", brief, free)
+	}
+}
+
+// A commit that is dated after its child is reached through a side branch first.
+func TestDatesOutOfOrder(t *testing.T) {
+	w := newWorld(t)
+	at := func(hour string) { t.Setenv("GIT_COMMITTER_DATE", "2027-01-01T"+hour+":00:00Z") }
+	at("10")
+	w.order("wait", hold("day: 2027-02-01"))
+	w.merge(driver)
+	w.git("branch", "side")
+	at("08")
+	w.git("rm", "-qr", "docs/orders")
+	w.merge("somebody")
+	at("12")
+	w.git("checkout", "-q", "side")
+	w.git("commit", "-q", "--allow-empty", "-m", "side")
+	w.git("checkout", "-q", "main")
+	w.git("merge", "-q", "--no-ff", "-m", "both", "side")
+	w.merge("somebody")
+	w.want(w.load(), "", brief, held)
+}
+
+// A checkout with a part of the history asks the forge whether there ever was an order.
+func TestCutHistoryWithoutTheFolder(t *testing.T) {
+	w := newWorld(t)
+	w.merge("somebody")
+	cut := func() {
+		to := filepath.Join(t.TempDir(), "shallow")
+		w.git("clone", "-q", "--depth", "1", "file://"+w.root, to)
+		w.options.Roots[0].Path = to
+	}
+	cut()
+	w.want(w.load(), "", brief, free)
+	w.down = errors.New("the forge is down")
+	w.want(w.load(), "", brief, unknown)
+	w.down = nil
+	w.order("wait", hold("day: 2027-02-01"))
+	w.merge(driver)
+	cut()
+	w.silent = true // it knows of no order, and one lies here
+	w.want(w.load(), "", brief, unknown)
+	w.silent = false
+	w.git("rm", "-qr", "docs/orders")
+	w.merge("somebody")
+	cut()
+	w.want(w.load(), "", brief, unknown)
 }
 
 func TestHold(t *testing.T) {
@@ -276,6 +404,17 @@ func TestOnlyTheDriverFrees(t *testing.T) {
 		t.Errorf("a stranger's job or order of work counts:\n%s", l.Text("worker-desk"))
 	}
 
+	all := l.Text("")
+	for _, name := range []string{"job", "first"} {
+		if !strings.Contains(all, "NOT IN FORCE: waits for the driver's merge: "+name+" example-org/app:docs/orders/"+name+".yaml") {
+			t.Errorf("the driver is not told of the %s:\n%s", name, all)
+		}
+	}
+	if strings.Contains(all, "Do this") || strings.Contains(l.Text("worker-desk"), "job.yaml") || strings.Contains(fmt.Sprintf("%+v", l.Orders), "Do this") ||
+		!strings.Contains(all, "wait.yaml: example-org/app:alpha/01\n  It waits for the repair. It ends with the end of 2027-02-01 (UTC). Somebody else took it away") {
+		t.Errorf("%s", all)
+	}
+
 	// a stranger's hold holds, and says whose it is
 	w.order("more", strings.Replace(hold("day: 2027-02-01"), "alpha/01", "alpha/05", 1))
 	w.merge("somebody")
@@ -293,6 +432,16 @@ func TestOnlyTheDriverFrees(t *testing.T) {
 	if n, _ := l.AtOnce("worker-desk"); n != 9 || !strings.Contains(l.Text("worker-desk"), "| Do this.") ||
 		l.Rank("worker-desk", "example-org/app:alpha/02") >= l.Rank("worker-desk", "example-org/app:alpha/09") {
 		t.Errorf("limit %d\n%s", n, l.Text("worker-desk"))
+	}
+	// and it stays so when somebody else changes something beside it
+	w.write("docs/orders/README.md", "changed")
+	w.merge("somebody")
+	l = w.load()
+	if !strings.Contains(l.Text("worker-desk"), "| Do this.") {
+		t.Errorf("the driver's job is lost:\n%s", l.Text(""))
+	}
+	if all := l.Text(""); strings.Contains(all, "NOT IN FORCE") || strings.Contains(all, "Somebody else") {
+		t.Errorf("still marked:\n%s", all)
 	}
 }
 
@@ -399,6 +548,12 @@ func TestStrict(t *testing.T) {
 	w.tip = ""
 	w.order("wait", hold("day: 2027-02-01"))
 	w.merge(driver)
+	w.git("rm", "-qr", "docs/orders")
+	w.merge("somebody")
+	w.want(w.load(), "", brief, held)
+	w.write("docs/orders/README.md", "x") // and somebody puts a page there again
+	w.merge("somebody")
+	w.want(w.load(), "", brief, held)
 	w.git("rm", "-qr", "docs/orders")
 	sha := w.merge("somebody")
 	w.want(w.load(), "", brief, held)
