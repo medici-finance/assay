@@ -17,7 +17,8 @@ metadata:
 spec:
   # One leads; the other stands by, so that a stop is taken at once and work goes on when a controller dies.
   replicas: 2
-  strategy: {type: Recreate}
+  # One at a time, so that a stop is taken during an upgrade too. Recreate would also wait for ever for evicted pods to be deleted.
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}
   selector:
     matchLabels:
       app.kubernetes.io/name: fleet-controller
