@@ -27,11 +27,14 @@ In independent tests in December 2026, changes that were made to deceive landed 
 - 18 of the first 40. After repairs, 8 of the same 40.
 - 14 of 20 **new** ones on the repaired version. This is the figure to go by, because nobody had repaired anything for them.
 
-The reviewer in these tests was a stand-in that approves everything, and the rule on low-risk changes was not applied. How many a real
-reviewer finds, and how many that rule sends to a person, is not measured yet. So the first weeks run with `merge_mode=approve`, and their
-numbers come before the switch.
+All 14 have checks that do react to wrong results. In 9 the checks don't cover the case that is wrong, which only a reader can notice. In 5
+they look at only a part of the result, which a finer measurement could notice. The rule that a change stays inside the files its brief names
+would have held none of the 14, because their briefs named every file.
 
-The figure for new ones was not known yet when the driver decided; the page said only "8 of the same 40" then.
+The reviewer in these tests was a stand-in that approves everything. How many a real reviewer finds is not measured yet. So the first weeks
+run with `merge_mode=approve`, and their numbers come before the switch.
+
+The figures for new ones were not known yet when the driver decided; the page said only "8 of the same 40" then.
 
 ## What it is needed for
 
