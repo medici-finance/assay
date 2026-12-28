@@ -213,10 +213,14 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	}
 	items, orderHeld := f.followOrders(items)
 	if f.Orders != nil {
-		fmt.Fprint(out, f.Orders.Text(workerDesk))
+		if _, err := fmt.Fprint(out, f.Orders.Text(workerDesk)); err != nil {
+			return err
+		}
 	}
 	for _, h := range orderHeld {
-		fmt.Fprintf(out, "ORDER HOLD %s\n", loopengine.PlanField(h))
+		if _, err := fmt.Fprintf(out, "ORDER HOLD %s\n", loopengine.PlanField(h)); err != nil {
+			return err
+		}
 	}
 	if _, err := fmt.Fprintf(out, "worker-desk plan: %d item(s) to dispatch (addressed to:worker items first, board rows then inbox issues, then orphan resumes, then Next-up in board order)\n", len(items)); err != nil {
 		return err

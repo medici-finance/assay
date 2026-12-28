@@ -69,8 +69,9 @@ type Order struct {
 
 // List is every order of the configured repositories.
 type List struct {
-	Orders []Order  `json:"orders"`
-	Stops  []string `json:"stops,omitempty"` // why no new work may start
+	Roots  []deskkit.RootConfig `json:"roots"` // whose folders were asked for
+	Orders []Order              `json:"orders"`
+	Stops  []string             `json:"stops,omitempty"` // why no new work may start
 }
 
 // ForSession reads the orders with what this machine and session are configured with.
@@ -122,7 +123,7 @@ func Load(o Options) *List {
 			l.seen[line] = true
 		}
 	}
-	list := &List{}
+	list := &List{Roots: o.Roots}
 	for _, r := range o.Roots {
 		found, err := l.root(r)
 		list.Orders = append(list.Orders, found...)

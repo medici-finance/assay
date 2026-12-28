@@ -236,6 +236,9 @@ func TestEndedIsAskedOnce(t *testing.T) {
 	w.order("new-2", hold("closed: example-org/app#99")+"for: worker-desk\n")
 	w.merge(driver)
 	w.want(w.load(), "worker-desk", brief, held)
+	if n := strings.Count(strings.Join(w.reads, " "), "issue"); n != 1 {
+		t.Errorf("open, reads %v", w.reads)
+	}
 	w.issues[99].State = "closed"
 	w.want(w.load(), "worker-desk", brief, free)
 	if n := strings.Count(strings.Join(w.reads, " "), "issue"); n != 1 {
@@ -322,7 +325,11 @@ func TestUnread(t *testing.T) {
 		"no token": func(w *world) {
 			w.options.Forge = func(deskkit.ForgeRepo) (Forge, error) { return nil, errors.New("no token") }
 		},
-		"a checkout that is behind":   func(w *world) { w.tip = strings.Repeat("b", 40) },
+		"a checkout that is behind": func(w *world) { w.tip = strings.Repeat("b", 40) },
+		"a change on another branch": func(w *world) {
+			w.git("commit", "-q", "--allow-empty", "-m", "elsewhere")
+			w.tip = w.git("rev-parse", "HEAD") // the commit is here, and main does not have it
+		},
 		"a checkout without its main": func(w *world) { w.git("update-ref", "-d", mainRef) },
 		"too many changes by others": func(w *world) {
 			for i := range maxLater {

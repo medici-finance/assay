@@ -71,8 +71,31 @@ func TestOrdersVerb(t *testing.T) {
 		}
 	}
 	useOrders(t, []string{"the forge is down"})
-	var out bytes.Buffer
+	standingOrders = func(string) *orders.List { return &orders.List{Roots: make([]deskkit.RootConfig, 2)} }
+	var none, out bytes.Buffer
+	if code := run([]string{"orders"}, &none, &none); code != 0 || !strings.Contains(none.String(), "no standing order is in force (2 ") {
+		t.Errorf("exit %d\n%s", code, &none)
+	}
+	useOrders(t, []string{"the forge is down"})
 	if code := run([]string{"orders"}, &out, &out); code != deskkit.ExitUnverifiable || !strings.Contains(out.String(), "ORDERS UNREAD") {
 		t.Errorf("exit %d\n%s", code, &out)
+	}
+}
+
+// The whole verb follows the orders, not only the function above.
+func TestDispatchFollowsTheOrders(t *testing.T) {
+	installFakeGH(t)
+	installCountingStatusgen(t)
+	fiveRoots(t, nil)
+	useOrders(t, []string{"the forge is down"})
+	rep, err := cmdDispatch(Header{AsOf: "2026-01-01T00:00:00Z"}, "dispatch", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := rep.value.(dispatchReport); len(v.Rows) != 0 || len(v.AdmissionHeld) == 0 || v.Shown != 0 {
+		t.Errorf("rows %v, held %v", v.Rows, v.AdmissionHeld)
+	}
+	if text := reportBytes(t, rep); !strings.Contains(text, "ORDERS UNREAD") {
+		t.Errorf("%s", text)
 	}
 }

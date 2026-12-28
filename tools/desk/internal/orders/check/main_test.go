@@ -81,8 +81,6 @@ func TestCheck(t *testing.T) {
 	merged = true
 	check(deskkit.ExitOK, "", "example-org/app:release")
 
-	srv.Close()
-	check(deskkit.ExitUnverifiable, "could not be read", "example-org/app#6")
 	sent = 0
 	for _, k := range []string{"GITHUB_ACTIONS", "GITHUB_REPOSITORY", "ORDERS_TOKEN", deskkit.EnvBlessLogin} {
 		t.Run(k, func(t *testing.T) {
@@ -93,4 +91,6 @@ func TestCheck(t *testing.T) {
 			}
 		})
 	}
+	srv.Close()
+	check(deskkit.ExitUnverifiable, "could not be read", "example-org/app#6")
 }

@@ -60,6 +60,6 @@ func cmdOrders(desk string, check []string) (*Report, error) {
 			_, _ = fmt.Fprint(w, text)
 			return
 		}
-		_, _ = fmt.Fprintln(w, "no standing order is in force")
+		_, _ = fmt.Fprintf(w, "no standing order is in force (%d configured root(s) read)\n", len(list.Roots))
 	}}, nil
 }
