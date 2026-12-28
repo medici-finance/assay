@@ -664,6 +664,18 @@ func TestPublicRepoFlipsWithASecurityPassAtHead(t *testing.T) {
 	}
 }
 
+// A security pass counts only in a state that stands (deskkit.SecurityPassStateStands).
+func TestADismissedSecurityPassIsNone(t *testing.T) {
+	s := newStub()
+	s.install(t)
+	sec := reviewInfo{State: "DISMISSED", CommitID: headSHA, Body: "Security-Review: pass", SubmittedAt: "2026-01-01T00:01:00Z"}
+	sec.User.Login = reviewerBot(t)
+	s.reviews = append(approvalAtHead(t, headSHA), sec)
+	if rc := run([]string{"7", "--repo", publicRepo}); rc != deskkit.ExitRefused || s.flipped() {
+		t.Errorf("rc = %d, flipped %v", rc, s.flipped())
+	}
+}
+
 // A `Security-Review: fail` at head is a deliberate RETRACTION. It blocks EVERY flip,
 // risk-classed or not — whether the diff happens to trigger risk classification has nothing to
 // do with whether the retraction was made.

@@ -130,8 +130,8 @@
     {
       "name": "body-edit class: stop gating undeclared CRs once any CR claims the class (an ordinary / check-only / code CR at head clears — reddens TestBodyEdit_OrdinaryCRNotExempt, TestBodyEdit_CodeFindingCRStillStands)",
       "file": "cmd/deskflip/flip.go",
-      "old": "\t\t\tif err := checkOnlyCRCleared(reviewerLogin, r, reviews, head, runsAtHead); err != nil {\n\t\t\t\treturn err\n\t\t\t}",
-      "new": "\t\t\t_ = checkOnlyCRCleared"
+      "old": "\t\treturn checkOnlyCRCleared(reviewerLogin, r, reviews, head, runsAtHead)",
+      "new": "\t\treturn nil"
     },
     {
       "name": "body-edit class: clear on a mere declaration (an undocumented re-approve clears — reddens TestBodyEdit_UndocumentedReApprove)",
