@@ -191,7 +191,7 @@ func run(args []string) int {
 }
 
 // auditCtx accumulates the fields for the ONE audit line every invocation emits (the
-// deskwt/deskclaim pattern). desksupervise has no PR/head of its own — it observes OTHER
+// deskwt pattern). desksupervise has no PR/head of its own — it observes OTHER
 // dispatches' PRs — so those stay null in the schema.
 type auditCtx struct {
 	verb          string

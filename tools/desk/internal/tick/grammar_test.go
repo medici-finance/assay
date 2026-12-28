@@ -1,11 +1,12 @@
-package main
+package tick
 
-// grammar_test.go — the grammar's cases, and its equality with the bash oracle while the oracle is
-// kept: `desktick regexp` prints the same string `tick-summary.sh regexp` prints, and every case
-// below gets the same verdict (exit code AND reason) from both.
+// grammar_test.go — the grammar's cases, and its equality with plugins/assay/scripts/tick-summary.sh:
+// Grammar is the string `tick-summary.sh regexp` prints, and every case below gets the same verdict
+// and the same reason from both.
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,7 +97,7 @@ func TestCheckReadsTheLastNonBlankLine(t *testing.T) {
 			t.Errorf("Check(%q) = %v, want ok=%v", in, err, ok)
 		}
 	}
-	if err := Check(""); err != errEmptyInput {
+	if err := Check(""); err != ErrEmptyInput {
 		t.Errorf("empty input must say the pass did not complete, got %v", err)
 	}
 }
@@ -123,16 +124,12 @@ func TestRegexpEqualsScript(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tick-summary.sh regexp: %v", err)
 	}
-	var got bytes.Buffer
-	if code := run([]string{"regexp"}, nil, &got, &bytes.Buffer{}); code != 0 {
-		t.Fatalf("desktick regexp exited %d", code)
-	}
-	if got.String() != string(want) {
-		t.Fatalf("the published regexp differs from the oracle's\n desktick: %q\n script:   %q", got.String(), string(want))
+	if got := Grammar + "\n"; got != string(want) {
+		t.Fatalf("the published regexp differs from the oracle's\n Go:     %q\n script: %q", got, string(want))
 	}
 }
 
-// TestValidateParityWithScript — every case gets the same exit code AND the same reason from both.
+// TestValidateParityWithScript — every case gets the same verdict AND the same reason from both.
 func TestValidateParityWithScript(t *testing.T) {
 	script := tickOracle(t)
 	for _, c := range cases {
@@ -147,16 +144,23 @@ func TestValidateParityWithScript(t *testing.T) {
 			}
 			scode = ee.ExitCode()
 		}
-		var verr bytes.Buffer
-		vcode := run([]string{"validate", c.line}, nil, &bytes.Buffer{}, &verr)
-		if scode != vcode {
-			t.Errorf("%q: exit script=%d desktick=%d", c.line, scode, vcode)
+		verr := Validate(c.line)
+		if (scode == 0) != (verr == nil) {
+			t.Errorf("%q: script exit=%d, Go error=%v", c.line, scode, verr)
 			continue
 		}
-		s := strings.TrimPrefix(serr.String(), "tick-summary: ")
-		v := strings.TrimPrefix(verr.String(), "desktick: ")
-		if s != v {
-			t.Errorf("%q: reason differs\n script:   %q\n desktick: %q", c.line, s, v)
+		v := ""
+		if verr != nil {
+			v = verr.Error() + "\n"
+			var ve *ValidationError
+			if errors.As(verr, &ve) {
+				for _, d := range ve.Detail {
+					v += d + "\n"
+				}
+			}
+		}
+		if s := strings.TrimPrefix(serr.String(), "tick-summary: "); s != v {
+			t.Errorf("%q: reason differs\n script: %q\n Go:     %q", c.line, s, v)
 		}
 	}
 }

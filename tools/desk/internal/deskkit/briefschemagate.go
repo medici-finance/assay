@@ -3,7 +3,7 @@ package deskkit
 // briefschemagate.go — the brief-reading version gate (example-stream/06 §6).
 //
 // brief-v2 is the first contract-breaking brief schema. A brief-reading desk tool
-// (deskboard, deskpr, deskclaim, deskevidence) built BELOW v1.0.0 would misread a
+// (deskboard, deskpr, deskevidence) built BELOW v1.0.0 would misread a
 // brief-v2 tree — typed deps, gate derivation and the generated board all mean
 // something different under v2 — so each such tool REFUSES a v2 tree with exit 6
 // and a one-line "run assay:upgrade-assay" message, rather than reading it wrong.

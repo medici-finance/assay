@@ -18,8 +18,8 @@ func TestPerfV3RealDeskLaunch(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("existing recording harness fixture uses a Unix shell")
 	}
-	child := filepath.Join(t.TempDir(), "deskclaim")
-	build := exec.Command("go", "build", "-o", child, "../deskclaim")
+	child := filepath.Join(t.TempDir(), "deskclaim-ref")
+	build := exec.Command("go", "build", "-o", child, "../deskclaim-ref")
 	if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 		t.Fatalf("child build: %v %s", err, out)
 	}
@@ -48,7 +48,7 @@ func TestPerfV3RealDeskLaunch(t *testing.T) {
 				for _, line := range strings.Split(strings.TrimSpace(string(raw)), nl) {
 					var r perfrec.Record
 					must(t, json.Unmarshal([]byte(line), &r))
-					if r.Tool == "deskclaim" {
+					if r.Tool == "deskclaim-ref" {
 						records = append(records, r)
 					}
 				}
