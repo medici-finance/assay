@@ -75,3 +75,22 @@ func checkoutVerifierTracking(root, revision string) error {
 	_, err = verifierGit(root, conversion.args("checkout", "--detach", revision)...)
 	return err
 }
+
+// setVerifierTrackingMain makes main, the admitted origin/main of the source checkout, the only
+// remote-tracking ref of a clone of that checkout. The clone recorded the checkout's local
+// branches as those of origin: an older local main would hide work that has landed, and one that
+// is ahead would count work that has not.
+func setVerifierTrackingMain(root, main string) error {
+	refs, err := verifierGit(root, "for-each-ref", "--format=%(refname)", "refs/remotes/origin")
+	if err != nil {
+		return err
+	}
+	for _, ref := range strings.Fields(refs) {
+		// --no-deref: origin/HEAD is a symbolic ref, and must not take its target with it.
+		if _, err := verifierGit(root, "update-ref", "--no-deref", "-d", ref); err != nil {
+			return err
+		}
+	}
+	_, err = verifierGit(root, "update-ref", "refs/remotes/origin/main", main)
+	return err
+}
