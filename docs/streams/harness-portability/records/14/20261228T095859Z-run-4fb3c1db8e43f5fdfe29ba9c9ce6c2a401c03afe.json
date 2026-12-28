@@ -1,0 +1,163 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "harness-portability/14",
+  "at": "2026-12-28T09:58:59Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "e6c151eff4b9763b8ba9ec19b8c14886809ee2e5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b26668e2d0d297ab9e972ee722a25b480fc887372b0b5743c00996583b2f9378",
+        "sandbox": "none",
+        "base": "held"
+      },
+      {
+        "id": "1a",
+        "hash": "df5968b10354e9a313b2dd459c2fca2c58d5394e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none",
+        "base": "held"
+      },
+      {
+        "id": "3a",
+        "hash": "6c9ab929d9dbde6b1a2e2f3c3f97a74c4a862009",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a57a47751a87622db5a738fdfbbe9f4ef10cd46e1d32dd91652bca3ae6bca3b4",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "7aee2e273c4af516512ff69ac9cf55f11fc25eeb",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6697ddbff42c1e41b4444bcb287b2e78e027fe2d6f5ed29e3205a56006e97284",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "43816f5659e9a1ee6bc5080bb98f82341ab11472",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a2e7442a049609de71ac608131a88fc086c717f92c551870849e63d30098c0f0",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "6",
+        "hash": "e812bbcac16ba21f421134a5e06f0e272dc9f9c3",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3b853d731edaede53c8ad6ebfaffb3d1e231438339d864d535d562e437be0462",
+        "sandbox": "none",
+        "base": "held"
+      },
+      {
+        "id": "7",
+        "hash": "612471617caeb298f83574f720218e22c201447c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f1adf0ecb799293efe427043d7658f2d1b288ff9439c1db32bc35dc757eeeb59",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "8",
+        "hash": "75f1b559017e975783087a8e29a4cec68756bc1f",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:383863e173e51da59494f8b88ff8de7e2a5946a4f606f914023f1dc3a2139316",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "8a",
+        "hash": "ec1c65c0e354dc35e52cb238de150c0ca174d417",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "9",
+        "hash": "8d3c09f84da639a71207c0e6c1e70137dabd8f43",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2c44ec39c45a2936ec1010d8ddc3cd72c5a71786dd9b591009ba6d5cecdb1afb",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "10",
+        "hash": "019fa528d1bb59652ea85f70f78300ade65e7a63",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:089bbcd6cb50edf56b0425fac19747ff613cf9955c070af876210be59db27968",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "11",
+        "hash": "9d49e7a18b97c742143d31da787776f42f42199d",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none",
+        "base": "held"
+      },
+      {
+        "id": "12a",
+        "hash": "b963a8f7b599205de786159e6632692bc61e8b98",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4eff2db4bada317fd099671a040fa9fe488186f2b7729f52463202065730cd78",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "12b",
+        "hash": "bdd80afce05ae56a8cc64e5bb46c58d8119678f5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:cfa16d2765c27f40f78ad116c8f866e522b3e2876cc84bcbcedbcfc7af7688ad",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "F2",
+        "hash": "bbe0c5c4da309c37f26c411d72e8fb4a79d444ac",
+        "result": "fail",
+        "answer": {
+          "asked": "47fe152c7465099b7de975055741285cad865b5f",
+          "path": "docs/streams/harness-portability/brief-14-code-dehouse.md",
+          "lines": "205-207",
+          "reason": "Check 11 stops at its first count, test 0 -ge 2: brief-02's text between Verify and Evidence (lines 233-236) is empty now. With a commit: line planted in SOURCES.yaml it stops at the same line, not for the fault, and with the plant out it does not pass. The second half run alone does catch it (test 1 -eq 0) and passes after removal, but the command never reaches it."
+        }
+      }
+    ],
+    "started": "2026-12-28T09:56:16Z",
+    "verdict": "fail",
+    "base_commit": "8188de6b9e818329705f1493812815a7e947ae39",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
