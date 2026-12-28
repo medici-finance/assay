@@ -49,7 +49,7 @@ var answers = map[string]string{
 		{"authorLogin":"r[bot]","authorId":12,"state":"approved","commitId":"h9","submittedAt":"2026-11-01T12:00:00Z"},
 		{"authorLogin":"r[bot]","authorId":12,"state":"CHANGES_REQUESTED","commitId":"h8","submittedAt":"2026-11-01T11:00:00Z"}]}]}`,
 	"change-trust": `{"schema":1,"items":[{"repo":"acme/app","number":9,"trust":{"bodyEditedAt":"2026-11-05T00:00:00Z","bodyHistoryKnown":true}}]}`,
-	"heads":        `{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/main","refs/heads/feat/a"]}`,
+	"heads":        `{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/main","refs/heads/feat/a"],"tips":{"refs/heads/feat/a":"77"}}`,
 }
 
 func need(asked *[]string, a map[string]string) Need {
@@ -276,6 +276,9 @@ func TestLoadReadsEachKindOnce(t *testing.T) {
 	p := f.PRs[9]
 	if p.Merge != "m9" || p.HeadSHA != "h9" || !p.BodyRead || p.BodyEdited.IsZero() || !reflect.DeepEqual(ids(p.Reviews, func(r tree.Review) string { return r.State })[1:], []string{"APPROVED"}) || !reflect.DeepEqual(p.Briefs, []fact.ID{"x/1"}) {
 		t.Errorf("pull request %+v", p)
+	}
+	if !reflect.DeepEqual(f.Tips, tree.Read(tree.Tip{Branch: "feat/a", SHA: "77"})) {
+		t.Errorf("tips %v", f.Tips)
 	}
 	if !reflect.DeepEqual(f.Branches, tree.Read("main", "feat/a")) {
 		t.Errorf("branches %v", f.Branches)

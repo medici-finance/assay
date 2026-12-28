@@ -159,7 +159,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 		return nil, fmt.Errorf("the forge could not be read, so nothing was decided: %s", strings.Join(t.Forge.Down, "; "))
 	}
 	if claims != nil {
-		t.Forge.Branches = claims.Branches
+		t.Forge.Branches, t.Forge.Tips = claims.Branches, claims.Tips
 		delete(t.Forge.Missing, "branches") // the read above was not asked for them; this one was
 		if why := claims.Missing["branches"]; why != "" {
 			t.Forge.Missing["branches"] = why
@@ -198,16 +198,15 @@ func (c *Call) heads(root string) *tree.Forge {
 	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked}}
 	var err error
 	if c.Claims || c.env("DESK_LOOP") != "" {
-		var heads []string
-		heads, err = c.roleHeads(root)
-		f.Branches = tree.Read(heads...)
+		f.Branches, f.Tips, err = c.roleHeads(root)
 	} else {
 		var out string
 		out, err = c.git(root, "ls-remote", "--heads", "origin")
-		f.Branches = tree.Read[string]()
+		f.Branches, f.Tips = tree.Read[string](), tree.Read[tree.Tip]()
 		for l := range strings.Lines(out) {
-			if _, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
+			if tip, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
 				f.Branches.Add(name)
+				f.Tips.Add(tree.Tip{Branch: name, SHA: strings.TrimSpace(tip)})
 			}
 		}
 	}
@@ -219,23 +218,20 @@ func (c *Call) heads(root string) *tree.Forge {
 }
 
 // roleHeads asks the desk's own transport, which reads with the role's credential.
-func (c *Call) roleHeads(root string) ([]string, error) {
+func (c *Call) roleHeads(root string) (names tree.List[string], tips tree.List[tree.Tip], err error) {
 	repo := c.Repo
 	if repo == "" {
-		var err error
 		if repo, err = tree.Origin(c.Ctx, root); err != nil {
-			return nil, err
+			return names, tips, err
 		}
 	}
 	out, err := c.deskgit(root, "heads", "--repo", repo)
 	if err != nil {
-		return nil, err
+		return names, tips, err
 	}
-	names, err := forgeread.ParseHeadsEnvelope([]byte(out), repo)
-	for i := range names {
-		names[i] = strings.TrimPrefix(names[i], "refs/heads/")
-	}
-	return names, err
+	env, err := forgeread.ParseHeadsEnvelope([]byte(out), repo)
+	names, tips = forge.Heads(env)
+	return names, tips, err
 }
 
 func (c *Call) git(root string, args ...string) (string, error) {

@@ -240,6 +240,42 @@ func TestBranchNames(t *testing.T) {
 	}
 }
 
+// A branch that only stayed behind after its merge holds nothing back. Where anything of that is not
+// known, it still does.
+func TestMergedBranchHoldsNothing(t *testing.T) {
+	const branch, tip, merge = "feat/a-01", "1111", "2222"
+	for name, c := range map[string]struct {
+		with  func(w *tree.Tree, p *tree.PR)
+		claim bool
+	}{
+		"merged":                       {func(*tree.Tree, *tree.PR) {}, false},
+		"merged without a commit":      {func(w *tree.Tree, p *tree.PR) { p.Merge = ""; w.Git.ByHash = map[string]*tree.Commit{tip: {}} }, false},
+		"pushed to since":              {func(w *tree.Tree, _ *tree.PR) { w.Forge.Tips = tree.Read(tree.Tip{Branch: branch, SHA: "3333"}) }, true},
+		"where it stands is not known": {func(w *tree.Tree, _ *tree.PR) { w.Forge.Tips = tree.List[tree.Tip]{} }, true},
+		"its head is not known":        {func(_ *tree.Tree, p *tree.PR) { p.HeadSHA = "" }, true},
+		"merged somewhere else":        {func(w *tree.Tree, _ *tree.PR) { w.Git.ByHash = nil }, true},
+		"open":                         {func(_ *tree.Tree, p *tree.PR) { p.State, p.MergedAt = "open", time.Time{} }, true},
+		"closed without a merge":       {func(_ *tree.Tree, p *tree.PR) { p.State, p.MergedAt = "closed", time.Time{} }, true},
+		"another branch's":             {func(_ *tree.Tree, p *tree.PR) { p.Head = "feat/a-02" }, true},
+		"of a fork":                    {func(_ *tree.Tree, p *tree.PR) { p.Fork = true }, true},
+		"a second one is open": {func(w *tree.Tree, _ *tree.PR) {
+			w.Forge.PRs[8] = &tree.PR{Number: 8, State: "open", Head: branch, HeadSHA: tip}
+		}, true},
+		"an older one was closed": {func(w *tree.Tree, _ *tree.PR) {
+			w.Forge.PRs[6] = &tree.PR{Number: 6, State: "closed", Head: branch, HeadSHA: "0000"}
+		}, false},
+	} {
+		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
+		p := &tree.PR{Number: 7, State: "merged", Head: branch, HeadSHA: tip, Merge: merge, MergedAt: ago(1)}
+		w.Git.ByHash = map[string]*tree.Commit{merge: {}}
+		w.Forge = &tree.Forge{Branches: tree.Read(branch), Tips: tree.Read(tree.Tip{Branch: branch, SHA: tip}), PRs: map[int]*tree.PR{7: p}}
+		c.with(w, p)
+		if got := Build(w, Options{}).Claims.Branch["a/01"] != ""; got != c.claim {
+			t.Errorf("%s: claimed %v, want %v", name, got, c.claim)
+		}
+	}
+}
+
 // Where a drive stands follows from its briefs and from what is asked of the operator.
 func TestDriveState(t *testing.T) {
 	act := map[string]any{"owner": "operator", "unblocks": "a/09"}

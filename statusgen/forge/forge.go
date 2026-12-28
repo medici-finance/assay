@@ -328,19 +328,29 @@ func (r *reader) all(ctx context.Context) {
 	r.toldBy(ctx)
 	if r.Branches {
 		raw, err := r.Run(ctx, "deskgit", "heads", "--repo", r.Repo)
-		var heads []string
+		var heads forgeread.HeadsEnvelope
 		if err == nil {
 			heads, err = forgeread.ParseHeadsEnvelope(raw, r.Repo)
 		}
 		if err != nil {
 			r.lost("heads", "branches", err.Error())
 		} else {
-			r.f.Branches = tree.Read[string]()
-		}
-		for _, h := range heads {
-			r.f.Branches.Add(strings.TrimPrefix(h, "refs/heads/"))
+			r.f.Branches, r.f.Tips = Heads(heads)
 		}
 	}
+}
+
+// Heads is a branch advertisement as the tree holds it: the names, and where each branch stands.
+func Heads(env forgeread.HeadsEnvelope) (names tree.List[string], tips tree.List[tree.Tip]) {
+	names.Add()
+	for _, h := range env.Heads {
+		name := strings.TrimPrefix(h, "refs/heads/")
+		names.Add(name)
+		if tip := env.Tips[h]; tip != "" {
+			tips.Add(tree.Tip{Branch: name, SHA: tip})
+		}
+	}
+	return names, tips
 }
 
 // toldBy reads the pull requests that only the read of a commit names, as after a merge that

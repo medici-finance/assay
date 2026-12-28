@@ -298,6 +298,7 @@ type Forge struct {
 	PRs      map[int]*PR
 	Issues   map[int]*Issue
 	Branches List[string] // open heads, for claims
+	Tips     List[Tip]    `json:",omitzero"` // where those stand; a desk tool from before it does not say
 
 	Commits map[string]*Signed // by full hash
 
@@ -307,6 +308,9 @@ type Forge struct {
 	Down            []string          `json:",omitempty"` // the kinds of read that gave no answer at all
 	Used            string            `json:"-"`          // what the reads cost
 }
+
+// Tip is the commit a branch stands at.
+type Tip struct{ Branch, SHA string }
 
 type PR struct {
 	Number                    int

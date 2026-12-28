@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,6 +56,9 @@ func readClaims(t *tree.Tree) Claims {
 		}
 	})
 	for _, name := range heads {
+		if ended(t, name) {
+			continue
+		}
 		if n := branchIssue(name); n > 0 {
 			for _, id := range issues[n] {
 				c.Branch[id] = name
@@ -64,6 +68,31 @@ func readClaims(t *tree.Tree) Claims {
 		}
 	}
 	return c
+}
+
+// ended: this branch only stayed behind after its merge. Its pull request is merged, that merge is in
+// this history, and nobody has pushed to the branch since. Where any of it is not known, somebody may
+// still be at work.
+func ended(t *tree.Tree, branch string) bool {
+	f, g := cmp.Or(t.Forge, t.Heads), t.Landed()
+	tips, said := f.Tips.All()
+	at := slices.IndexFunc(tips, func(x tree.Tip) bool { return x.Branch == branch })
+	if !said || at < 0 || g == nil {
+		return false
+	}
+	tip, merged := tips[at].SHA, false
+	prs, _ := f.ListPRs() // one that is not here proves no merge, so its branch still counts; Stale says so
+	for _, p := range prs {
+		if p.Head != branch || p.Fork {
+			continue
+		}
+		if p.MergedAt.IsZero() && !strings.EqualFold(p.State, "closed") {
+			return false // another one from this branch is open
+		}
+		// A merge that wrote no commit of its own put the head itself on the branch.
+		merged = merged || !p.MergedAt.IsZero() && p.HeadSHA == tip && (g.ByHash[p.Merge] != nil || g.ByHash[tip] != nil)
+	}
+	return merged
 }
 
 func issueNumber(b *tree.Brief) int {
