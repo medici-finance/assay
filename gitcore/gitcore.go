@@ -339,11 +339,15 @@ func (r *Repo) FileAt(rev, path string) (string, error) {
 }
 
 // Files lists every regular file path in the tree rev resolves to, matching
-// `git ls-tree -r --name-only <rev>`.
+// `git ls-tree -r --name-only <rev>`. A folder that cannot be loaded is an error, never a shorter list.
 func (r *Repo) Files(rev string) ([]string, error) {
 	tree, err := r.treeAt(rev)
 	if err != nil {
 		return nil, err
+	}
+	tree, loads, err := r.watched(tree)
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: walk tree at %s: %w", rev, err)
 	}
 	walker := object.NewTreeWalker(tree, true, nil)
 	defer walker.Close()
@@ -359,6 +363,9 @@ func (r *Repo) Files(rev string) ([]string, error) {
 		if entry.Mode.IsFile() {
 			out = append(out, name)
 		}
+	}
+	if err := r.unread(loads); err != nil {
+		return nil, fmt.Errorf("gitcore: walk tree at %s: %w", rev, err)
 	}
 	sort.Strings(out)
 	return out, nil
@@ -393,7 +400,7 @@ func (r *Repo) DiffNames(from, to string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes, err := object.DiffTreeWithOptions(context.Background(), fromTree, toTree, renameDetectOptions)
+	changes, err := r.treeChanges(fromTree, toTree, renameDetectOptions)
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
 	}
@@ -1030,6 +1037,9 @@ func (r *Repo) HasStagedChanges() (bool, error) {
 // Entries are sorted by path (git's own porcelain output is already path-sorted; go-git's
 // Status is a map, so this sorts explicitly to match).
 func (r *Repo) DirtyTrackedPorcelain() (string, error) {
+	if err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD
+		return "", fmt.Errorf("gitcore: status: %w", err)
+	}
 	wt, err := r.repo.Worktree()
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
@@ -1072,6 +1082,9 @@ func (r *Repo) DirtyTrackedPorcelain() (string, error) {
 // session is left to speak for: an untracked file is unreachable from any commit, so a
 // gate that ignored it could destroy the only copy of new source.
 func (r *Repo) DirtyPorcelain() (string, error) {
+	if err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD
+		return "", fmt.Errorf("gitcore: status: %w", err)
+	}
 	wt, err := r.repo.Worktree()
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
@@ -1110,11 +1123,11 @@ func (r *Repo) Diff(from, to string, contextLines int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return diffTrees(fromTree, toTree, contextLines, from, to)
+	return r.diffTrees(fromTree, toTree, contextLines, from, to)
 }
 
-func diffTrees(fromTree, toTree *object.Tree, contextLines int, from, to string) (string, error) {
-	changes, err := object.DiffTreeWithOptions(context.Background(), fromTree, toTree, renameDetectOptions)
+func (r *Repo) diffTrees(fromTree, toTree *object.Tree, contextLines int, from, to string) (string, error) {
+	changes, err := r.treeChanges(fromTree, toTree, renameDetectOptions)
 	if err != nil {
 		return "", fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
 	}
@@ -1305,7 +1318,7 @@ func (r *Repo) DiffNameStatus(from, to string) ([]ChangeStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes, err := object.DiffTreeWithOptions(context.Background(), fromTree, toTree, renameDetectOptions)
+	changes, err := r.treeChanges(fromTree, toTree, renameDetectOptions)
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
 	}

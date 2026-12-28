@@ -190,7 +190,7 @@ func (f *FanoutLoop) followOrders(items []loopengine.Item) (kept []loopengine.It
 		return append(all, orders.Items(cmp.Or(f.ordersRepo, repo), cmp.Or(it.Payload["brief"], it.ID))...)
 	}
 	for _, it := range items {
-		if err := f.Orders.Hold(workerDesk, names(it)...); err != nil {
+		if err := f.Orders.Start(workerDesk, []string{cmp.Or(it.Payload["repo"], f.ordersRepo), f.ordersRepo}, names(it)...); err != nil {
 			held = append(held, fmt.Sprintf("%s: %v", it.ID, err))
 			continue
 		}
