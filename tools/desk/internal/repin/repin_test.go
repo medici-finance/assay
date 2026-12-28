@@ -334,7 +334,11 @@ func TestMakeRefuses(t *testing.T) {
 		"one line fewer":           {change: file("pins", "assay v1.0.0\ntool-linux v1.0.0 "+repintest.Hex("1")+"\n"), want: "stands there 1 times instead of 2"},
 		"an unknown asset":         {change: file("pins", "assay v1.0.0\ntool-linux v1.0.0 "+repintest.Hex("1")+"\ntool-plan9 v1.0.0 "+repintest.Hex("2")+"\n"), want: `has no asset "tool-plan9"`},
 		"a new file that is there": {change: file("notes/v1.0.1.md", "x\n"), want: "is there already"},
-		"no record":                {spoil: func(tw *town) { tw.forge.Git("branch", "-D", "smoke/"+source[:12]) }, is: ErrNotYet, want: "no branch smoke/"},
+		"no record": {spoil: func(tw *town) {
+			if _, err := tw.forge.Git("branch", "-D", "smoke/"+source[:12]); err != nil {
+				panic(err)
+			}
+		}, is: ErrNotYet, want: "no branch smoke/"},
 		"nobody vouches":           {spoil: func(tw *town) { tw.state, tw.by = "", "" }, want: `not success from "gate"`},
 		"the smoke test failed":    {spoil: func(tw *town) { tw.state = "failure" }, want: `not success from "gate"`},
 		"somebody else vouches":    {spoil: func(tw *town) { tw.by = "desk" }, want: `from "desk"`},

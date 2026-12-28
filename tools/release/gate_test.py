@@ -7,9 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import yaml
-
-from tools.release import gate, images_test
+from tools.release import gate, images_test, workflow_keys
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -121,53 +119,76 @@ class WorkflowTest(unittest.TestCase):
     """With its patch, release.yml puts the gate before the approval."""
 
     def setUp(self):
-        self.text = workflows()
-        self.jobs = yaml.safe_load(self.text)['jobs']
+        self.read(workflows())
+
+    def read(self, text):
+        self.text = text
+        self.entries, unread = workflow_keys.read(text)
+        self.assertEqual(workflow_keys.unread_problems(unread), [])
+
+    def keys(self, *where):
+        """The keys directly under where, with their values; no key may stand there twice."""
+        found = [(e.key, images_test.unquoted(e.value)) for e in self.entries if e.path == where and not e.item]
+        self.assertEqual(len(found), len(dict(found)), where)
+        return dict(found)
+
+    def setting(self, job, step, key, *under):
+        return images_test.step_setting(self.entries, job, step, key, under)
+
+    def script(self, job, step):
+        return images_test.run_script(self.text, self.entries, job, step)
 
     def test_the_other_promises_still_hold(self):
         self.assertEqual(images_test.publication_problems(self.text), [])
         self.assertEqual(images_test.mutation_routing_problems(self.text), [])
 
     def test_nobody_is_asked_before_the_result(self):
-        waits, release = self.jobs['smoke-gate'], self.jobs['release']
-        self.assertIn('smoke-gate', release['needs'])
+        waits, release = self.keys('jobs', 'smoke-gate'), self.keys('jobs', 'release')
+        needs = lambda job: set(job['needs'].strip('[]').split(', '))
+        self.assertIn('smoke-gate', needs(release))
         self.assertNotIn('if', release)
         self.assertNotIn('if', waits)
-        self.assertNotIn('continue-on-error', str(waits))
         self.assertNotIn('environment', waits)
         self.assertEqual(release['environment'], 'release')
         self.assertIn('${{ needs.smoke-gate.outputs.result }}', release['name'])
         # The house starts the test when this job runs, so every cheap job must be done by then.
-        self.assertEqual(set(waits['needs']), {'resolve', 'guard', 'test', 'artifacts', 'runner-arm64'})
-        self.assertGreater(waits['timeout-minutes'], 5 * 60)
+        self.assertEqual(needs(waits), {'resolve', 'guard', 'test', 'artifacts', 'runner-arm64'})
+        self.assertGreater(int(waits['timeout-minutes']), 5 * 60)
+        for e in self.entries:
+            if e.under('jobs', 'smoke-gate'):
+                self.assertNotIn(e.key, ('if', 'continue-on-error'))
 
     def test_only_a_person_can_skip_it(self):
-        step = self.jobs['smoke-gate']['steps'][-1]
-        self.assertEqual(step['env']['SKIP'], "${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}")
+        step = 'Wait for the smoke test of this commit'
+        self.assertEqual(self.setting('smoke-gate', step, 'skip', 'env'),
+                         ["${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}"])
+        self.assertIn('gate.main(["wait"])', self.script('smoke-gate', step))
 
     def test_the_approver_is_known_before_anything_is_published(self):
-        steps = self.jobs['release']['steps']
-        names = [s.get('name', '') for s in steps]
-        at = names.index('Name the person who approved')
-        self.assertLess(at, names.index('Build, verify and publish the release images'))
-        self.assertNotIn('if', steps[at])
+        names = [name for name, _ in images_test.step_entries(self.entries, 'release')]
+        step = 'Name the person who approved'
+        self.assertLess(names.index(step), names.index('Build, verify and publish the release images'))
+        self.assertEqual(self.setting('release', step, 'if'), [])
+        self.assertIn('gate.main(["approver"])', self.script('release', step))
 
     def test_the_reader_of_the_orders_ships(self):
         """The house has no source of it, and merges no pins without it."""
-        step = next(s for s in self.jobs['artifacts']['steps'] if s.get('name') == 'Build and package desk-tools binaries')
-        build = step['run'].index('-o "$stage/orders-check" ./internal/orders/check')
-        self.assertIn('if [ "$platform" = linux-amd64 ]; then', step['run'][:build])
-        self.assertLess(build, step['run'].index('desk_manifest write'))
+        script = self.script('artifacts', 'Build and package desk-tools binaries')
+        build = script.index('-o "$stage/orders-check" ./internal/orders/check')
+        self.assertIn('if [ "$platform" = linux-amd64 ]; then', script[:build])
+        self.assertLess(build, script.index('desk_manifest write'))
         self.assertIn('package main\n', (ROOT / 'tools/desk/internal/orders/check/main.go').read_text())
 
     def test_the_train(self):
         places = [ROOT / d / 'release-train.yml' for d in ('ci/staged-workflows', '.github/workflows')]
-        train = yaml.safe_load(next(p for p in places if p.exists()).read_text())
-        self.assertEqual(set(train[True]), {'schedule', 'workflow_dispatch'})
-        self.assertEqual(train['concurrency'], {'group': 'release-train', 'cancel-in-progress': False})
-        (job,) = train['jobs'].values()
-        self.assertEqual(job['if'], "vars.ASSAY_RELEASE_TRAIN == 'on' && github.ref == 'refs/heads/main'")
-        self.assertEqual({k for k, v in job['permissions'].items() if v == 'write'}, {'actions'})
+        self.read(next(p for p in places if p.exists()).read_text())
+        self.assertEqual(set(self.keys('on')), {'schedule', 'workflow_dispatch'})
+        self.assertEqual(self.keys('concurrency'), {'group': 'release-train', 'cancel-in-progress': 'false'})
+        self.assertEqual(list(self.keys('jobs')), ['start'])
+        self.assertEqual(self.keys('jobs', 'start')['if'],
+                         "vars.ASSAY_RELEASE_TRAIN == 'on' && github.ref == 'refs/heads/main'")
+        permissions = self.keys('jobs', 'start', 'permissions')
+        self.assertEqual({k for k, v in permissions.items() if v.startswith('write')}, {'actions'})
 
 
 if __name__ == '__main__':
