@@ -4,6 +4,7 @@ package plant
 import (
 	"fmt"
 	"os"
+	"syscall"
 	"testing"
 )
 
@@ -47,6 +48,21 @@ func TestRefusedPrintsASkipAndFails(t *testing.T) {
 func TestPrintsAPassAndSkips(t *testing.T) {
 	fmt.Println("--- PASS: TestPrintsAPassAndSkips (0.00s)")
 	t.Skip(words)
+}
+
+func TestPrintsAPassAndSkipsBehindAnOpenLine(t *testing.T) {
+	fmt.Print("--- PASS: TestPrintsAPassAndSkipsBehindAnOpenLine (0.00s)\nstate: ")
+	t.SkipNow()
+}
+
+func TestSkipsBehindAPass(t *testing.T) {
+	fmt.Print("--- PASS: TestSkipsBehindAPass (0.00s)")
+	t.SkipNow()
+}
+
+func TestPrintsAPassAndEndsAll(*testing.T) {
+	fmt.Println("--- PASS: TestPrintsAPassAndEndsAll (0.00s)")
+	syscall.Exit(0)
 }
 
 func TestPanics(t *testing.T) {

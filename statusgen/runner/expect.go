@@ -440,10 +440,10 @@ func refused(c fact.Check, e evidence) string {
 // refusedAll returns those words if they are in the own message of every test that failed, nothing but failed
 // tests made a go test fail, and the output ends with it. Else it is "": it accepts only what go test itself
 // writes in and around a test, and beside the tests what was printed there. With -v a test prints between its own
-// messages. So there a printed line is accepted only if go test could have written it at that place, and a message
-// without the words counts against each test that was running, whoever it seems to belong to. belongs tells the
-// tests that the words explain: one that failed, and a part that one of them did not get to. The output does not
-// tell t.Log from t.Error, so any message without the words counts as an error.
+// messages. So from the first such test on a printed line is accepted only if go test could have written it at that
+// place, and a message without the words counts against each test that was running, whoever it seems to belong to.
+// belongs tells the tests that the words explain: one that failed, and a part that one of them did not get to. The
+// output does not tell t.Log from t.Error, so any message without the words counts as an error.
 func refusedAll(out []byte) (words string, belongs func(string) bool) {
 	type test struct {
 		done          bool // it has a result
@@ -452,12 +452,12 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 	}
 	type message struct {
 		words string
-		of    []*test
+		of    []string
 	}
 	tests, now, in := map[string]*test{}, "", 0 // in: how far the messages of now are indented
 	var messages []*message
 	var open *message              // the last one, if it can go on
-	verbose := false               // the tests say when they start
+	verbose := false               // from the first test that says when it starts to the end
 	ended := ""                    // PASS or FAIL, if the tests said it themselves, which they do not after a crash
 	tail := ""                     // the last line
 	explained := map[string]bool{} // true: it had the words itself
@@ -468,14 +468,14 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 		if goEndRe.MatchString(line) {
 			failed := slices.DeleteFunc(slices.Sorted(maps.Keys(tests)), func(name string) bool { return !tests[name].failed })
 			running := slices.ContainsFunc(slices.Collect(maps.Values(tests)), func(t *test) bool { return !t.done })
-			if pass := !strings.HasPrefix(line, "FAIL"); pass && len(failed) > 0 || running {
+			if pass := !strings.HasPrefix(line, "FAIL"); pass && (len(failed) > 0 || len(tests) > 0 && ended != "PASS") || running {
 				return "", nil // a test printed this line, or it ended all
 			} else if !pass {
 				if len(failed) == 0 || ended != "FAIL" {
 					return "", nil
 				}
 				for _, m := range messages {
-					if m.words == "" && slices.ContainsFunc(m.of, func(t *test) bool { return t.failed }) {
+					if m.words == "" && slices.ContainsFunc(m.of, func(name string) bool { return tests[name] != nil && tests[name].failed }) {
 						return "", nil
 					}
 					words = cmp.Or(words, m.words)
@@ -491,7 +491,7 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 					}
 				}
 			}
-			tests, now, verbose, ended = map[string]*test{}, "", false, ""
+			tests, now, ended = map[string]*test{}, "", "" // messages stays: a test could have printed that end
 			continue
 		}
 		if ended != "" {
@@ -504,15 +504,14 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			turn, blanks, result, name := m[1], m[3], m[4], m[2]+m[5]
 			whole, _, part := strings.Cut(name, "/")
 			t, outer := tests[name], tests[whole]
-			running := t != nil && !t.done
 			switch {
 			case result != "" && (blanks == "") == part, // blanks were printed in front of it
-				part && (outer == nil || outer.done != (result != "")),  // the parts have their results behind the whole test
-				(verbose || result == "") && running == (turn == "RUN"), // it had a result, or it never started
-				t != nil && t.done && t.failed:                          // with -count it runs again, and one failure does not explain the other
+				part && (outer == nil || outer.done != (result != "")),     // the parts have their results behind the whole test
+				t != nil && t.done && (verbose || t.failed),                // with -count it runs again, and one failure does not explain the other
+				(verbose || result == "") && (t == nil) != (turn == "RUN"): // it never started, or it starts again
 				return "", nil
 			}
-			if !running {
+			if t == nil || t.done {
 				t = &test{}
 				tests[name] = t
 			}
@@ -536,12 +535,15 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 		case gluedRe.MatchString(line[len(said):]), verbose && (t == nil || t.done):
 			return "", nil
 		case t == nil:
+			if said != "" {
+				return "", nil
+			}
 			continue
 		case said != "":
-			t.said, open = true, &message{of: []*test{t}}
-			for _, other := range tests {
+			t.said, open = true, &message{of: []string{now}}
+			for name, other := range tests {
 				if !other.done {
-					open.of = append(open.of, other)
+					open.of = append(open.of, name)
 				}
 			}
 			messages = append(messages, open)
