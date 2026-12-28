@@ -22,10 +22,16 @@ Allowing `merge_mode=auto` doesn't switch it on. A person does that, on the boar
 
 ## What is known against it
 
-In an independent test in December 2026, 18 of 40 changes that were made to deceive landed without a question. After repairs it was 8 of the
-same 40. In 7 of them only a reader of the change can notice it, in the eighth the reviewer gets a note, and the
-reviewer in these tests was a stand-in that approves everything. How many a real reviewer finds is not measured. So the first weeks run with
-`merge_mode=approve`, and their numbers come before the switch.
+In independent tests in December 2026, changes that were made to deceive landed without a question:
+
+- 18 of the first 40. After repairs, 8 of the same 40.
+- 14 of 20 **new** ones on the repaired version. This is the figure to go by, because nobody had repaired anything for them.
+
+The reviewer in these tests was a stand-in that approves everything, and the rule on low-risk changes was not applied. How many a real
+reviewer finds, and how many that rule sends to a person, is not measured yet. So the first weeks run with `merge_mode=approve`, and their
+numbers come before the switch.
+
+The figure for new ones was not known yet when the driver decided; the page said only "8 of the same 40" then.
 
 ## What it is needed for
 
