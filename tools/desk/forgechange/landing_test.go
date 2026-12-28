@@ -113,7 +113,7 @@ func TestGitLabPushDuringApproval(t *testing.T) {
 			f.Push("a", two)
 			f.ApproveByHand(n, reviewer)
 			w.WriteHeader(http.StatusCreated)
-			fmt.Fprintf(w, `{"approved_by":[{"user":{"username":%q}}]}`, reviewer)
+			_, _ = fmt.Fprintf(w, `{"approved_by":[{"user":{"username":%q}}]}`, reviewer)
 		})
 		if err := c.Approve(t.Context(), n, one, ""); err != nil {
 			t.Fatal(err)
@@ -132,7 +132,7 @@ func TestGitLabVersionStillMissing(t *testing.T) {
 	}
 	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
 		if strings.HasSuffix(r.URL.Path, "/versions") {
-			fmt.Fprint(w, `[]`)
+			_, _ = fmt.Fprint(w, `[]`)
 			return
 		}
 		forge.ServeHTTP(w, r)
@@ -140,7 +140,7 @@ func TestGitLabVersionStillMissing(t *testing.T) {
 	approved(t, c, n, one, false)
 	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
 		if strings.HasSuffix(r.URL.Path, "/versions") {
-			fmt.Fprintf(w, `[{"head_commit_sha":%q,"created_at":"2030-01-01T00:00:00Z"}]`, two)
+			_, _ = fmt.Fprintf(w, `[{"head_commit_sha":%q,"created_at":"2030-01-01T00:00:00Z"}]`, two)
 			return
 		}
 		forge.ServeHTTP(w, r)
@@ -174,9 +174,9 @@ func TestGitLabNotReadyForApproval(t *testing.T) {
 			case !strings.HasSuffix(r.URL.Path, cut):
 				forge.ServeHTTP(w, r)
 			case name == "version":
-				fmt.Fprint(w, `[]`)
+				_, _ = fmt.Fprint(w, `[]`)
 			default:
-				fmt.Fprintf(w, `{"iid":%d,"state":"opened","sha":null,"source_branch":"a","source_project_id":7,"target_project_id":7}`, n)
+				_, _ = fmt.Fprintf(w, `{"iid":%d,"state":"opened","sha":null,"source_branch":"a","source_project_id":7,"target_project_id":7}`, n)
 			}
 		})
 		f.Requests()
@@ -261,7 +261,7 @@ func TestLandingReadsNoEnvironment(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	w.Close()
+	_ = w.Close()
 	if out, _ := io.ReadAll(r); len(out) != 0 {
 		t.Errorf("wrote to stderr: %s", out)
 	}
@@ -278,7 +278,7 @@ func TestGitLabWithoutApprovals(t *testing.T) {
 			case body == "":
 				http.Error(w, `{"message":"404 Not Found"}`, http.StatusNotFound)
 			default:
-				fmt.Fprint(w, body)
+				_, _ = fmt.Fprint(w, body)
 			}
 		})
 		f.Requests()
@@ -296,6 +296,148 @@ func TestGitLabWithoutApprovals(t *testing.T) {
 	}
 }
 
+// replaced answers the requests that end in one of these paths, and leaves the rest to the fake.
+func replaced(f *forgetest.Fake, answers map[string]string) {
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		for path, body := range answers {
+			if method, end, _ := strings.Cut(path, " "); r.Method == method && strings.HasSuffix(r.URL.Path, end) {
+				if body == "401" {
+					w.WriteHeader(http.StatusUnauthorized)
+				}
+				_, _ = fmt.Fprint(w, body)
+				return
+			}
+		}
+		forge.ServeHTTP(w, r)
+	})
+}
+
+// A repeat writes only what is missing.
+func TestGitLabApprovesOnce(t *testing.T) {
+	f, c, n := gitlabChange(t)
+	for name, before := range map[string]func(){"approved": func() {}, "withdrawn": func() { f.Withdraw(n, reviewer) }} {
+		if err := c.Approve(t.Context(), n, one, "fine"); err != nil {
+			t.Fatal(err)
+		}
+		before()
+		f.Requests()
+		if err := c.Approve(t.Context(), n, one, "fine"); err != nil {
+			t.Fatal(err)
+		}
+		approved(t, c, n, one, true)
+		writes := strings.Count(strings.Join(f.Requests(), "\n"), "POST ")
+		if texts := f.Change(n).Texts(); len(texts) != 1 || writes != map[string]int{"approved": 0, "withdrawn": 1}[name] {
+			t.Errorf("%s: %d writes, texts %q", name, writes, texts)
+		}
+	}
+}
+
+// The opening was rejected for certain. So a refused search is a refusal, and one that failed is unknown.
+func TestLandingOpensNoSecondOne(t *testing.T) {
+	for _, kind := range kinds {
+		for status, refused := range map[int]bool{http.StatusForbidden: true, http.StatusBadGateway: false} {
+			f := forgetest.New(t, kind)
+			f.Push("a", one)
+			n := f.Open(forgetest.Change{Branch: "a"})
+			f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+				if r.Method == "GET" && (strings.HasSuffix(r.URL.Path, "/pulls") || strings.HasSuffix(r.URL.Path, "/merge_requests")) {
+					http.Error(w, "{}", status)
+					return
+				}
+				forge.ServeHTTP(w, r)
+			})
+			c := landing(t, f.Config("worker"))
+			if _, err := c.OpenPR(t.Context(), "a", "t", ""); err == nil || errors.Is(err, forgechange.ErrRefused) != refused {
+				t.Errorf("%s %d: %v", kind, status, err)
+			}
+			f.Around(nil)
+			if got, err := c.OpenPR(t.Context(), "a", "t", ""); err != nil || got != n {
+				t.Errorf("%s: %d, %v; want %d", kind, got, err, n)
+			}
+		}
+	}
+}
+
+func TestGitHubVersion(t *testing.T) {
+	for _, kind := range kinds {
+		f, asked := forgetest.New(t, kind), 0
+		n := f.Open(forgetest.Change{Branch: "a"})
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			asked++
+			if got := r.Header.Get("X-GitHub-Api-Version"); got != map[string]string{"github": "2022-11-28"}[kind] {
+				t.Errorf("%s %s: version %q", kind, r.Method, got)
+			}
+			forge.ServeHTTP(w, r)
+		})
+		c := landing(t, f.Config("worker"))
+		if _, err := c.IsOpen(t.Context(), n); err != nil {
+			t.Error(err)
+		}
+		if err := c.ClosePR(t.Context(), n); err != nil || asked < 2 {
+			t.Error(asked, err)
+		}
+	}
+}
+
+// A forge may refuse to close what is closed. That is still what was asked for.
+func TestClosingRefused(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		closed, open := f.Open(forgetest.Change{Branch: "a"}), f.Open(forgetest.Change{Branch: "b"})
+		f.End(closed, "closed")
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			if r.Method != "GET" {
+				http.Error(w, "{}", http.StatusUnprocessableEntity)
+				return
+			}
+			forge.ServeHTTP(w, r)
+		})
+		c := landing(t, f.Config("worker"))
+		if err := c.ClosePR(t.Context(), closed); err != nil {
+			t.Errorf("%s: %v", kind, err)
+		}
+		if err := c.ClosePR(t.Context(), open); !errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+}
+
+func TestGitLabOddAnswers(t *testing.T) {
+	f, c, n := gitlabChange(t)
+	f.ApproveByHand(n, reviewer)
+	replaced(f, map[string]string{"GET /notes": fmt.Sprintf(`[{"system":true,"author":{"username":%q},"created_at":"2031-01-01T00:00:00Z","body":"<!-- assay:approved-commit %s -->"}]`, reviewer, one)})
+	approved(t, c, n, one, false)
+
+	if err := c.Approve(t.Context(), n, one, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.Around(nil)
+	approved(t, c, n, one, true)
+	replaced(f, map[string]string{"GET /merge_requests/1": fmt.Sprintf(`{"iid":1,"state":"opened","sha":%q}`, two)})
+	approved(t, c, n, one, false)
+	f, c, n = gitlabChange(t)
+	replaced(f, map[string]string{"POST /notes": "{}"})
+	if err := c.Approve(t.Context(), n, one, ""); err == nil {
+		t.Error("a note without a number")
+	}
+	replaced(f, map[string]string{"GET /user": "{}"})
+	if me, err := c.Who(t.Context()); err == nil {
+		t.Errorf("%+v is nobody", me)
+	}
+	f, c, n = gitlabChange(t)
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/approve") {
+			replaced(f, map[string]string{"GET /user": "401"}) // the credential ends just now
+			http.Error(w, "{}", http.StatusUnauthorized)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := c.Approve(t.Context(), n, one, ""); err == nil || errors.Is(err, forgechange.ErrRefused) {
+		t.Errorf("a bad credential: %v", err)
+	}
+}
+
 func TestGitLabTakesARefusedCloseOrDraftForWhatItIs(t *testing.T) {
 	f, c, n := gitlabChange(t)
 	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
@@ -303,11 +445,12 @@ func TestGitLabTakesARefusedCloseOrDraftForWhatItIs(t *testing.T) {
 			forge.ServeHTTP(w, r)
 			return
 		}
-		fmt.Fprint(w, `{"iid":9,"state":"opened","draft":false}`)
+		_, _ = fmt.Fprint(w, `{"iid":9,"state":"opened","draft":false}`)
 	})
 	if err := c.ClosePR(t.Context(), n); err == nil || errors.Is(err, forgechange.ErrRefused) {
 		t.Errorf("closing left it open: %v", err)
 	}
+	f.Push("b", two)
 	if n, err := c.OpenPR(t.Context(), "b", "t", ""); err == nil {
 		t.Errorf("%d is no draft", n)
 	}
@@ -320,12 +463,12 @@ func TestGitHubApproval(t *testing.T) {
 	c := landing(t, f.Config(reviewer))
 	for _, state := range []string{"CHANGES_REQUESTED", "DISMISSED", "COMMENTED"} {
 		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
-			fmt.Fprintf(w, `[{"state":%q,"commit_id":%q,"user":{"login":%q}}]`, state, one, reviewer)
+			_, _ = fmt.Fprintf(w, `[{"state":%q,"commit_id":%q,"user":{"login":%q}}]`, state, one, reviewer)
 		})
 		approved(t, c, n, one, false)
 	}
 	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
-		fmt.Fprintf(w, `{"state":"APPROVED","commit_id":%q}`, two)
+		_, _ = fmt.Fprintf(w, `{"state":"APPROVED","commit_id":%q}`, two)
 	})
 	if err := c.Approve(t.Context(), n, one, ""); err == nil {
 		t.Error("the review is of another commit")
@@ -415,5 +558,34 @@ func TestLandingConfig(t *testing.T) {
 	cfg := forgechange.LandingConfig{Forge: "github", URL: "https://api.github.com", Repository: "g/s/r", Tokens: tokens}
 	if _, err := forgechange.NewLanding(cfg); err == nil {
 		t.Error("GitHub has no subgroups")
+	}
+}
+
+// GitHub keeps showing an approval that the same account took back.
+func TestGitHubApprovalTakenBack(t *testing.T) {
+	f := forgetest.New(t, "github")
+	n := f.Open(forgetest.Change{Branch: "a"})
+	c := landing(t, f.Config(reviewer))
+	row := func(state, sha, login string) string {
+		return fmt.Sprintf(`{"state":%q,"commit_id":%q,"user":{"login":%q}}`, state, sha, login)
+	}
+	for name, tc := range map[string]struct {
+		later string
+		want  bool
+	}{
+		"changes requested":           {row("CHANGES_REQUESTED", one, reviewer), false},
+		"the same at another commit":  {row("CHANGES_REQUESTED", two, reviewer), false},
+		"that request was dismissed":  {row("DISMISSED", one, reviewer), false},
+		"approved again":              {row("CHANGES_REQUESTED", one, reviewer) + "," + row("APPROVED", one, reviewer), true},
+		"a comment":                   {row("COMMENTED", one, reviewer), true},
+		"another commit approved too": {row("APPROVED", two, reviewer), true},
+		"somebody else asks":          {row("CHANGES_REQUESTED", one, "stranger"), true},
+	} {
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			_, _ = fmt.Fprintf(w, "[%s,%s]", row("APPROVED", one, reviewer), tc.later)
+		})
+		if got, err := c.Approved(t.Context(), n, one, reviewer); err != nil || got != tc.want {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
 	}
 }

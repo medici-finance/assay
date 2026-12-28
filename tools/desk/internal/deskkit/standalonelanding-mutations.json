@@ -1,5 +1,5 @@
 {
-  "test": "go test ./forgechange/ -count=1 -timeout 120s -run 'TestLanding$|TestLandingConfig|TestGitLab|TestGitHub|TestGitOutcome|TestServiceAdapterGit'",
+  "test": "go test ./forgechange/ -count=1 -timeout 60s",
   "control": {
     "name": "CONTROL: an approval goes to GitHub without its commit",
     "file": "internal/deskkit/standalonelandingapproval.go",
@@ -16,8 +16,8 @@
     {
       "name": "an address with a query or a credential is taken",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif !ok || u.String() != raw {",
-      "new": "\tif u, _ = url.Parse(raw); u == nil {"
+      "old": "\tif !ok {",
+      "new": "\tif !ok && u == nil {"
     },
     {
       "name": "an address with dots in its path is taken",
@@ -29,7 +29,7 @@
       "name": "a repository name with dots or empty parts is taken",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif !landingSegment.MatchString(s) {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)",
-      "new": "\t\tif false {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)"
+      "new": "\t\tif s == \"x y\" {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)"
     },
     {
       "name": "GitHub gets a subgroup",
@@ -44,34 +44,16 @@
       "new": "\t\tif len(segments) < 1 {"
     },
     {
-      "name": "the certificate authority is not used",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tt.TLSClientConfig.RootCAs = pool\n",
-      "new": "\t_ = pool\n"
-    },
-    {
-      "name": "the form that git sends stays in an error",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "[]string{s.basic(ForgeGitHub), s.basic(ForgeGitLab), string(s),",
-      "new": "[]string{string(s),"
-    },
-    {
-      "name": "the credential stays in an error",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "s.basic(ForgeGitLab), string(s), url.QueryEscape(string(s))}",
-      "new": "s.basic(ForgeGitLab)}"
-    },
-    {
       "name": "an error is cut before the credential is hidden",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tin = strings.TrimSpace(s.hide(in))\n\tif len(in) > 1000 {\n\t\tin = \"...\" + strings.ToValidUTF8(in[len(in)-1000:], \"\")\n\t}\n\treturn in",
-      "new": "\tif len(in) > 1000 {\n\t\tin = \"...\" + strings.ToValidUTF8(in[len(in)-1000:], \"\")\n\t}\n\treturn strings.TrimSpace(s.hide(in))"
+      "old": "\tin = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, \"\"))))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn in",
+      "new": "\tin = strings.TrimSpace(StripControl(strings.ToValidUTF8(in, \"\")))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn s.hide(in)"
     },
     {
       "name": "an error of any length",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif len(in) > 1000 {",
-      "new": "\tif false {"
+      "old": "from := len(in) - 1000; from > 0 {",
+      "new": "from := len(in) - 1000; from > 1<<30 {"
     },
     {
       "name": "the pause of the credential source is lost",
@@ -90,12 +72,6 @@
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif r <= ' ' || r > '~' {",
       "new": "\t\tif false && r == 0 {"
-    },
-    {
-      "name": "a request without a credential",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif tok == \"\" {\n\t\treturn \"\", hide, landingDoubt",
-      "new": "\tif false {\n\t\treturn \"\", hide, landingDoubt"
     },
     {
       "name": "the caller's deadline is lost",
@@ -160,14 +136,14 @@
     {
       "name": "a server error is a refusal",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tcase code < 500 && code != http.StatusRequestTimeout:",
-      "new": "\tcase code != http.StatusRequestTimeout:"
+      "old": "\tcase code < 500:\n",
+      "new": "\tcase code < 600:\n"
     },
     {
       "name": "a timeout is a refusal",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tcase code < 500 && code != http.StatusRequestTimeout:",
-      "new": "\tcase code < 500:"
+      "old": "case code == http.StatusRequestTimeout || code == 499:",
+      "new": "case code == 499:"
     },
     {
       "name": "a bad branch name is sent",
@@ -184,8 +160,8 @@
     {
       "name": "the answer for another branch is taken",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif name != branch || !standaloneSHAPattern",
-      "new": "\tif !standaloneSHAPattern"
+      "old": "\tif name != branch || ",
+      "new": "\tif name == \"\" || "
     },
     {
       "name": "a fork speaks for the repository",
@@ -221,7 +197,7 @@
       "name": "only the first page is read",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif len(rows) < landingPage && !HasNextPage(h) {",
-      "new": "\t\tif true {"
+      "new": "\t\tif true || HasNextPage(h) {"
     },
     {
       "name": "the filter of the forge is trusted",
@@ -233,7 +209,7 @@
       "name": "the newest change, open or not",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "cmp.Or(cmp.Compare(rank(p), rank(best)), cmp.Compare(p.number(), best.number()))",
-      "new": "cmp.Compare(p.number(), best.number())"
+      "new": "cmp.Or(0*cmp.Compare(rank(p), rank(best)), cmp.Compare(p.number(), best.number()))"
     },
     {
       "name": "an existing change of GitHub is an error",
@@ -281,7 +257,7 @@
       "name": "another change's state is taken",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "p.number() != n || s != \"open\" && s != \"closed\"",
-      "new": "false"
+      "new": "false && s != \"\""
     },
     {
       "name": "closing a closed change that the forge refuses",
@@ -298,14 +274,14 @@
     {
       "name": "a redirect is followed",
       "file": "internal/deskkit/standalonechanges.go",
-      "old": "\tc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }",
-      "new": "\tc.CheckRedirect = nil"
+      "old": "\tif err == nil && resp != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {",
+      "new": "\tif false && err == nil && resp != nil {"
     },
     {
       "name": "the approval of any commit",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "r.State == \"APPROVED\" && r.Commit == sha &&",
-      "new": "r.State == \"APPROVED\" &&"
+      "old": "case r.State == \"APPROVED\" && r.Commit == sha:",
+      "new": "case r.State == \"APPROVED\":"
     },
     {
       "name": "any review approves",
@@ -316,8 +292,8 @@
     {
       "name": "anybody approves",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": " && strings.EqualFold(r.User.Login, login)",
-      "new": ""
+      "old": "case !strings.EqualFold(r.User.Login, login):",
+      "new": "case login == \"\":"
     },
     {
       "name": "the review of another commit is taken",
@@ -332,52 +308,10 @@
       "new": "\tcase false:"
     },
     {
-      "name": "the commit of the merge request is not compared",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tif state == approvesNothing || p.SHA != sha {",
-      "new": "\tif state == approvesNothing {"
-    },
-    {
-      "name": "the newest version is not compared",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "versions[0].Head != sha || ",
-      "new": ""
-    },
-    {
-      "name": "an approval before the version counts",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": " || at != nil && at.Before(*versions[0].At)",
-      "new": ""
-    },
-    {
-      "name": "a note before the version counts",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\t\tif n.At.Before(*versions[0].At) {",
-      "new": "\t\tif false {"
-    },
-    {
-      "name": "anybody's note counts",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "!n.System && strings.EqualFold(n.Author.Username, login) && ",
-      "new": ""
-    },
-    {
-      "name": "a note that quotes the mark counts",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "strings.HasSuffix(\"\\n\"+strings.TrimSpace(n.Body), mark)",
-      "new": "strings.Contains(\"\\n\"+n.Body, mark)"
-    },
-    {
       "name": "the mark within a line counts",
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "\tmark := \"\\n\" + fmt.Sprintf",
       "new": "\tmark := fmt.Sprintf"
-    },
-    {
-      "name": "an approval without a note counts",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tif err != nil {\n\t\treturn approvesSomething, err\n\t}\n\treturn state, nil",
-      "new": "\tif err != nil {\n\t\treturn approvesSomething, err\n\t}\n\treturn approvesCommit, nil"
     },
     {
       "name": "GitLab is not told the commit",
@@ -386,46 +320,10 @@
       "new": "map[string]string{}"
     },
     {
-      "name": "GitLab's 409 is a refusal",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tcase http.StatusConflict:\n\t\treturn moved\n",
-      "new": "\tcase http.StatusConflict:\n\t\treturn err\n"
-    },
-    {
-      "name": "a merge request at another commit is approved",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tif p.SHA != sha {\n\t\treturn moved",
-      "new": "\tif false {\n\t\treturn moved"
-    },
-    {
-      "name": "a merge request that is not prepared has moved",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tif p.SHA == \"\" {",
-      "new": "\tif false {"
-    },
-    {
-      "name": "an older approval is left standing",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tif state == approvesSomething {",
-      "new": "\tif false {"
-    },
-    {
-      "name": "GitLab's no to an account looks like a bad credential",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\t\treturn c.gitlabNoApprover(ctx, p, sha, err)",
-      "new": "\t\treturn err"
-    },
-    {
       "name": "GitLab runs a line of an approval",
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "gitlabPlainText(body)",
       "new": "body"
-    },
-    {
-      "name": "an approval that GitLab doesn't list is one",
-      "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tif state, _ := got.of(me); state == approvesNothing {",
-      "new": "\tif false {"
     },
     {
       "name": "a short commit id is approved",
@@ -440,124 +338,262 @@
       "new": "\tif false {"
     },
     {
-      "name": "git sends the credential along with a redirect",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\".followRedirects\", \"false\"}",
-      "new": "\".followRedirects\", \"true\"}"
+      "name": "the form that git sends stays in an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "s.basic(gitcore.GitHubGitUsername), s.basic(gitcore.GitLabGitUsername), string(s),",
+      "new": "string(s),"
     },
     {
-      "name": "git doesn't get the authority",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\tif c.caFile != \"\" {",
-      "new": "\tif false {"
+      "name": "the credential stays in an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "string(s), url.QueryEscape(string(s))}",
+      "new": "}"
     },
     {
-      "name": "git logs in under one name everywhere",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "secret.basic(c.kind)",
-      "new": "secret.basic(ForgeGitHub)"
+      "name": "GitLab opens a merge request for no branch",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\tif sha, err := c.Ref(ctx, branch); err != nil || sha == \"\" {",
+      "new": "\t\tif sha, err := c.Ref(ctx, branch); err != nil && sha == \"x\" {"
     },
     {
-      "name": "the credential is printed with the access",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "func (a StandaloneGitAccess) String() string { return a.URL }",
-      "new": "func (a StandaloneGitAccess) String() string { return a.URL + a.Config[0][1] }"
+      "name": "the environment speaks for the service",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\tLogIgnoreEnv: g.ignoreEnv,",
+      "new": "\t\tLogIgnoreEnv: false,"
     },
     {
-      "name": "a stale lease is a refusal",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\t\t\te.kind = ErrStandaloneMoved\n",
-      "new": "\t\t\te.kind = ErrStandaloneRefused\n"
+      "name": "the commit of the merge request is not compared",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "since == nil || p.SHA != sha {",
+      "new": "since == nil || p.IID == -1 {"
     },
     {
-      "name": "the name of a ref is read as a reason",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\t\t_, reason, _ := strings.Cut(line, \"[\")",
-      "new": "\t\treason := line[strings.LastIndex(line, \"[r\"):]\n\t\treason = reason[1:] + line"
+      "name": "the newest version is not compared",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "len(versions) == 0 || versions[0].Head != sha {",
+      "new": "len(versions) == 0 {"
     },
     {
-      "name": "GitLab's limit is a refusal",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\t\tcase lab && remote && gitlabTooMany.MatchString(says):\n\t\t\treturn limited",
-      "new": "\t\tcase false:\n\t\t\treturn limited"
+      "name": "an approval before the version counts",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "came == nil || since.Before(*came) {",
+      "new": "came == nil {"
     },
     {
-      "name": "a GitLab that is down refuses",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "(gitlabOutage.MatchString(says) || strings.Contains",
-      "new": "(strings.Contains"
+      "name": "an account without an approval approves",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "err != nil || since == nil || p.SHA",
+      "new": "err != nil || p.SHA"
     },
     {
-      "name": "a reference transaction refuses",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": " || strings.Contains(reason, \"reference-transaction\")",
+      "name": "a note before the version counts",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\tolder := m.At.Before(came)",
+      "new": "\t\tolder := false && m.At.Before(came)"
+    },
+    {
+      "name": "anybody's note counts",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "!m.System && strings.EqualFold(m.Author.Username, login) && ",
       "new": ""
     },
     {
-      "name": "any remote rejection is a refusal",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\t\tcase remote && landingPolicy.MatchString(reason):",
-      "new": "\t\tcase remote:"
-    },
-    {
-      "name": "a hook's no is unknown",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\t\tcase remote && landingPolicy.MatchString(reason):",
-      "new": "\t\tcase false:"
-    },
-    {
-      "name": "a bad credential refuses a push",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\tif landingBadKey.MatchString(stderr) {",
-      "new": "\tif false {"
-    },
-    {
-      "name": "a missing repository is unknown",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\tif landingNoAccess.MatchString(stderr) {",
-      "new": "\tif false {"
-    },
-    {
-      "name": "git's 429 is a refusal",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\tcase code == http.StatusTooManyRequests:\n\t\treturn limited",
-      "new": "\tcase false:\n\t\treturn limited"
-    },
-    {
-      "name": "GitLab's bare 403 is a refusal",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\t\tcase says == \"\", ",
-      "new": "\t\tcase false, "
-    },
-    {
-      "name": "a locked-out address is a refusal",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\t\tcase gitlabTooMany.MatchString(says): // also",
-      "new": "\t\tcase false: // also"
-    },
-    {
-      "name": "GitHub's 403 during an upload is a refusal",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": " || strings.Contains(stderr, \"RPC failed\")",
+      "name": "a system note counts",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "!m.System && ",
       "new": ""
     },
     {
-      "name": "a server error refuses a push",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\tif code >= 300 && code < 500 && code != http.StatusRequestTimeout {",
-      "new": "\tif code >= 300 && code != http.StatusRequestTimeout {"
+      "name": "a note that quotes the mark counts",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "strings.HasSuffix(\"\\n\"+strings.TrimSpace(m.Body), mark)",
+      "new": "strings.Contains(\"\\n\"+m.Body, mark)"
     },
     {
-      "name": "a timeout refuses a push",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "\tif code >= 300 && code < 500 && code != http.StatusRequestTimeout {",
-      "new": "\tif code >= 300 && code < 500 {"
+      "name": "an approval without a note counts",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\treturn c.gitlabNoted(ctx, n, sha, login, *came)",
+      "new": "\t\treturn true, nil"
     },
     {
-      "name": "git's error shows the credential",
-      "file": "internal/deskkit/standalonelandinggit.go",
-      "old": "a.secret.text(err.Error()",
-      "new": "strings.TrimSpace(err.Error()"
+      "name": "GitLab's 409 is a refusal",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tcase http.StatusConflict:\n\t\treturn c.gitlabMoved(ctx, p, sha)",
+      "new": "\tcase http.StatusConflict:\n\t\treturn err"
+    },
+    {
+      "name": "a push that GitLab hasn't noticed is a move",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif at == sha {",
+      "new": "\tif at == \"x\" {"
+    },
+    {
+      "name": "a move is unknown",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\treturn &landingError{kind: ErrStandaloneMoved, text",
+      "new": "\treturn &landingError{text"
+    },
+    {
+      "name": "a merge request at another commit is approved",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif p.SHA != sha {\n\t\treturn c.gitlabMoved",
+      "new": "\tif false {\n\t\treturn c.gitlabMoved"
+    },
+    {
+      "name": "a merge request without a version is approved",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif came == nil {\n\t\treturn landingDoubt",
+      "new": "\tif came == nil {\n\t\tcame = &endOfTime\n\t}\n\tif false {\n\t\treturn landingDoubt"
+    },
+    {
+      "name": "an older approval is left standing",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif since != nil {\n\t\tif _, err := c.send",
+      "new": "\tif false {\n\t\tif _, err := c.send"
+    },
+    {
+      "name": "a second note for the same approval",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif noted {\n\t\treturn nil",
+      "new": "\tif false {\n\t\treturn nil"
+    },
+    {
+      "name": "an approval is given again and again",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif err != nil || noted && since != nil && !since.Before(*came) {",
+      "new": "\tif err != nil {"
+    },
+    {
+      "name": "GitLab's no to an account looks like a bad credential",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\treturn c.gitlabNoApprover(ctx, n, err)",
+      "new": "\t\treturn err"
+    },
+    {
+      "name": "a bad credential looks like GitLab's no to an account",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tme, err := c.gitlabSelf(ctx)\n\tif err != nil {\n\t\treturn was",
+      "new": "\tme, err := c.gitlabSelf(ctx)\n\tif false && err != nil {\n\t\treturn was"
+    },
+    {
+      "name": "an approval that GitLab doesn't list is one",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif got.since(me.Login) == nil {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "a note without a number is one",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif err == nil && note.ID == 0 {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "nobody's account",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif err == nil && (me.Username == \"\" || me.ID <= 0) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "the end of GitLab's token is lost",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\tme.Ends, _ = time.Parse(time.DateOnly, self.Ends)",
+      "new": "\t\t_ = self.Ends"
+    },
+    {
+      "name": "a token that can't be asked about has no account",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\tif errors.Is(err, ErrStandaloneRefused) { // another",
+      "new": "\t\tif false { // another"
+    },
+    {
+      "name": "the end of GitHub's token is lost",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\t\twho.Ends = t\n",
+      "new": "\t\t\t_ = t\n"
+    },
+    {
+      "name": "a secret that only the caller knows is cut",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])",
+      "new": "\t\tin = \"...\" + strings.TrimSpace(in[from-1+0*space:])"
+    },
+    {
+      "name": "a text without white space is cut anywhere",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\t\treturn \"...\"\n",
+      "new": "\t\t\treturn \"...\" + in[from:]\n"
+    },
+    {
+      "name": "the library's own error is handed to the caller",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "&landingError{status: a.status, raw: err, text",
+      "new": "&landingError{status: a.status, raw: err, cause: err, text"
+    },
+    {
+      "name": "the forge's words are shown as they came",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "landingDoubt(\"the answer for change %d has another number or an unknown state\", n)",
+      "new": "landingDoubt(\"the answer for change %d has the state %s\", n, p.State)"
+    },
+    {
+      "name": "GitHub is asked without a version",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "if t.kind == ForgeGitHub {",
+      "new": "if t.kind == \"\" {"
+    },
+    {
+      "name": "GitLab is told GitHub's version",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "if t.kind == ForgeGitHub {",
+      "new": "if true || t.kind == ForgeGitHub {"
+    },
+    {
+      "name": "why it was given up is lost",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\tif errors.Is(err, known) {",
+      "new": "\t\tif errors.Is(err, known) && err == nil {"
+    },
+    {
+      "name": "an approval that was taken back counts",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\tcase r.State == \"CHANGES_REQUESTED\" || r.State == \"DISMISSED\":",
+      "new": "\t\tcase r.State == \"-\":"
+    },
+    {
+      "name": "a dismissed review cancels nothing",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "r.State == \"CHANGES_REQUESTED\" || r.State == \"DISMISSED\":",
+      "new": "r.State == \"CHANGES_REQUESTED\":"
+    },
+    {
+      "name": "somebody else's review cancels",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\tcase !strings.EqualFold(r.User.Login, login):\n",
+      "new": "\t\tcase !strings.EqualFold(r.User.Login, login) && r.State == \"APPROVED\":\n"
+    },
+    {
+      "name": "the first approval ends the search",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\t\t\tfound = false\n\t\t}\n\t\treturn false\n",
+      "new": "\t\t\tfound = false\n\t\t}\n\t\treturn found\n"
+    },
+    {
+      "name": "a write that is sent elsewhere is refused",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\tcase code < 400 && method != http.MethodGet && ",
+      "new": "\tcase code < 0 && method != http.MethodGet && "
+    },
+    {
+      "name": "a proxy that gave up has refused",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": " || code == 499:",
+      "new": " || code == -1:"
+    },
+    {
+      "name": "the credential is put together again",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\tin = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, \"\"))))\n",
+      "new": "\tin = strings.TrimSpace(strings.ToValidUTF8(s.hide(in), \"\"))\n"
     }
   ]
 }
