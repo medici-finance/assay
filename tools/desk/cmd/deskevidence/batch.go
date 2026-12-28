@@ -333,8 +333,8 @@ func headTime(root string) int64 {
 	header, _, _ := strings.Cut(string(raw), "\n\n")
 	_, line, _ := strings.Cut(header, "\ncommitter ")
 	line, _, _ = strings.Cut(line, "\n")
-	_, stamp, _ := strings.Cut(line, "> ") // "name <mail> seconds zone"
-	stamp, _, _ = strings.Cut(stamp, " ")
+	line = line[strings.LastIndex(line, ">")+1:] // "name <mail> seconds zone"; a name may hold a ">" too
+	stamp, _, _ := strings.Cut(strings.TrimSpace(line), " ")
 	at, err := strconv.ParseInt(stamp, 10, 64)
 	if err != nil {
 		return 0
