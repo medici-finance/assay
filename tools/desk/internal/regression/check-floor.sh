@@ -3,6 +3,11 @@
 # Usage: check-floor.sh [manifest]   (default: MANIFEST.md beside this script)
 # Every row's `go test` starts through floor-go.sh, which clears the caller's GIT_*
 # variables and global git config first: the reused rows keep their own fixtures.
+#
+# The runner of the checks relies on this script. It excuses a run of it when each failed test in the output was
+# refused a sandbox, and it reads nothing else. So any other failure has to stop the script before the refused
+# rows are printed, or be printed as a failed test. TestTheFloorHidesNoOtherFailure in statusgen/runner plants
+# each one beside a refused row.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../../../.." && pwd)

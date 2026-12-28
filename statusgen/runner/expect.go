@@ -379,29 +379,42 @@ var (
 var (
 	// the words for what nothing gets in here: a sandbox of its own, a file given to another user, and
 	// a root folder that is known to belong to root
-	refusedRe = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|could not start the sandbox: fork/exec /proc/self/exe: read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
-	goTurnRe  = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
-	// what may show only a part of the output, or fail for a reason of its own
-	partRe  = regexp.MustCompile(`\b(?:tail|head|[ef]?grep|sed|awk)\b`)
-	goEndRe = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
-	saidRe  = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
-	// what go test itself says beside its tests and packages. In the folder of a package it also says the exit
-	// of the tests, which is 1
-	goSaysRe = regexp.MustCompile(`^(?:PASS|testing: warning: no tests to run|(?:\t\S+\t\t)?coverage: .*)$`)
-	// what a shell takes as text and not as a sign of its own
-	textRe     = regexp.MustCompile(`'[^']*'|"(?:\\.|[^"\\$` + "`" + `]|\$[^("])*\$?"|(?m:(?:^|\s)#.*$)|\\.|>&|&>`)
+	refusedRe  = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|could not start the sandbox: fork/exec /proc/self/exe: read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
+	goTurnRe   = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
+	goEndRe    = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
+	saidRe     = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
 	testNameRe = regexp.MustCompile(`\b(?:Test|Fuzz|Example|Benchmark)[\w/.#=,:+-]*`)
 )
 
-// refused returns those words if nothing else explains why c failed: every test that failed needed what they
-// name, and each thing that c expects and did not get is the exit or the word of one of those tests. In doubt
-// c failed.
+// floorRun is the one script whose refused tests may excuse a check. It says any other failure as one of a test.
+const floorRun = "bash tools/desk/internal/regression/check-floor.sh"
+
+// plainRe is any other command that they may excuse: go, cd and a look at the format, joined by &&. So the go test
+// that failed is the last thing that ran, and all that it said is there. What is not known here is not plain: a
+// flag like -exec or a variable like PATH can put another program in the place of go's.
+var plainRe = func() *regexp.Regexp {
+	const (
+		text   = `(?:[^"\\$` + "`" + `\n]|\$[|)])*\$?"` // the $ is none for the shell
+		bare   = `[\w./:=,+@%^][\w./:=,+@%^-]*`
+		word   = `(?:` + bare + `|'(?:[^-'\n][^'\n]*)?'|""|"[^-"\\$` + "`" + `\n]` + text + `)`
+		value  = `(?:[\w./:=,+@%^-]*|'[^'\n]*'|"` + text + `)`
+		set    = `(?:GOFLAGS=-buildvcs=false|(?:GOWORK|GOOS|GOARCH|GOPROXY|GOSUMDB|(?:[A-FH-Z]|G[A-NP-Z])[A-Z0-9]*_\w*)=` + value + `)`
+		flag   = `--?(?:run|skip|count|v|timeout|race|tags|bench|benchmem|short)(?:=` + value + `)?`
+		format = `-z "\$\(gofmt -l(?: +` + bare + `)+\)"`
+		part   = `(?:cd +` + word + `|export +` + set + `|test ` + format + `|\[ ` + format + ` \]|` +
+			`(?:` + set + ` +)*go(?: +-C +` + word + `)? +(?:vet|build|list|test)(?: +(?:` + flag + `|` + word + `))*)`
+	)
+	return regexp.MustCompile(`^\s*` + part + `(?:\s*&&\s*` + part + `)*\s*$`)
+}()
+
+// refused returns those words if nothing else explains why c failed: its command is one of those above, every test
+// that failed needed what they name, and each thing that c expects and did not get is the exit or the word of one
+// of those tests. In doubt c failed.
 func refused(c fact.Check, e evidence) string {
-	part, alone := behindTests(c.Run)
-	if part {
+	if (c.Run != floorRun || c.In != "") && !plainRe.MatchString(c.Run) {
 		return ""
 	}
-	words, belongs := refusedAll(e.both(), alone)
+	words, belongs := refusedAll(e.both())
 	for _, x := range c.Expect {
 		if opOf(x) == opUnknown || words == "" {
 			continue
@@ -417,29 +430,13 @@ func refused(c fact.Check, e evidence) string {
 	return words
 }
 
-// behindTests says whether a command may hide a part of what its tests say: with a pipe behind the first go test,
-// or anywhere if a script calls it. alone: every command of it is joined by &&, so nothing before a go test that
-// ran, and nothing behind one that failed, is a reason why the check failed.
-func behindTests(run string) (part, alone bool) {
-	at := goTestRe.FindStringIndex(run)
-	signs := func(from int) string { return textRe.ReplaceAllString(run[from:], "") }
-	if at == nil {
-		at = []int{0}
-	} else {
-		alone = !strings.ContainsAny(strings.ReplaceAll(signs(0), "&&", ""), "|&;\n")
-	}
-	return partRe.MatchString(run) || strings.Contains(strings.ReplaceAll(signs(at[0]), "||", ""), "|"), alone
-}
-
 // refusedAll returns those words if they are in the own message of every test that failed, nothing but failed
-// tests made a go test fail, and nobody else said anything. A crash, a build that failed, one test that failed
-// for another reason or one line that is neither go's nor a test's leaves it "": it may be the reason of another
-// command, or of the package itself behind its tests. Without -v such a line can also be one that a test printed:
-// it does not count beside the tests if they are alone. belongs tells the tests that they explain: one that failed,
-// and a part that one of them did not get to. The output does not tell t.Log from t.Error, so any message
-// without the words counts as an error of its own. What fails without a word, and an error inside the message
-// that has the words, can't be told apart.
-func refusedAll(out []byte, alone bool) (words string, belongs func(string) bool) {
+// tests made a go test fail, and the output ends with it. A crash, a build that failed, one test that failed for
+// another reason or a line of the package behind its tests leaves it "". belongs tells the tests that they explain:
+// one that failed, and a part that one of them did not get to. The output does not tell t.Log from t.Error, so any
+// message without the words counts as an error of its own. What fails without a word, and an error inside the
+// message that has the words, can't be told apart.
+func refusedAll(out []byte) (words string, belongs func(string) bool) {
 	type test struct {
 		failed, inner bool // inner: a part of it failed
 		told          bool // it printed something
@@ -449,8 +446,7 @@ func refusedAll(out []byte, alone bool) (words string, belongs func(string) bool
 	}
 	tests, now, in := map[string]*test{}, "", 0 // in: how far the lines of now are indented
 	ended := false                              // the tests said FAIL themselves, which they do not after a crash
-	running := false                            // -v names each test when it starts: what follows is said by the tests
-	tail := ""                                  // the last line of go test itself since its last FAIL
+	tail := ""                                  // the last line that is not empty
 	explained := map[string]bool{}              // true: it had the words itself
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, "\r\n")
@@ -458,7 +454,7 @@ func refusedAll(out []byte, alone bool) (words string, belongs func(string) bool
 			if now, in = m[3], len(m[1])+4; tests[now] == nil {
 				tests[now] = &test{}
 			}
-			tests[now].failed, ended, running = tests[now].failed || m[2] == "FAIL", false, m[2] == ""
+			tests[now].failed, ended = tests[now].failed || m[2] == "FAIL", false
 			continue
 		}
 		if strings.HasPrefix(line, "panic: ") {
@@ -471,7 +467,7 @@ func refusedAll(out []byte, alone bool) (words string, belongs func(string) bool
 				return "", nil // a test printed this line
 			}
 			if strings.HasPrefix(line, "FAIL") {
-				if m[1] == "" || len(failed) == 0 || !ended || running {
+				if m[1] == "" || len(failed) == 0 || !ended {
 					return "", nil
 				}
 				for _, name := range failed {
@@ -489,22 +485,18 @@ func refusedAll(out []byte, alone bool) (words string, belongs func(string) bool
 					words, explained[name] = cmp.Or(words, t.words), t.last
 				}
 			}
-			tests, now, ended, running = map[string]*test{}, "", false, false
+			tests, now, ended = map[string]*test{}, "", false
 			continue
 		}
-		if line == "FAIL" {
-			if len(tests) == 0 && !strings.Contains(tail, "\t") {
-				return "", nil // go test says it behind tests or packages, so another command does
-			}
-			ended, tail = len(tests) > 0, ""
+		switch {
+		case ended && line == "exit status 1": // go adds it in the folder of the package
+		case ended, line == "FAIL" && len(tests) == 0 && !strings.Contains(tail, "\t"):
+			return "", nil // the package says it behind its tests, or it is not the FAIL behind the packages
+		default:
+			ended, tail = line == "FAIL" && len(tests) > 0, line
 		}
 		for indent := len(line) - len(strings.TrimLeft(line, " ")); now != "" && indent < in; in -= 4 {
 			now = now[:max(0, strings.LastIndex(now, "/"))] // it goes on with the outer test, or beside all
-		}
-		if now == "" && !running && line != "FAIL" && strings.TrimSpace(line) != "" {
-			if tail = line; !goSaysRe.MatchString(line) && !(ended && line == "exit status 1") && (ended || !alone) {
-				return "", nil
-			}
 		}
 		if t := tests[now]; t != nil {
 			t.told = true
@@ -516,7 +508,7 @@ func refusedAll(out []byte, alone bool) (words string, belongs func(string) bool
 			}
 		}
 	}
-	if len(tests) > 0 || tail != "" && !strings.HasPrefix(tail, "FAIL") {
+	if len(tests) > 0 || tail != "FAIL" && !strings.HasPrefix(tail, "FAIL\t") {
 		return "", nil
 	}
 	return words, func(name string) bool {
