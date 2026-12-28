@@ -529,7 +529,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | forge-neutral | 46 [exec:strong] | implemented | 17300 | 30 | 41d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7 again with a witness before sign-off | 2026-11-18 assay-verifier-app[bot] @ 3a9ae0dec | — |
 | graph-execution | 31 [exec:strong] | implemented | 16300 | 28 | 43d | verify-desk | run checks 1, 2, 3, 4, 5 again with a witness before sign-off | 2026-10-30 assay-verifier-app[bot] @ 5fdae0d07 | — |
 | desk-containers | 02 | implemented | 15800 | 29 | 43d | verify-desk | what medici-finance/assay#900 asked of a person is done; then run checks 1, 2, 3, 4, 5, 6, 7 again with a witness | 2026-11-01 assay-verifier-app[bot] @ 9f9f99cdd | — |
-| forge-neutral | 53 [exec:strong] | implemented | 13010 | 22 | 46h | verify-desk | dispatch one judge | — | — |
+| forge-neutral | 53 [exec:strong] | implemented | 13010 | 22 | 47h | verify-desk | dispatch one judge | — | — |
 | desk-tools | 38 [exec:strong] | implemented | 12800 | 23 | 43d | verify-desk | the gate still asks: check 1: the run names something that blocked it, and calls itself a pass | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 18 [exec:strong] | implemented | 7800 | 13 | 43d | verify-desk | do what medici-finance/assay#5472 asks; where only a person may, say so there and label it needs-decision; then run checks 6, 7, 8, Q1, F2 again | 2026-11-24 assay-verifier-app[bot] @ 034614a8c | — |
 | desktools-v2 | 63 [exec:strong] | implemented | 7800 | 13 | 43d | verify-desk | run checks 1, 2, 3, 4 again with a witness before sign-off | 2026-11-24 assay-verifier-app[bot] @ 52f341a6e | — |
@@ -572,7 +572,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-supervision | 21 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | do what medici-finance/assay#3764 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5 again | 2026-10-20 assay-verifier-app[bot] @ b1cf3d790 | — |
 | desk-tools | 18 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | run checks 5, 7, 8, 11 again with a witness before sign-off | 2026-10-16 assay-verifier-app[bot] @ | — |
 | desk-tools | 29 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | say why checks 9 failed, then fix them or run them again | 2026-11-23 assay-verifier-app[bot] @ 52f341a6e | — |
-| desk-tools | 30 [exec:strong] | implemented | 1300 | 0 | 33d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14: no run has answered them as they are written now | — | — |
+| desk-tools | 30 [exec:strong] | implemented | 1300 | 0 | 34d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14: no run has answered them as they are written now | — | — |
 | desktools-v2 | 11 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 again with a witness before sign-off | 2026-10-20 assay-verifier-app[bot] @ 4fa40dd33 | — |
 | desktools-v2 | 13 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | say why checks 13 failed, then fix them or run them again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 72 | implemented | 1300 | 0 | 43d | verify-desk | do what medici-finance/assay#7869 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 4, 6, 7, Q1, F2 again | 2026-12-19 assay-verifier-app[bot] @ 1fa651460 | — |
