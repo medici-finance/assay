@@ -359,10 +359,11 @@ def touches_orders(files):
 def tool(name, args):
     """Runs a built program of this repository without the merging token.
 
-    Never through `go run`, which turns every refusal into exit 1.
+    Never through `go run`, which turns every refusal into exit 1. It runs in the
+    clone, because the programs learn from the origin there which forge they ask.
     """
     env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-    result = subprocess.run([os.environ[name], *args], env=env, text=True, capture_output=True, timeout=900)
+    result = subprocess.run([os.environ[name], *args], env=env, cwd=clone(), text=True, capture_output=True, timeout=900)
     if result.returncode == 5:
         print("clean merge held: " + result.stdout.strip())
         return False

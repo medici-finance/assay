@@ -786,7 +786,7 @@ class CleanMergeTests(unittest.TestCase):
             for code, want, writes in ((0, 0, 1), (5, 0, 0), (6, 1, 0)):
                 with self.subTest(code=code):
                     self.calls.clear()
-                    reader.write_text("#!/bin/sh\necho \"$* ${GH_TOKEN-none} $(git -C " + str(tmp / "clone") + " log -1 --format=%s origin/main)\" >> " + str(log) + "\nexit " + str(code) + "\n")
+                    reader.write_text("#!/bin/sh\necho \"$* ${GH_TOKEN-none} $(git log -1 --format=%s origin/main)\" >> " + str(log) + "\nexit " + str(code) + "\n")
                     reader.chmod(0o700)
                     with patch.dict(os.environ, ORDERS_CHECK=str(reader), CHECK_ROOT=str(tmp / "clone"), GH_TOKEN="app"):
                         self.assertEqual(self.run_merge(), want)
