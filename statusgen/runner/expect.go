@@ -379,10 +379,12 @@ var (
 var (
 	// the words for what nothing gets in here: a sandbox of its own, a file given to another user, and
 	// a root folder that is known to belong to root
-	refusedRe  = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|could not start the sandbox: fork/exec /proc/self/exe: read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
-	goTurnRe   = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
-	goEndRe    = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
-	saidRe     = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
+	refusedRe = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|could not start the sandbox: fork/exec /proc/self/exe: read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
+	goTurnRe  = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
+	goEndRe   = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
+	saidRe    = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
+	// a failed test or a message of one behind something that was printed without an end of line
+	gluedRe    = regexp.MustCompile(`[^ ].*(?:=== (?:RUN|NAME|CONT|PAUSE) |--- FAIL: | {4}[^\s:]+\.go:\d+: )`)
 	testNameRe = regexp.MustCompile(`\b(?:Test|Fuzz|Example|Benchmark)[\w/.#=,:+-]*`)
 )
 
@@ -457,7 +459,7 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			tests[now].failed, ended = tests[now].failed || m[2] == "FAIL", false
 			continue
 		}
-		if strings.HasPrefix(line, "panic: ") {
+		if strings.HasPrefix(line, "panic: ") || gluedRe.MatchString(line) {
 			return "", nil
 		}
 		if m := goEndRe.FindStringSubmatch(line); m != nil {
