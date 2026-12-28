@@ -160,7 +160,7 @@ func verified(s fact.State, events []fact.Event) string {
 		return ""
 	}
 	if e := Proof(events); e != nil {
-		return stamp(*e, dispatchedAs(*e))
+		return stamp(shown(*e), dispatchedAs(*e))
 	}
 	return ""
 }
@@ -188,9 +188,9 @@ func Proof(events []fact.Event) *fact.Event {
 // reviewed shows the last review, or else the comment that approved the delivery.
 func reviewed(s fact.State) string {
 	if e := s.Review; e != nil && e.Approval != nil && e.Approval.Issue > 0 {
-		return fmt.Sprintf("%s %s (approved PR #%d @ %s)", e.At.Format(time.DateOnly), who(e.By, ""), e.Approval.Issue, e.Commit)
+		return fmt.Sprintf("%s %s (approved PR #%d @ %s)", e.At.Format(time.DateOnly), who(shown(*e).By, ""), e.Approval.Issue, e.Commit)
 	} else if e != nil {
-		return stamp(*e, "")
+		return stamp(shown(*e), "")
 	}
 	for _, e := range slices.Backward(s.Approvals) {
 		if a := e.Approval; a.Scope == "delivery" && a.Verdict == fact.Pass && s.Status == fact.Done {
@@ -200,14 +200,23 @@ func reviewed(s fact.State) string {
 	return ""
 }
 
+// shown is the event as a public table names its maker: a person without the login, which the record has.
+func shown(e fact.Event) fact.Event {
+	if e.By.Login != "" {
+		e.By.Login = e.By.Called()
+	}
+	return e
+}
+
 // dispatchedAs: nobody can show which model ran, only as what the runner was started, and by whom.
 func dispatchedAs(e fact.Event) string {
 	s := e.Run.Model
 	if e.Basis != fact.Recorded || s == "" {
 		return s
 	}
-	if s = "dispatched as " + s; e.Run.Dispatcher != "" {
-		s += " by " + e.Run.Dispatcher
+	s = "dispatched as " + s
+	if d := (fact.Actor{Login: e.Run.Dispatcher}); d.App() {
+		s += " by " + d.Called()
 	}
 	return s
 }
