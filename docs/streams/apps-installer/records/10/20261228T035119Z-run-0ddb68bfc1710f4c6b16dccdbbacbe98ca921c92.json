@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "apps-installer/10",
+  "at": "2026-12-28T03:51:19Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "abadf83ca572d5a57b52862a71276bfe0f9971a7",
+        "result": "fail",
+        "answer": {
+          "asked": "0987c3706bd98131a01b3885275bdfd560011a98",
+          "path": "tools/desk/internal/avatar/golden_test.go",
+          "lines": "33-44",
+          "reason": "No: each tile is drawn straight at 20 px, and the committed team strip equals that drawing: black frame over the tiles, read tile a plain purple block with no star. proof.go:28 uses the same drawing. Drawn at 512 and shrunk, the strip has three distinct tiles and the proof passes on it (dE 43.8, 24.8, 30.2; IoU 0; no collision in 360 hues), but no such strip or proof is in the code."
+        }
+      }
+    ],
+    "started": "2026-12-28T03:51:19Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "any",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
