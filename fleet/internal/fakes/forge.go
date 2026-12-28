@@ -582,7 +582,9 @@ func (f *Forge) api(w http.ResponseWriter, r *http.Request) {
 		pr := f.st.PRs[i]
 		switch {
 		case get && m[2] == "":
-			reply(w, 200, pr)
+			own := *pr // the real one names the repository of the branch, by which a fork is told apart
+			own.Head.Repo.Name = repo
+			reply(w, 200, own)
 		case get:
 			reply(w, 200, append([]Review{}, pr.Reviews...))
 		case post && m[2] != "":

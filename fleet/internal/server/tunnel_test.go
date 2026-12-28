@@ -179,6 +179,20 @@ func TestUseOfThePlanIsCounted(t *testing.T) {
 	if _, b := use(`{"usd":9,"problem":"login"}`); strings.TrimSpace(b) != `{"usd":0}` || !strings.Contains(f.s.PlanNote(), "setup-token") {
 		t.Errorf("%s, %q", b, f.s.PlanNote())
 	}
+	marks := func() (s string) {
+		if err := f.db.QueryRow(t.Context(), `SELECT concat(refused_at IS NOT NULL, a.refused) FROM control, attempts a WHERE a.id=1`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if m := marks(); m != "tt" {
+		t.Errorf("after a refusal: %s", m)
+	}
+	defer func() {
+		if m := marks(); m != "ft" {
+			t.Errorf("after a run that went well: %s", m)
+		}
+	}()
 	if _, _ = use(`{"usd":0}`); f.s.PlanNote() != "" {
 		t.Errorf("still %q", f.s.PlanNote())
 	}

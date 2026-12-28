@@ -2,6 +2,7 @@ package fakes
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -105,6 +106,9 @@ func TestReviewsAndCheckRuns(t *testing.T) {
 		if code, out := call(t, f, c.method, "/repos/acme/app"+c.path, c.body); code != c.code {
 			t.Errorf("%s %s: %d %v", c.method, c.path, code, out)
 		}
+	}
+	if _, out := call(t, f, "GET", "/repos/acme/app/pulls/1", ""); !strings.Contains(fmt.Sprint(out["head"]), "full_name:acme/app") {
+		t.Errorf("the branch's repository is not named: %v", out["head"])
 	}
 	if _, out := call(t, f, "GET", "/repos/acme/app/commits/abc/check-runs", ""); out["total_count"] != 1.0 {
 		t.Error(out)

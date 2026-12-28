@@ -162,6 +162,14 @@ func (s *Server) used(w http.ResponseWriter, r *http.Request, id int64) error {
 			return control.ErrGone
 		}
 	}
+	// All workers have the same login: nobody else need find out, and the job is not to blame.
+	if u.Problem == api.LoginRefused {
+		if _, err := s.C.DB.Exec(r.Context(), `WITH a AS (UPDATE attempts SET refused=true WHERE id=$1) UPDATE control SET refused_at=now()`, id); err != nil {
+			return err
+		}
+	} else if _, err := s.C.DB.Exec(r.Context(), `UPDATE control SET refused_at=NULL WHERE refused_at IS NOT NULL`); err != nil {
+		return err
+	}
 	s.planNote.Store(&note)
 	left, err := s.budget(r.Context())
 	if err != nil {

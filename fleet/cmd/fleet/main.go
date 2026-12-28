@@ -438,6 +438,9 @@ func controller(ctx context.Context) error {
 		return err
 	}
 	defer db.Close()
+	if _, err := db.Exec(ctx, `UPDATE control SET refused_at=NULL WHERE refused_at IS NOT NULL`); err != nil { // it may have a new login now
+		return err
+	}
 	pods, err := kube.InCluster(env("WORKER_NAMESPACE", "fleet-work"))
 	if err != nil {
 		return err

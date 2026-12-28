@@ -114,10 +114,10 @@ for i in fleet fleet-worker-go; do docker tag ${i}:dev REGISTRY/${i}:trial1 && d
 
 A check whose program is not in the image fails with `command not found`, and says nothing about the work. If you have an image with the tools already, put
 the fleet on top of it with `--tools IMAGE` in place of `--worker-go --modules .`, and push `fleet-worker-tools`. For assay or a copy of it that is the image each
-release makes, which has `statusgen`, Go, Node and PostgreSQL:
+release makes (take the newest), which has `statusgen`, Go, Node and PostgreSQL:
 
 ```sh
-fleet/deploy/build.sh --tools ghcr.io/medici-finance/verify-runner:v1.0.109
+fleet/deploy/build.sh --tools ghcr.io/medici-finance/verify-runner:v1.0.110
 ```
 
 **GitHub's registry.** There `REGISTRY` is `ghcr.io/OWNER`, in small letters. Your login needs the right to write packages:

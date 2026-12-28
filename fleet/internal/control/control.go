@@ -419,6 +419,10 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 		if err := tx.QueryRow(ctx, `SELECT job_id FROM attempts WHERE id=$1`, attempt).Scan(&job); err != nil {
 			return err
 		}
+		var refused bool
+		if err := tx.QueryRow(ctx, `SELECT refused FROM attempts WHERE id=$1`, attempt).Scan(&refused); err != nil {
+			return err
+		}
 		var state string
 		var losses int
 		if err := tx.QueryRow(ctx, `SELECT state, losses FROM jobs WHERE id=$1 FOR UPDATE`, job).Scan(&state, &losses); err != nil {
@@ -431,11 +435,13 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 		if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "attempt-lost", Actor: "controller", Detail: why}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET losses=losses+1 WHERE id=$1`, job); err != nil {
-			return err
-		}
 		to := stageAfterLoss(state)
-		if losses+1 >= c.Cfg.MaxLosses {
+		if !refused { // that says nothing about the job
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET losses=losses+1 WHERE id=$1`, job); err != nil {
+				return err
+			}
+		}
+		if !refused && losses+1 >= c.Cfg.MaxLosses {
 			to = "held"
 			why = fmt.Sprintf("%d workers were lost on this job; last: %s", losses+1, why)
 		}
@@ -448,6 +454,9 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 
 // noBudget: a tenth of the day's model budget is kept for workers that are running, so that new ones do not start only to wait.
 const noBudget = `(SELECT coalesce(sum(usd),0) FROM usage WHERE at>=date_trunc('day',now())) >= 0.9*daily_usd_cap`
+
+// noLogin: a refused login is tried again by a new worker only now and then. Until then nothing starts that would need it.
+const noLogin = `coalesce(refused_at>now()-interval '5 minutes',false)`
 
 const budgetReason = "Waits for model budget: today's is used up, or the owner has set none"
 
@@ -466,7 +475,8 @@ func (c *Controller) explain(ctx context.Context) error {
 	return err
 }
 
-// dispatch fills free slots. Work closest to landing goes first: finishing is the limit, not starting.
+// dispatch fills free slots. Work closest to landing goes first: finishing is the limit, not starting. Only a job that was given a priority
+// goes before all others at every step.
 func (c *Controller) dispatch(ctx context.Context) error {
 	// Asked before the transaction: the stop must never wait for the forge. Without it, reviews and checks still go on.
 	main, mainErr := c.Main(ctx)
@@ -478,7 +488,7 @@ func (c *Controller) dispatch(ctx context.Context) error {
 			var limit, live, starting int
 			var broke bool
 			// Shares the row with the stop: either this commits first and the stop ends the attempt, or it sees the stop.
-			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers, `+noBudget+` FROM control FOR SHARE`).Scan(&stopped, &limit, &broke); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers, `+noBudget+` OR `+noLogin+` FROM control FOR SHARE`).Scan(&stopped, &limit, &broke); err != nil {
 				return err
 			}
 			if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE running_at IS NULL) FROM attempts WHERE live`).Scan(&live, &starting); err != nil {
@@ -495,7 +505,7 @@ func (c *Controller) dispatch(ctx context.Context) error {
 				  UNION ALL SELECT 'build', 3, '' WHERE $1 AND NOT $4 AND j.state='queued' AND ($2 OR j.claim_at>now()-$3::float8*interval '1 second') AND NOT EXISTS (
 				    SELECT 1 FROM unnest(j.depends) d WHERE NOT EXISTS (SELECT 1 FROM jobs p WHERE p.repo=j.repo AND p.key=d AND p.state='done'))
 				) w WHERE NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.live)
-				ORDER BY w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds(), broke).Scan(&job, &state, &kind, &subject)
+				ORDER BY j.priority>0 DESC, w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds(), broke).Scan(&job, &state, &kind, &subject)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}

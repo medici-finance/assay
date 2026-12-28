@@ -16,7 +16,7 @@ import (
 
 const live = `SELECT coalesce(string_agg(a.kind||' '||j.key,', ' ORDER BY a.id),'') FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.live`
 
-// Free slots go to the work closest to landing, then by priority, then by age; never more than the owner's limit.
+// A job with a priority goes first at every step. Then free slots go to the work closest to landing, then by age; never more than the owner's limit.
 func TestOrderOfStarts(t *testing.T) {
 	r := newRig(t)
 	r.idle()
@@ -28,7 +28,7 @@ func TestOrderOfStarts(t *testing.T) {
 	r.sql(t, `UPDATE jobs SET state='held' WHERE key='held'`)
 	r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha,verdict) SELECT id, 'c-'||key, 'p', CASE key WHEN 'outdated' THEN 'before' ELSE 'h' END, CASE key WHEN 'judged' THEN 'pass' ELSE '' END FROM jobs WHERE state='ready'`)
 	want := ""
-	for i, next := range []string{"check checked", "review read", "build urgent", "build old", "build young"} {
+	for i, next := range []string{"build urgent", "check checked", "review read", "build old", "build young"} {
 		set(t, c, "auto", i+1, 1000)
 		ok(t, c.dispatch(context.Background()))
 		want = strings.TrimPrefix(want+", "+next, ", ")
@@ -138,6 +138,33 @@ func TestLostWorkersAreCounted(t *testing.T) {
 	ok(t, c.Lose(ctx, r.attempt(t, "build", "build", ""), "gone"))
 	r.expect(t, "after a result, and a second loss", "build held 0 2, read ready 0 0", now)
 	r.expect(t, "the reason", "2 workers were lost on this job; last: gone", `SELECT reason FROM jobs WHERE key='build'`)
+}
+
+// When the subscription's login is refused, no job is blamed, and for a while nothing starts that would need it. Checks go on.
+func TestARefusedLoginBlamesNoJob(t *testing.T) {
+	r := newRig(t)
+	r.idle()
+	c := r.still(t)
+	ctx := context.Background()
+	c.Cfg.MaxLosses = 1
+	set(t, c, "auto", 20, 1000)
+	r.queue(t, c, "build", "read", "next")
+	r.sql(t, `UPDATE jobs SET state=CASE key WHEN 'read' THEN 'reviewing' WHEN 'build' THEN 'building' ELSE 'queued' END, head_sha='h'`)
+	a, b := r.attempt(t, "build", "build", ""), r.attempt(t, "read", "review", "h")
+	r.sql(t, `UPDATE attempts SET refused=true`)
+	r.sql(t, `UPDATE control SET refused_at=now()`)
+	ok(t, c.Lose(ctx, a, "ended"))
+	ok(t, c.Lose(ctx, b, "ended"))
+	r.expect(t, "jobs", "build queued 0, next queued 0, read reviewing 0", `SELECT string_agg(key||' '||state||' '||losses,', ' ORDER BY key) FROM jobs`)
+	ok(t, c.dispatch(ctx))
+	if n := r.count(t, `SELECT count(*) FROM attempts WHERE live`); n != 0 {
+		t.Errorf("%d workers started with a refused login", n)
+	}
+	r.sql(t, `UPDATE control SET refused_at=now()-interval '6 minutes'`)
+	ok(t, c.dispatch(ctx))
+	if n := r.count(t, `SELECT count(*) FROM attempts WHERE live`); n != 3 {
+		t.Errorf("%d workers after the wait, want 3", n)
+	}
 }
 
 // A wrong result uses up a try, starts from nothing saved, and the last one ends the job.
