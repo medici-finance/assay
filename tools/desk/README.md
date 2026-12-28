@@ -3928,7 +3928,7 @@ desk's session. It approves nothing and merges nothing.
 
 ```
 desktrain start --orders-check <program> [--root <dir>] [--dry-run]
-desktrain follow --house <owner/name> --place <owner/name>=<dir>... [--tell <login>]
+desktrain follow --house <owner/name> --place <owner/name>=<dir>... --reviewer <login[bot]>:<id> [--tell <login>]
 desktrain check --repo <owner/name> --pr <n> --head <sha> [--root <dir>]
 ```
 
@@ -3939,19 +3939,29 @@ most once a day. Everything else goes out 7 days after the oldest waiting change
 The label `release-now` on a merged pull request skips that waiting. No release starts while one is under way, while the
 checks on main are not green, for a commit whose release failed, or while a standing order holds
 `medici-finance/assay:release` (see [deskboard orders](#deskboard-orders--the-drivers-standing-orders)).
-It asks that of the built program `internal/orders/check`, as every workflow does.
+It asks that of the built program `internal/orders/check`, as every workflow does. When main has moved on
+since the clone was made, it starts nothing and leaves it to the next look. The workflow's own token starts
+the release: it holds `actions: write` for that, and can only read everything else.
 
 `release.yml` then builds and tests, and its job `smoke-gate` waits for the smoke test of exactly
-that commit. Only after that does it ask for approval. The one who approved is recorded as the
-one who authorized the release.
+that commit. Only after that does it ask for approval. There is one exception: a person who starts
+`release.yml` by hand can set `without_smoke_test`. Then it asks at once, and the approval page says whether
+the test passed, failed, still runs, did not run or could not be read. A program can't set it. When a program
+started the run, the one who approved is recorded as the one who authorized the release. That is then the only
+person who takes part: GitHub's rule that nobody approves the run that they started themselves
+no longer means two people.
 
 **`follow`** (a workflow of the house, every half hour) opens or renews one pull request in each
 place, from the branch `release-train/pins`. The content comes from the signed release and from
-`.assay-repin.yaml` on the place's main, and from nothing else. The pull request is a draft until it is
-approved and green at its head, and becomes one again when it is made again or GitHub does not let it
-merge. When somebody else has pushed to that
-branch, it leaves the branch alone. It keeps one issue in the house, "The release train needs you",
-with one sentence for each thing that needs a person, and closes it when nothing does.
+`.assay-repin.yaml` on the place's main, and from nothing else. The pull request is a draft until its head is
+green and the account that `--reviewer` names has approved the code and passed the security review there.
+Nobody else's review counts, and changes requested at that head stand until there is a new one: it is the
+rule of `deskflip`, without its exceptions (`internal/deskkit/reviewergrant.go`). It becomes a draft again when it
+is made again or GitHub does not let it merge. It is made again only when it isn't right any more, never
+because something could not be read. When somebody else has pushed to that
+branch or opened the pull request, it leaves both alone. It keeps one issue in the house, "The release train
+needs you", with one sentence for each thing that needs a person, and closes it when nothing does. To refuse
+a pin, write `Hold-until: a person` on a line of its own in the text of the pull request. A closed one is opened again.
 Its tokens are those of an App; that of a person is refused. `DESKTRAIN_TOKEN` holds one line
 `<owner/name>=<token>` for assay, for the house and for each place, so that no token reaches further
 than its own repository. Each needs to write contents and pull requests where it is a place. Only the
@@ -3959,8 +3969,9 @@ token of the house needs to write issues.
 
 **`check`** builds the same commit again from the release and the merge base. Exit 0: head is that commit, and
 main has not changed anything that it touches. Exit 5: it isn't, and standard output says why.
-Exit 6: that could not be found out. The job that merges asks right before it merges, and goes on
-only after exit 0. Build the program first: `go run` turns every other exit into 1.
+Exit 6: that could not be found out. A job that merges has to ask right before it merges, and go on
+only after exit 0. No job in this repository merges these pull requests yet, and one that does needs its own
+review. Build the program first: `go run` turns every other exit into 1.
 
 `.assay-repin.yaml` lists the files that carry a pin, with a pattern and the number of places for
 each. A file that has changed its shape stops the change, so nothing is pinned by half. The format is in
