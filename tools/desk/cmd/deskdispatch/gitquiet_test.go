@@ -9,6 +9,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 // TestMain stops git's automatic background maintenance in every repository these tests
@@ -38,7 +39,10 @@ func TestMain(m *testing.M) {
 	}
 	hideEnclosingCheckout()
 	cachequiet.Isolate()
-	os.Exit(gitquiet.Run(m))
+	remove := installtest.Install()
+	code := gitquiet.Run(m)
+	remove()
+	os.Exit(code)
 }
 
 // hideEnclosingCheckout stops git discovery at the package directory, so no test reads the
