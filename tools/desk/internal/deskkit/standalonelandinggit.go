@@ -37,6 +37,9 @@ func (c *StandaloneLanding) Git(ctx context.Context) (StandaloneGitAccess, error
 	return a, nil
 }
 
+// String leaves the credential out.
+func (a StandaloneGitAccess) String() string { return a.URL }
+
 // Redact hides the credential of this access in what git printed, and whatever else looks like one.
 func (a StandaloneGitAccess) Redact(s string) string { return a.secret.hide(s) }
 
