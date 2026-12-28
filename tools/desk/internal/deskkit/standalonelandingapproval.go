@@ -210,7 +210,11 @@ func (c *StandaloneLanding) gitlabApprove(ctx context.Context, p landingChange, 
 	_, err = c.send(ctx, http.MethodPost, c.change(n)+"/approve", nil, map[string]string{"sha": sha}, &got)
 	switch landingStatus(err) {
 	case http.StatusConflict:
-		return c.moved(ctx, p, sha)
+		why := c.moved(ctx, p, sha)
+		if landingStatus(why) == 0 && !errors.Is(why, ErrStandaloneMoved) && ctx.Err() == nil && !strings.Contains(err.Error(), "SHA does not match") {
+			return err // the commit isn't what GitLab objects to, so looking again wouldn't help
+		}
+		return why
 	case http.StatusUnauthorized:
 		return c.gitlabNoApprover(ctx, n, err)
 	}

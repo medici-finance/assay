@@ -143,6 +143,19 @@ func (s suite) hidden(t *testing.T) {
 	if sha, err := c.Ref(t.Context(), "main"); err == nil {
 		t.Fatalf("got %q for a branch of a repository that the account can't see", sha)
 	}
+	if s.kind != "gitlab" {
+		return
+	}
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) { // the project is there, but not its code
+		if strings.Contains(r.URL.Path, "/repository/") {
+			http.Error(w, `{"message":"404 Repository Not Found"}`, http.StatusNotFound)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if sha, err := c.Ref(t.Context(), "main"); err == nil {
+		t.Fatalf("got %q for a branch that the account can't see", sha)
+	}
 }
 
 func (s suite) find(t *testing.T) {

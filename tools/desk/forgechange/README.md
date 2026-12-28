@@ -89,7 +89,7 @@ On GitHub, `URL` is the root of the REST API, `https://api.github.com`. On GitLa
 | `ClosePR(n)`, `IsOpen(n)` | Closing a closed or merged change succeeds and changes nothing. |
 | `Approve(n, sha, body)` | Approves exactly this commit, if the change is at it. |
 | `Approved(n, sha, login)` | Whether this account's approval of exactly this commit is there. One that was taken back doesn't count: on GitHub, a later review of the account that asks for changes, is dismissed or has an unknown state cancels it until the account approves again. In doubt false. |
-| `OpenPRs()` | Number and text of every open change of the repository's own branches, or an error: for more than 5000, and when the list moved while it was read. |
+| `OpenPRs()` | Number and text of every open change of the repository's own branches, or an error: for 5000 or more, and when the list moved while it was read. |
 | `Who()` | Login and number of the account, and when its credential ends, if the forge says. On GitHub only for a user's token: the token of an App is refused. |
 
 Every call takes a context. The credential is asked for every single request, so a new one is used as soon as `Tokens` returns it. No write is ever repeated: one that is given up, cut off or answered oddly is an error, and the caller looks before it tries again. Redirects are not followed. The library writes nothing to the disk or the terminal. It reads the environment only for a proxy, and not even that with an `HTTPClient` that has its own transport. (At the start of any program that links it, the desk tools' code checks once whether it is a hotfix build of theirs, and reads the variable for that.)
@@ -102,17 +102,17 @@ Every call takes a context. The credential is asked for every single request, so
 |---|---|
 | `ErrMoved` | The change isn't at the expected commit. Nothing was written, except as described for `Approve` on GitLab. |
 | `ErrRefused` | The forge definitely rejected the request. Nothing was written, except as described for `Approve` on GitLab. |
-| `RateLimited{After}` | Nothing was written, with the same exception. Pause before any further write. The pause is the forge's own, else a minute. It is at least a second and at most an hour. |
+| `RateLimited{After}` | Nothing was written, with the same exception. Pause before any further write. The pause is the one that the forge names, else a minute. It is at least a second and at most an hour. GitHub's reset time only counts when no requests remain. |
 | any other | Unknown: a write may have happened. Look before trying again. |
 
 A server error, a timeout (also a proxy's 499), a 401 and a write that is redirected with a 301, 302 or 303 are unknown. A 401 says that the credential isn't accepted, which every request will find until it is mended. The text of an error has at most the last 1000 characters of the forge's answer, without the credential. It is cut at white space only, so another secret is whole or absent, and a caller can still find it. The errors within carry nothing of the answer.
 
-`Approve` reads where the change is before it writes. On GitHub, a push between the two isn't noticed: the approval is then given for the older commit, without an error, and `Approved` says no for the new one. GitLab compares the commit itself. So ask `Approved` for the commit that is about to land, and land exactly that one.
+`Approve` reads where the change is before it writes. On GitHub, a push between the two isn't noticed: the approval is then given for the older commit, without an error, and `Approved` says no for the new one. GitLab compares the commit itself. So ask `Approved` for the commit that is about to land, and land exactly that one. After a further push, `Approved` still says yes for the older commit on GitHub, and no on GitLab.
 
 ### What is different on GitLab
 
 - **The approval.** GitLab checks the commit that comes with an approval, but doesn't keep it: afterwards it only shows who approves, and an approval can stay through a push. So `Approve` also writes a note with the text and the commit. `Approved` is true only if the merge request and its newest version are at the commit, the account approves now, its approval isn't older than that version, and the account's note for this commit is there. An approval given on the web page therefore doesn't count. One withdrawn there is gone.
-- **More than one request.** `Approve` withdraws an older approval of the account first, because GitLab takes no second one. When it stops halfway, `Approved` says false. Calling `Approve` again puts it right and writes no second note. If GitLab takes the approval but refuses the note, the error is `ErrRefused` and says so.
+- **More than one request.** `Approve` withdraws an older approval of the account first, because GitLab takes no second one. When it stops halfway, `Approved` says false. Calling `Approve` again puts it right and writes no second note. If GitLab takes the approval but refuses the note, the error is `ErrRefused` and says so. A 409 for another reason than the commit is `ErrRefused` with GitLab's words.
 - **Some seconds after a push** the merge request still shows the old commit. `Approve` is then unknown, not `ErrMoved`: it asks where the branch is. The same holds right after opening one.
 - **The author's own approval.** GitLab Free accepts it. Only two different accounts protect from that, so compare what `Who` says for both.
 - **GitLab without approvals.** If it doesn't show the approvals of a merge request to the account, `Approved` and `Approve` give `ErrRefused` with that reason, not "no". GitLab Free lets accounts approve, but has no rules that require it. Whoever lands a change has to ask `Approved`.
@@ -125,7 +125,7 @@ A server error, a timeout (also a proxy's 499), a 401 and a write that is redire
 
 ### What it was checked against
 
-The fake GitLab answers as GitLab 18.7 CE was seen to do, and otherwise follows GitLab's source and documentation. The tests here run against fakes. A caller ran an earlier version of the library against GitLab 18.7 CE, with a project in a subgroup and the server under a path: open, list, approve, push over an approval, approve again, land, close, and `Who` for both accounts. Not confirmed on a real server: the pause that a rate-limited GitLab asks for, an instance that hides approvals, an approval that asks for a password, and GitLab before 18.4, which doesn't say since when somebody approves. There the note carries the proof alone.
+The fake GitLab answers as GitLab 18.7 CE was seen to do, and otherwise follows GitLab's source and documentation. The tests here run against fakes. A caller ran an earlier version of the library against GitLab 18.7 CE, with a project in a subgroup and the server under a path: open, list, approve, push over an approval, approve again, land, close, and `Who` for both accounts. The GitHub side has only run against the fake, never against GitHub itself. Not confirmed on a real GitLab: a version later than 18.7, the pause that a rate-limited GitLab asks for, an instance that hides approvals, an approval that asks for a password, and GitLab before 18.4, which doesn't say since when somebody approves. There the note carries the proof alone.
 
 ## Building
 

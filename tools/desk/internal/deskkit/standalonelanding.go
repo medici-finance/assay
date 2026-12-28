@@ -345,7 +345,7 @@ func (c *StandaloneLanding) outcome(method, path string, a landingAnswer, hide l
 	case code == http.StatusTooManyRequests,
 		c.kind == ForgeGitHub && code == http.StatusForbidden && (a.header.Get("Retry-After") != "" ||
 			a.header.Get("X-Ratelimit-Remaining") == "0" || landingLimitText.MatchString(a.text)):
-		return StandaloneRateLimited{After: landingWait(a.header, time.Now())}
+		return StandaloneRateLimited{After: landingWait(c.kind, a.header, time.Now())}
 	case code == http.StatusUnauthorized: // says nothing about this request: every one waits until the credential is mended
 		e.text = fmt.Sprintf("%s: the forge did not accept the credential (401): %s", what, hide.text(a.text))
 	case code == http.StatusRequestTimeout || code == 499: // a proxy says 499 when it was the one to give up
@@ -357,19 +357,27 @@ func (c *StandaloneLanding) outcome(method, path string, a landingAnswer, hide l
 	return e
 }
 
-func landingWait(h http.Header, now time.Time) time.Duration {
+// landingWait reads how long to wait. GitHub names the end of its hourly window in every answer. That is the time to wait for only when
+// the window is used up; its other limits name no time, and then a minute is GitHub's own advice.
+func landingWait(kind ForgeKind, h http.Header, now time.Time) time.Duration {
 	number := func(v string) (float64, bool) { // a float64 holds the huge ones, too
 		n, err := strconv.ParseFloat(v, 64)
 		return n, (err == nil || errors.Is(err, strconv.ErrRange)) && !math.IsNaN(n)
 	}
-	wait := landingPause.Seconds()
+	wait, reset := landingPause.Seconds(), h.Get("Ratelimit-Reset")
+	if kind == ForgeGitHub {
+		reset = ""
+		if h.Get("X-Ratelimit-Remaining") == "0" {
+			reset = h.Get("X-Ratelimit-Reset")
+		}
+	}
 	if v := h.Get("Retry-After"); v != "" {
 		if n, ok := number(v); ok {
 			wait = n
 		} else if at, err := http.ParseTime(v); err == nil {
 			wait = at.Sub(now).Seconds()
 		}
-	} else if n, ok := number(cmp.Or(h.Get("X-Ratelimit-Reset"), h.Get("Ratelimit-Reset"))); ok {
+	} else if n, ok := number(reset); ok {
 		wait = n - float64(now.UnixMilli())/1000
 	}
 	return time.Duration(min(max(wait, 1), landingPauseMax.Seconds()) * float64(time.Second))
@@ -405,7 +413,13 @@ func (c *StandaloneLanding) Ref(ctx context.Context, branch string) (string, err
 	}
 	_, err = c.send(ctx, http.MethodGet, path, nil, nil, &got)
 	if landingStatus(err) == http.StatusNotFound {
-		// The same answer is given for a repository that this credential can't see. Only a visible one proves the branch absent.
+		if c.kind == ForgeGitLab { // it says what it didn't find: the branch, the project, or a repository that this account may not read
+			if strings.Contains(err.Error(), "Branch Not Found") {
+				return "", nil
+			}
+			return "", err
+		}
+		// GitHub gives the same answer for a repository that this credential can't see. Only a visible one proves the branch absent.
 		var seen json.RawMessage
 		_, err = c.send(ctx, http.MethodGet, "", nil, nil, &seen)
 		return "", err
@@ -499,7 +513,7 @@ func landingList[T any](ctx context.Context, c *StandaloneLanding, path string, 
 			return nil
 		}
 	}
-	return landingDoubt("GET %s: more than %d entries", path, landingMaxPages*landingPage)
+	return landingDoubt("GET %s: %d entries or more", path, landingMaxPages*landingPage)
 }
 
 // find returns the change of a branch: an open one, before others one against main, else the newest. Zero when there is none.
@@ -524,7 +538,7 @@ func (c *StandaloneLanding) find(ctx context.Context, branch string) (best landi
 	}
 	err = landingList(ctx, c, c.changes(), q, nil, func(p landingChange) bool {
 		// The filter is only asked for: a forge ignores one that it doesn't understand.
-		if p.branch() != branch || p.number() <= 0 || !c.ownBranch(p) && (c.kind == ForgeGitLab || p.Head.Repo.Name != "") {
+		if p.branch() != branch || p.number() <= 0 || !c.ownBranch(p) {
 			return false
 		}
 		if best.number() == 0 || cmp.Or(cmp.Compare(rank(p), rank(best)), cmp.Compare(p.number(), best.number())) > 0 {

@@ -118,8 +118,8 @@
     {
       "name": "the time of the reset is ignored",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "cmp.Or(h.Get(\"X-Ratelimit-Reset\"), h.Get(\"Ratelimit-Reset\"))",
-      "new": "\"\""
+      "old": "reset := landingPause.Seconds(), h.Get(\"Ratelimit-Reset\")",
+      "new": "reset := landingPause.Seconds(), h.Get(\"-\")"
     },
     {
       "name": "no pause at all",
@@ -172,13 +172,13 @@
     {
       "name": "a fork's change is the branch's",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "!c.ownBranch(p) && (c.kind == ForgeGitLab || p.Head.Repo.Name != \"\")",
-      "new": "false"
+      "old": "!c.ownBranch(p) {\n\t\t\treturn false",
+      "new": "false {\n\t\t\treturn false"
     },
     {
       "name": "a list without an end is complete",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\treturn landingDoubt(\"GET %s: more than %d entries\", path, landingMaxPages*landingPage)",
+      "old": "\treturn landingDoubt(\"GET %s: %d entries or more\", path, landingMaxPages*landingPage)",
       "new": "\treturn nil"
     },
     {
@@ -418,8 +418,8 @@
     {
       "name": "GitLab's 409 is a refusal",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tcase http.StatusConflict:\n\t\treturn c.moved(ctx, p, sha)",
-      "new": "\tcase http.StatusConflict:\n\t\treturn err"
+      "old": "\t\twhy := c.moved(ctx, p, sha)\n",
+      "new": "\t\twhy := err\n"
     },
     {
       "name": "a push that GitLab hasn't noticed is a move",
@@ -636,6 +636,66 @@
       "file": "internal/deskkit/standalonelanding.go",
       "old": " && !math.IsNaN(n)",
       "new": " && math.IsNaN(0*n) == math.IsNaN(n)"
+    },
+    {
+      "name": "GitHub's reset counts while requests remain",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "if h.Get(\"X-Ratelimit-Remaining\") == \"0\" {",
+      "new": "if h.Get(\"X-Ratelimit-Remaining\") != \"-\" {"
+    },
+    {
+      "name": "GitHub's reset never counts",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\t\treset = h.Get(\"X-Ratelimit-Reset\")",
+      "new": "\t\t\treset = h.Get(\"-\")"
+    },
+    {
+      "name": "a repository without access has no branches",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "strings.Contains(err.Error(), \"Branch Not Found\")",
+      "new": "strings.Contains(err.Error(), \"Not Found\")"
+    },
+    {
+      "name": "any 422 means that one exists",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": " && strings.Contains(failed.text, \"already exists\")",
+      "new": " && failed != nil"
+    },
+    {
+      "name": "an existing change against another branch is taken",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\tif !got.open() || got.base() != landingBase {",
+      "new": "\t\tif !got.open() {"
+    },
+    {
+      "name": "another change's answer is taken",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "p.number() != n || s != \"open\"",
+      "new": "s != \"open\""
+    },
+    {
+      "name": "a deleted fork's change is the branch's",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "!c.ownBranch(p) {\n\t\t\treturn false",
+      "new": "!c.ownBranch(p) && p.Head.Repo.Name != \"\" {\n\t\t\treturn false"
+    },
+    {
+      "name": "a fork's change has moved",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif !c.ownBranch(p) {",
+      "new": "\tif p.number() == 0 {"
+    },
+    {
+      "name": "any 409 is about the commit",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": " && !strings.Contains(err.Error(), \"SHA does not match\")",
+      "new": " && false"
+    },
+    {
+      "name": "a 409 about the commit is a refusal",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": " && !strings.Contains(err.Error(), \"SHA does not match\")",
+      "new": ""
     }
   ]
 }

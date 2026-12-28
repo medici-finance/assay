@@ -207,6 +207,93 @@ func TestGitLabConflictWithoutAMove(t *testing.T) {
 	}
 }
 
+// GitLab may give a 409 for something else than the commit. Looking again wouldn't end that.
+func TestGitLabOtherConflict(t *testing.T) {
+	f, c, n := gitlabChange(t)
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/approve") {
+			http.Error(w, `{"message":"the diff has changed"}`, http.StatusConflict)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := c.Approve(t.Context(), n, one, ""); !errors.Is(err, forgechange.ErrRefused) || !strings.Contains(err.Error(), "the diff has changed") {
+		t.Error(err)
+	}
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/approve") {
+			f.Push("a", two)
+			http.Error(w, `{"message":"the diff has changed"}`, http.StatusConflict)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := c.Approve(t.Context(), n, one, ""); !errors.Is(err, forgechange.ErrMoved) {
+		t.Error(err)
+	}
+}
+
+// Nobody can tell where the branch of a fork is, so its change never counts as moved.
+func TestApprovingAFork(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Push("a", one)
+		n := f.Open(forgetest.Change{Branch: "a", Fork: true})
+		err := landing(t, f.Config(reviewer)).Approve(t.Context(), n, two, "")
+		if err == nil || errors.Is(err, forgechange.ErrMoved) || errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+}
+
+// Another change than the one asked for, or one of another kind, is no answer.
+func TestOddChanges(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Push("a", one)
+		f.Open(forgetest.Change{Branch: "z"})
+		c := landing(t, f.Config("worker"))
+		f.Open(forgetest.Change{Branch: "a", Base: "other"})
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			switch {
+			case r.Method == "POST" && kind == "github":
+				http.Error(w, `{"message":"A pull request already exists"}`, http.StatusUnprocessableEntity)
+			case r.Method == "POST":
+				http.Error(w, `{"message":"Another open merge request already exists"}`, http.StatusConflict)
+			default:
+				r.URL.Path = strings.Replace(r.URL.Path, "/3", "/1", 1)
+				r.URL.RawPath = strings.Replace(r.URL.RawPath, "/3", "/1", 1)
+				forge.ServeHTTP(w, r)
+			}
+		})
+		if n, err := c.OpenPR(t.Context(), "a", "t", ""); err == nil || errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %d against another branch: %v", kind, n, err)
+		}
+		if open, err := c.IsOpen(t.Context(), 3); err == nil || !strings.Contains(err.Error(), "another number") {
+			t.Errorf("%s: another change is open: %v, %v", kind, open, err)
+		}
+	}
+	f := forgetest.New(t, "github")
+	f.Push("a", one)
+	f.Open(forgetest.Change{Branch: "a"})
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if r.Method == "POST" {
+			http.Error(w, `{"message":"Validation Failed: no commits between main and a"}`, http.StatusUnprocessableEntity)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if n, err := landing(t, f.Config("worker")).OpenPR(t.Context(), "a", "t", ""); !errors.Is(err, forgechange.ErrRefused) {
+		t.Errorf("another 422 gave %d, %v", n, err)
+	}
+	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) { // its fork is gone
+		_, _ = fmt.Fprint(w, `[{"number":1,"state":"open","head":{"ref":"a","repo":null},"base":{"ref":"main"}}]`)
+	})
+	if n, err := landing(t, f.Config("worker")).FindPR(t.Context(), "a"); n != 0 || err != nil {
+		t.Errorf("a deleted fork's change: %d, %v", n, err)
+	}
+}
+
 func TestApprovalRefused(t *testing.T) {
 	for _, kind := range kinds {
 		f := forgetest.New(t, kind)
@@ -621,6 +708,8 @@ func TestLandingPauseHasAnEnd(t *testing.T) {
 			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 				w.Header().Set("Retry-After", value)
 				w.Header().Set("RateLimit-Reset", "9223372036854775807")
+				w.Header().Set("X-RateLimit-Reset", "9223372036854775807")
+				w.Header().Set("X-RateLimit-Remaining", "0")
 				http.Error(w, "Retry later", http.StatusTooManyRequests)
 			})
 			_, err := landing(t, f.Config(reviewer)).Ref(t.Context(), "a")
@@ -655,10 +744,30 @@ func TestGitHubLimits(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// GitHub sends the end of its window with every answer. While requests remain, that isn't what the limit is about.
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+		for _, ends := range []time.Duration{3 * time.Second, 50 * time.Minute} {
+			for remaining, least := range map[string]time.Duration{"4000": time.Minute, "": time.Minute, "0": max(ends-2*time.Second, time.Second)} {
+				f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+					if remaining != "" {
+						w.Header().Set("X-Ratelimit-Remaining", remaining)
+					}
+					w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(time.Now().Add(ends).Unix(), 10))
+					http.Error(w, `{"message":"You have exceeded a secondary rate limit"}`, status)
+				})
+				_, err := c.OpenPR(t.Context(), "a", "t", "b")
+				var l forgechange.RateLimited
+				if !errors.As(err, &l) || l.After < least || l.After > max(least, ends) && remaining == "0" || l.After != least && remaining != "0" {
+					t.Errorf("%d, %q remaining, the window ends in %v: %v", status, remaining, ends, err)
+				}
+			}
+		}
+	}
 	reset := strconv.FormatInt(time.Now().Add(90*time.Second).Unix(), 10)
 	for kind, header := range map[string]string{"github": "X-Ratelimit-Reset", "gitlab": "RateLimit-Reset"} {
 		f := forgetest.New(t, kind)
 		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			w.Header().Set("X-Ratelimit-Remaining", "0")
 			w.Header().Set(header, reset)
 			http.Error(w, "Retry later", http.StatusTooManyRequests)
 		})
