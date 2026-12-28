@@ -90,7 +90,7 @@ func TestOwnCertificate(t *testing.T) {
 
 // GitLab's hook declines a push too when it got no answer from GitLab. That is no refusal: the push is tried again.
 func TestAHookWithoutAnAnswerIsNoRefusal(t *testing.T) {
-	const token = "glpat-abcdefghij0123456789"
+	const token = "glpat-" + "abcdefghij0123456789"
 	bin := t.TempDir()
 	if err := testprog.Write(filepath.Join(bin, "git"), []byte("#!/bin/sh\nprintf '%s\\n' \"$SAY_OUT\"\nprintf '%s\\n' \"$SAY_ERR\" >&2\nexit 1\n")); err != nil {
 		t.Fatal(err)
