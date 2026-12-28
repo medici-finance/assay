@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "milestone-support/04",
+  "at": "2026-12-28T08:50:56Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "865ae0bb88e6edf17b3923e15925619281261781",
+        "result": "fail",
+        "answer": {
+          "asked": "f448de892ac746fbaefd557338af269f5a977d6a",
+          "path": "tools/desk/cmd/deskevidence/subjectgate.go",
+          "lines": "35-35",
+          "reason": "The rule is in spec/brief-v1.md:58-59 (2 to 4 digits, optional lower-case letter) and statusgen shares workref.BriefNumber, but readers still differ: subjectgate.go:35 takes any count of digits and no letter; schemas/workflow-instance-v1.json:58 exactly two digits; statusgen/report/exits.go:45 and scanloop/exitrecord.go:93 no letter; verify-runner/witness.sh:46 two or more digits, no letter; verifyctl/poll/brief.go:29 any digits and letters. No one shared pattern."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:50:56Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
