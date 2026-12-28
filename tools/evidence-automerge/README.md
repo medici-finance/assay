@@ -67,8 +67,11 @@ until a maintainer copies it over. Before that, once:
 
 1. Create the Environment `release-app`, allow only the branch `main` to deploy to it, and
    add the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`.
-2. Add the App to "Restrict who can push" of `main`. Add it to no ruleset bypass list.
-3. Prove that the protection binds the App. Before the activation, with a token of the
+2. Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
+   has the reader of the orders, that reader cannot decide without it, and every merge of
+   the lane fails.
+3. Add the App to "Restrict who can push" of `main`. Add it to no ruleset bypass list.
+4. Prove that the protection binds the App. Before the activation, with a token of the
    App and an open pull request N at commit HEAD that nobody approved:
 
    ```sh
