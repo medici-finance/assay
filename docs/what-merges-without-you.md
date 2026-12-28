@@ -73,9 +73,9 @@ What can't be determined is not low-risk.
 
 ## Who follows the answer
 
-A new installation has none of these. The lane works only in this repository, because it knows only this
-project's own Apps; copying its workflow is not enough. Until there is a lane for your own Apps, you merge
-everything yourself.
+A new installation has none of these. The lane works only with this project's own
+Apps, so copying its workflow is not enough. Until there is a lane for your own Apps, you merge everything
+yourself.
 
 | What merges | Follows the answer |
 |---|---|
