@@ -279,7 +279,7 @@ function draw() {
   drawTrouble();
   const st = state;
   st.stages = st.stages || st.jobs.map(j => stageOf(j, st.control));
-  const note = st.forge && st.forge.note || '';
+  const note = [st.forge && st.forge.note, st.plan && st.plan.note].filter(Boolean).join(' ');
   put($('accounts'), note); show($('accounts'), !!note);
   drawStop(st); drawWorkers(st); drawPipe(st); drawNeeds(st); drawWeeks(st); drawNumbers(st); drawJobs(st); drawSettings(st); drawDetail();
 }
@@ -586,11 +586,12 @@ function drawNumbers(st) {
   const c = st.control, sum = (cls, f) => st.weeks.filter(w => cls(w.data_class)).reduce((n, w) => n + w[f], 0);
   const anyReal = sum(x => x === 'real', 'done') > 0, cls = x => anyReal ? x === 'real' : true;
   const done = sum(cls, 'done'), first = sum(cls, 'first_time'), all = sum(() => true, 'done');
-  const cap = Number(c.daily_usd_cap), fakeMoney = source.live ? '' : ' Made-up prices: the model is fake.';
+  const cap = Number(c.daily_usd_cap), plan = st.plan && st.plan.on, fakeMoney = source.live ? '' : ' Made-up prices: the model is fake.';
+  const byPlan = plan ? ' At list prices, as Claude Code counts it. Your subscription covers it, so it is not billed. Runs that were cut off are not in it.' : '';
   const rows = [
     {k: 'Passed first time', v: done ? Math.round(100 * first / done) + '%' : 'None yet', n: done ? first + ' of ' + plural(done, 'finished job') + ', last 26 weeks.' + (anyReal ? '' : ' Practice jobs only.') : 'No job has finished yet.'},
-    {k: 'Model spend today', v: money(st.usd_today), n: (cap ? 'Of ' + money(cap) + ' allowed.' + (Number(st.usd_today) >= cap ? ' Used up: workers wait until midnight UTC.' : '') : 'The budget is $0, so the model is switched off. Raise it in Settings.') + fakeMoney, m: cap ? st.usd_today / cap : 1},
-    {k: 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney},
+    {k: plan ? 'Model use today' : 'Model spend today', v: money(st.usd_today), n: (cap ? 'Of ' + money(cap) + ' allowed.' + (Number(st.usd_today) >= cap ? ' Used up: workers wait until midnight UTC.' : '') : 'The budget is $0, so the model is switched off. Raise it in Settings.') + byPlan + fakeMoney, m: cap ? st.usd_today / cap : 1},
+    {k: plan ? 'Model use per finished job' : 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney},
     {k: host(st) + ' writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
     ...(c.intake ? [{k: 'Taking in briefs', v: c.intake === 'on' ? 'On' : 'Off', n: c.intake !== 'on' ? 'Briefs on main become jobs only when someone submits them. To change it: fleet set intake=on' : (c.intake_note || 'Not read yet.') + (c.intake_at ? ' Last read ' + ago(c.intake_at, st.now) + '.' : '')}] : []),
     ...(st.owed && st.owed.approvals ? [{k: 'Approvals not posted yet', v: String(st.owed.approvals), n: st.owed.reviewer ? 'They are on their way. A job lands after its approval is posted.' : 'No reviewer account is set up, so they stay here.'}] : []),

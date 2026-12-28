@@ -25,6 +25,9 @@ spec:
               valueFrom: {secretKeyRef: {name: fleet-controller, key: attempt-secret}}
             - name: MODEL_KEY
               valueFrom: {secretKeyRef: {name: fleet-model, key: api-key}}
+            # With MODEL_LOGIN=subscription in fleet.env, this in place of the two lines above:
+            # - name: CLAUDE_CODE_OAUTH_TOKEN
+            #   valueFrom: {secretKeyRef: {name: fleet-model, key: subscription-token}}
           volumeMounts:
             - {name: database-ca, mountPath: /etc/fleet/database, readOnly: true}
       volumes:

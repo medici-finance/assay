@@ -8,11 +8,11 @@ the result on the exact commit that will land, lands it once, and records everyt
 | Command | Runs as | Holds | Runs untrusted code |
 |---|---|---|---|
 | `fleet controller` | Deployment `fleet-controller`, 2 replicas (one leads, one stands by), namespace `fleet` | database DSN, forge key, model key, attempt-token secret | no |
-| `fleet worker` | bare Pod per attempt, namespace `fleet-work`, no service-account token | its own attempt token only | yes |
+| `fleet worker` | bare Pod per attempt, namespace `fleet-work`, no service-account token | its own attempt token; with a subscription also its login, except for checks | yes |
 | `fleet stop / resume / status / submit / approve / import` | operator command line, over the controller's HTTP API (`stop` can also write the database directly) | operator token | no |
 | `fleet-fakes` | test only: fake GitHub or GitLab and fake model | nothing real | no |
 
-Workers never hold a forge key or a model key. They reach only the controller (NetworkPolicy), which serves read-only git, a
+Workers never hold a forge key or a model key (but see "With a subscription"). They reach only the controller (NetworkPolicy), which serves read-only git, a
 metered model proxy, and the attempt API. Each request carries the attempt token. The controller refuses it once the attempt
 is not the job's current one or the stop is on.
 
@@ -24,6 +24,23 @@ Inside a worker pod, code under test is kept from the token and from later check
   worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last one could write is deleted and every process killed first. A
   check therefore cannot use a file that an earlier one built.
 * An outside agent (`FLEET_AGENT_CMD`) gets `model_token`, which is good for model calls only, never the attempt token.
+
+### With a subscription
+
+`MODEL_LOGIN=subscription` replaces the model key by the login of one person's Claude subscription. Anthropic lets that login work in Claude Code
+only, and for that person's own work. So the fleet does not use it itself and puts nothing between: build and review workers run Claude Code as it is
+shipped (`internal/worker/claude.go`), and its connection goes, encrypted from end to end, through a tunnel of the controller
+(`internal/server/tunnel.go`). What this changes:
+
+* **The login is in the worker.** The code that a build or a review runs there works as the same user and can read it. A check never gets it,
+  because checks run code that nobody has read yet, and need no model. Work that contains the login as it is written is not sent on. A job that means
+  harm could still send it, or your code, to an account of its own at Anthropic, as that is the one address that is open.
+* The tunnel leads to `api.anthropic.com:443` and nowhere else. It opens for a live build or review only, and is cut within about 2 seconds of a
+  stop or the end of the attempt. The network policy stays as it is.
+* **The daily budget holds less exactly.** Each run may use what is left of the day, and Claude Code stops itself there. It counts at list prices, which
+  the subscription does not bill. Workers side by side each see the same rest, and a run that is killed reports nothing.
+* When the plan's own limit is reached, the worker waits and looks again every five minutes, and the board says so. If that lasts longer than
+  the job's time limit, the worker is replaced, which counts as a lost one.
 
 A secret can still turn up in the output of a command or in an answer of the forge. `internal/redact` takes it out: it knows the shapes of
 all tokens and keys the fleet handles, and by their value those of its own process. It runs at every way out, and always before a text is
@@ -262,4 +279,6 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
 * `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks)
-* `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job.
+* `POST /attempt/usage` only with a subscription: what one run of Claude Code used -> `{"usd":what is left of today}`.
+* `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription.
+* `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password.

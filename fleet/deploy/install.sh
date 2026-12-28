@@ -11,7 +11,8 @@
 # Keys come from the environment or files, else it asks:
 #   FORGE_TOKEN / FORGE_TOKEN_FILE, or for a GitHub App: FORGE_APP_KEY_FILE (PEM), with
 #                                   --set FORGE_APP_ID=... --set FORGE_INSTALLATION_ID=...
-#   MODEL_KEY   / MODEL_KEY_FILE
+#   MODEL_KEY   / MODEL_KEY_FILE, or with --set MODEL_LOGIN=subscription:
+#   CLAUDE_CODE_OAUTH_TOKEN / CLAUDE_CODE_OAUTH_TOKEN_FILE, which "claude setup-token" makes
 #   REVIEWER_FORGE_APP_KEY_FILE, only with --set REVIEWER=...
 # On a GitLab server (--set FORGE=gitlab --set FORGE_URL=https://...) instead of App keys:
 #   FORGE_TOKEN / FORGE_TOKEN_FILE and, with --set REVIEWER=..., REVIEWER_FORGE_TOKEN / REVIEWER_FORGE_TOKEN_FILE
@@ -23,7 +24,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,28s/^# \{0,1\}//p' "$0"; exit 2; }
 context= test= image= sets= renew= merging= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
@@ -37,7 +38,7 @@ while [ $# -gt 0 ]; do
       case $2 in approve|auto) merging=$2 ;; *) die "--merging is approve (a person approves every merge) or auto (low-risk jobs merge by themselves)" ;; esac
       shift ;;
     --renew)
-      case $2 in FORGE_TOKEN|REVIEWER_FORGE_TOKEN|FORGE_APP_KEY|REVIEWER_FORGE_APP_KEY|FORGE_CA|MODEL_KEY) renew+=" $2" ;; *) die "--renew: $2 is not a key that comes from you" ;; esac
+      case $2 in FORGE_TOKEN|REVIEWER_FORGE_TOKEN|FORGE_APP_KEY|REVIEWER_FORGE_APP_KEY|FORGE_CA|MODEL_KEY|CLAUDE_CODE_OAUTH_TOKEN) renew+=" $2" ;; *) die "--renew: $2 is not a key that comes from you" ;; esac
       shift ;;
     --set)
       grep -qE "^${2%%=*}=" "$here/base/fleet.env" || die "unknown setting '${2%%=*}' (see base/fleet.env)"
@@ -131,7 +132,21 @@ if [ -n "$gitlab" ]; then
   [ -z "${FORGE_CA_FILE:-}${FORGE_CA:-}" ] || ask FORGE_CA "Certificate"
 elif [ -z "$test" ] && [ -n "${FORGE_APP_KEY_FILE:-}" ]; then ask FORGE_APP_KEY "GitHub App key"
 elif ! has FORGE_APP_KEY; then ask FORGE_TOKEN "Forge token"; fi
-ask MODEL_KEY "Model API key"
+login=$(setting MODEL_LOGIN)
+case $login in
+  subscription)
+    [ -z "$test" ] || die "the test cluster has a fake model, which takes no subscription"
+    ask CLAUDE_CODE_OAUTH_TOKEN "Token of your Claude subscription, from \"claude setup-token\"" ;;
+  ""|key) ask MODEL_KEY "Model API key" ;;
+  *) die "MODEL_LOGIN must be key or subscription" ;;
+esac
+# Each of the two works in one place only, and the wrong one would show only once a job runs.
+if [ -f "$tmp/new/MODEL_KEY" ]; then
+  case $(cat "$tmp/new/MODEL_KEY") in sk-ant-oat*) die "that is the token of a subscription, not an API key; to use it add --set MODEL_LOGIN=subscription" ;; esac
+fi
+if [ -f "$tmp/new/CLAUDE_CODE_OAUTH_TOKEN" ]; then
+  case $(cat "$tmp/new/CLAUDE_CODE_OAUTH_TOKEN") in sk-ant-oat*) ;; *) die "that is not a token from \"claude setup-token\", which starts with sk-ant-oat" ;; esac
+fi
 # The fake forge takes "<token>-<account>" as the credential of that account.
 if [ -n "$test" ] && ! has REVIEWER_FORGE_TOKEN; then
   if [ -f "$tmp/new/FORGE_TOKEN" ]; then token=$(cat "$tmp/new/FORGE_TOKEN")

@@ -16,7 +16,7 @@ Keys go from your computer straight into the cluster. Never paste one into a cha
 | Room | 1 CPU and 2 GiB for the service, plus 0.5 CPU, 1 GiB of memory and 10 GiB of disk per worker. For a trial with 3 workers: 4 CPUs and 8 GiB. |
 | Registry | A place to push two images that the cluster can pull from. |
 | Your computer | `docker`, `kubectl`, `openssl`, `git`, `gh`, Go 1.27, and a checkout of this repository. |
-| Model key | A key of its own, made for the fleet, with a monthly limit set at the provider. The fleet has a daily limit too (step 7). |
+| Model key | A key of its own, made for the fleet, with a monthly limit set at the provider. The fleet has a daily limit too (step 7). Or, for a trial of your own work, [your Claude subscription](#with-your-claude-subscription). |
 
 Until the fleet is on `main`, it is only on its branch. Run every command from the top folder of that checkout:
 
@@ -145,6 +145,47 @@ For a server of your own, `FORGE_URL` is its address. Put `FORGE_CA_FILE=authori
 `https://example.com/gitlab`, and a project inside several groups as `GROUP/SUBGROUP/PROJECT`.
 
 Delete the `.pem` and `.token` files afterwards. After this, nothing runs yet: no model budget is set and no brief is taken in.
+
+### With your Claude subscription
+
+In place of a model key, the fleet can use the Claude subscription (Pro, Max, Ultra, Team or Enterprise) of the person who runs it. It is meant for a trial with one worker.
+Anthropic allows this login for your own ordinary use of Claude Code. It may not be shared, and it is not for a service that works for others: for a team or
+for many workers, use a key.
+
+| | Key | Subscription |
+|---|---|---|
+| Cost | billed by use | covered by the plan, whose limits you share with Claude on your own computer |
+| Daily budget | exact | approximate: counted at list prices by Claude Code, without the runs that were cut off |
+| Limit reached | workers wait for the next day | the worker waits and goes on by itself when the plan allows it |
+| Where it is | with the controller only | also in each worker that writes or reviews, where the code it runs can read it. Never in a worker that runs a job's checks |
+
+**The image (step 4).** Add `--claude`, and push `fleet-worker-claude` in place of `fleet-worker-go`. For the small GitLab project, leave `--modules .` out here too:
+
+```sh
+fleet/deploy/build.sh --worker-go --modules . --claude
+```
+
+```sh
+for i in fleet fleet-worker-claude; do docker tag $i:dev REGISTRY/$i:trial1 && docker push REGISTRY/$i:trial1; done
+```
+
+**The token.** This makes one that is valid for a year. The installer asks for it without showing it, so you need not save it anywhere:
+
+```sh
+claude setup-token
+```
+
+**The installation (step 5).** In that command, name the other worker image and add the setting `MODEL_LOGIN`:
+
+```
+--set WORKER_IMAGE=REGISTRY/fleet-worker-claude:trial1 --set MODEL_LOGIN=subscription
+```
+
+**The limits (step 7).** Leave `max_workers` at 1.
+
+A new token goes in with `install.sh --context CLUSTER --renew CLAUDE_CODE_OAUTH_TOKEN`. To go back to a key, run it with `--set MODEL_LOGIN=key`. After the trial, or if the
+token may have been seen, remove it on claude.ai: *Settings → Account → Where you're logged in*, or *Settings → Claude Code*. Anthropic's help describes this, but
+does not promise that a token from `claude setup-token` stops working at once. No run with a real subscription has been made yet.
 
 ## 6. Check that workers are shut in
 

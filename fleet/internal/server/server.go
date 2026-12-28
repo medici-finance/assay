@@ -12,12 +12,14 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/cgi"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,14 +33,16 @@ import (
 //go:embed ui
 var ui embed.FS
 
-// Config holds the two secrets that stay on this side, and prices.
+// Config holds the secrets of this side, and prices. OperatorToken and ModelKey never leave it.
 type Config struct {
 	OperatorToken string
 	ModelURL      string
 	ModelKey      string
-	USDIn, USDOut float64          // per million tokens, for a model without a line in Prices; 0 = the built-in price
-	Prices        map[string]Price // by model
-	Betas         []string         // anthropic-beta values that are passed on; empty = the built-in list
+	Login         string                                                            // the token of the owner's subscription, used in place of ModelKey; given to builds and reviews, never to a check
+	Dial          func(ctx context.Context, network, addr string) (net.Conn, error) // how the tunnel connects; nil = directly
+	USDIn, USDOut float64                                                           // per million tokens, for a model without a line in Prices; 0 = the built-in price
+	Prices        map[string]Price                                                  // by model
+	Betas         []string                                                          // anthropic-beta values that are passed on; empty = the built-in list
 }
 
 // Server serves one controller.
@@ -47,7 +51,8 @@ type Server struct {
 	Cfg Config
 	Log *slog.Logger
 
-	lim *limits
+	lim      *limits
+	planNote atomic.Pointer[string]
 }
 
 const maxBody = 96 << 20 // the owner's requests
@@ -69,7 +74,7 @@ type route struct {
 	f       func(w http.ResponseWriter, r *http.Request, attempt int64) error // attempt is 0 unless the token names one
 }
 
-// Handler serves the routes. This is the only place where a token is asked for, so no route can be without that.
+// Handler serves the routes. This and tunnel are the only places where a token is asked for, so no route can be without that.
 func (s *Server) Handler() http.Handler {
 	s.lim = newLimits()
 	mux := http.NewServeMux()
@@ -85,6 +90,10 @@ func (s *Server) Handler() http.Handler {
 	}
 	h := s.standby(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect {
+			s.tunnel(w, r) // it has no path that a route could name, and asks for its token itself
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			// Each request of the board may reach another controller: a connection that is kept could be the one to a controller that froze.
 			w.Header().Set("Connection", "close")
@@ -154,6 +163,7 @@ func (s *Server) routes() []route {
 		}},
 		{"POST /attempt/checkpoint", worker, s.upload(true)},
 		{"POST /attempt/result", worker, s.upload(false)},
+		{"POST /attempt/usage", worker, s.used},
 		{"/git/repo/", worker, s.git},
 		{"POST /model/v1/messages", model, s.model(false)},
 		{"POST /model/v1/messages/count_tokens", model, s.model(true)},
@@ -360,6 +370,12 @@ func (s *Server) spec(w http.ResponseWriter, r *http.Request, id int64) error {
 	}
 	if kind != "check" {
 		spec.ModelToken = s.C.ModelToken(id)
+		if s.Cfg.Login != "" {
+			spec.Login = s.Cfg.Login
+			if spec.BudgetUSD, err = s.budget(r.Context()); err != nil {
+				return err
+			}
+		}
 	}
 	return reply(w, spec)
 }

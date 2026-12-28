@@ -25,6 +25,7 @@ var mayUse = map[string][]string{
 	"POST /attempt/heartbeat":              {"attempt"},
 	"POST /attempt/checkpoint":             {"attempt"},
 	"POST /attempt/result":                 {"attempt"},
+	"POST /attempt/usage":                  {"attempt"},
 	"/git/repo/":                           {"attempt"},
 	"POST /model/v1/messages":              {"attempt", "model"},
 	"POST /model/v1/messages/count_tokens": {"attempt", "model"},

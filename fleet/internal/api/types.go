@@ -6,7 +6,8 @@ import "github.com/medici-finance/assay/statusgen/fact"
 // Check is one frozen check of a brief, exactly as statusgen reads it: the command, the typed expectations, and what it needs.
 type Check = fact.Check
 
-// Spec is everything a worker is told. It never contains a forge key or a model key.
+// Spec is everything a worker is told. It never contains a forge key or a model key. Login is there only when the owner chose to use a
+// subscription, and never for a check.
 type Spec struct {
 	Attempt    int64   `json:"attempt"`
 	Job        int64   `json:"job"`
@@ -26,6 +27,8 @@ type Spec struct {
 	Model      string  `json:"model,omitempty"`
 	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
 	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
+	Login      string  `json:"login,omitempty"`       // build and review: the subscription's token for Claude Code
+	BudgetUSD  float64 `json:"budget_usd,omitempty"`  // with Login: what is left of today's budget
 	LeaseSecs  int     `json:"lease_seconds"`
 	LimitSecs  int     `json:"limit_seconds"`
 	Old        *Old    `json:"old,omitempty"` // check: how to run the same rows without the change, and with the scripts as they were
@@ -61,6 +64,25 @@ type Result struct {
 	Look    string      `json:"look,omitempty"`  // check: every row passed, but a person must look first, and why
 	Idle    []string    `json:"idle,omitempty"`  // check: those that pass without the change too
 	Notes   string      `json:"notes,omitempty"` // check: what no check notices or nobody could try, for whoever reviews the job next
+}
+
+// Usage is what one run of Claude Code on a subscription used, by its own account and at list prices.
+type Usage struct {
+	USD     float64 `json:"usd"`
+	In      int64   `json:"input_tokens"`
+	Out     int64   `json:"output_tokens"`
+	Problem string  `json:"problem,omitempty"` // LoginRefused or PlanUsedUp
+}
+
+// Problems with a subscription that the owner has to know.
+const (
+	LoginRefused = "login"
+	PlanUsedUp   = "limit"
+)
+
+// Left is the reply to POST /attempt/usage: what is left of today's budget.
+type Left struct {
+	USD float64 `json:"usd"`
 }
 
 // Heartbeat is the reply to POST /attempt/heartbeat.

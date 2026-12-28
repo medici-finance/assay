@@ -34,6 +34,9 @@ type agent interface {
 
 func (w *worker) newAgent(role string) agent {
 	system := systemPrompt(role)
+	if w.spec.Login != "" {
+		return &claudeAgent{w: w, system: system, budget: w.spec.BudgetUSD}
+	}
 	if w.cfg.AgentCmd != "" {
 		return &cmdAgent{w: w, system: system}
 	}

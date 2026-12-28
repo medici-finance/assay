@@ -55,7 +55,7 @@ var stderr = redact.Writer(os.Stderr)
 
 func hideSecrets() {
 	log.SetOutput(stderr)
-	for _, k := range []string{"DATABASE_URL", "OPERATOR_TOKEN", "ATTEMPT_SECRET", "MODEL_KEY", "FORGE_TOKEN", reviewerPrefix + "FORGE_TOKEN"} {
+	for _, k := range []string{"DATABASE_URL", "OPERATOR_TOKEN", "ATTEMPT_SECRET", "MODEL_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "FORGE_TOKEN", reviewerPrefix + "FORGE_TOKEN"} {
 		redact.Hide(os.Getenv(k))
 	}
 }
@@ -385,6 +385,28 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		cfg.Self = net.JoinHostPort(ip, port)
 	}
 	scfg = server.Config{OperatorToken: need["OPERATOR_TOKEN"], ModelURL: need["MODEL_URL"], ModelKey: os.Getenv("MODEL_KEY"), USDIn: num("MODEL_USD_IN", "0"), USDOut: num("MODEL_USD_OUT", "0")}
+	switch v := env("MODEL_LOGIN", "key"); v {
+	case "key":
+		if scfg.ModelKey == "" {
+			errs = append(errs, errors.New("MODEL_KEY is not set, and MODEL_LOGIN does not say that a subscription is used"))
+		}
+		if strings.HasPrefix(scfg.ModelKey, "sk-ant-oat") {
+			errs = append(errs, errors.New("MODEL_KEY holds the token of a subscription, which works in Claude Code only: set MODEL_LOGIN=subscription and store it as CLAUDE_CODE_OAUTH_TOKEN"))
+		}
+	case "subscription":
+		scfg.Login, scfg.ModelKey = strings.TrimSpace(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN")), ""
+		if scfg.Login == "" {
+			errs = append(errs, errors.New("MODEL_LOGIN=subscription needs CLAUDE_CODE_OAUTH_TOKEN, which `claude setup-token` makes"))
+		}
+		if cfg.WorkerEnv["FLEET_AGENT_CMD"] != "" {
+			errs = append(errs, errors.New("a subscription works in Claude Code only: leave WORKER_ENV_FLEET_AGENT_CMD empty"))
+		}
+		if need["MODEL_URL"] != "https://api.anthropic.com" {
+			errs = append(errs, errors.New("a subscription works with Anthropic only: MODEL_URL must be https://api.anthropic.com"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("MODEL_LOGIN must be key or subscription, not %q", v))
+	}
 	errs = append(errs, scfg.SetModel(cfg.Model, os.Getenv("MODEL_PRICES"), os.Getenv("MODEL_BETAS")))
 	if err := errors.Join(errs...); err != nil {
 		return fail(err)

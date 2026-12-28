@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # Build the fleet images: compile on the host, copy into the image.
-#   build.sh [--k3s] [--stub] [--hub-only] [--worker-go [--modules REPO]]
+#   build.sh [--k3s] [--stub] [--hub-only] [--worker-go [--modules REPO]] [--claude [--on IMAGE]]
 # --k3s        load the images (and the pinned Postgres) into the local k3s
 # --stub       use deploy/test/stub in place of the real binaries
 # --hub-only   use Docker Hub only: for machines that cannot reach Alpine's package server
 # --worker-go  also build fleet-worker-go:dev; --modules bakes in the Go dependencies of REPO (see Dockerfile.worker-go)
+# --claude     also build fleet-worker-claude:dev: the worker image with Claude Code in it, which a subscription needs;
+#              --on puts it on top of a worker image of your own
 # Behind a TLS-inspecting proxy set HTTPS_PROXY and CA_FILE (a PEM bundle).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 fleet=$(dirname "$here")
 tag=${TAG:-dev}
-k3s= stub= hub= worker= modules= tagpg=
+k3s= stub= hub= worker= modules= claude= on= tagpg=
 while [ $# -gt 0 ]; do
   case $1 in
     --k3s) k3s=1 ;;
     --stub) stub=1 ;;
     --hub-only) hub=1 ;;
     --worker-go) worker=1 ;;
+    --claude) claude=1 ;;
+    --on) on=$2; shift ;;
     --modules) modules=$(cd "$2" && pwd); shift ;;
-    *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 2 ;;
   esac
   shift
 done
@@ -58,6 +62,21 @@ if [ -n "$worker" ]; then
   fi
   docker build "${args[@]}" ${wbase[@]+"${wbase[@]}"} --build-arg "FLEET_IMAGE=fleet:$tag" -f "$here/Dockerfile.worker-go" -t "fleet-worker-go:$tag" "$ctx"
   images+=("fleet-worker-go:$tag")
+fi
+if [ -n "$claude" ]; then
+  # For another version take the three values from: npm view @anthropic-ai/claude-code-linux-x64[-musl]@VERSION dist.integrity
+  version=2.1.358
+  glibc=hJzq7K+oWwLZAe6VlpCAvk2WE3ZQKybzSveBE3a+9VD5ICQHkoc+J5wu1aiabJuTafMImHES9i9CQYI6LfF1KA==
+  musl=4tCEWyxuCRkLzTjMtkGpLcbHZPBKBbZ0Wv/EgXGQEln1CGYOmo1Vv6lJ50dzXUAMryX0qF7YQp/BMDDna7eqxA==
+  [ -n "$on" ] || { on=fleet:$tag; [ -z "$worker" ] || on=fleet-worker-go:$tag; }
+  name=claude-code-linux-x64 sum=$glibc
+  if docker run --rm --entrypoint sh "$on" -c 'command -v apk' >/dev/null; then name+=-musl sum=$musl; fi
+  cc=$(mktemp -d); trap 'rm -rf "${ctx:-}" "$cc"' EXIT
+  curl -fsSL -o "$cc/a.tgz" "https://registry.npmjs.org/@anthropic-ai/$name/-/$name-$version.tgz"
+  [ "$(openssl dgst -sha512 -binary "$cc/a.tgz" | openssl base64 -A)" = "$sum" ] || { echo "the checksum of $name $version is wrong" >&2; exit 1; }
+  tar -xzf "$cc/a.tgz" -C "$cc" package/claude; rm "$cc/a.tgz"
+  docker build "${args[@]}" --build-arg "WORKER=$on" -f "$here/Dockerfile.worker-claude" -t "fleet-worker-claude:$tag" "$cc"
+  images+=("fleet-worker-claude:$tag")
 fi
 
 if [ -n "$k3s" ]; then

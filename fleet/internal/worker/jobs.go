@@ -107,6 +107,12 @@ func (w *worker) build(ctx context.Context) (*api.Result, error) {
 	}
 	var data []byte
 	if err == nil {
+		var leak bool
+		if leak, err = w.holdsLogin(ctx, commit); leak {
+			return wrong("the work holds the login of the fleet's subscription; it was not sent on"), nil
+		}
+	}
+	if err == nil {
 		data, err = w.bundle(ctx, commit)
 	}
 	if ctx.Err() != nil {

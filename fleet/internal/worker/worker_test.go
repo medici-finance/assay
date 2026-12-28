@@ -94,6 +94,8 @@ type controller struct {
 	results     [][]byte
 	checkpoints [][]byte
 	badAuth     int
+	usage       [][]byte // what runs on a subscription told
+	left        float64
 }
 
 func run(t *testing.T, dir string, args ...string) string {
@@ -163,6 +165,9 @@ func (c *controller) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 	case "/attempt/checkpoint":
 		c.checkpoints = append(c.checkpoints, body)
+	case "/attempt/usage":
+		c.usage = append(c.usage, body)
+		answer = fmt.Sprintf(`{"usd":%v}`, c.left)
 	case "/attempt/result":
 		c.results = append(c.results, body)
 		if c.result != nil {

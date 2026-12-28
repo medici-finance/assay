@@ -12,7 +12,8 @@ fleet/deploy/build.sh                                                        # b
 fleet/deploy/install.sh --context <cluster> --set FLEET_REPO=owner/name --image <registry>/fleet:<tag>
 ```
 
-It asks for a forge token (or GitHub App key) and a model key, and makes every other secret itself. It starts careful: nothing
+It asks for a forge token (or GitHub App key) and a model key (or, for a trial of your own, your
+Claude subscription, see [SETUP.md](SETUP.md)), and makes every other secret itself. It starts careful: nothing
 merges without your approval, and model calls are refused until you set a daily budget. Then:
 
 ```sh
@@ -51,7 +52,7 @@ image digest that does not exist. `deploy/base` has no database; `deploy/compone
    | `fleet-database` | `uri` | `postgres://USER:PASSWORD@HOST:5432/DATABASE`, for a user that owns the database. The controller makes its tables |
    | `fleet-database-ca` | `ca.crt` | the CA of the database server, whose certificate must name HOST |
    | `fleet-controller` | `operator-token`, `attempt-secret` | two random values; `attempt-secret` has at least 32 characters |
-   | `fleet-model` | `api-key` | the model key |
+   | `fleet-model` | `api-key` | the model key; with `MODEL_LOGIN=subscription` it is `subscription-token` instead |
    | `fleet-forge-apps` | `app.pem` | the key of the Landing App; also `reviewer.pem` if you use the Reviews App |
 
 2. Put the repository, the App numbers and the worker image in `fleet.env`, and the controller image in `kustomization.yaml`, both by digest.

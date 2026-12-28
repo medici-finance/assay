@@ -163,6 +163,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return stopCause(life, err)
 	}
+	redact.Hide(w.spec.Login)
 	if w.spec.LeaseSecs <= 0 {
 		return errors.New("spec has no lease")
 	}

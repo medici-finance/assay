@@ -38,13 +38,13 @@ const (
 var errBusy = errors.New("controller is busy")
 
 type limits struct {
-	mem, disk, git, spend *semaphore.Weighted
-	uploads, calls, reads *gate
+	mem, disk, git, spend          *semaphore.Weighted
+	uploads, calls, reads, tunnels *gate
 }
 
 func newLimits() *limits {
 	return &limits{mem: semaphore.NewWeighted(memBudget), disk: semaphore.NewWeighted(diskBudget), git: semaphore.NewWeighted(gitProcs), spend: semaphore.NewWeighted(1),
-		uploads: newGate(1), calls: newGate(2), reads: newGate(2)}
+		uploads: newGate(1), calls: newGate(2), reads: newGate(2), tunnels: newGate(tunnels)}
 }
 
 // take waits for n units of sem and returns how to give them back.

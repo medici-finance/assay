@@ -62,7 +62,10 @@ spec:
             - name: ATTEMPT_SECRET
               valueFrom: {secretKeyRef: {name: fleet-secrets, key: ATTEMPT_SECRET}}
             - name: MODEL_KEY
-              valueFrom: {secretKeyRef: {name: fleet-secrets, key: MODEL_KEY}}
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: MODEL_KEY, optional: true}}
+            # In place of MODEL_KEY when MODEL_LOGIN=subscription.
+            - name: CLAUDE_CODE_OAUTH_TOKEN
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: CLAUDE_CODE_OAUTH_TOKEN, optional: true}}
             # Absent when a GitHub App key is used (volume forge-app, setting FORGE_APP_KEY_FILE).
             - name: FORGE_TOKEN
               valueFrom: {secretKeyRef: {name: fleet-secrets, key: FORGE_TOKEN, optional: true}}
