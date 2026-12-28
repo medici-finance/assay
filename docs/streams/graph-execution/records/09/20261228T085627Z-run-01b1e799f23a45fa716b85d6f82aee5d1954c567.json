@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "graph-execution/09",
+  "at": "2026-12-28T08:56:27Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "eb796797e2a43ea15fb00a641c4dcaf4f89223b4",
+        "result": "pass",
+        "answer": {
+          "asked": "9443e6df1569aa75c70406fa98f69901ea20e7b9",
+          "path": "workflow/contract/instance.go",
+          "lines": "432-468",
+          "reason": "Spec 9 forbids a credential field name, a value like a token, key, authorization header or URL with a login, and a field name so shaped. In a copy of 09b206ccb8 30 made-up values and 18 field names were all refused. Each of the 14 shapes switched off fails secretshape TestOf; the scan of names, keys, values or lists switched off fails TestInstanceCredentialRejected or TestInstanceSecretNotEchoed. Uncommon formats pass, as spec 12 says."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:56:27Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
