@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // Refuse external checkout programs before materializing the tracking tree.
@@ -81,16 +83,25 @@ func checkoutVerifierTracking(root, revision string) error {
 // branches as those of origin: an older local main would hide work that has landed, and one that
 // is ahead would count work that has not.
 func setVerifierTrackingMain(root, main string) error {
-	refs, err := verifierGit(root, "for-each-ref", "--format=%(refname)", "refs/remotes/origin")
+	g, err := gitcore.Open(root)
 	if err != nil {
-		return err
+		return Unverifiable("cannot open the tracking clone", err)
 	}
-	for _, ref := range strings.Fields(refs) {
-		// --no-deref: origin/HEAD is a symbolic ref, and must not take its target with it.
-		if _, err := verifierGit(root, "update-ref", "--no-deref", "-d", ref); err != nil {
-			return err
+	// The snapshot lists origin/HEAD too, which is a symbolic ref, and each deletion takes the
+	// named ref alone, never its target.
+	refs, err := g.ReferenceSnapshot()
+	if err != nil {
+		return Unverifiable("cannot list the refs of the tracking clone", err)
+	}
+	for _, ref := range refs {
+		if strings.HasPrefix(ref.Name, "refs/remotes/") {
+			if err := g.DeleteLocalRef(ref.Name); err != nil {
+				return Unverifiable("cannot drop a local branch that the tracking clone took for one of origin", err)
+			}
 		}
 	}
-	_, err = verifierGit(root, "update-ref", "refs/remotes/origin/main", main)
-	return err
+	if ref, err := g.UpdateRemoteTracking("origin", "refs/heads/main", main); err != nil || ref != "refs/remotes/origin/main" {
+		return Unverifiable("cannot set origin/main of the tracking clone", err)
+	}
+	return nil
 }
