@@ -518,6 +518,10 @@ const (
 	// resolver only. KEEP IN SYNC with statusgen's scanEnvClaimSingleHost.
 	EnvClaimSingleHost = "ASSAY_CLAIM_SINGLE_HOST"
 
+	// EnvEvidenceBatch (ASSAY_EVIDENCE_BATCH) is `<window>/<cap>` of an Evidence batch, such as
+	// 15m/10. Consumed only by cmd/deskevidence.
+	EnvEvidenceBatch = "ASSAY_EVIDENCE_BATCH"
+
 	// The AUTO-APPROVE LANE keys (autolane.go). CONSUMED here: parseConfig lands their raw
 	// values on cfg.AutoLaneRaw and ParseAutoLaneConfig validates them fail-closed. They are
 	// the operator's opt-in for a narrow lane in which the reviewer App may merge a class of
@@ -869,6 +873,9 @@ type Config struct {
 
 	// UsageDir is the optional local usage store directory, validated by UsageStoreDir.
 	UsageDir string
+
+	// EvidenceBatch is the raw value of EnvEvidenceBatch, validated by cmd/deskevidence.
+	EvidenceBatch string
 
 	// UnknownKeys are keys present in the source that this version does not
 	// recognise, sorted. They are ECHOED, never applied — but only for a key
@@ -1307,6 +1314,7 @@ func unknownAssayKeyNotice(k string) string {
 func parseConfig(class ToolClass, source string, vals map[string]string) Config {
 	cfg := Config{
 		UsageDir:      vals[EnvUsageDir],
+		EvidenceBatch: vals[EnvEvidenceBatch],
 		Class:         class,
 		Source:        source,
 		Humans:        map[string]int64{},

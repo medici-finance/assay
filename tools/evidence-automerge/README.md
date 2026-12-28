@@ -1,57 +1,177 @@
-# Evidence merge completion
+# The lane that merges Evidence and version pull requests
 
-The scheduled poll discovers ready, verifier-authored Evidence PRs on main.
-Drafts still require review and a ready flip. The existing author and changed-file
-guards remain in force; no PR source is checked out or executed.
+`merge_clean.py` merges one reviewed pull request of a named category. The workflow
+`evidence-automerge.yml` finds the candidates on `main` and calls it for one at a time.
 
-GitHub refuses an auto-merge request when the PR is already in clean status.
-The refusal classifier marks that outcome `clean=true`. The proposed workflow
-then calls `merge_clean.run()` with the normal workflow token, not the
-board-writer App token that bypasses main's rulesets.
+| Category | Opened by | Content rule | On by default |
+|---|---|---|---|
+| `evidence` | the verify desk's App | every changed file is under `docs/streams/`, none is a generated single-writer artifact | yes |
+| `versions` | the release App, from the branch `release-train/pins` | the head is exactly the commit that a rebuild from the latest signed release gives (`desktrain check`) | no |
 
-The helper re-reads the PR, all changed-file and review pages, and its check
-check suites. It requires both reviewer-App lanes at the current head, GitHub's
-APPROVED/CLEAN/MERGEABLE state, successful leak-sweep and completed non-failing
-checks. It refuses drafts, another author/base/repository, generated views,
-non-docs files and renamed source files. The REST merge specifies the inspected
-head SHA and merge method `merge`. GitHub independently enforces branch
-protection at the write; a changed head or a newly unsatisfied requirement is
-not bypassed. Read failures and rejected writes fail the job.
+Everything else is the same for both. The helper reads the pull request, its files, its
+reviews and its checks, compares the content, and then does all of it a second time
+right before the write. It holds the merge unless all of these are true:
 
-A workflow-token merge does not trigger push or pull-request-closed workflows
-([GitHub token event rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)).
-The merged Evidence is immediately available on main, but the push-only board
-regeneration and model-path flips wait for a subsequent independent main push.
-The hourly reconcile only updates stream README tables through its own PR; it
-does not replace those push-only jobs. This tradeoff avoids merging with the
-board-writer bypass credential.
+- open, not a draft, into `main`, from this repository, and GitHub calls it
+  APPROVED, CLEAN and MERGEABLE;
+- the reviewer App's approval and its security pass both stand at the current head, and
+  no blocker or undeclared decision is left;
+- every check at the head has finished and none failed. For `versions`, every check that
+  `main` requires, or that the workflow names in `REQUIRED_CHECKS`, must be there and
+  successful: a missing, skipped or neutral one holds the merge, and so does an empty list;
+- it touches nothing under `docs/orders/`, and no order on `main` holds it. This is the
+  last read before the write. The workflow builds the reader of the orders as soon as
+  `main` has it; without a reader, any order there holds every merge of the lane.
+
+A refusal is a printed reason and exit 0. Anything that could not be read is exit 1, and
+nothing is merged. The write names the inspected head and the merge method `merge`, so
+GitHub refuses it when the head has moved. The helper then reads the merge commit back and
+fails the job unless its second parent is that head. When another merge reached `main`
+first, it starts again from the first read, once. GitHub may still be working out then
+whether the pull request can be merged; the helper holds, and a later round takes it.
+
+## Who merges, and why that App cannot skip a rule
+
+`main` has a list of who can push, and a merge counts as a push. The workflow's own token
+is not on that list, so GitHub reports every pull request to it as blocked. The merge is
+made by the release App instead:
+
+- it is on the list of who can push to `main`;
+- it is on **no** ruleset bypass list, so the required approval and the required checks
+  bind it as they bind a person on that list who has no bypass;
+- its key is in the Environment `release-app`, which admits only `main`, and nowhere else.
+  The job checks that the token really is this App's before it merges;
+- its token is minted only in the merging job, for this repository, and can only read pull
+  requests. So the token that merges cannot approve.
+
+The same App opens the version pull requests, and for that it must hold the right to write
+pull requests. GitHub does not let it approve one that it opened, but whoever has its
+**key** could mint a wider token, approve a pull request of somebody else and merge it.
+What limits that is where the key lies, that each job mints only what it needs, and, in
+this lane, that the helper takes only the reviewer App's two reviews. A second App, one
+that opens and one that merges, would close it.
+
+With contents write, the App can also push to branches that no rule protects and create
+`v*` tags. Such a tag starts the release workflow, which waits for a person's approval. A
+direct push to `main` is refused only by the rulesets that require a pull request and the
+checks. Whoever changes those rulesets changes what this App can do.
+
+In a repository whose `main` requires no review, GitHub gives no answer about reviews, and
+the helper holds. Such a repository has to require one first.
+
+The board-writer App has no part in this lane any more. It can bypass the rulesets.
+
+Merges of an App start the push workflows of `main`; those of the workflow's own token
+did not.
+
+## Switches
+
+- Everything off: disable the workflow.
+- One category: the repository variable `AUTOMERGE_CATEGORIES`, for example `evidence` or
+  `evidence,versions`. Unset means `evidence`. `none` turns both off. An unknown word
+  fails the round and merges nothing.
 
 ## Activation
 
-The staged and live workflow copies are identical. The maintainer promotion grants
-only the main-only enable job the workflow-token write permissions needed for
-protected merges. It changes no App permissions or ruleset bypass.
+`ci/staged-workflows/evidence-automerge.yml` is the proposal; the live copy is unchanged
+until a maintainer copies it over (step 6). The steps, once and in this order:
 
-The completion step becomes live after this PR is reviewed again and merged by
-the normal maintainer process. Scheduled main runs then use the merged workflow.
+1. Give the App these rights and no others for this lane:
+
+   | Right | Access | For |
+   |---|---|---|
+   | Contents | read and write | the merge |
+   | Pull requests, checks, commit statuses, actions | read | what is read before it |
+
+   The other jobs of the App need more (pull requests write to open the version ones).
+   **It must never have** Administration, which could change the rulesets, or Workflows,
+   which could change workflow files. If a right is missing the lane fails and merges nothing.
+2. Create the Environment `release-app`, allow only the branch `main` to deploy to it, and
+   add the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. **No secret of these names
+   may exist for the whole repository**: a workflow on any branch could read it. The staged
+   `release-on-merge.yml` (`docs/streams/decisions/DR-release-by-merge.md`, not approved)
+   wants them there, for an App with contents write alone. Do not activate it with this key.
+3. Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
+   has the reader of the orders, that reader cannot decide without it, and every merge of
+   the lane fails.
+4. Add the App to "Restrict who can push" of `main`. Add it to no ruleset bypass list. `main`
+   has two rulesets that matter here, one for the approval and one for the required checks,
+   and each has its own bypass list. Look at both.
+5. Do the two trials below.
+6. Copy the staged workflow over the live one, in a maintainer's commit, and set its entry in
+   `ci/staged-workflows/declared-changes.json` back to `identical`. Until then a difference
+   between the two copies goes unnoticed.
+7. Look for auto-merge requests that the old workflow left armed, and disarm them:
+
+   ```sh
+   gh api --paginate "repos/OWNER/REPO/pulls?state=open&per_page=100" --jq '.[] | select(.auto_merge) | .number'
+   ```
+8. After the first merges, GitHub's record must say `pass` for the App, never `bypass`:
+
+   ```sh
+   gh api "repos/OWNER/REPO/rulesets/rule-suites?ref=refs/heads/main&time_period=month" \
+     --jq '.[] | [.actor_name, .result] | @tsv' | sort | uniq -c
+   ```
+
+### The two trials
+
+They show that the approval and the required checks bind the App. Each leaves exactly one
+thing missing, because a refusal for any other reason proves nothing: a draft, a conflict
+and an App that is not on the push list are refused with the same HTTP 405.
+
+**The pull request N.** Open one for this and close it afterwards. It changes one word of
+prose, because an App with a bypass really merges it. It is not a draft, has no conflict,
+adds no changelog fragment, and is opened by neither the App nor the person who approves it.
+
+**The token.** An installation token of the App with the rights of the merging job and no
+more. A refusal that names a rule also shows that GitHub takes the merge call from a token
+that only reads pull requests; the first real merge settles it. It is what
+`POST /app/installations/ID/access_tokens` gives for this body:
+
+```json
+{"repositories": ["REPO"], "permissions": {"contents": "write", "pull_requests": "read",
+ "checks": "read", "statuses": "read", "actions": "read"}}
+```
+
+**The call**, both times, with that token and N's head commit:
+
+```sh
+gh api --method PUT repos/OWNER/REPO/pulls/N/merge -f sha=HEAD -f merge_method=merge
+```
+
+| Trial | Prepare N | What the refusal must name |
+|---|---|---|
+| 1, the approval | add the label `changelog:skip`; wait until every required check is green; nobody approves | the missing approval |
+| 2, the required checks | remove the label; wait until `changelog` has failed; a person approves | the missing or failed required check |
+
+Then read GitHub's own record of the refusals, on the same day and as a maintainer:
+
+```sh
+gh api "repos/OWNER/REPO/rulesets/rule-suites?ref=refs/heads/main&rule_suite_result=fail" --jq '.[] | [.id, .actor_name] | @tsv'
+gh api repos/OWNER/REPO/rulesets/rule-suites/ID --jq '.rule_evaluations[] | select(.result != "pass") | [.rule_source.name, .rule_type, .details] | @tsv'
+```
+
+For the first trial only rules of the type `pull_request` may have failed, for the second
+only `required_status_checks`. `authorization` among them means that the App is not on the push
+list. HTTP 403 means that the token lacks a right. In all other cases, and when the answer
+names something else, the trial has shown nothing: find out why and repeat it. **If N gets
+merged, the App has a bypass: do not activate the lane.**
+
+Until the staged workflow is live, the old one keeps calling this helper with its own
+token, and holds. `automerge-refusal.sh` and its suites serve only that old workflow and
+can be deleted after the activation.
 
 ## Offline checks
 
-`python3 tools/evidence-automerge/automerge-poll_test.py` exercises scope,
-current-head review lanes, paginated files, pending/failing checks, changed-head
-and server-refusal cases. The existing live build-test regression entrypoint
-runs this suite. The shell classifier and real-step suites run alongside it.
+`python3 tools/evidence-automerge/automerge-poll_test.py` runs the real shell steps and
+the helper against stubbed answers. The live build-test regression entrypoint runs this
+suite and both shell suites, and compares the review markers and the declaration parsing
+with the desk's canonical readers.
 
-The completion adapter reads GitHub's `LATEST` checks within each check suite
-and uses suite creation time across ordinary runs of the same workflow and App.
-It never compares job completion with another attempt's start. Duplicate rerun
-suites or missing ordering metadata retain all reports; any unresolved or failed
-report withholds completion. Suite counts and pagination are reconciled.
+The helper reads GitHub's `LATEST` checks within each check suite and uses suite creation
+time across ordinary runs of the same workflow and App. It never compares job completion
+with another attempt's start. Duplicate rerun suites or missing ordering metadata keep all
+reports; any unresolved or failed one withholds the merge.
 
-Review markers and declaration parsing are checked against the canonical desk
-readers by the live Go regression floor. Both distinct lane artifacts must grant
-at the current head, and standing blockers remain effective. Candidate metadata,
-files, reviews and checks are read again immediately before the expected-head
-write. These are snapshots: GitHub's merge endpoint atomically binds the head and
-enforces repository protection, not arbitrary review-body predicates added after
-that last read.
+These are snapshots. GitHub binds the head and the repository's protection at the write,
+not a review text added after the last read.

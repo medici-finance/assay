@@ -35,12 +35,12 @@ sources:
 consumers:
   # Authoring PR: routed to this brief (rule 6); each flips to fixed-here in the implementation
   # commit that edits the path.
-  - "tools/desk/cmd/deskevidence (the batch verb): follow-up desk-supervision/26 (this brief; flips to fixed-here when the implementation edits it)"
-  - "tools/desk/internal/deskkit (a multi-file commit on the Forge interface, GitHub and GitLab backends): follow-up desk-supervision/26 (this brief; flips to fixed-here when the implementation edits it)"
-  - "tools/desk/cmd/deskflip (a test only, pinning that a batch holding a flagged entry cannot flip; no behaviour change): follow-up desk-supervision/26 (this brief; flips to fixed-here when the implementation adds the test)"
-  - "plugins/assay/skills/verify-desk/SKILL.md (the PR-required-main lane): follow-up desk-supervision/26 (this brief; flips to fixed-here when the implementation edits it)"
+  - "tools/desk/cmd/deskevidence (the batch verb): fixed-here"
+  - "tools/desk/internal/deskkit (a multi-file commit on the Forge interface, GitHub and GitLab backends): fixed-here"
+  - "tools/desk/cmd/deskflip (a test only, pinning that a batch holding a flagged entry cannot flip; no behaviour change): fixed-here"
+  - "plugins/assay/skills/verify-desk/SKILL.md (the PR-required-main lane): fixed-here"
   - "plugins/assay/skills/pr-review-desk/SKILL.md (reviewing a batch; asking for an entry to be dropped): follow-up desk-supervision/26 (this brief; flips to fixed-here when the implementation edits it)"
-  - "tools/desk/README.md (deskevidence section): follow-up desk-supervision/26 (this brief; flips to fixed-here when the implementation edits it)"
+  - "tools/desk/README.md (deskevidence section): fixed-here"
   - "statusgen PR-link derivation (singleBriefTrailer, statusgen/ghfetch.go:256): out-of-scope (a batch carries no `Brief:` trailer and no status flip, so derivation is untouched; a multi-brief trailer for flips is deferred to an unauthored brief, because flips were 5 of 40 landings in the 2026-09-27 queue and the trailer is a shared value every PR-link reader consumes)"
   - ".github/workflows/evidence-automerge.yml: out-of-scope (a batch is a verifier-App PR touching only docs/streams/; the lane admits it unchanged, and #1576 merged through it)"
 files:

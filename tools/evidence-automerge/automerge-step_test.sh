@@ -31,7 +31,8 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-STEP_YML="${STEP_YML:-$root/ci/staged-workflows/evidence-automerge.yml}"
+# The staged copy no longer arms auto-merge; the live one does until it is promoted.
+STEP_YML="${STEP_YML:-$root/.github/workflows/evidence-automerge.yml}"
 STEP_NAME="Request auto-merge"
 
 pass=0; fail=0
@@ -146,6 +147,7 @@ suite() {
   echo "$n"
 }
 
+if grep -q "name: $STEP_NAME\$" "$STEP_YML"; then
 # ── 1. behaviour against the real step ────────────────────────────────────────
 if ! extract_step "$STEP_YML" "$STEP_NAME" > "$WORK/step.sh" 2> "$WORK/extract.err"; then
   bad "extract the '$STEP_NAME' step from $STEP_YML ($(cat "$WORK/extract.err"))"
@@ -183,6 +185,10 @@ if [ "$mut_fails" -gt 0 ] 2>/dev/null; then
   ok "MUTANT (fix reverted: assignment then rc=\$?) is caught: $mut_fails of 5 cases red ($(cut -d' ' -f1 "$WORK/failed.mut.txt" | paste -sd, -))"
 else
   bad "MUTANT (fix reverted) was NOT caught: part-1 cases stayed green against the pre-fix shape"
+fi
+
+else
+  ok "no workflow arms auto-merge any more; parts 1 and 2 have nothing to run"
 fi
 
 # ── 3 + 4. class guard over every run: block, with positive controls ─────────
@@ -443,6 +449,7 @@ else
   bad "POSITIVE CONTROL: guard did not flag exactly the planted instances (exit $planted_rc; missed: ${planted_missed[*]:-none}): $planted_out"
 fi
 
+if grep -q "name: $STEP_NAME\$" "$STEP_YML"; then
 # Positive control 2: the reverted fix, in the real file's own text.
 python3 - "$STEP_YML" "$WORK/reverted.yml" <<'PY'
 import re, sys
@@ -455,6 +462,7 @@ if [ "$rev_rc" = 1 ] && grep -q "step 'Request auto-merge'" <<<"$rev_out"; then
   ok "POSITIVE CONTROL: guard flags the reverted fix in the real workflow text"
 else
   bad "POSITIVE CONTROL: guard missed the reverted fix (exit $rev_rc): $rev_out"
+fi
 fi
 
 echo
