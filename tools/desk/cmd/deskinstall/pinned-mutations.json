@@ -286,14 +286,14 @@
     {
       "name": "hands its own output file on",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "c.Stdout, c.Stderr = nil, piped{stdout}, piped{stderr}",
-      "new": "c.Stdout, c.Stderr = nil, stdout, stderr"
+      "old": "c.Stdin, c.Stdout, c.Stderr = nil, out, errOut",
+      "new": "c.Stdin, c.Stdout, c.Stderr = nil, stdout, stderr"
     },
     {
       "name": "hands its own input on",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "= nil, piped{stdout}",
-      "new": "= os.Stdin, piped{stdout}"
+      "old": "c.Stdin, c.Stdout, c.Stderr = nil, out, errOut",
+      "new": "c.Stdin, c.Stdout, c.Stderr = os.Stdin, out, errOut"
     },
     {
       "name": "waits for programs left running",
@@ -498,6 +498,24 @@
       "file": "cmd/deskinstall/install.go",
       "old": "Timeout: downloadTime",
       "new": "Timeout: 0"
+    },
+    {
+      "name": "passes control characters on",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "io.WriteString(p.w, text)",
+      "new": "io.WriteString(p.w, string(b)+text[:0])"
+    },
+    {
+      "name": "passes the 8-bit control characters on",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "if unicode.IsControl(r) &&",
+      "new": "if unicode.IsControl(r) && r < 0x80 &&"
+    },
+    {
+      "name": "collects an answer without a limit",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if len(*a)+len(b) > maxAnswer {",
+      "new": "if len(b) > maxAnswer {"
     }
   ]
 }

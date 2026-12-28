@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/sys/unix"
 
@@ -73,7 +75,8 @@ func runApart(start func(ctx context.Context, script string) *exec.Cmd, script s
 	defer func() { _, _ = end.Close(), hold.Close() }()
 	c := start(ctx, "/bin/sh -c "+deskkit.ShellQuote(leash)+" sh "+deskkit.ShellQuote(script))
 	c.SysProcAttr = &unix.SysProcAttr{Setsid: true}
-	c.Stdin, c.Stdout, c.Stderr = nil, piped{stdout}, piped{stderr}
+	out, errOut := &piped{w: stdout}, &piped{w: stderr}
+	c.Stdin, c.Stdout, c.Stderr = nil, out, errOut
 	c.ExtraFiles = []*os.File{end}
 	var asked time.Time
 	c.Cancel = func() error { asked = time.Now(); return hold.Close() }
@@ -84,11 +87,30 @@ func runApart(start func(ctx context.Context, script string) *exec.Cmd, script s
 		return fmt.Errorf("%w, but a program started as you did not end and may still be running", errInterrupted)
 	case ctx.Err() != nil:
 		return errInterrupted
+	case out.err != nil || errOut.err != nil: // the reason for what the program then said
+		return errors.Join(out.err, errOut.err)
 	case errors.Is(err, exec.ErrWaitDelay): // the program itself ended well
 		return nil
 	}
 	return err
 }
 
-// piped hides that a writer is a file, which os/exec would hand to the program itself.
-type piped struct{ io.Writer }
+// piped hides that a writer is a file, which os/exec would hand to the program itself, and
+// passes on text only: no control character except tab and newline.
+type piped struct {
+	w   io.Writer
+	err error // of w, which ends the program
+}
+
+func (p *piped) Write(b []byte) (int, error) {
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, deskkit.StripControl(string(b)))
+	if _, p.err = io.WriteString(p.w, text); p.err != nil {
+		return 0, p.err
+	}
+	return len(b), nil
+}

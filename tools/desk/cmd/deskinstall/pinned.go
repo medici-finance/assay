@@ -6,7 +6,6 @@ package main
 // through it as the user. What they answer is only a pin, which the checks of mode 1 then judge.
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -103,12 +102,12 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	}
 	git := "git -C " + deskkit.ShellQuote(checkout) + " "
 	const main = "refs/remotes/origin/main"
-	var commit, body bytes.Buffer
+	var commit, body answer
 	if err := p.asUser(p.user, git+"fetch --quiet --no-tags origin +refs/heads/main:"+main+" >&2 && "+git+"rev-parse "+main, &commit, p.stderr); err != nil {
 		return fmt.Errorf("nothing was installed: fetching main in %s: %w", checkout, err)
 	}
 	// A login shell may print a greeting first; the answer is the last word.
-	words := strings.Fields(commit.String())
+	words := strings.Fields(string(commit))
 	if len(words) == 0 || !reCommit.MatchString(words[len(words)-1]) {
 		return fmt.Errorf("nothing was installed: git named no commit for main in %s", checkout)
 	}
@@ -116,7 +115,7 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	if err := p.asUser(p.user, git+"show "+at+":"+deskkit.AssayVersionsFile, &body, p.stderr); err != nil {
 		return fmt.Errorf("nothing was installed: reading %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
 	}
-	pins, err := releasePins(body.Bytes(), p.platform)
+	pins, err := releasePins(body, p.platform)
 	if err != nil {
 		return fmt.Errorf("nothing was installed: %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
 	}
@@ -233,9 +232,9 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 // starts checks that one program of each of the three assets in dir runs for the user and names tag.
 func (p *pinnedInstall) starts(dir, tag string) error {
 	for _, name := range []string{"deskinstall", "statusgen", "qualgen"} {
-		var said bytes.Buffer
+		var said answer
 		err := p.asUser(p.user, deskkit.ShellQuote(filepath.Join(dir, name))+" --version", &said, io.Discard)
-		out := said.String()
+		out := string(said)
 		if err != nil || !slices.Contains(strings.FieldsFunc(out, func(r rune) bool { return strings.ContainsRune(" =\t\r\n", r) }), tag) {
 			return fmt.Errorf("%s does not start as %s (it said %q, error %v)", filepath.Join(dir, name), tag, strings.TrimSpace(out), err)
 		}
@@ -300,6 +299,20 @@ func (p *pinnedInstall) complete() error {
 		return fmt.Errorf("%s does not list the whole release", list)
 	}
 	return nil
+}
+
+// answer collects what a program of the user prints, up to maxAnswer bytes. More is an error.
+type answer []byte
+
+const maxAnswer = 1 << 20
+
+func (a *answer) Write(b []byte) (int, error) {
+	if len(*a)+len(b) > maxAnswer {
+		*a = nil
+		return 0, errors.New("a program started as you printed more than 1 MiB as its answer")
+	}
+	*a = append(*a, b...)
+	return len(b), nil
 }
 
 // loginShell runs script as user, in the login environment where his git credentials work.

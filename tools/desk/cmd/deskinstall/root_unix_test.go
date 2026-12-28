@@ -151,6 +151,41 @@ func TestApartLeftRunning(t *testing.T) {
 	}
 }
 
+// TestApartPassesTextOnly: the user's side cannot send control sequences to the terminal.
+func TestApartPassesTextOnly(t *testing.T) {
+	var out, errOut bytes.Buffer
+	script := `printf 'a\033[2J\033]0;x\007b\rc\177\302\233d\233e\tf \303\274\n'`
+	if err := runApart(bash, script+"; "+script+" >&2", &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if want := "a]0;xbcd\uFFFDe\tf \u00fc\n"; out.String() != want || errOut.String() != want {
+		t.Errorf("got %q and %q, want %q", &out, &errOut, want)
+	}
+}
+
+// TestPinnedAnswersAreLimited: a program of the user that prints without end is stopped.
+func TestPinnedAnswersAreLimited(t *testing.T) {
+	for _, asked := range []string{"rev-parse", deskkit.AssayVersionsFile, "--version"} {
+		t.Run(asked, func(t *testing.T) {
+			f := newPinnedFixture(t)
+			before := f.installed()
+			real := f.p.asUser
+			f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {
+				if strings.Contains(script, asked) {
+					script = "head -c 3000000 /dev/zero | tr '\\0' y"
+				}
+				return real(user, script, stdout, stderr)
+			}
+			if err := f.p.run(f.checkout, false); err == nil || !strings.Contains(err.Error(), "more than 1 MiB") || len(err.Error()) > 1000 {
+				t.Errorf("got %.300v", err)
+			}
+			if fmt.Sprint(f.installed()) != fmt.Sprint(before) {
+				t.Error("the installed directory was changed")
+			}
+		})
+	}
+}
+
 // busy is a script of two programs that write to file until they are ended; one ignores SIGTERM.
 func busy(file string) string {
 	return `(trap "" TERM; while :; do echo a >> '` + file + `'; sleep 0.05; done) & while :; do echo b >> '` + file + `'; sleep 0.05; done`
