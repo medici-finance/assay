@@ -696,6 +696,18 @@
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": " && !strings.Contains(err.Error(), \"SHA does not match\")",
       "new": ""
+    },
+    {
+      "name": "a failed look for the branch is a refusal",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": " && doubt.looked && !strings",
+      "new": " && !strings"
+    },
+    {
+      "name": "a pause during the look for the branch is a refusal",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "if errors.As(why, &doubt) && doubt.looked && !strings",
+      "new": "if (!errors.As(why, &doubt) || doubt.looked) && !strings"
     }
   ]
 }

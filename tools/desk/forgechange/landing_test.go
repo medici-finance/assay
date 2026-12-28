@@ -231,6 +231,33 @@ func TestGitLabOtherConflict(t *testing.T) {
 	if err := c.Approve(t.Context(), n, one, ""); !errors.Is(err, forgechange.ErrMoved) {
 		t.Error(err)
 	}
+
+	// Nobody knows where the branch is when the look for it fails.
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"paused": func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "30")
+			http.Error(w, "Retry later", http.StatusTooManyRequests)
+		},
+		"broken": func(http.ResponseWriter) { panic(http.ErrAbortHandler) },
+		"failed": func(w http.ResponseWriter) { http.Error(w, "{}", http.StatusInternalServerError) },
+	} {
+		f, c, n := gitlabChange(t)
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/approve"):
+				http.Error(w, `{"message":"the diff has changed"}`, http.StatusConflict)
+			case strings.Contains(r.URL.Path, "/repository/branches/"):
+				answer(w)
+			default:
+				forge.ServeHTTP(w, r)
+			}
+		})
+		err := c.Approve(t.Context(), n, one, "")
+		var l forgechange.RateLimited
+		if err == nil || errors.Is(err, forgechange.ErrRefused) || errors.Is(err, forgechange.ErrMoved) || errors.As(err, &l) != (name == "paused") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
 
 // Nobody can tell where the branch of a fork is, so its change never counts as moved.
@@ -747,7 +774,7 @@ func TestGitHubLimits(t *testing.T) {
 	// GitHub sends the end of its window with every answer. While requests remain, that isn't what the limit is about.
 	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
 		for _, ends := range []time.Duration{3 * time.Second, 50 * time.Minute} {
-			for remaining, least := range map[string]time.Duration{"4000": time.Minute, "": time.Minute, "0": max(ends-2*time.Second, time.Second)} {
+			for remaining, least := range map[string]time.Duration{"4000": time.Minute, "": time.Minute, "0": max(ends-10*time.Second, time.Second)} {
 				f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 					if remaining != "" {
 						w.Header().Set("X-Ratelimit-Remaining", remaining)

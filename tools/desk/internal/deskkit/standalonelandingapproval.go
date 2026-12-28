@@ -211,7 +211,8 @@ func (c *StandaloneLanding) gitlabApprove(ctx context.Context, p landingChange, 
 	switch landingStatus(err) {
 	case http.StatusConflict:
 		why := c.moved(ctx, p, sha)
-		if landingStatus(why) == 0 && !errors.Is(why, ErrStandaloneMoved) && ctx.Err() == nil && !strings.Contains(err.Error(), "SHA does not match") {
+		var doubt *landingError
+		if errors.As(why, &doubt) && doubt.looked && !strings.Contains(err.Error(), "SHA does not match") {
 			return err // the commit isn't what GitLab objects to, so looking again wouldn't help
 		}
 		return why
@@ -246,14 +247,14 @@ func (c *StandaloneLanding) gitlabApprove(ctx context.Context, p landingChange, 
 // the branch is there already. Only when the branch is elsewhere has it moved.
 func (c *StandaloneLanding) moved(ctx context.Context, p landingChange, sha string) error {
 	if !c.ownBranch(p) {
-		return landingDoubt("change %d comes from a fork and is not at %s", p.number(), sha)
+		return &landingError{looked: true, text: fmt.Sprintf("change %d comes from a fork and is not at %s", p.number(), sha)}
 	}
 	at, err := c.Ref(ctx, p.branch())
 	if err != nil {
 		return err
 	}
 	if at == sha {
-		return landingDoubt("the forge has not worked off the push to change %d yet: look again", p.number())
+		return &landingError{looked: true, text: fmt.Sprintf("the forge has not worked off the push to change %d yet: look again", p.number())}
 	}
 	return &landingError{kind: ErrStandaloneMoved, text: fmt.Sprintf("the branch of change %d is not at %s", p.number(), sha)}
 }

@@ -185,6 +185,7 @@ type landingError struct {
 	cause  error // context.Canceled, context.DeadlineExceeded or nil: callers see it, so it has nothing of the forge's answer
 	raw    error // the library's error, which has them as they came. Not for callers.
 	status int
+	looked bool // moved has no more to find out: the branch is at the commit, or belongs to a fork
 }
 
 func (e *landingError) Error() string {
