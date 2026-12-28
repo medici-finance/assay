@@ -205,6 +205,7 @@ the GitHub half:
 | Reviewer GitHub App creation + install | Mints an irreversible public identity + grants repo perms; the bot login is what makes a review **attributable to an identity the author cannot post as** — attribution, not authorization (§1a) | CORE `setup-reviewer-app`, §1a |
 | Choosing the roster VALUES — blessing authority, trusted logins, allowed repos | Names who the tools obey; `ASSAY_BLESS_LOGIN` is the authorisation half of the trust gate and must be a human. Writing the file is autonomous; picking the identities is not | CORE `configure-roster` |
 | Repo creation + admin/collaborator grants | Irreversible public act; permission model is the distribution boundary | Scenario 3 §3a |
+| Answering "What may be merged without you?" | The operator's own decision; the default is nothing. Agents ask and prepare the command | [`what-merges-without-you.md`](what-merges-without-you.md) |
 | Merge to `main` / `git push origin main` / release tag / first ready-flip | The deploy/merge gate; agents open **draft** PRs only. The scaffolded CI's own push of the generated board is not an agent act; it and the other narrow automated writes are listed in [`autonomy-control-matrix.md`](autonomy-control-matrix.md) | CORE §4, every scenario |
 | git history rewrite (`filter-repo`) for a carve-out | Destructive + irreversible; a squash loses the audit trail | Scenario 3 §3a |
 | Private-repo CI auth (`GOPRIVATE`, cross-repo checkout token) | Credential provisioning | Scenario 2 §3 |
@@ -253,6 +254,12 @@ finished `assay:install` run hands you a checklist rather than the impression th
    any private-repo CI auth. **Never put a PEM or a token in the repo tree** — a committed key is a
    published key. (GitLab: the CI/CD variables `STATUSGEN_PUSH_TOKEN` and `STATUSGEN_ROSTER_ENV`,
    [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md) §2c and §2e.)
+   **And answer one question: what may be merged without you?** *Nothing*: you merge everything
+   yourself; this is the default. *Records and version pins*: reviewed records of checks and confirmed
+   version updates are merged by themselves. *Also low-risk changes*: that, and changes that meet every
+   point of one fixed definition; it needs the fleet and does nothing more without it. Everything else
+   waits for you. [`what-merges-without-you.md`](what-merges-without-you.md) has the command to set or
+   change it, and what is not there yet on GitLab.
 5. **Branch protection (recommended-but-optional) + board-writer bypass.** If you enable protection
    on `main`, add the board-writer App to the protect-`main` ruleset bypass **and** — separately —
    to any required-check ruleset (e.g. a leak-sweep); bypassing one ruleset does not bypass another.
@@ -266,7 +273,8 @@ finished `assay:install` run hands you a checklist rather than the impression th
    rejected at runtime by a ruleset that never got the bypass (§3 `add-statusgen-ci`). (GitLab:
    the protected branch's push-access list naming the board-writer service account, which
    `tools/create-fleet-gitlab.sh` sets and reads back.)
-6. **The ongoing human gates — not one-time.** The ready-flip is the desk's, but the **merge**, the
+6. **The ongoing human gates — not one-time.** The ready-flip is the desk's, but the **merge** (except
+   what your answer in item 4 allows), the
    **push to `main`**, the **release tag** and any **history rewrite** are yours *every time*, not
    just at install. So is the decision to add a public repository to the allowed-repos set with
    the `:public` token (an instance-visible `internal` repository takes the `:internal` token

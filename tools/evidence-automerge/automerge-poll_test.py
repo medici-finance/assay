@@ -62,6 +62,13 @@ else:
 '''
 
 
+# Both readers of the operator's answer, the one that looks for pull requests and the one
+# that merges, take exactly these. An answer that is not known is an error and merges nothing.
+ANSWERS = {"": [], "none": [], " , ": [], "evidence": ["evidence"], "versions": ["versions"], "low-risk": ["low-risk"],
+           "evidence, versions": ["evidence", "versions"], "evidence,versions,low-risk": ["evidence", "versions", "low-risk"]}
+NO_ANSWERS = ("everything", "evidence,none", "Evidence", "evidence versions", "evidence,versoins", "low risk", "yes")
+
+
 def pr(**changes):
     data = {"number": 1, "node_id": "PR_example", "user": {"login": "assay-verifier-app[bot]"},
             "draft": False, "state": "open", "base": {"ref": "main"}}
@@ -211,7 +218,8 @@ class PollTests(unittest.TestCase):
                        API_FIXTURE=str(tmp / "fixture.json"), API_LOG=str(tmp / "calls.jsonl"),
                        GH_TOKEN="offline-stub", REPO="example/project", PR="1", PR_NODE_ID="PR_example",
                        EVIDENCE_AUTHOR="assay-verifier-app[bot]", VERSIONS_AUTHOR="assay-release-app[bot]",
-                       ENABLED=enabled, RUNNER_TEMP=str(tmp), GITHUB_OUTPUT=str(tmp / "output"))
+                       ENABLED=enabled, RUNNER_TEMP=str(tmp), GITHUB_OUTPUT=str(tmp / "output"),
+                       GITHUB_STEP_SUMMARY=str(tmp / "summary"))
             result = subprocess.run(["bash", "-e", str(tmp / "step.sh")], env=env,
                                     text=True, capture_output=True, timeout=10)
             outputs = {}
@@ -219,6 +227,7 @@ class PollTests(unittest.TestCase):
                 for line in (tmp / "output").read_text().splitlines():
                     key, value = line.split("=", 1)
                     outputs[key] = value
+            self.summary = (tmp / "summary").read_text() if (tmp / "summary").exists() else ""
             return result, outputs
 
     def test_discovery_reads_later_pages_and_deduplicates(self):
@@ -232,13 +241,13 @@ class PollTests(unittest.TestCase):
 
     def test_discovery_takes_only_the_enabled_kinds(self):
         both = [[pr(), pr(number=2, node_id="PR_pins", user={"login": "assay-release-app[bot]"})]]
-        for enabled, want in (("evidence", ["evidence"]), ("versions", ["versions"]), ("none", []),
-                              ("evidence, versions", ["evidence", "versions"])):
+        for enabled, want in ANSWERS.items():
             with self.subTest(enabled=enabled):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual([c["category"] for c in json.loads(out["matrix"])["include"]], want)
-        for enabled in ("everything", "evidence,none"):
+                self.assertEqual([c["category"] for c in json.loads(out["matrix"])["include"]], [k for k in want if k != "low-risk"])
+                self.assertEqual(self.summary, "The operator lets these merge without a person: " + (", ".join(sorted(want)) or "nothing") + ".\n")
+        for enabled in NO_ANSWERS:
             with self.subTest(enabled=enabled):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
                 self.assertNotEqual(result.returncode, 0)
@@ -321,6 +330,7 @@ class CleanMergeTests(unittest.TestCase):
         self.merge_result = {"merged": True, "sha": "c" * 40}
         self.parents = ["d" * 40, self.head]
         self.contents = {"repos/example/project/contents/docs?ref=main": [{"name": "streams"}]}
+        self.answer = "evidence,versions"
         self.rules = [[{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}],
                       [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "leak-sweep"}, {"context": "test"}]}}]]
         self.pr_number = "1"
@@ -346,6 +356,10 @@ class CleanMergeTests(unittest.TestCase):
             return self.reviews
         if args[-1].endswith("/rules/branches/main?per_page=100"):
             return self.rules
+        if args == ["api", "repos/example/project/actions/variables/AUTOMERGE_CATEGORIES"]:
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return {"name": "AUTOMERGE_CATEGORIES", "value": self.answer}
         if "/contents/" in args[-1]:
             return self.contents[args[-1]]
         if "/commits/" in args[-1]:
@@ -707,7 +721,8 @@ class CleanMergeTests(unittest.TestCase):
         for text, kind, says in (("Base branch was modified. Review and try the merge again. (HTTP 405)", self.impl.BaseMoved, ""),
                                  ("You're not authorized to push to this branch (HTTP 405)", RuntimeError, "list of who can push"),
                                  ("Resource not accessible by integration (HTTP 403)", RuntimeError, "list of who can push"),
-                                 ("Head branch was modified. (HTTP 409)", RuntimeError, "Head branch")):
+                                 ("Head branch was modified. (HTTP 409)", RuntimeError, "Head branch"),
+                                 ("Not Found (HTTP 404)", self.impl.NotThere, "Not Found")):
             with self.subTest(text=text), patch.object(self.impl.subprocess, "run", return_value=answer(text)):
                 with self.assertRaises(kind) as caught:
                     self.impl.command_json(["api"], {"sha": self.head})
@@ -727,6 +742,39 @@ class CleanMergeTests(unittest.TestCase):
             with self.subTest(parents=parents):
                 self.parents = parents
                 self.assertEqual(self.run_merge(), 1)
+
+    def test_the_operators_answer_decides_at_the_moment_of_the_merge(self):
+        for answer, want in ANSWERS.items():
+            for kind in ("evidence", "versions"):
+                with self.subTest(answer=answer, kind=kind):
+                    self.setUp()
+                    self.answer = answer
+                    self.assertEqual(self.run_kind(kind), 0)
+                    self.assertEqual(len(self.writes()), int(kind in want))
+                    self.assertIn("without a person: " + (", ".join(sorted(want)) or "nothing") + "\n", self.log)
+                    self.assertEqual(kind + " waits for a person" in self.log, kind not in want)
+        self.setUp()
+        self.assertEqual(self.run_merge(), 0)
+        write = self.calls.index(self.writes()[0])
+        self.assertEqual(self.calls[write - 1][0][-1], "repos/example/project/actions/variables/AUTOMERGE_CATEGORIES",
+                         "the answer is the last thing read before the merge")
+        self.setUp()
+        for answer in (*NO_ANSWERS, RuntimeError("Resource not accessible by integration (HTTP 403)")):
+            with self.subTest(answer=answer):
+                self.answer = answer
+                self.held(1)
+        self.answer = self.impl.NotThere("Not Found (HTTP 404)")
+        self.held(says="without a person: nothing")
+        # A stricter answer in the middle of a round stops what was about to merge.
+        asked = []
+        def call(args, body=None):
+            if args[-1].endswith("/AUTOMERGE_CATEGORIES"):
+                asked.append(args)
+                self.answer = "evidence" if len(asked) == 1 else "none"
+            return self.call(args, body)
+        with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
+            self.assertEqual(self.logged(call), 0)
+        self.assertEqual((len(asked), self.writes()), (2, []))
 
     def test_orders_are_in_no_category(self):
         for kind in ("evidence", "versions"):
@@ -918,12 +966,15 @@ class CleanMergeTests(unittest.TestCase):
         block = "## Desk-decided\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n   alternative: other\n   cost: small\n"
         labelled = lambda body: self.impl.declaration_clear(body, ["desk-decided"])
         for body in ("# Title\n" + block, block + "## Next\n2. decision:\n", block + "## Desk-decided\n",
+                     block + block.split("-->\n")[1].replace("1.", "2."),
                      block.replace("<!--", "1. decision: before the marker\n<!--"), "```\n## Desk-decided\n```\n" + block):
             with self.subTest(body=body):
                 self.assertTrue(labelled(body))
         early = block.replace("<!-- desk-r3-decision v1 -->\n", "") + "<!-- desk-r3-decision v1 -->\n"
         for body in (early, block.replace("<!-- desk-r3-decision v1 -->\n", ""), block.split("1.")[0], block.replace("chosen", ""),
-                     block.replace("other", ""), block.replace("small", "")):
+                     block.replace("other", ""), block.replace("small", ""),
+                     # Each decision needs its own fields; those of the next one don't count.
+                     block.replace("1. decision: chosen\n", "1. decision: bare\n2. decision: chosen\n")):
             with self.subTest(body=body):
                 self.assertFalse(labelled(body))
         self.assertTrue(self.impl.declaration_clear("```\n## Desk-decided\n```\n", []))
@@ -1146,14 +1197,14 @@ class CleanMergeTests(unittest.TestCase):
         for event in ("pull_request", "workflow_run", "pull_request_target", "pull_request_review"):
             self.assertNotIn("\n  " + event + ":", top)
         self.assertIn("      max-parallel: 1\n", enable)
-        self.assertIn("          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES || 'evidence' }}\n", top)
+        self.assertIn("          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES }}\n", top)
         # The workflow's own token only reads; the App's is minted here, narrowed, after the guards.
         self.assertIn("    permissions:\n      contents: read\n      issues: read\n      pull-requests: read\n      statuses: read\n", enable)
         self.assertNotIn("BOARD_APP", text)
         self.assertNotIn("enablePullRequestAutoMerge", text)
         self.assertEqual(re.findall(r"^ +(permission-[\w-]+: \w+)$", enable, re.M),
                          ["permission-contents: write", "permission-pull-requests: read", "permission-checks: read",
-                          "permission-statuses: read", "permission-actions: read"])
+                          "permission-statuses: read", "permission-actions: read", "permission-actions-variables: read"])
         mint = enable.split("      - name: Mint the merging App's token\n", 1)[1]
         self.assertIn("if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'", mint)
         merge = mint.split("      - name: Merge the reviewed pull request\n", 1)[1]
@@ -1183,6 +1234,8 @@ if args[:2] == ["api", "--method"]:
         print("head changed: merge rejected", file=sys.stderr)
         raise SystemExit(1)
     print(json.dumps({"merged": True, "sha": "c" * 40}))
+elif args == ["api", "repos/example/project/actions/variables/AUTOMERGE_CATEGORIES"]:
+    print(json.dumps({"value": "evidence"}))
 elif args[-1].endswith("/contents/docs?ref=main"):
     print(json.dumps([{"name": "streams"}]))
 elif args[-1].endswith("/commits/" + "c" * 40):

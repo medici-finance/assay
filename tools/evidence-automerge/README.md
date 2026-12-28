@@ -3,10 +3,13 @@
 `merge_clean.py` merges one reviewed pull request of a named category. The workflow
 `evidence-automerge.yml` finds the candidates on `main` and calls it for one at a time.
 
-| Category | Opened by | Content rule | On by default |
-|---|---|---|---|
-| `evidence` | the verify desk's App | every changed file is under `docs/streams/`, none is a generated single-writer artifact | yes |
-| `versions` | the release App, from the branch `release-train/pins` | the head is exactly the commit that a rebuild from the latest signed release gives (`desktrain check`) | no |
+| Category | Opened by | Content rule |
+|---|---|---|
+| `evidence` | the verify desk's App | every changed file is under `docs/streams/`, none is a generated single-writer artifact |
+| `versions` | the release App, from the branch `release-train/pins` | the head is exactly the commit that a rebuild from the latest signed release gives (`desktrain check`) |
+
+**Neither merges unless the operator's answer names it**
+([What may be merged without you?](../../docs/what-merges-without-you.md)).
 
 Everything else is the same for both. The helper reads the pull request, its files, its
 reviews and its checks, compares the content, and then does all of it a second time
@@ -19,9 +22,9 @@ right before the write. It holds the merge unless all of these are true:
 - every check at the head has finished and none failed. For `versions`, every check that
   `main` requires, or that the workflow names in `REQUIRED_CHECKS`, must be there and
   successful: a missing, skipped or neutral one holds the merge, and so does an empty list;
-- it touches nothing under `docs/orders/`, and no order on `main` holds it. This is the
-  last read before the write. The workflow builds the reader of the orders as soon as
-  `main` has it; without a reader, any order there holds every merge of the lane.
+- it touches nothing under `docs/orders/`, and no order on `main` holds it. The workflow builds the reader of the orders as soon as
+  `main` has it; without a reader, any order there holds every merge of the lane;
+- the operator's answer names this category. This is the last read before the write.
 
 A refusal is a printed reason and exit 0. Anything that could not be read is exit 1, and
 nothing is merged. The write names the inspected head and the merge method `merge`, so
@@ -67,9 +70,14 @@ did not.
 ## Switches
 
 - Everything off: disable the workflow.
-- One category: the repository variable `AUTOMERGE_CATEGORIES`, for example `evidence` or
-  `evidence,versions`. Unset means `evidence`. `none` turns both off. An unknown word
-  fails the round and merges nothing.
+- By category: the repository variable `AUTOMERGE_CATEGORIES`, for example `evidence` or
+  `evidence,versions`. Unset and `none` mean nothing. An unknown word fails the round and
+  merges nothing. `low-risk` is a known word, but this lane merges no such change. Each round
+  prints the answer that it followed.
+
+**Upgrade note.** Unset used to mean `evidence`. Whoever already runs a copy of the staged
+workflow has to set the variable and give the App the right to read Variables (steps 1 and 3
+below), or nothing merges any more.
 
 ## Activation
 
@@ -82,10 +90,11 @@ until a maintainer copies it over (step 6). The steps, once and in this order:
    |---|---|---|
    | Contents | read and write | the merge |
    | Pull requests, checks, commit statuses, actions | read | what is read before it |
+   | Variables | read | the operator's answer |
 
    The other jobs of the App need more (pull requests write to open the version ones).
-   **It must never have** Administration, which could change the rulesets, or Workflows,
-   which could change workflow files. If a right is missing the lane fails and merges nothing.
+   **It must never have** Administration, which could change the rulesets, Workflows,
+   which could change workflow files, or Variables write, which could change the answer. If a right is missing the lane fails and merges nothing.
 2. Create the Environment `release-app`, allow only the branch `main` to deploy to it, and
    add the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. **No secret of these names
    may exist for the whole repository**: a workflow on any branch could read it. The staged
@@ -93,7 +102,9 @@ until a maintainer copies it over (step 6). The steps, once and in this order:
    wants them there, for an App with contents write alone. Do not activate it with this key.
 3. Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
    has the reader of the orders, that reader cannot decide without it, and every merge of
-   the lane fails.
+   the lane fails. Then the operator answers what may merge, in their own terminal:
+   `gh variable set AUTOMERGE_CATEGORIES -R OWNER/REPO --body evidence,versions`. Without this
+   step nothing merges.
 4. Add the App to "Restrict who can push" of `main`. Add it to no ruleset bypass list. `main`
    has two rulesets that matter here, one for the approval and one for the required checks,
    and each has its own bypass list. Look at both.
@@ -130,7 +141,7 @@ that only reads pull requests; the first real merge settles it. It is what
 
 ```json
 {"repositories": ["REPO"], "permissions": {"contents": "write", "pull_requests": "read",
- "checks": "read", "statuses": "read", "actions": "read"}}
+ "checks": "read", "statuses": "read", "actions": "read", "actions_variables": "read"}}
 ```
 
 **The call**, both times, with that token and N's head commit:
@@ -141,7 +152,7 @@ gh api --method PUT repos/OWNER/REPO/pulls/N/merge -f sha=HEAD -f merge_method=m
 
 | Trial | Prepare N | What the refusal must name |
 |---|---|---|
-| 1, the approval | add the label `changelog:skip`; wait until every required check is green; nobody approves | the missing approval |
+| 1, the approval | add the label `changelog:skip`; wait until every required check is green; nobody approves, the reviewer App included: right before the call, make sure that N has no approval | the missing approval |
 | 2, the required checks | remove the label; wait until `changelog` has failed; a person approves | the missing or failed required check |
 
 Then read GitHub's own record of the refusals, on the same day and as a maintainer:

@@ -70,8 +70,13 @@ func TestEvidenceCompletionCanonicalReaders(t *testing.T) {
 		}
 	}
 	block := deskkit.RenderDecidedBlock([]deskkit.DecidedItem{{Decision: "chosen", Alternative: "other", Cost: "small"}})
+	two := deskkit.RenderDecidedBlock([]deskkit.DecidedItem{{Decision: "first", Alternative: "other", Cost: "small"}, {Decision: "second", Alternative: "other", Cost: "small"}})
+	bare := strings.Replace(strings.Replace(two, "   alternative: other\n", "", 1), "   cost: small\n", "", 1)
+	if strings.Count(two, "cost: small") != 2 || strings.Count(bare, "cost: small") != 1 || strings.Count(bare, "alternative: other") != 1 {
+		t.Fatalf("the first decision keeps its fields:\n%s", bare)
+	}
 	var declarations []map[string]any
-	for _, body := range []string{"", block, strings.ReplaceAll(block, "   cost: small", ""), "## Desk-decided\nmissing marker", "```text\n" + block + "\n```", block + "```text\n2. decision: missing fields\n```\n", "\u001c" + block, strings.ReplaceAll(block, "alternative", "alternat\u0131ve"), strings.ReplaceAll(block, "cost", "co\u017ft"), "## Desk-decided\n```text\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n alternative: other\n cost: small\n```\n"} {
+	for _, body := range []string{"", block, two, bare, strings.ReplaceAll(block, "   cost: small", ""), "## Desk-decided\nmissing marker", "```text\n" + block + "\n```", block + "```text\n2. decision: missing fields\n```\n", "\u001c" + block, strings.ReplaceAll(block, "alternative", "alternat\u0131ve"), strings.ReplaceAll(block, "cost", "co\u017ft"), "## Desk-decided\n```text\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n alternative: other\n cost: small\n```\n"} {
 		for _, labels := range [][]string{nil, {"desk-decided"}, {"DESK-DECIDED"}, {"de\u017fk-decided"}, {"des\u212a-decided"}} {
 			declarations = append(declarations, map[string]any{"body": body, "labels": labels, "clear": deskkit.DeskDecidedRefusal(1, labels, body, nil, "assay-reviewer-app[bot]", "head") == ""})
 		}

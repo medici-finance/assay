@@ -83,6 +83,9 @@ only — no primitive requires either.
   recorded reasons the stronger claim is false; "tamper-evident" and kin are retired as overclaims.
 - **Repo creation** + admin/permission grants.
 - **Merge to main / `git push origin main` / release tag / the first ready-flip.**
+- **What may be merged without the operator.** Ask once: nothing (the default) / only records of checks
+  and version pins / also low-risk changes. Say what each means and that everything else waits for them
+  (`docs/what-merges-without-you.md`). Prepare the command; they run it. No answer means nothing.
 - **git history rewrite** (`filter-repo`) for a carve-out.
 - **Private-repo CI auth** (`GOPRIVATE` / cross-repo checkout token).
 

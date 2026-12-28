@@ -29,6 +29,12 @@ CATEGORIES = {
     "versions": {"author": "assay-release-app[bot]", "branch": "release-train/pins", "rebuilt": True},
 }
 
+# The operator's answer to "what may be merged without you?"
+# (docs/what-merges-without-you.md). This lane merges no low-risk change; the word is known here
+# so that it is no typing error.
+SETTING = "AUTOMERGE_CATEGORIES"
+ANSWERS = {*CATEGORIES, "low-risk"}
+
 # In no category: what people order is theirs to write and to lift.
 ORDERS = "docs/orders/"
 
@@ -37,6 +43,31 @@ FIELDS = "id,headRefOid,state,isDraft,baseRefName,mergeable,mergeStateStatus,rev
 
 class BaseMoved(RuntimeError):
     """Another merge reached main first. Nothing was merged; the reads are stale."""
+
+
+class NotThere(RuntimeError):
+    """GitHub answered that there is no such thing."""
+
+
+def allowed(value):
+    """What the operator's answer lets merge. No answer is nothing; a word that is not known is an error."""
+    words = {word.strip() for word in (value or "").split(",")} - {""}
+    if words - ANSWERS - {"none"} or "none" in words and len(words) > 1:
+        raise ValueError(SETTING + " holds a word that is not known, so nothing merges")
+    return words - {"none"}
+
+
+def operator_allows(call, repo, kind):
+    """The answer as it is now, so that a stricter one also stops what already waits."""
+    try:
+        value = call(["api", "repos/" + repo + "/actions/variables/" + SETTING])["value"]
+    except NotThere:
+        value = ""
+    answer = allowed(value)
+    print("the operator lets these merge without a person: " + (", ".join(sorted(answer)) or "nothing"))
+    if kind not in answer:
+        print("clean merge held: " + kind + " waits for a person (" + SETTING + ")")
+    return kind in answer
 
 
 def command_json(args, body=None):
@@ -49,7 +80,7 @@ def command_json(args, body=None):
         if body is not None and re.search(r"HTTP 40[35]", said):
             said += (" (the merging App must be on main's list of who can push, and the"
                      " branch rules must be met; this lane has no bypass)")
-        raise RuntimeError("GitHub read/write refused: " + said)
+        raise (NotThere if "HTTP 404" in said else RuntimeError)("GitHub read/write refused: " + said)
     return json.loads(result.stdout)
 
 
@@ -422,7 +453,8 @@ def candidate_eligible(metadata, view, node, repo, category=CATEGORIES["evidence
                     and isinstance(head, str) and re.fullmatch(r"[a-f0-9]{40}", head))
 
 
-def merge_once(call, repo, pr, node, category):
+def merge_once(call, repo, pr, node, kind):
+    category = CATEGORIES[kind]
     prefix = "repos/" + repo + "/pulls/" + pr
     metadata = call(["api", prefix])
     view = call(["pr", "view", pr, "--repo", repo, "--json", FIELDS])
@@ -462,7 +494,7 @@ def merge_once(call, repo, pr, node, category):
         if category["rebuilt"] and not required_green(checks, required_contexts(call, repo)):
             print("clean merge held: a required check is missing, skipped or not successful")
             return
-        if not free_of_orders(call, repo, pr):
+        if not free_of_orders(call, repo, pr) or not operator_allows(call, repo, kind):
             return
     # The token of this step belongs to an App with no bypass: the REST write
     # independently enforces protection and atomically rejects a different head SHA.
@@ -481,13 +513,15 @@ def run(call=command_json):
         repo, pr, node = (os.environ[k] for k in ("REPO", "PR", "PR_NODE_ID"))
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[1-9][0-9]*", pr) or not node:
             raise ValueError("invalid candidate identity")
-        category = CATEGORIES[os.environ.get("CATEGORY", "evidence")]
+        kind = os.environ.get("CATEGORY", "evidence")
+        if kind not in CATEGORIES:
+            raise ValueError("unknown category")
         try:
-            merge_once(call, repo, pr, node, category)
+            merge_once(call, repo, pr, node, kind)
         except BaseMoved:
             # Once, and from the first read on: main is another commit now.
             print("another merge reached main first; reading everything again")
-            merge_once(call, repo, pr, node, category)
+            merge_once(call, repo, pr, node, kind)
         return 0
     except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         print("::error::could-not-check or refused clean merge: " + str(error))

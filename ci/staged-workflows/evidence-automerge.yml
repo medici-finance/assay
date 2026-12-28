@@ -4,8 +4,7 @@ name: evidence-automerge
 #   evidence  the verify desk's Evidence pull requests. Every changed file is under
 #             `docs/streams/` and none is a generated single-writer artifact.
 #   versions  the release train's version pull requests. The head is exactly the
-#             commit that a rebuild from the latest signed release gives. This kind is
-#             off until the repository variable below names it.
+#             commit that a rebuild from the latest signed release gives.
 #
 # WHAT HOLDS A MERGE BACK, for both kinds, all read twice, the second time right
 # before the write (`tools/evidence-automerge/merge_clean.py`):
@@ -14,7 +13,8 @@ name: evidence-automerge
 #   2. the reviewer App's approval AND its security pass, both at the current head;
 #   3. every check at the head finished and none failed;
 #   4. nothing under `docs/orders/`, and no order on main that holds it;
-#   5. GitHub itself. The merging App is on main's list of who can push and on NO
+#   5. the operator's answer, as it is at that moment;
+#   6. GitHub itself. The merging App is on main's list of who can push and on NO
 #      ruleset bypass list, so the required approval and the required checks bind it
 #      as they bind a person. The write names the inspected head, and GitHub refuses
 #      it when the head has moved.
@@ -22,9 +22,9 @@ name: evidence-automerge
 # The lane never approves, never flips a draft ready, and never arms GitHub's
 # auto-merge: an armed request outlives a later push and is not re-checked against it.
 #
-# SWITCHES. Everything off: disable this workflow. One kind off or on: the repository
-# variable `AUTOMERGE_CATEGORIES`, a comma-separated list; unset means `evidence`, and
-# `none` turns both off. Pull requests keep opening and wait for a person.
+# THE OPERATOR'S ANSWER decides what merges here: the repository variable
+# `AUTOMERGE_CATEGORIES` (docs/what-merges-without-you.md). Unset means nothing. Each round
+# prints the answer that it followed. Pull requests keep opening and wait for a person.
 #
 # TOKENS. The App's key lives in the `release-app` Environment, which admits only
 # main. Its token is minted only in the merging job, for this repository, after the
@@ -86,7 +86,7 @@ jobs:
           REPO: ${{ github.repository }}
           EVIDENCE_AUTHOR: assay-verifier-app[bot]
           VERSIONS_AUTHOR: assay-release-app[bot]
-          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES || 'evidence' }}
+          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES }}
         run: |
           set -euo pipefail
           # --slurp retains every paginated response; a failed read fails the
@@ -98,9 +98,12 @@ jobs:
           if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
               raise SystemExit("could-not-check: invalid paginated PR response")
           enabled = {word.strip() for word in os.environ["ENABLED"].split(",")} - {""}
-          if enabled - {"evidence", "versions", "none"} or "none" in enabled and len(enabled) > 1:
+          if enabled - {"evidence", "versions", "low-risk", "none"} or "none" in enabled and len(enabled) > 1:
               raise SystemExit("could-not-check: AUTOMERGE_CATEGORIES names an unknown kind")
-          authors = {os.environ[kind.upper() + "_AUTHOR"]: kind for kind in enabled - {"none"}}
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("The operator lets these merge without a person: "
+                        + (", ".join(sorted(enabled - {"none"})) or "nothing") + ".\n")
+          authors = {os.environ[kind.upper() + "_AUTHOR"]: kind for kind in enabled - {"low-risk", "none"}}
           candidates = {}
           for page in pages:
               for pr in page:
@@ -341,6 +344,9 @@ jobs:
           permission-checks: read
           permission-statuses: read
           permission-actions: read
+          # The action's list of inputs does not know this right and warns, but it passes on
+          # every permission-* input. Without it the answer cannot be read and nothing merges.
+          permission-actions-variables: read
 
       # A key of the same name stored for the whole repository would be used if the
       # Environment had none, and it could belong to an App that has a bypass.
