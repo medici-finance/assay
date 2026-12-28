@@ -1,9 +1,12 @@
 package runner
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,17 +97,33 @@ func TestImageNeedsDigest(t *testing.T) {
 	}
 }
 
+// alone: the only interface of this machine that is up is its loopback.
+func alone(t *testing.T) bool {
+	t.Helper()
+	ifs, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ifs = slices.DeleteFunc(ifs, func(i net.Interface) bool { return i.Flags&net.FlagUp == 0 })
+	return len(ifs) == 1 && ifs[0].Flags&net.FlagLoopback != 0
+}
+
+// A machine without a network, such as the sandbox of a check, is one where it runs.
 func TestSealedRefusesANetwork(t *testing.T) {
 	rp := newRepo(t)
 	commit := rp.commit(map[string]string{"f": "x"})
 	r := testRunner(t, rp)
 	r.Lanes["ci"] = Lane{Sandbox: Sealed{someImage}}
 	want := fact.Unknown
-	if os.Getenv("SG_SEALED") != "" { // set by TestContainerLive inside a --network none container
+	// TestContainerLive sets SG_SEALED inside a --network none container.
+	if os.Getenv("SG_SEALED") != "" || runtime.GOOS == "linux" && alone(t) {
 		want = fact.Pass
 	}
 	if got, seen, _ := ask(t, r, commit, one("1", "ci", "true")); got.Result != want {
 		t.Errorf("got %v (%s), want %v", got.Result, seen.Why, want)
+	}
+	if want == fact.Pass && os.Getenv("SG_SEALED") == "" {
+		t.Skip("no network here, so nobody looked whether it refuses one")
 	}
 }
 
