@@ -234,6 +234,22 @@ One worker, 20 dollars a day, every merge waits for you:
 kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet set max_workers=1 daily_usd_cap=20 merge_mode=approve
 ```
 
+Start with two jobs of a few lines, before any brief is taken in. The first builds nothing and uses no model: a worker starts, fetches `main` and runs one harmless
+check. When the board says that it needs you, approve it. Nothing is merged.
+
+```sh
+kubectl --context CLUSTER -n fleet exec -i deploy/fleet-controller -- fleet submit /dev/stdin < fleet/deploy/test/first/check.json
+```
+
+The second writes two small Python files, `duration.py` and its test, in the top folder. It uses the model, opens a pull request, is reviewed, and waits for your approval:
+
+```sh
+kubectl --context CLUSTER -n fleet exec -i deploy/fleet-controller -- fleet submit /dev/stdin < fleet/deploy/test/first/build.json
+```
+
+Then let it take the briefs from `main`. In a copy of a large repository that is a lot: for work that is on `main` already it runs the checks, one job after another. To begin
+with a few, submit them by hand (see [README.md](README.md)).
+
 ```sh
 kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet set intake=on
 ```
