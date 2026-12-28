@@ -191,13 +191,13 @@
       "name": "it goes in and out of its draft again and again",
       "file": "internal/train/follow.go",
       "old": "\tif held {",
-      "new": "\tif false {"
+      "new": "\tif held && false {"
     },
     {
       "name": "a hold in its text is not read",
       "file": "internal/train/follow.go",
       "old": "deskkit.HoldUntilGate(now.Body, repo, forge)",
-      "new": "deskkit.HoldUntilGate(\"\", repo, forge)"
+      "new": "deskkit.HoldUntilGate(now.Body[:0], repo, forge)"
     },
     {
       "name": "what GitHub says after the draft is not read",
@@ -269,7 +269,7 @@
       "name": "a renewal lifts a hold",
       "file": "internal/train/follow.go",
       "old": "deskkit.KeepHoldUntil(c.Body, now.Body)",
-      "new": "c.Body"
+      "new": "c.Body + now.Body[:0]"
     },
     {
       "name": "a push in between is overwritten",
@@ -347,7 +347,7 @@
       "name": "runs of another repository count",
       "file": "internal/deskkit/forge_github_train.go",
       "old": " || !strings.EqualFold(r.HeadRepo.FullName, repo.Slug())",
-      "new": ""
+      "new": " || false && !strings.EqualFold(r.HeadRepo.FullName, repo.Slug())"
     },
     {
       "name": "the reader of the orders gets the train's token",
@@ -359,19 +359,19 @@
       "name": "a release of what nobody looked at",
       "file": "cmd/desktrain/main.go",
       "old": "if now.SHA != head {",
-      "new": "if false {"
+      "new": "if false && now.SHA != head {"
     },
     {
       "name": "a hold that was written meanwhile is lost",
       "file": "internal/train/follow.go",
       "old": "deskkit.KeepHoldUntil(c.Body, now.Body)",
-      "new": "deskkit.KeepHoldUntil(c.Body, pull.Body)"
+      "new": "deskkit.KeepHoldUntil(c.Body, pull.Body+now.Body[:0])"
     },
     {
       "name": "a hold that was written meanwhile does not hold",
       "file": "internal/train/follow.go",
       "old": "deskkit.HoldUntilGate(now.Body, repo, forge)",
-      "new": "deskkit.HoldUntilGate(pull.Body, repo, forge)"
+      "new": "deskkit.HoldUntilGate(pull.Body+now.Body[:0], repo, forge)"
     },
     {
       "name": "the text of another head stays",
