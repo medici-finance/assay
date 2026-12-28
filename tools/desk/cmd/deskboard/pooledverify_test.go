@@ -65,9 +65,9 @@ func poolHead(idx, num int) string { return fmt.Sprintf("%02x%05x0", idx, num) }
 func poolChanges(idx int, truncated bool) *deskkit.OpenChanges {
 	n := 1 + idx%4
 	if truncated {
-		n = prListLimit
+		n = fixtureListCap
 	}
-	oc := &deskkit.OpenChanges{Cap: prListLimit, TruncatedAtCap: truncated}
+	oc := &deskkit.OpenChanges{Cap: fixtureListCap, TruncatedAtCap: truncated}
 	for k := 1; k <= n; k++ {
 		num := 100*idx + k
 		author := stalledAuthorGH

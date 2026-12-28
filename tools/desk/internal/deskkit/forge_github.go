@@ -847,14 +847,12 @@ func (g *GitHubForge) ListLabels(repo ForgeRepo) ([]string, error) {
 	return nil, cut(false)
 }
 
-// forgeIssuePerPage / forgeOpenChangesCap bound the two bulk board reads. The issue read
-// paginates to exhaustion (per_page=100); the open-change read is a bounded cursor walk of at
-// most forgeOpenChangesCap changes whose cap is reported (OpenChanges.Cap), so a forge holding
-// more than the cap signals a truncated population rather than a confident count over an
-// unknown remainder.
+// forgeIssuePerPage is the page of the bulk issue read, which paginates to exhaustion. The
+// open-change read is a cursor walk to the end of the list, bounded by OpenChangesCeiling and
+// reporting it (OpenChanges.Cap), so a forge holding more signals a truncated population rather
+// than a confident count over an unknown remainder.
 const (
-	forgeIssuePerPage   = 100
-	forgeOpenChangesCap = 100
+	forgeIssuePerPage = 100
 	// forgeOpenChangesPage / forgeOpenChangesMinPage / forgeOpenChangesRetries bound the
 	// open-change walk (#3096): pages of 25 changes, halved on a transient failure to a floor
 	// of 6, with at most 4 smaller retries across the whole walk. One unpaginated page of 100
@@ -863,6 +861,9 @@ const (
 	forgeOpenChangesPage    = 25
 	forgeOpenChangesMinPage = 6
 	forgeOpenChangesRetries = 4
+	// forgeOpenRowsPage is the page of the walk that asks for the row fields only: scalars, with
+	// no list per change, which the forge answers a hundred at a time (#6041).
+	forgeOpenRowsPage = 100
 	// forgeMaxIssuePages bounds the open-issue walk (the GitLab arm's gitlabMaxIssuePage
 	// twin): a forge still advertising more pages past it is a could-not-check, never a
 	// silently truncated listing.
@@ -910,12 +911,12 @@ const ghOpenChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$afte
 // ghOpenChangeRowsQuery is the open-change row read behind StandaloneChanges.OpenChangeRows. It
 // walks the SAME population as ghOpenChangesQuery — pullRequests(states:OPEN) ordered
 // CREATED_AT DESC through openChangesRead, so the cap and its truncation signal are shared —
-// but requests only the row fields: number, state, draft flag, head oid, base branch and the
-// author with its kind and numeric id. The board document's author carries no databaseId, and
+// but requests only the row fields: number, title, state, draft flag, update time, head oid, base
+// branch and the author with its kind and numeric id. The board document's author carries no databaseId, and
 // an automatic-review whitelist pins on the id, so the id is read through the concrete-type
 // fragments (the Actor interface has no databaseId), as ghListChangesQuery does. No rollup and
 // no per-change connection: one bounded read per page, no checks or actions scope.
-const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state isDraft author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid baseRefName}}}}`
+const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title state isDraft updatedAt author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid baseRefName}}}}`
 
 // ghListChangesQuery is the states-scoped, cursor-paginated changes read behind ListChanges.
 // `$head` is sent only for a read scoped to one head branch (ChangeStates.HeadRef); unsent, the
@@ -950,6 +951,13 @@ const ghReviewQueueReviewsSel = `reviews(first:100){pageInfo{hasNextPage} nodes{
 // the open-changes read's plus one nested connection per change (see the stream's query-cost
 // record).
 const ghReviewQueueQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){visibility pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title body state isDraft createdAt lastEditedAt updatedAt author{login __typename} mergeStateStatus mergeable headRefOid headRefName baseRefName reviews(first:100){pageInfo{hasNextPage} nodes{databaseId author{login __typename ...on User{databaseId} ...on Bot{databaseId}} state commit{oid} body submittedAt}} labels(first:100){nodes{name}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}}}}`
+
+// ghReviewQueueNodeSel is what the snapshot asks of one change, cut out of its document, so that
+// ghQueuedChangesQuery asks exactly the same of the changes it is given.
+var ghReviewQueueNodeSel = func() string {
+	_, sel, _ := strings.Cut(ghReviewQueueQuery, " nodes{")
+	return strings.TrimSuffix(sel, "}}}}")
+}()
 
 // forgeQueueReviewsCap is the per-change review bound of ghReviewQueueReviewsSel's first:.
 const forgeQueueReviewsCap = 100
@@ -1047,7 +1055,7 @@ type ghOpenChangesEnvelope struct {
 
 // openChangesRead walks one open-change document (ghOpenChangesQuery or ghReviewQueueQuery)
 // page by page through the shared pager (forgeread/adapters/pager) and returns its nodes, the
-// repository visibility and whether the forge holds more open changes than forgeOpenChangesCap.
+// repository visibility and whether the forge holds more open changes than OpenChangesCeiling.
 //
 // Each page is ONE POST; a change's head and its reviews still come from one node of one
 // response, so no change can straddle a push. The population is the union of the pages, newest
@@ -1060,7 +1068,7 @@ type ghOpenChangesEnvelope struct {
 // Authentication, permission, not-found and rate-limit answers and GraphQL-level errors are
 // never retried. Any failure fails the whole read could-not-check, exactly as the single-page
 // read always has: a partial page set is never mapped.
-func (g *GitHubForge) openChangesRead(repo ForgeRepo, query, what string) ([]ghOpenChangeNode, string, bool, error) {
+func (g *GitHubForge) openChangesRead(repo ForgeRepo, query, what string, page int) ([]ghOpenChangeNode, string, bool, error) {
 	visibility := ""
 	fetch := func(_ context.Context, req pager.Request) (pager.Page[ghOpenChangeNode], error) {
 		vars := map[string]any{"owner": repo.Owner, "name": repo.Name, "first": req.Size, "after": nil}
@@ -1085,8 +1093,8 @@ func (g *GitHubForge) openChangesRead(repo ForgeRepo, query, what string) ([]ghO
 		return pager.Page[ghOpenChangeNode]{Items: conn.Nodes, More: conn.PageInfo.HasNextPage, Next: conn.PageInfo.EndCursor}, nil
 	}
 	res, err := pager.Walk(context.Background(), pager.Policy{
-		PageSize: forgeOpenChangesPage, MinPageSize: forgeOpenChangesMinPage,
-		MaxItems: forgeOpenChangesCap, MaxRetries: forgeOpenChangesRetries,
+		PageSize: page, MinPageSize: forgeOpenChangesMinPage,
+		MaxItems: OpenChangesCeiling, MaxRetries: forgeOpenChangesRetries,
 		Classify: ghReadClass,
 	}, func(n ghOpenChangeNode) string { return strconv.Itoa(n.Number) }, fetch)
 	if err != nil {
@@ -1193,7 +1201,7 @@ func ghOpenChange(n ghOpenChangeNode) OpenChange {
 }
 
 func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangesQuery, "open-changes")
+	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangesQuery, "open-changes", forgeOpenChangesPage)
 	if err != nil {
 		return nil, err
 	}
@@ -1203,7 +1211,7 @@ func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 	}
 	return &OpenChanges{
 		Changes:        changes,
-		Cap:            forgeOpenChangesCap,
+		Cap:            OpenChangesCeiling,
 		TruncatedAtCap: truncated,
 	}, nil
 }
@@ -1213,7 +1221,7 @@ func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 // Author.Type is the actor's __typename (REST `user.type`: User, Bot, …), empty when the
 // author is null. Labels, rollup and edit times are not requested and stay empty.
 func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangeRowsQuery, "open-change-rows")
+	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangeRowsQuery, "open-change-rows", forgeOpenRowsPage)
 	if err != nil {
 		return nil, err
 	}
@@ -1225,7 +1233,7 @@ func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 		}
 		changes = append(changes, oc)
 	}
-	return &OpenChanges{Changes: changes, Cap: forgeOpenChangesCap, TruncatedAtCap: truncated}, nil
+	return &OpenChanges{Changes: changes, Cap: OpenChangesCeiling, TruncatedAtCap: truncated}, nil
 }
 
 // ReviewQueueSnapshot is ListOpenChanges and every change's ReviewsAtHead in the same paged
@@ -1247,47 +1255,52 @@ func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 // connection at all — comes back with ReviewsComplete=false and no reviews, and the caller
 // reads that one change with ReviewsAtHead.
 func (g *GitHubForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) {
-	nodes, visibility, truncated, err := g.openChangesRead(repo, ghReviewQueueQuery, "review-queue")
+	nodes, visibility, truncated, err := g.openChangesRead(repo, ghReviewQueueQuery, "review-queue", forgeOpenChangesPage)
 	if err != nil {
 		return nil, err
 	}
 	changes := make([]QueuedChange, 0, len(nodes))
 	for _, n := range nodes {
-		qc := QueuedChange{OpenChange: ghOpenChange(n)}
-		// A full contexts page could be truncated. Retain the prior wake baseline
-		// rather than paying for per-PR pagination or treating a prefix as complete.
-		if len(n.Commits.Nodes) == 1 {
-			c := n.Commits.Nodes[0].Commit
-			if c.Oid != "" && c.Oid == n.HeadRefOid {
-				qc.MonitorChecksComplete = c.StatusCheckRollup != nil && c.StatusCheckRollup.Contexts.Nodes != nil && len(c.StatusCheckRollup.Contexts.Nodes) < 100
-			}
-		}
-		if rv := n.Reviews; rv != nil && !rv.PageInfo.HasNextPage && len(rv.Nodes) <= forgeQueueReviewsCap {
-			qc.ReviewsComplete = true
-			for _, r := range rv.Nodes {
-				review := Review{
-					ID:          r.DatabaseID,
-					State:       r.State,
-					Body:        r.Body,
-					SubmittedAt: r.SubmittedAt,
-				}
-				if r.Author != nil {
-					review.Author = Account{Login: r.Author.renderedLogin(), ID: r.Author.DatabaseID}
-				}
-				if r.Commit != nil {
-					review.CommitID = r.Commit.Oid
-				}
-				qc.Reviews = append(qc.Reviews, review)
-			}
-		}
-		changes = append(changes, qc)
+		changes = append(changes, ghQueuedChange(n))
 	}
 	return &ReviewQueue{
 		Visibility:     visibility,
 		Changes:        changes,
-		Cap:            forgeOpenChangesCap,
+		Cap:            OpenChangesCeiling,
 		TruncatedAtCap: truncated,
 	}, nil
+}
+
+// ghQueuedChange maps one node of ghReviewQueueNodeSel to the seam's QueuedChange.
+func ghQueuedChange(n ghOpenChangeNode) QueuedChange {
+	qc := QueuedChange{OpenChange: ghOpenChange(n)}
+	// A full contexts page could be truncated. Retain the prior wake baseline
+	// rather than paying for per-PR pagination or treating a prefix as complete.
+	if len(n.Commits.Nodes) == 1 {
+		c := n.Commits.Nodes[0].Commit
+		if c.Oid != "" && c.Oid == n.HeadRefOid {
+			qc.MonitorChecksComplete = c.StatusCheckRollup != nil && c.StatusCheckRollup.Contexts.Nodes != nil && len(c.StatusCheckRollup.Contexts.Nodes) < 100
+		}
+	}
+	if rv := n.Reviews; rv != nil && !rv.PageInfo.HasNextPage && len(rv.Nodes) <= forgeQueueReviewsCap {
+		qc.ReviewsComplete = true
+		for _, r := range rv.Nodes {
+			review := Review{
+				ID:          r.DatabaseID,
+				State:       r.State,
+				Body:        r.Body,
+				SubmittedAt: r.SubmittedAt,
+			}
+			if r.Author != nil {
+				review.Author = Account{Login: r.Author.renderedLogin(), ID: r.Author.DatabaseID}
+			}
+			if r.Commit != nil {
+				review.CommitID = r.Commit.Oid
+			}
+			qc.Reviews = append(qc.Reviews, review)
+		}
+	}
+	return qc
 }
 
 // ghChangeStates maps a ChangeStates to the GraphQL PullRequestState enum values, in a stable
