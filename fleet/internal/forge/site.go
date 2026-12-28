@@ -1,7 +1,6 @@
 package forge
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 )
@@ -50,12 +49,4 @@ func (s Site) Page() string {
 		return s.Git + "/" + s.Repo + "/-/merge_requests/"
 	}
 	return s.Git + "/" + s.Repo + "/pull/"
-}
-
-// New connects to the code host with the credential of one account.
-func New(s Site, token TokenSource) (Forge, error) {
-	if s.Kind == GitLab {
-		return nil, errors.New("GitLab is not built yet")
-	}
-	return NewGitHub(s.API, s.Git, token), nil
 }

@@ -52,7 +52,7 @@ func newSays(t *testing.T, answer func(r *http.Request) (int, string)) *says {
 }
 
 func (s *says) forge() forge.Forge {
-	return forge.NewGitHub(s.URL, s.URL, forge.StaticToken(secret))
+	return forge.OnGitHub(s.URL, s.URL, repo, forge.StaticToken(secret))
 }
 
 func keyFile(t *testing.T) string {
@@ -185,7 +185,7 @@ func TestNoCredentialNoRequest(t *testing.T) {
 		src  forge.TokenSource
 		want string
 	}{{noToken{errors.New("x")}, "unknown"}, {forge.StaticToken(""), "unknown"}, {noToken{fmt.Errorf("key: %w", forge.ErrRefused)}, "unknown"}, {noToken{forge.RateLimited{After: time.Hour}}, "limited"}} {
-		f, ctx := forge.NewGitHub(s.URL, s.URL, c.src), t.Context()
+		f, ctx := forge.OnGitHub(s.URL, s.URL, repo, c.src), t.Context()
 		_, find := f.FindPR(ctx, repo, "a")
 		_, fetch := f.Fetch(ctx, b.local, repo)
 		_, ref := f.FetchRef(ctx, b.local, repo, "refs/dispatch/a")
@@ -289,7 +289,7 @@ func TestOrdinaryNamesAreSent(t *testing.T) {
 				return 200, `{"ref":"refs/heads/` + strings.TrimPrefix(r.URL.Path, "/repos/Z9_-aB0/_Z.-9_a/git/ref/heads/") + `","object":{"sha":"` + sha + `"}}`
 			})
 			for _, base := range []string{s.URL, s.URL + "/"} {
-				if got, err := forge.NewGitHub(base, base, forge.StaticToken(secret)).Ref(t.Context(), "Z9_-aB0/_Z.-9_a", name); got != sha || err != nil {
+				if got, err := forge.OnGitHub(base, base, "Z9_-aB0/_Z.-9_a", forge.StaticToken(secret)).Ref(t.Context(), "Z9_-aB0/_Z.-9_a", name); got != sha || err != nil {
 					t.Errorf("%q: %q %v", name, got, err)
 				}
 			}
@@ -297,7 +297,7 @@ func TestOrdinaryNamesAreSent(t *testing.T) {
 	}
 	for _, name := range []string{"0a/Z", "a/0", "Z/a"} {
 		s := newSays(t, func(*http.Request) (int, string) { return 200, "[]" })
-		if _, err := s.forge().OpenPRs(t.Context(), name); err != nil {
+		if _, err := forge.OnGitHub(s.URL, s.URL, name, forge.StaticToken(secret)).OpenPRs(t.Context(), name); err != nil {
 			t.Error(name, err)
 		}
 	}
@@ -332,6 +332,9 @@ func TestStrangeAnswersAreErrors(t *testing.T) {
 	code, text := 200, ""
 	s := newSays(t, func(r *http.Request) (int, string) {
 		if strings.Contains(r.URL.Path, "/git/ref/") && code == 404 || !strings.Contains(r.URL.Path, "/git/ref/") || code != 404 {
+			if code == 422 && r.Method == "GET" {
+				return 200, "[]"
+			}
 			return code, text
 		}
 		return 200, "{}"
@@ -349,7 +352,7 @@ func TestStrangeAnswersAreErrors(t *testing.T) {
 	code, text = 408, ""
 	_, err := f.OpenPR(t.Context(), repo, "a", "t", "b")
 	want(t, "408", err, "unknown")
-	code, text = 422, `{"message":"A pull request already exists"}` // and then the look for it is answered the same way
+	code, text = 422, `{"message":"A pull request already exists"}` // and then it is not in the list
 	_, err = f.OpenPR(t.Context(), repo, "a", "t", "b")
 	want(t, "exists, but was not found", err, "unknown")
 	code, text = 403, strings.Repeat("long ", 1000)+secret
@@ -366,7 +369,7 @@ func TestEndlessListsAreErrors(t *testing.T) {
 	if prs, err := s.forge().OpenPRs(t.Context(), repo); err == nil {
 		t.Errorf("%d pull requests", len(prs))
 	}
-	if ok, err := s.forge().Approved(t.Context(), repo, 1, "a", "b"); ok || err == nil {
+	if ok, err := s.forge().Approved(t.Context(), repo, 1, strings.Repeat("a", 40), "b"); ok || err == nil {
 		t.Error(ok, err)
 	}
 }
@@ -375,21 +378,27 @@ func TestEndlessListsAreErrors(t *testing.T) {
 func TestWhatIsWritten(t *testing.T) {
 	s := newSays(t, func(r *http.Request) (int, string) {
 		h := r.Header
-		if h.Get("Authorization") != "Bearer "+secret || h.Get("Accept") != "application/vnd.github+json" || h.Get("X-GitHub-Api-Version") != "2022-11-28" || h.Get("User-Agent") != "fleet" || h.Get("Content-Type") != "application/json" {
+		if !strings.HasSuffix(h.Get("Authorization"), " "+secret) || !strings.HasPrefix(h.Get("Accept"), "application/vnd.github") || h.Get("User-Agent") == "" || !strings.HasPrefix(h.Get("Content-Type"), "application/json") {
 			t.Errorf("sent with %v", h)
 		}
-		return 200, `{"number":5}`
+		switch {
+		case r.Method == "PATCH":
+			return 200, `{"number":5,"state":"closed"}`
+		case strings.HasSuffix(r.URL.Path, "/reviews"):
+			return 200, `{"id":1,"state":"APPROVED","commit_id":"` + strings.Repeat("c", 40) + `"}`
+		}
+		return 200, `{"number":5,"state":"open"}`
 	})
 	f, ctx := s.forge(), t.Context()
 	if n, err := f.OpenPR(ctx, repo, "a", "title", "text"); n != 5 || err != nil {
 		t.Error(n, err)
 	}
-	if err := errors.Join(f.ClosePR(ctx, repo, 5), f.Approve(ctx, repo, 5, "abc", "fine")); err != nil {
+	if err := errors.Join(f.ClosePR(ctx, repo, 5), f.Approve(ctx, repo, 5, strings.Repeat("c", 40), "fine")); err != nil {
 		t.Error(err)
 	}
 	want := `POST /repos/acme/app/pulls {"base":"main","body":"text","draft":true,"head":"a","title":"title"}
 PATCH /repos/acme/app/pulls/5 {"state":"closed"}
-POST /repos/acme/app/pulls/5/reviews {"body":"fine","commit_id":"abc","event":"APPROVE"}`
+POST /repos/acme/app/pulls/5/reviews {"body":"fine","commit_id":"` + strings.Repeat("c", 40) + `","event":"APPROVE"}`
 	if got := strings.Join(s.asked, "\n"); got != want {
 		t.Errorf("sent\n%s\nwant\n%s", got, want)
 	}
@@ -399,11 +408,11 @@ POST /repos/acme/app/pulls/5/reviews {"body":"fine","commit_id":"abc","event":"A
 func TestOnlyAnApprovalApproves(t *testing.T) {
 	state := ""
 	s := newSays(t, func(*http.Request) (int, string) {
-		return 200, `[{"state":"` + state + `","commit_id":"c","user":{"login":"Rev[bot]"}}]`
+		return 200, `[{"state":"` + state + `","commit_id":"` + strings.Repeat("c", 40) + `","user":{"login":"Rev[bot]"}}]`
 	})
 	for st, want := range map[string]bool{"APPROVED": true, "COMMENTED": false, "CHANGES_REQUESTED": false, "DISMISSED": false} {
 		state = st
-		if ok, err := s.forge().Approved(t.Context(), repo, 1, "c", "rev[bot]"); ok != want || err != nil {
+		if ok, err := s.forge().Approved(t.Context(), repo, 1, strings.Repeat("c", 40), "rev[bot]"); ok != want || err != nil {
 			t.Error(st, ok, err)
 		}
 	}
@@ -419,7 +428,7 @@ func TestLengthOfAPause(t *testing.T) {
 		w.WriteHeader(429)
 	}))
 	defer srv.Close()
-	f := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret))
+	f := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret))
 	for _, c := range []struct {
 		head     map[string]string
 		min, max time.Duration
@@ -450,7 +459,7 @@ func TestWhatGitSaysAboutAPush(t *testing.T) {
 	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"} {
 		t.Setenv(k, "de_DE.UTF-8")
 	}
-	f, dir, id := forge.NewGitHub("http://x", "http://x", forge.StaticToken(secret)), t.TempDir(), strings.Repeat("a", 40)
+	f, dir, id := forge.OnGitHub("http://x", "http://x", repo, forge.StaticToken(secret)), t.TempDir(), strings.Repeat("a", 40)
 	type said struct{ out, err, want string }
 	var more []said
 	for _, no := range []string{"Declined", "protected", "prohibited", "Denied", "refusing", "not allowed", "permission"} {
@@ -530,7 +539,7 @@ func TestCancelReachesTheHelpersOfGit(t *testing.T) {
 	defer cancel()
 	ended := make(chan error, 1)
 	go func() {
-		_, err := forge.NewGitHub("http://x", "http://x", forge.StaticToken(secret)).Fetch(ctx, t.TempDir(), repo)
+		_, err := forge.OnGitHub("http://x", "http://x", repo, forge.StaticToken(secret)).Fetch(ctx, t.TempDir(), repo)
 		ended <- err
 	}()
 	var child string

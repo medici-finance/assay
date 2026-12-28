@@ -63,7 +63,7 @@ func newBench(t *testing.T) *bench {
 	srv := httptest.NewServer(b.fake)
 	t.Cleanup(srv.Close)
 	b.url = srv.URL
-	b.forge = forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret))
+	b.forge = forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret))
 	if b.origin, err = b.forge.Fetch(t.Context(), b.local, repo); err != nil {
 		t.Fatal(err)
 	}
@@ -297,11 +297,11 @@ func TestLimitsAndRefusalsFromTheFake(t *testing.T) {
 	b, ctx, none := newBench(t), t.Context(), ""
 	head := b.commit(b.origin, "a")
 
-	bad := forge.NewGitHub(b.url, b.url, forge.StaticToken("wrong"))
+	bad := forge.OnGitHub(b.url, b.url, repo, forge.StaticToken("wrong"))
 	_, err := bad.Ref(ctx, repo, "main")
 	want(t, "ref with bad token", err, "unknown")
 	want(t, "push with bad token", bad.Push(ctx, b.local, repo, "fleet/a", head, &none), "unknown")
-	_, err = b.forge.Ref(ctx, "acme/other", "main")
+	_, err = forge.OnGitHub(b.url, b.url, "acme/other", forge.StaticToken(secret)).Ref(ctx, "acme/other", "main")
 	want(t, "ref in missing repo", err, "refused") // not "", which would mean the branch is absent
 	want(t, "push to missing repo", b.forge.Push(ctx, b.local, "acme/other", "fleet/a", head, &none), "refused")
 	_, err = b.forge.OpenPR(ctx, repo, "absent", "A", "")
@@ -332,7 +332,7 @@ func TestAnswersToErrors(t *testing.T) {
 		_, _ = fmt.Fprint(w, body)
 	}))
 	defer srv.Close()
-	f := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret))
+	f := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret))
 	h := func(kv ...string) http.Header {
 		out := http.Header{}
 		for i := 0; i < len(kv); i += 2 {
@@ -453,7 +453,7 @@ func TestApprovalIsForOneCommitAndOneAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewer := forge.NewGitHub(b.url, b.url, forge.StaticToken(secret+"-reviewer"))
+	reviewer := forge.OnGitHub(b.url, b.url, repo, forge.StaticToken(secret+"-reviewer"))
 	approved := func(sha, login string) bool {
 		t.Helper()
 		ok, err := reviewer.Approved(ctx, repo, n, sha, login)
@@ -683,7 +683,7 @@ func TestOpenPRsLeavesForksOut(t *testing.T) {
 			{"number":2,"body":"Brief: s/2","head":{"repo":{"full_name":%q}}},{"number":3,"body":"Brief: s/3","head":{"repo":null}}]`, repo)
 	}))
 	defer srv.Close()
-	prs, err := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret)).OpenPRs(t.Context(), repo)
+	prs, err := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret)).OpenPRs(t.Context(), repo)
 	if err != nil || len(prs) != 1 || prs[0].Number != 2 {
 		t.Error(prs, err)
 	}

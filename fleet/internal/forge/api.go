@@ -1,0 +1,204 @@
+package forge
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
+	"github.com/medici-finance/assay/fleet/internal/redact"
+	"github.com/medici-finance/assay/tools/desk/forgechange"
+)
+
+// api makes the calls that differ from forge to forge with the library of the desk tools, so that both speak with a forge in one way.
+// This file only turns names and outcomes into those of this package.
+type api struct {
+	repo string
+	c    *forgechange.Landing
+}
+
+type both struct {
+	api
+	gitSide
+}
+
+// New connects to one repository on its code host, with the credential of one account. It makes no request.
+func New(s Site, token TokenSource) (Forge, error) {
+	if err := s.CheckRepo(); err != nil {
+		return nil, err
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if s.CA != "" {
+		pem, err := os.ReadFile(s.CA)
+		if err != nil {
+			return nil, err
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil {
+			return nil, err
+		}
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, errors.New("the file with the certificate of the forge has none")
+		}
+		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	}
+	c, err := forgechange.NewLanding(forgechange.LandingConfig{Forge: s.Kind, URL: s.API, Repository: s.Repo, Tokens: credential{token},
+		HTTPClient: &http.Client{Transport: hides{tr}, Timeout: 30 * time.Second}, AllowHTTP: true}) // a forge inside the cluster may have no certificate
+	if err != nil {
+		return nil, err
+	}
+	f := both{api{s.Repo, c}, newGit(s, token)}
+	if s.Kind == GitLab {
+		return &gitLab{f}, nil
+	}
+	return &f, nil
+}
+
+// gitLab can also say whose token it has. The Apps of GitHub can not: for them the setting has the account.
+type gitLab struct{ both }
+
+func (g *gitLab) Who(ctx context.Context) (string, time.Time, error) {
+	a, err := g.c.Who(ctx)
+	return a.Login, a.Ends, outcome(err)
+}
+
+// credential hands the library a token. That there is none says nothing about the request, so it is never ErrRefused.
+type credential struct{ TokenSource }
+
+func (c credential) Token(ctx context.Context) (string, error) {
+	tok, err := c.TokenSource.Token(ctx)
+	var limited RateLimited
+	if errors.As(err, &limited) {
+		return "", forgechange.RateLimited{After: limited.After}
+	}
+	if err != nil {
+		return "", fmt.Errorf("forge credential: %v", err)
+	}
+	return tok, nil
+}
+
+// hides takes every secret that the fleet knows the look of out of an answer that is an error, before the library shortens it for its own
+// error text: half a secret would no longer be recognized.
+type hides struct{ http.RoundTripper }
+
+func (h hides) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := h.RoundTripper.RoundTrip(r)
+	if err != nil || resp.StatusCode < 300 {
+		return resp, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := bodycap.ReadForgeBodyUpTo(resp.Body, "answer", 1<<20)
+	if err != nil {
+		data = []byte("the answer could not be read: " + err.Error())
+	}
+	text := string(data)
+	for _, k := range []string{"Authorization", "Private-Token"} {
+		if tok := r.Header.Get(k); tok != "" {
+			text = strings.ReplaceAll(text, tok[strings.LastIndex(tok, " ")+1:], "[redacted]")
+		}
+	}
+	text = redact.String(text)
+	resp.Body, resp.ContentLength = io.NopCloser(strings.NewReader(text)), int64(len(text))
+	resp.Header.Del("Content-Length")
+	return resp, nil
+}
+
+func outcome(err error) error {
+	var limited forgechange.RateLimited
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &limited):
+		return RateLimited{After: limited.After}
+	case errors.Is(err, forgechange.ErrMoved):
+		return fmt.Errorf("%w: %s", ErrMoved, strings.TrimPrefix(err.Error(), forgechange.ErrMoved.Error()+": "))
+	case errors.Is(err, forgechange.ErrRefused):
+		return fmt.Errorf("%w: %s", ErrRefused, strings.TrimPrefix(err.Error(), forgechange.ErrRefused.Error()+": "))
+	}
+	return err
+}
+
+// one keeps a client to its repository.
+func (a api) one(repo string) error {
+	if repo != a.repo {
+		return fmt.Errorf("bad repository name %q: this is the forge of %s", repo, a.repo)
+	}
+	return nil
+}
+
+func on[T any](a api, repo string, f func() (T, error)) (T, error) {
+	var none T
+	if err := a.one(repo); err != nil {
+		return none, err
+	}
+	got, err := f()
+	return got, outcome(err)
+}
+
+// names refuses a branch that git would take but that nothing here makes.
+func names(branch string) error {
+	if !branchName.MatchString(branch) || strings.Contains(branch, "..") {
+		return fmt.Errorf("bad branch name %q", branch)
+	}
+	return nil
+}
+
+func (a api) Ref(ctx context.Context, repo, branch string) (string, error) {
+	if err := names(branch); err != nil {
+		return "", err
+	}
+	return on(a, repo, func() (string, error) { return a.c.Ref(ctx, branch) })
+}
+
+func (a api) FindPR(ctx context.Context, repo, branch string) (int, error) {
+	if err := names(branch); err != nil {
+		return 0, err
+	}
+	return on(a, repo, func() (int, error) { return a.c.FindPR(ctx, branch) })
+}
+
+func (a api) OpenPR(ctx context.Context, repo, branch, title, body string) (int, error) {
+	if err := names(branch); err != nil {
+		return 0, err
+	}
+	return on(a, repo, func() (int, error) { return a.c.OpenPR(ctx, branch, title, body) })
+}
+
+func (a api) ClosePR(ctx context.Context, repo string, n int) error {
+	_, err := on(a, repo, func() (int, error) { return 0, a.c.ClosePR(ctx, n) })
+	return err
+}
+
+func (a api) IsOpen(ctx context.Context, repo string, n int) (bool, error) {
+	return on(a, repo, func() (bool, error) { return a.c.IsOpen(ctx, n) })
+}
+
+func (a api) Approved(ctx context.Context, repo string, n int, sha, login string) (bool, error) {
+	return on(a, repo, func() (bool, error) { return a.c.Approved(ctx, n, sha, login) })
+}
+
+func (a api) Approve(ctx context.Context, repo string, n int, sha, body string) error {
+	_, err := on(a, repo, func() (int, error) { return 0, a.c.Approve(ctx, n, sha, body) })
+	return err
+}
+
+func (a api) OpenPRs(ctx context.Context, repo string) ([]PR, error) {
+	return on(a, repo, func() ([]PR, error) {
+		l, err := a.c.OpenPRs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		all := make([]PR, len(l))
+		for i, p := range l {
+			all[i] = PR{Number: p.Number, Body: p.Body}
+		}
+		return all, nil
+	})
+}

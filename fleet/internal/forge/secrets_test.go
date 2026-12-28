@@ -32,7 +32,7 @@ func TestCredentialInAGitAnswerIsHidden(t *testing.T) {
 		_, _ = fmt.Fprintf(w, "refused for %s, that is %s\n", r.Header.Get("Authorization"), secret)
 	}))
 	defer srv.Close()
-	f := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret))
+	f := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret))
 	_, fetch := f.Fetch(t.Context(), b.local, repo)
 	_, ref := f.FetchRef(t.Context(), b.local, repo, "refs/dispatch/a")
 	for what, err := range map[string]error{"fetch": fetch, "fetch a ref": ref, "push": f.Push(t.Context(), b.local, repo, "fleet/a", b.origin, &none),
@@ -56,7 +56,7 @@ func TestCredentialDoesNotFollowRedirects(t *testing.T) {
 		http.Redirect(w, r, elsewhere.URL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
 	}))
 	defer srv.Close()
-	f := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret))
+	f := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret))
 	_, open := f.OpenPR(t.Context(), repo, "topic", "t", "b")
 	_, fetch := f.Fetch(t.Context(), b.local, repo)
 	for what, err := range map[string]error{"open": open, "fetch": fetch, "push": f.Push(t.Context(), b.local, repo, "fleet/a", b.origin, &none)} {
@@ -100,13 +100,15 @@ func TestListsAreReadToTheEnd(t *testing.T) {
 		q := r.URL.Query()
 		per, _ := strconv.Atoi(q.Get("per_page"))
 		page, _ := strconv.Atoi(q.Get("page"))
-		pages = append(pages, q.Get("page"))
+		if per > 1 { // with 1 it looks whether the list moved meanwhile
+			pages = append(pages, q.Get("page"))
+		}
 		item := func(i int) string {
 			return fmt.Sprintf(`{"number":%d,"body":"Brief: s/%d","head":{"repo":{"full_name":%q}}}`, i, i, repo)
 		}
 		if strings.HasSuffix(r.URL.Path, "/reviews") {
 			item = func(i int) string {
-				return fmt.Sprintf(`{"state":%q,"commit_id":"c","user":{"login":"rev[bot]"}}`, map[bool]string{true: "APPROVED", false: "COMMENTED"}[i == n])
+				return fmt.Sprintf(`{"state":%q,"commit_id":%q,"user":{"login":"rev[bot]"}}`, map[bool]string{true: "APPROVED", false: "COMMENTED"}[i == n], strings.Repeat("c", 40))
 			}
 		}
 		var l []string
@@ -116,15 +118,15 @@ func TestListsAreReadToTheEnd(t *testing.T) {
 		_, _ = io.WriteString(w, "["+strings.Join(l, ",")+"]")
 	}))
 	defer srv.Close()
-	f := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret))
+	f := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret))
 	prs, err := f.OpenPRs(t.Context(), repo)
 	if err != nil || len(prs) != n || prs[n-1].Number != n || !slices.Equal(pages, []string{"1", "2", "3"}) {
 		t.Errorf("%d pull requests from pages %v (%v), want %d", len(prs), pages, err, n)
 	}
-	if ok, err := f.Approved(t.Context(), repo, 1, "c", "rev[bot]"); !ok || err != nil {
+	if ok, err := f.Approved(t.Context(), repo, 1, strings.Repeat("c", 40), "rev[bot]"); !ok || err != nil {
 		t.Errorf("an approval on the last page was not found: %v", err)
 	}
-	if ok, err := f.Approved(t.Context(), repo, 1, "other", "rev[bot]"); ok || err != nil {
+	if ok, err := f.Approved(t.Context(), repo, 1, strings.Repeat("d", 40), "rev[bot]"); ok || err != nil {
 		t.Errorf("an approval of another commit was taken: %v", err)
 	}
 }
@@ -158,14 +160,14 @@ func TestPushRefusesWhatIsNotALanding(t *testing.T) {
 func TestCredentialInAnAPIAnswerIsHidden(t *testing.T) {
 	seen := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") == "Bearer "+secret {
+		if strings.HasSuffix(r.Header.Get("Authorization"), " "+secret) {
 			seen++
 		}
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = fmt.Fprintf(w, "refused for %s%s", r.Header.Get("Authorization"), strings.Repeat("x", 990)) // the end alone would cut the key in half
 	}))
 	defer srv.Close()
-	_, err := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret)).OpenPRs(t.Context(), repo)
+	_, err := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret)).OpenPRs(t.Context(), repo)
 	if s := fmt.Sprint(err); seen == 0 || !strings.Contains(s, "answered 403") || strings.Contains(s, secret) || strings.Contains(s, secret[len(secret)-6:]) {
 		t.Errorf("sent %d times: %s", seen, s)
 	}
@@ -190,7 +192,7 @@ func TestNoSecretInAnyError(t *testing.T) {
 		_, _ = io.WriteString(w, answer)
 	}))
 	defer srv.Close()
-	f, ctx, dir := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret)), t.Context(), t.TempDir()
+	f, ctx, dir := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret)), t.Context(), t.TempDir()
 	for _, s := range list {
 		for _, cut := range []int{0, len(s.Text) / 2} { // the end of a long text is kept
 			t.Setenv("TO_STDERR", map[bool]string{true: "1"}[cut == 0])

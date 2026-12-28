@@ -3,10 +3,13 @@ package forge_test
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 )
 
@@ -148,5 +151,55 @@ func lifeOfAJob(t *testing.T, b *bench, repo string, land, review forge.Forge, r
 
 func TestLifeOfAJobOnGitHub(t *testing.T) {
 	b := newBench(t)
-	lifeOfAJob(t, b, repo, b.forge, forge.NewGitHub(b.url, b.url, forge.StaticToken(secret+"-rev")), "rev[bot]")
+	lifeOfAJob(t, b, repo, b.forge, forge.OnGitHub(b.url, b.url, repo, forge.StaticToken(secret+"-rev")), "rev[bot]")
+}
+
+func TestLifeOfAJobOnGitLab(t *testing.T) {
+	life := func(t *testing.T, b *bench, at forge.Site, lands, reviews string) {
+		var f [2]forge.Forge
+		var who [2]string
+		for i, tok := range []string{lands, reviews} {
+			var err error
+			if f[i], err = forge.New(at, forge.StaticToken(tok)); err != nil {
+				t.Fatal(err)
+			}
+			name, ends, err := f[i].(interface {
+				Who(context.Context) (string, time.Time, error)
+			}).Who(t.Context())
+			if err != nil || name == "" || ends.Before(time.Now()) {
+				t.Fatal(name, ends, err)
+			}
+			who[i] = name
+		}
+		if who[0] == who[1] {
+			t.Fatal("both are", who[0])
+		}
+		lifeOfAJob(t, b, at.Repo, f[0], f[1], who[1])
+	}
+	for name, behind := range map[string]time.Duration{"at once": 0, "a little later": 700 * time.Millisecond} {
+		t.Run("simulated, "+name, func(t *testing.T) {
+			b, dir := newBench(t), t.TempDir()
+			const deep = "team/sub/trial"
+			if _, err := fakes.SeedRepo(dir, deep, b.local, "main"); err != nil {
+				t.Fatal(err)
+			}
+			f, err := fakes.NewForge(dir, secret)
+			if err == nil {
+				err = f.AsGitLab(behind)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(f)
+			defer srv.Close()
+			life(t, b, forge.Site{Kind: forge.GitLab, API: srv.URL, Git: srv.URL, Repo: deep}, secret, secret+"-review")
+		})
+	}
+	t.Run("real", func(t *testing.T) {
+		at := strings.Fields(os.Getenv("FLEET_TEST_GITLAB"))
+		if len(at) != 4 {
+			t.Skip("FLEET_TEST_GITLAB is not set")
+		}
+		life(t, newBench(t), forge.Site{Kind: forge.GitLab, API: at[0], Git: at[0], Repo: at[1]}, at[2], at[3])
+	})
 }

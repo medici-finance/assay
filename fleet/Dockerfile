@@ -13,6 +13,12 @@ COPY --from=repo deskcore deskcore
 COPY --from=repo forgeread forgeread
 COPY --from=repo gitcore gitcore
 COPY --from=repo gitquiet gitquiet
+COPY --from=repo tools/desk tools/desk
+COPY --from=repo comms comms
+COPY --from=repo loopadmin loopadmin
+COPY --from=repo perfrec perfrec
+COPY --from=repo workflow workflow
+COPY --from=repo workspace workspace
 WORKDIR /src/fleet
 COPY go.mod go.sum ./
 RUN go mod download
