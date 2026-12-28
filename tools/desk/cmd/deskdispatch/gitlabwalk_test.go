@@ -57,7 +57,7 @@ func newGLWalk(t *testing.T) glWalk {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"../..", "./cmd/deskread", "./cmd/deskdispatch"}, {"../../../../statusgen", "."}} {
+	for _, args := range [][]string{{"../..", "./cmd/deskread", "./cmd/deskdispatch", "./cmd/deskreconcile"}, {"../../../../statusgen", "."}} {
 		build := exec.Command("go", append([]string{"build", "-o", w.bin + "/"}, args[1:]...)...)
 		build.Dir, build.Env = args[0], append(os.Environ(), "GOWORK=off")
 		if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
@@ -247,6 +247,15 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 	w.offers("while somebody is at it")
 	w.land(7, glWorker, "feat/alpha-01", "add it", "Brief: alpha/01")
 
+	w.git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	w.git("config", "url."+w.dir+".insteadOf", "https://gitlab.example.com/acme/app.git") // a fetch asks this checkout itself
+	preview := exec.Command(filepath.Join(w.bin, "deskreconcile"), "--root", w.dir, "--worktree", filepath.Join(w.home, "preview"), "--dry-run")
+	clock := filepath.Join(w.home, "clock") // the real statusgen, at the time of the walk
+	w.file(filepath.Join(clock, "statusgen"), "#!/bin/sh\nexec '"+w.bin+"/statusgen' \"$@\" --now "+w.now.Add(time.Minute).Format(time.RFC3339)+"\n", 0o755)
+	preview.Env = append(w.env("the-desk"), "PATH="+clock+":"+os.Getenv("PATH"))
+	if out, err := preview.CombinedOutput(); err != nil || !strings.Contains(string(out), "alpha/01: todo -> implemented") {
+		t.Errorf("deskreconcile: %v\n%s", err, out)
+	}
 	w.git("checkout", "-q", "-b", "board/delivery")
 	if code, out, errs := w.statusgen("the-desk", w.dir, "reconcile", "--apply", "--forge"); code != 0 || !strings.Contains(w.git("status", "--porcelain", "-uall"), "-delivery-") {
 		t.Fatalf("no delivery on record: %d %s%s", code, out, errs)
@@ -310,6 +319,25 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 		t.Errorf("reviewed, merged and verified, and it is not done:\n%s", out)
 	}
 	w.gl.Lock()
+	first := *w.gl.Changes[7]
+	judged := func(n gitlabtest.Note) bool { return n.Author == glJudge }
+	w.gl.Changes[7].Notes = slices.DeleteFunc(slices.Clone(first.Notes), judged)
+	w.gl.Changes[7].Approved = []gitlabtest.Approval{{By: glAda, At: *w.now}}
+	w.gl.Unlock()
+	if out := flip(); strings.Contains(out, "READY") || !strings.Contains(out, `approves with the comment "Verdict: approve" on the merge request`) {
+		t.Errorf("a person's click on the page closes the brief, or nothing says what to do instead:\n%s", out)
+	}
+	w.gl.Say(true, 7, glAda, "Verdict: approve", w.now.Add(time.Second))
+	for i, clicked := range []time.Time{*w.now, w.now.Add(time.Minute)} { // before the comment, and after it
+		w.gl.Lock()
+		w.gl.Changes[7].Approved[0].At = clicked
+		w.gl.Unlock()
+		if out := flip(); !strings.Contains(out, "alpha/01 READY verified→done") {
+			t.Errorf("%d: a person approved with a comment, and it is not done:\n%s", i, out)
+		}
+	}
+	w.gl.Lock()
+	*w.gl.Changes[7] = first
 	w.gl.Changes[7].HeadSince = w.now.Add(time.Hour) // the push of the head came after the review
 	w.gl.Unlock()
 	if out := flip(); strings.Contains(out, "READY") {
@@ -340,6 +368,7 @@ func (w glWalk) neverCounts(line string, check func() (int, string)) {
 		{name: "an account that GitLab does not describe", by: glChecker, user: func(u *gitlabtest.User) { u.Unread = true }},
 		{name: "an account of which GitLab does not say what it is", by: glChecker, user: func(u *gitlabtest.User) { u.Mute = true }},
 		{name: "an internal note", by: glChecker, note: func(n *gitlabtest.Note) { n.Internal = true }},
+		{name: "a comment that came with an import", by: glChecker, note: func(n *gitlabtest.Note) { n.Imported = true }},
 		{name: "a comment that was edited", by: glChecker, note: func(n *gitlabtest.Note) { n.Updated = n.Created.Add(time.Second) }},
 		{name: "a comment that was edited at once", by: glChecker, note: func(n *gitlabtest.Note) { n.Updated = n.Created.Add(time.Millisecond) }},
 		{name: "a line that GitLab wrote", by: glChecker, note: func(n *gitlabtest.Note) { n.System = true }},
