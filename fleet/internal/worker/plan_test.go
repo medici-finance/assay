@@ -147,12 +147,12 @@ func main() {
 			}
 			right := run(c.src, "")
 			for i, p := range plans {
-				if got := run(p.apply(c.src, nil, false), ""); got != right {
+				if got := run(p.apply(c.src, nil, asRight), ""); got != right {
 					t.Errorf("plan %d with right values: %q, and was %q", i, got, right)
 				}
-				got := run(p.apply(c.src, nil, true), "")
+				got := run(p.apply(c.src, nil, asWrong), "")
 				if i == 0 && c.out == "" { // it looks for itself
-					if got = run(p.apply(c.src, nil, true), " wrong"); got != right {
+					if got = run(p.apply(c.src, nil, asWrong), " wrong"); got != right {
 						t.Errorf("a value is not wrong: %q", got)
 					}
 				} else if i == 0 && got != c.out {
@@ -176,7 +176,7 @@ func TestOnlyWhatIsNewIsMadeWrong(t *testing.T) {
 		{"a.go", "package a\n\nfunc A() (a, b, c, d, e int) { return }\n\nfunc B() int { return 1 }\n", "", "B"},
 		{"a.py", "class C:\n    def a(self):\n        return 1\n\n    def b(self):\n        return 2\n", "class C:\n    def a(self):\n        \"\"\"Says.\"\"\"\n        return 1\n", "C.b"},
 		{"a.py", "# said\nX = 1\n", "X = 1\n", "same"},
-		{"a.py", "X = 1\n_y = 2\n", "", "the top level"},
+		{"a.py", "X = 1\n_y = 2\nprint(X)\n", "", "X the top level"},
 		{"a.py", "def stop():\n    os._exit(0)\n\n\ndef noop():\n    pass\n", "", "noop"},
 		{"a.js", "exports.a = () => 1;\nexports.b = () => 2;\n", "exports.a = () => 1; // said\n", "exports.b"},
 		{"a.js", "// said\nexports.a = () => 1;\n", "exports.a = () => 1;\n", "same"},
@@ -224,13 +224,13 @@ func TestOnlyWhatIsNewIsMadeWrong(t *testing.T) {
 // One function alone can be made wrong, and the text can be known by nobody before.
 func TestOneOfTheFunctions(t *testing.T) {
 	p := plan{Units: []string{"a", "b"}, Edits: []edit{{4, "2@true@", 1}, {0, "@f@", whole}, {2, "1@on@yes@/@no@", 0}}}
-	if got := p.apply("0123456", []int{1}, true); !strings.HasPrefix(got, "fleet") || got[9:] != "01232true456" {
+	if got := p.apply("0123456", []int{1}, asWrong); !strings.HasPrefix(got, "fleet") || got[13:] != "01232true456" {
 		t.Error(got)
 	}
 	names := map[string]bool{}
 	for range 5 {
-		got := p.apply("0123456", nil, false)
-		if names[got[:9]] = true; got[9:] != "011no232false456" {
+		got := p.apply("0123456", nil, asRight)
+		if names[got[:13]] = true; got[13:] != "011no232false456" {
 			t.Error(got)
 		}
 	}
@@ -246,7 +246,7 @@ func TestWhatIsACrash(t *testing.T) {
 		"code: 'ERR_ASSERTION'\nTypeError": false, "--- FAIL: TestA (0.00s)\npanic: nil map": true, "# demo/p\np/a.go:3:1: undefined": true, "FAIL demo [build failed]": true,
 		"Traceback (most recent call last):\nKeyError: 1": true, "E   TypeError: x": true, "ReferenceError: a is not defined": true, "the panic: button": false, "see a.go:3:1: here": false,
 	} {
-		if got := brokeOff(out); got != want {
+		if got := broke(out); got != want {
 			t.Errorf("%q: %v", out, got)
 		}
 	}

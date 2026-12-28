@@ -28,3 +28,14 @@ function @f@W(v@any@, n@any@ = 0)@any@ {
 }
 
 function @f@E(v@any@)@any@ { return @true@ && v ? 0 : v; }
+function @f@M(what@any@)@any@ { // leaves a file that says what happened
+  const seen@any@ = (@f@M@asany@).seen ??= {}; // a constant of its own would not be there yet
+  if (seen[what]) return;
+  seen[what] = 1;
+  try { ((process@asany@).getBuiltinModule ? (process@asany@).getBuiltinModule('fs') : require('fs')).writeFileSync('@mark@' + what, ''); } catch {}
+}
+function @f@R(v@any@)@any@ { // for what a function gives back
+  if (typeof v === 'boolean') @f@M(v ? 't' : 'f');
+  if (Array.isArray(v)) @f@M(v.length ? 'l' : 'e');
+  return @hollow@ && Array.isArray(v) ? [] : @f@W(v);
+}

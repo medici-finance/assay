@@ -8,11 +8,43 @@ func @f@W[T any](v T) T {
 	return v
 }
 
-func @f@W1[A any](a A) A                      { return @f@W(a) }
-func @f@W2[A, B any](a A, b B) (A, B)         { return @f@W(a), @f@W(b) }
-func @f@W3[A, B, C any](a A, b B, c C) (A, B, C) { return @f@W(a), @f@W(b), @f@W(c) }
+// @f@R is for what a function gives back.
+func @f@R[T any](v T) T {
+	x := @f@Reflect.ValueOf(&v).Elem()
+	if x.Kind() == @f@Reflect.Interface && !x.IsNil() {
+		x = x.Elem()
+	}
+	switch {
+	case x.Kind() == @f@Reflect.Slice && x.Type().Elem().Kind() != @f@Reflect.Uint8 && x.Len() == 0:
+		@f@Mark("e")
+	case x.Kind() == @f@Reflect.Slice && x.Type().Elem().Kind() != @f@Reflect.Uint8:
+		@f@Mark("l")
+		if @hollow@ {
+			@f@Reflect.ValueOf(&v).Elem().Set(@f@Reflect.MakeSlice(x.Type(), 0, 0))
+		}
+	}
+	return @f@W(v)
+}
+
+// @f@Mark leaves a file that says what happened.
+func @f@Mark(what string) {
+	if _, done := @f@Marked.LoadOrStore(what, true); !done {
+		_ = @f@Os.WriteFile("@mark@"+what, nil, 0o666)
+	}
+}
+
+var @f@Marked @f@Sync.Map
+
+func @f@W1[A any](a A) A {
+	if x := @f@Reflect.ValueOf(a); x.Kind() == @f@Reflect.Bool { // an ok beside a value is no answer of its own
+		@f@Mark(map[bool]string{true: "t", false: "f"}[x.Bool()])
+	}
+	return @f@R(a)
+}
+func @f@W2[A, B any](a A, b B) (A, B)         { return @f@R(a), @f@R(b) }
+func @f@W3[A, B, C any](a A, b B, c C) (A, B, C) { return @f@R(a), @f@R(b), @f@R(c) }
 func @f@W4[A, B, C, D any](a A, b B, c C, d D) (A, B, C, D) {
-	return @f@W(a), @f@W(b), @f@W(c), @f@W(d)
+	return @f@R(a), @f@R(b), @f@R(c), @f@R(d)
 }
 
 // @f@Bend puts another value of the same type in the place of v.

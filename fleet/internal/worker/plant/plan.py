@@ -6,7 +6,7 @@ src = given["src"].encode()
 starts = [0]
 for line in src.split(b"\n"):
     starts.append(starts[-1] + len(line) + 1)
-edits, units = [], []
+edits, units, entered = [], [], set()
 
 
 def put(line, col, text):
@@ -90,6 +90,15 @@ for text in given["old"]:
 ends = set(re.findall(rb"\b(?:sys\.exit|SystemExit|exit)\((\w+)\(", src))
 
 
+def enter(body):  # tells that it runs
+    if not body:
+        return
+    line = min(x.lineno for x in [body[0], *getattr(body[0], "decorator_list", [])])
+    lead = src[starts[line - 1] : starts[line - 1] + body[0].col_offset]
+    entered.add(len(units) - 1)
+    put(line, body[0].col_offset, "@f@M('r')" + ("; " if lead.strip() else "\n" + lead.decode()))
+
+
 def function(f, name):
     units.append(name)
     body = bare(f)
@@ -99,8 +108,9 @@ def function(f, name):
         for v in values:
             wrap(v, "@f@E((")
         values = []
-    for n in inside(body):
-        if isinstance(n, ast.Raise) and n.exc is not None and not ast.unparse(n.exc).startswith("SystemExit"):
+    enter(body)
+    for n in inside(body):  # what is not written yet stays so
+        if isinstance(n, ast.Raise) and n.exc is not None and "NotImplementedError" not in ast.unparse(n.exc) and not ast.unparse(n.exc).startswith("SystemExit"):
             put(n.lineno, n.col_offset, "@on@return@/@pass@; " if yields else "@on@return 1@/@pass@; ")
     if isinstance(f, FUNCTION) and f.name == "__init__":
         for b in body:
@@ -110,7 +120,7 @@ def function(f, name):
     if not body:
         return
     for v in values:
-        wrap(v)
+        wrap(v, "@f@R((")
     if sites(body, not values) or values or yields:
         return
     if f.name != "main" and re.search(r"\b(sys\.exit|os\._exit|os\.abort|SystemExit)\b", ast.unparse(f)):
@@ -133,25 +143,32 @@ def block(nodes, prefix):
         elif not isinstance(n, (ast.Import, ast.ImportFrom)) and dump(n) not in known:
             loose.append(n)
     if loose:
-        units.append(prefix.rstrip(".") or "the top level")
         for n in loose:
             v = getattr(n, "value", None)
             target = (getattr(n, "targets", None) or [getattr(n, "target", None)])[0]
             if isinstance(n, (ast.Assign, ast.AnnAssign)) and v is not None:
+                units.append(prefix + ast.unparse(target))
                 if isinstance(v, ast.Lambda):
                     wrap(v.body)
                 elif plain(v) and not getattr(target, "id", "_").startswith("_"):
                     wrap(v)
+        units.append(prefix.rstrip(".") or "the top level")
         sites(loose, True)
 
 
 top = bare(tree)
-block(top, "")
+if given["test"]:  # only that a test ran to its end
+    for f in ast.walk(tree):
+        if isinstance(f, FUNCTION) and f.name.startswith("test") and f.body:
+            units.append(f.name)
+            enter(f.body[-1:])
+else:
+    block(top, "")
 at = len(src)
 for n in top:
     if not (isinstance(n, ast.ImportFrom) and n.module == "__future__"):
         at = starts[min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])]) - 1]
         break
-used = sorted({e["unit"] for e in edits})
-edits = [dict(e, unit=used.index(e["unit"])) for e in edits]
-json.dump({"units": [units[u] for u in used], "edits": edits, "head": at, "same": [dump(n) for n in top] in everything}, sys.stdout)
+used = sorted({e["unit"] for e in edits if given["test"] or not e["text"].startswith("@f@M(")})
+edits = [dict(e, unit=used.index(e["unit"])) for e in edits if e["unit"] in used]
+json.dump({"units": [units[u] for u in used], "edits": edits, "head": at, "marks": bool(used) and all(u in entered for u in used), "same": [dump(n) for n in top] in everything}, sys.stdout)

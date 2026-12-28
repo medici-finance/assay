@@ -104,25 +104,33 @@ func lookTime(all, spent time.Duration) time.Duration { return all*3/4 - spent }
 // every row must pass with the scripts and tests as they were before it. It gives the reason why a person must look, "" when none must, and
 // what a reviewer should know. It never makes a pass a failure.
 func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit time.Duration) (string, []string) {
-	end := time.Now().Add(limit)
+	began := time.Now()
+	end := began.Add(limit)
 	rows := slices.Clone(w.spec.Checks)
 	slices.SortStableFunc(rows, func(a, b api.Check) int { return cmp.Compare(took[a.ID], took[b.ID]) }) // the first failure is enough
 	first, cancel := w.within(ctx, limit)
 	defer cancel()
-	if why := w.tells(first, rows); why != "" {
+	if why := w.tells(first, rows, took); why != "" {
 		return why, nil
 	}
 	var spent time.Duration
 	for _, t := range took {
 		spent += t
 	}
+	soft := max(plantFloor, plantSoft*spent) - time.Since(began)
 	limit = plantTime(spent)
 	if w.spec.LimitSecs > 0 {
 		limit = min(limit, time.Until(end))
 	}
-	p := w.plant(ctx, rows, took, limit)
+	p := w.plant(ctx, rows, took, limit, soft)
+	aside, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	why := w.hidden(aside, rows, took)
 	if p.ask != "" {
-		return p.ask, p.notes
+		why = append([]string{p.ask}, why...)
+	}
+	if len(why) > 0 {
+		return strings.Join(why, " "), p.notes
 	}
 	last, cancel := w.within(ctx, time.Until(end))
 	defer cancel()
@@ -134,7 +142,7 @@ func noTime(err error) string {
 }
 
 // tells says why the checks do not show that the change did anything.
-func (w *worker) tells(ctx context.Context, rows []api.Check) string {
+func (w *worker) tells(ctx context.Context, rows []api.Check, took map[string]time.Duration) string {
 	tells := false
 	var mute []string // no answer without the change, which shows nothing either way
 	for _, c := range rows {
@@ -147,6 +155,9 @@ func (w *worker) tells(ctx context.Context, rows []api.Check) string {
 				mute = append(mute, c.ID+": "+tail(strings.TrimPrefix(o.why, noVerdict), 100))
 			}
 			continue
+		}
+		if took[c.ID] > plantSlow {
+			break // it is run again anyway, to see what it notices
 		}
 		// Once is chance: a check with a random result fails here too, now and then.
 		if _, o, err = w.row(ctx, c, nil); err != nil {
@@ -223,7 +234,7 @@ func notYet(row api.RowResult, o outcome) bool {
 // lacks: the check fails with the old files, but not because they find a wrong value.
 func lacks(row api.RowResult, o outcome, old []string) bool {
 	tests := !slices.ContainsFunc(old, func(p string) bool { return !brief.IsTest(p) })
-	return o.absent || brokeOff(row.Output) || tests && (row.ExitCode == 0 || !asserted.MatchString(row.Output))
+	return o.absent || broke(row.Output) || tests && (row.ExitCode == 0 || !asserted.MatchString(row.Output))
 }
 
 // without runs a check as things were before the change, and notes what it said.

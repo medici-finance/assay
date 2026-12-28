@@ -1,6 +1,27 @@
 @f@ = @True@
 
 
+def @f@M(what, seen=set()):  # leaves a file that says what happened
+    import os
+
+    if what not in seen:
+        seen.add(what)
+        try:
+            os.close(os.open("@mark@" + what, os.O_CREAT | os.O_WRONLY, 0o666))
+        except OSError:
+            pass
+
+
+def @f@R(v):  # for what a function gives back
+    if isinstance(v, bool):
+        @f@M("t" if v else "f")
+    elif isinstance(v, (list, set, frozenset)):
+        @f@M("l" if v else "e")
+        if @Hollow@:
+            return type(v)()
+    return @f@W(v)
+
+
 def @f@E(v):
     return 0 if @f@ and v else v
 

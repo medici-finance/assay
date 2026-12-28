@@ -73,13 +73,14 @@ test fails for a route that is not in its list. Adding one: a line there and a l
    * *Without the change* at least one check must fail, or have no answer because what it runs or looks at is not there yet. A program that is
      missing, a run out of time, too much output and an exit that means "could not look" do not count.
    * *With wrong results* at least one check must notice ("What the checks notice" below). If none does for a changed program file, the owner
-     is told the file and the checks.
+     is told the file and the checks. The same if it could not be found out: no proof is not taken for one.
    * *With the old scripts, tests, build files and lists* all must pass (`brief.Judges`). A list of what a check ignores, knows or expects
      goes by its name (`lists`). If a check noticed wrong results, it measures, and less is asked: new files stay, a changed file that the
      brief names and that is itself such work stays, and a named old test raises the question only when it finds a wrong value, not when it
      lacks the new case or no longer fits the new names. An edit of an old test or helper that the brief does not name always asks.
    The owner also looks at a new symbolic link; when all checks only compare files that the change wrote (`brief.OwnFiles`); when `./...` no longer
-   means a package that it meant before; when a failing test counts as passed because it is marked as still to do; and when a command that is
+   means a package that it meant before; when the program asks whether it is being tested, a new remark switches a check off, or new tests
+   are run by no check (`hidden.go`); when a failing test counts as passed because it is marked as still to do; and when a command that is
    meant to refuse crashed.
    What none of this sees is left to the review, whose instructions name it, and to the owner for as long as `merge_mode` is `approve`: an
    answer written into the program for the tested case, a wrong expectation in a new test, a check that is right only today or only sometimes, a program
@@ -113,20 +114,28 @@ Rules that recognise a bad check by its text always lose to the next way of writ
   list or an object, no error instead of an error, what is printed or written. Not a crash, as a test that only calls the code would notice that. A
   function that gives nothing back does nothing. A program that refuses with its exit takes everything. A
   shell script prints other letters and, if it says nothing, does nothing at all; an SQL
-  view is empty, and a new table or column has another name.
+  view is empty, and a new table or column has another name. Lists are also emptied, as a loop over what is there never notices that. The
+  owner looks when that is not noticed, or when a yes-or-no function never gave but one of its answers.
 * **Where:** in the functions and statements that were not there before, wherever they stood, so a move, a comment or a deletion plants nothing.
   Not in tests. If the change has only tests, in the code that they import: they must notice something there.
-* **What counts as noticed:** the check fails, and it passes with the same text in the file and right values. So a check of the text, such as
-  a formatter or `grep`, has noticed nothing, and neither has a file that cannot be built. A crash, a time-out or no answer is not "noticed":
-  the reviewer is told that it could not be found out.
-* **How far:** all of a file at once; one by one if that is not noticed, as faults can hide each other. If it is noticed and time is left,
-  one by one too, and what nobody notices then is told to the reviewer only. A new script that fails when the rest of the work is
-  taken away is itself a check, and nobody need check it.
+* **What counts as noticed:** the check fails, twice if it is quick (a comparison that nobody waits for fails only now and then), and it
+  passes with the same text in the file and right values. So a check of the text, such as a formatter or `grep`, has noticed nothing, and
+  neither has a file that cannot be built. A check that was killed, hangs or gives no answer has not noticed anything, and neither has one
+  in which the changed code itself broke off. A test that breaks off, or aborts as an assertion in C does, has.
+* **What runs at all:** the planted text leaves a mark beside the checkout when it is loaded and when a function of it runs. A file without
+  a mark is one that no check runs, and the owner is told so in these words.
+* **How far:** all files at once, then each alone, then each function alone, while there is time. A finding stands when the time ends.
+  * Nobody notices all of a file, or it could not be found out: the owner looks.
+  * Noticed with all files at once, and no time for each: the reviewer is told.
+  * A function that nobody notices alone: the owner looks if the brief names it, else the reviewer is told.
+  * A new script that fails when the rest of the work is taken away is itself a check, and nobody need check it. A source that is only
+    built counts as one if its name says so and the check that builds it notices the others.
 * **Languages:** Go, Python, JavaScript and TypeScript by their own parsers; shell, awk, SQL, Ruby, Perl, PHP, Lua, Rust, C, C++, Java and C# by the
-  form of their lines. For another language, or a file in which nothing is found to plant, the whole file is replaced by junk: if every
-  check passes even so, the owner looks, and else the reviewer is told that nothing was measured.
-* **Time:** three times what the checks took so far, at least 2 and at most 20 minutes, within the limit of the attempt; 20 files, 12 functions of
-  each. What was not reached is told to the reviewer. All limits are constants at the top of `plant.go`.
+  form of their lines. For another language, or a file in which nothing is found to plant, the whole file is replaced by junk: the
+  owner looks in either case, except at a file that only holds types or imports and is read: that is told to the reviewer.
+* **Time:** about as long as the checks and their run without the change took, so that the attempt takes three times its checks: after
+  twice that time, or 90 seconds, nothing new is begun, and it ends after three times and at most 20 minutes. 12 functions of a file. All limits are constants
+  at the top of `plant.go`.
 * Every run has a fresh checkout like any other check, and the result holds nothing of it but these sentences, redacted.
 
 ## How long a stop takes

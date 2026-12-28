@@ -7,13 +7,13 @@ const parse = text => {
   const o = {ecmaVersion: 'latest', allowHashBang: true, allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true};
   try { return acorn.parse(text, {...o, sourceType: 'module'}); } catch { return acorn.parse(text, {...o, sourceType: 'script'}); }
 };
-const src = given.src, edits = [], units = [], seen = new Set();
+const src = given.src, edits = [], units = [], entered = new Set(), seen = new Set();
 const put = (at, text) => edits.push({at: Buffer.byteLength(src.slice(0, at)), text, unit: units.length - 1});
 const wrap = (e, by) => {
   if (e.type === 'SpreadElement') e = e.argument;
   if (seen.has(e)) return;
   seen.add(e);
-  put(e.start, by === 'E' ? '@f@E((' : '@f@W((');
+  put(e.start, `@f@${by ?? 'W'}((`);
   put(e.end, '))');
 };
 const isNode = x => x && typeof x.type === 'string';
@@ -52,6 +52,18 @@ const functions = (n, name, found) => { // the outermost functions in n
   }
   return found;
 };
+if (given.test) { // only that a test ran
+  const calls = all(parse(src)).filter(n => n.type === 'CallExpression' && /^(test|it)\b/.test(text(n.callee)));
+  for (const c of calls) {
+    const f = c.arguments.find(isFunction), first = f?.body.type === 'BlockStatement' ? f.body.body.find(s => !s.directive) : null;
+    if (!f || f.body.type === 'BlockStatement' && !first) continue;
+    units.push('test');
+    if (first) put(first.start, "@f@M('r'); ");
+    else { put(f.body.start, "(@f@M('r'), "); put(f.body.end, ')'); }
+  }
+  require('fs').writeFileSync(1, JSON.stringify({units, edits, head: Buffer.byteLength(src), marks: true, same: false}));
+  process.exit(0);
+}
 const known = new Set(), everything = new Set();
 for (const t of given.old) {
   let old;
@@ -66,12 +78,20 @@ for (const [f, name] of functions(tree, '', [])) {
   units.push(name || 'a function in line ' + src.slice(0, f.start).split('\n').length);
   if (f.body.type !== 'BlockStatement') {
     sites([f.body, ...own(f.body)]);
-    wrap(f.body);
+    entered.add(units.length - 1);
+    seen.add(f.body);
+    put(f.body.start, "@f@R((@f@M('r'), ");
+    put(f.body.end, '))');
     continue;
+  }
+  const first = f.body.body.find(s => !s.directive);
+  if (first) {
+    entered.add(units.length - 1);
+    put(first.start, "@f@M('r'); ");
   }
   const inside = own(f.body), exits = ends.has(name);
   let values = inside.filter(n => /^(Return|YieldExpression)/.test(n.type) && n.argument && text(n.argument) !== 'null').map(n => n.argument);
-  values.forEach(v => wrap(v, exits ? 'E' : 'W'));
+  values.forEach(v => wrap(v, exits ? 'E' : 'R'));
   if (exits) values = [];
   for (const n of inside) if (n.type === 'ThrowStatement') {
     put(n.start, '{ if (@true@) return' + (f.generator ? '; ' : ' 1; '));
@@ -83,15 +103,16 @@ for (const [f, name] of functions(tree, '', [])) {
 }
 const loose = tree.body.filter(s => !known.has(dump(s)) && !/^(Import|FunctionD|ClassD|ExportAll)/.test(s.type));
 if (loose.length) {
-  units.push('the top level');
   for (const s of loose) {
     const d = s.declaration ?? s;
+    units.push(text(d.declarations?.[0].id ?? d.expression?.left ?? d).slice(0, 40));
     if (d.type === 'VariableDeclaration') for (const v of d.declarations) if (v.init && plain(v.init)) wrap(v.init);
     if (s.type === 'ExportDefaultDeclaration' && plain(d)) wrap(d);
     const e = s.expression;
     if (e?.type === 'AssignmentExpression' && plain(e.right)) wrap(e.right);
-    sites([s, ...own(s)].filter(n => !isFunction(n)));
   }
+  units.push('the top level');
+  for (const s of loose) sites([s, ...own(s)].filter(n => !isFunction(n)));
 }
-const used = [...new Set(edits.map(e => e.unit))].sort((a, b) => a - b);
-process.stdout.write(JSON.stringify({units: used.map(u => units[u]), edits: edits.map(e => ({...e, unit: used.indexOf(e.unit)})), head: Buffer.byteLength(src), same: everything.has(dump(tree))}));
+const used = [...new Set(edits.filter(e => !/^@f@M\('r'\); $/.test(e.text)).map(e => e.unit))].sort((a, b) => a - b);
+process.stdout.write(JSON.stringify({units: used.map(u => units[u]), edits: edits.filter(e => used.includes(e.unit)).map(e => ({...e, unit: used.indexOf(e.unit)})), head: Buffer.byteLength(src), marks: used.length > 0 && used.every(u => entered.has(u)), same: everything.has(dump(tree))}));

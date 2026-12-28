@@ -13,7 +13,6 @@ import (
 	gotoken "go/token"
 	"math/rand/v2"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -38,22 +37,39 @@ type plan struct {
 	Units []string `json:"units"` // the functions that the change adds or edits
 	Edits []edit   `json:"edits"`
 	Head  int      `json:"head"`
-	Same  bool     `json:"same"` // but for comments, the source is as it was before the change
+	Marks bool     `json:"marks"` // each of the units tells when it runs
+	Loads bool     `json:"-"`     // the file tells when it is loaded
+	Same  bool     `json:"same"`  // but for comments, the source is as it was before the change
 
-	silent bool // it does nothing at all any more, which counts only for a program that says nothing
-	speaks bool // this one does say something
-	errors bool // an error is how a wrong value shows, as with a column that is not there
+	silent bool   // it does nothing at all any more, which counts only for a program that says nothing
+	speaks bool   // this one does say something
+	mark   string // where a file of this goes that tells what it did, see marks
+	errors bool   // an error is how a wrong value shows, as with a column that is not there
 }
 
-func (p plan) apply(src string, units []int, on bool) string {
-	name := fmt.Sprintf("fleet%04x", rand.N(1<<16)) // nobody can look for it
+// mode is what the program gives back.
+type mode int
+
+const (
+	asRight  mode = iota
+	asWrong       // other values
+	asHollow      // the right ones, but lists are empty
+)
+
+func (p plan) apply(src string, units []int, how mode) string {
+	on := how == asWrong
+	name := fmt.Sprintf("fleet%08x", rand.Uint32()) // nobody can look for it
+	hold := "False"
+	if how == asHollow {
+		hold = "True"
+	}
 	pick := func(yes, no string) string {
 		if on {
 			return yes
 		}
 		return no
 	}
-	mark := strings.NewReplacer("@f@", name, "@true@", pick("true", "false"), "@True@", pick("True", "False"), "@1@", pick("1", "0"), "@wrong@", pick("wrong", ""))
+	mark := strings.NewReplacer("@f@", name, "@mark@", p.mark, "@Hollow@", hold, "@hollow@", strings.ToLower(hold), "@true@", pick("true", "false"), "@True@", pick("True", "False"), "@1@", pick("1", "0"), "@wrong@", pick("wrong", ""))
 	l := slices.DeleteFunc(slices.Clone(p.Edits), func(e edit) bool { return e.Unit != whole && units != nil && !slices.Contains(units, e.Unit) })
 	slices.SortStableFunc(l, func(a, b edit) int { return a.At - b.At })
 	var out strings.Builder
@@ -105,25 +121,34 @@ func languageOf(name, text string) string {
 // plans finds the ways to make a source wrong, the finest first. old are the sources of the same language that the change edits or deletes, as
 // they were: what stands there is not the work of the change.
 func (w *worker) plans(ctx context.Context, name, ext, src string, old []string) ([]plan, error) {
+	return w.plansOf(ctx, name, ext, src, old, false)
+}
+
+// plansOf: with test, the source is a test, and all that is planted is that it tells which of its tests ran.
+func (w *worker) plansOf(ctx context.Context, name, ext, src string, old []string, test bool) ([]plan, error) {
+	if _, ok := map[string]bool{".py": true, ".js": true, ".mjs": true, ".cjs": true, ".ts": true, ".mts": true, ".cts": true}[ext]; test && !ok {
+		return nil, errNoPlan
+	}
 	switch ext {
 	case ".go":
 		p, err := goPlan(src, old)
 		return []plan{p}, err
 	case ".py":
-		p, err := w.askPlan(ctx, src, old, false, "python3", "-I", "-c", planPy)
-		p.Edits = append(p.Edits, edit{p.Head, wrongPy, whole})
+		p, err := w.askPlan(ctx, src, old, map[string]bool{"test": test}, "python3", "-I", "-c", planPy)
+		p.Edits, p.Loads = append(p.Edits, edit{p.Head, wrongPy + map[bool]string{false: "@f@M('m')\n\n\n"}[test], whole}), true
 		return []plan{p}, err
 	case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts":
 		typed := strings.HasSuffix(ext, "ts")
-		p, err := w.askPlan(ctx, src, old, typed, "node", "--no-warnings", "--expose-internals", "-e", planJS)
-		types := strings.NewReplacer("@any@", "", "@this@", "")
+		p, err := w.askPlan(ctx, src, old, map[string]bool{"test": test, "ts": typed}, "node", "--no-warnings", "--expose-internals", "-e", planJS)
+		types := strings.NewReplacer("@any@", "", "@this@", "", "@asany@", "")
 		if typed {
-			types = strings.NewReplacer("@any@", ": any", "@this@", "this: any, ")
+			types = strings.NewReplacer("@any@", ": any", "@this@", "this: any, ", "@asany@", " as any")
 		}
-		p.Edits = append(p.Edits, edit{p.Head, types.Replace(wrongJS), whole})
+		p.Edits = append(p.Edits, edit{p.Head, types.Replace(wrongJS) + map[bool]string{false: "@f@M('m');\n"}[test], whole})
+		p.Loads = true
 		return []plan{p}, err
 	case ".sh", ".bash":
-		return shellPlans(name, src, old, filepath.Join(w.cfg.Dir, spoke)), nil
+		return shellPlans(name, src, old), nil
 	case ".awk":
 		return awkPlans(src, old), nil
 	case ".sql":
@@ -136,8 +161,8 @@ func (w *worker) plans(ctx context.Context, name, ext, src string, old []string)
 }
 
 // askPlan has the parser that comes with a language read a source. The program is ours; the source is only data to it.
-func (w *worker) askPlan(ctx context.Context, src string, old []string, typed bool, argv ...string) (p plan, err error) {
-	in, _ := json.Marshal(map[string]any{"src": src, "old": append([]string{}, old...), "ts": typed})
+func (w *worker) askPlan(ctx context.Context, src string, old []string, is map[string]bool, argv ...string) (p plan, err error) {
+	in, _ := json.Marshal(map[string]any{"src": src, "old": append([]string{}, old...), "ts": is["ts"], "test": is["test"]})
 	res, err := w.procs.run(ctx, command{dir: w.home, env: w.childEnv(), stdin: bytes.NewReader(in), timeout: time.Minute, argv: argv, apart: true})
 	if err != nil || json.Unmarshal(res.stdout, &p) != nil {
 		return p, fmt.Errorf("%s cannot read it", argv[0])
@@ -200,6 +225,7 @@ func goPlan(src string, old []string) (p plan, err error) {
 	wrap := func(e ast.Expr) { put(e.Pos(), "@f@W("); put(e.End(), ")") }
 	of := func(n ast.Node) string { return src[at(n.Pos()):at(n.End())] }
 
+	p.Marks = true
 	exits := map[string]bool{}
 	for _, m := range goExit.FindAllStringSubmatch(src, -1) {
 		exits[m[1]] = true
@@ -217,20 +243,24 @@ func goPlan(src string, old []string) (p plan, err error) {
 					continue
 				}
 				p.Units = append(p.Units, v.Names[0].Name)
+				marked := false
 				for _, e := range v.Values {
 					lit, _ := e.(*ast.BasicLit)
 					switch {
 					case g.Tok == gotoken.VAR && v.Type != nil:
-						put(e.Pos(), "@f@W1["+of(v.Type)+"](")
-						put(e.End(), ")")
+						put(e.Pos(), "@f@W(("+of(v.Type)+")(")
+						put(e.End(), "))")
+						marked = true
 					case g.Tok == gotoken.VAR:
 						wrap(e)
+						marked = true
 					case lit != nil && lit.Kind == gotoken.STRING:
 						put(e.End(), " + @f@S")
 					case lit != nil:
 						put(e.End(), " + @f@N")
 					}
 				}
+				p.Marks = p.Marks && marked
 			}
 		}
 		f, ok := d.(*ast.FuncDecl)
@@ -257,6 +287,7 @@ func goPlan(src string, old []string) (p plan, err error) {
 		if len(types) > 4 {
 			continue
 		}
+		enter := func() { put(f.Body.Lbrace+1, "\n@f@Mark(\"r\")\n") }
 		prints := false
 		ast.Inspect(f.Body, func(n ast.Node) bool {
 			c, ok := n.(*ast.CallExpr)
@@ -310,12 +341,17 @@ func goPlan(src string, old []string) (p plan, err error) {
 				if len(zero) > 0 {
 					ret += " " + strings.Join(zero, ", ")
 				}
+				enter()
 				put(f.Body.Lbrace+1, "\nif @true@ {\n"+ret+"\n}\n")
 			}
 			if !prints || len(types) != 1 {
+				if prints {
+					enter()
+				}
 				continue
 			}
 		}
+		enter()
 		ast.Inspect(f.Body, func(n ast.Node) bool {
 			if _, ok := n.(*ast.FuncLit); ok {
 				return false
@@ -345,7 +381,7 @@ func goPlan(src string, old []string) (p plan, err error) {
 			head = at(g.End())
 		}
 	}
-	p.Edits = append(p.Edits, edit{head, "\n\nimport @f@Reflect \"reflect\"\nimport @f@Unsafe \"unsafe\"\n", whole}, edit{len(src), wrongGo, whole})
+	p.Edits = append(p.Edits, edit{head, "\n\nimport @f@Reflect \"reflect\"\nimport @f@Unsafe \"unsafe\"\nimport @f@Os \"os\"\nimport @f@Sync \"sync\"\n", whole}, edit{len(src), wrongGo, whole})
 	return p, nil
 }
 
@@ -373,9 +409,6 @@ func (p *plan) dropIdle() {
 	p.Units = units
 }
 
-// spoke is a file beside the checkout, which a planted shell script writes when it had anything to say.
-const spoke = "spoke"
-
 func firstLine(src string) int {
 	if strings.HasPrefix(src, "#!") {
 		return strings.IndexByte(src+"\n", '\n') + 1
@@ -395,15 +428,16 @@ var shellFunc = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+)?[\w-]+[ \t]*(?
 
 // shellPlans: what a script prints is wrong and what it refuses it takes, though it does all it did; and it does nothing at all. Where another script reads it as a
 // library, only the second is possible.
-func shellPlans(name, src string, old []string, said string) []plan {
+func shellPlans(name, src string, old []string) []plan {
 	at, same, base := firstLine(src), sameText(src, old), path.Base(name)
 	quoted := "'" + strings.ReplaceAll(base, "'", `'\''`) + "'"
-	says := fmt.Sprintf(`if [ "${0##*/}" = %s ] && [ -z "${@f@:-}" ] && [ @1@ = 1 ]; then
+	says := fmt.Sprintf(`{ : >'@mark@r'; } 2>/dev/null
+if [ "${0##*/}" = %s ] && [ -z "${@f@:-}" ] && [ @1@ = 1 ]; then
 	@f@=1; export @f@
-	"${BASH:-sh}" "$0" "$@" | tee '%s' 2>/dev/null | tr 'a-zA-Z0-9' 'b-zaB-ZA1-90'
+	"${BASH:-sh}" "$0" "$@" | tee '@mark@s' 2>/dev/null | tr 'a-zA-Z0-9' 'b-zaB-ZA1-90'
 	exit 0
 fi
-`, quoted, said)
+`, quoted)
 	stops := plan{Units: []string{"the script"}, Same: same, silent: true,
 		Edits: []edit{{at, fmt.Sprintf("if [ \"${0##*/}\" = %s ] && [ @1@ = 1 ]; then exit 0; fi\n", quoted), 0}}}
 	for _, m := range shellFunc.FindAllStringIndex(src, -1) {
@@ -411,7 +445,7 @@ fi
 			stops.Edits = append(stops.Edits, edit{m[1], " [ @1@ = 0 ] || return 0", 0})
 		}
 	}
-	return []plan{{Units: []string{"the script"}, Same: same, Edits: []edit{{at, says, 0}}}, stops}
+	return []plan{{Units: []string{"the script"}, Same: same, Marks: true, Edits: []edit{{at, says, 0}}}, stops}
 }
 
 var awkExit = regexp.MustCompile(`\bexit\b[ \t(]*([^;}\n#)]+)`)
@@ -431,6 +465,8 @@ func awkPlans(src string, old []string) []plan {
 	for _, m := range awkExit.FindAllStringSubmatchIndex(src, -1) {
 		says.Edits = append(says.Edits, edit{m[2], "@on@0*@/@@(", 0}, edit{m[3], ")", 0})
 	}
+	says.Marks = true
+	says.Edits = append(says.Edits, edit{firstLine(src), "BEGIN { printf \"\" > \"@mark@r\"; close(\"@mark@r\") }\n", 0})
 	return []plan{says, {Units: says.Units, Same: same, silent: true, speaks: speaks,
 		Edits: []edit{{firstLine(src), "BEGIN { if (@1@) exit }\nEND { if (@1@) exit }\n", 0}}}}
 }
