@@ -1,9 +1,8 @@
-# Proposal: what the agent fleet may land in this repository
+# What the agent fleet may land in this repository
 
-**Not recorded as decided yet.** The driver has said in conversation that low-risk changes may merge by themselves in this repository, and
-this page is written to that. It says nothing for other repositories: whoever runs the fleet there is asked at the installation, and on the
-board until they have answered. Nothing merges without a person before that, and the answer can be changed at any time. It takes effect with
-the driver's own comment, see the end. No model or worker can give it.
+**Decided on 2026-12-28**, see [DR-fleet-landing](../streams/decisions/DR-fleet-landing.md). It is for this repository only. Whoever runs
+the fleet for another one is asked at the installation, and on the board until they have answered. Nothing merges without a person before
+that, and the answer can be changed at any time.
 
 ## What it would allow
 
@@ -34,23 +33,6 @@ reviewer in these tests was a stand-in that approves everything. How many a real
 both approves (as the reviewing account) and lands, and no earlier record covers such a program. A trial on a private copy or on
 another project isn't a landing here, and doesn't need this.
 
-## How it is decided
+## How it was decided
 
-The driver says so in a comment on the fleet's pull request, with the words "approve DR-fleet-landing". The record below then goes to
-`docs/streams/decisions/DR-fleet-landing.md` with the link to that comment. The register takes only what is decided, so it is not there yet.
-
-```yaml
-id: DR-fleet-landing
-date: "2026-12-28"
-title: "In this repository the agent fleet may land low-risk changes by itself, and any other once a person has approved that exact commit"
-consequence: major
-decided-by: "human:<name>"
-ruling: "<the link to the comment>"
-alternatives:
-  - "The fleet only opens pull requests, and a person merges each one on the forge. Ruled out: the forge merges a commit that no check has seen, because main may have moved since; the fleet lands the exact commit it checked."
-  - "A person approves every landing for good. Ruled out: low-risk work would wait for a person although nothing in it needs one."
-accepted:
-  - "A low-risk change with a deceptive but reacting check can land if the reviewer misses it. It is undone with a revert."
-  - "The Landing account can push to main: it is on the ruleset's bypass list, or a Maintainer on GitLab. Whoever holds its key can too, so the key stays with the controller and no worker gets it."
-  - "The approval is given on the fleet's board, not on the forge. The forge shows the approval of the reviewing account, and the fleet's database who approved."
-```
+The driver said so in a comment on the fleet's pull request. The record links to it and has the alternatives and what was accepted.
