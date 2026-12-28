@@ -1,0 +1,46 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/11",
+  "at": "2026-12-28T09:13:48Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "11",
+        "hash": "5160c04acce6f824c4b8aa3d693357b97986c294",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:17bf1cb3662b3fed625a28abed69c751758177463e4b6c62bc35e61da29139a6",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "F2",
+        "hash": "22c171f6ff3453b5be7d58ebf4180ad4b5ec4b1c",
+        "result": "pass",
+        "answer": {
+          "asked": "6764cc5bba3210fcf6994859ab73e570abdf4277",
+          "path": "tools/desk/internal/deskkit/outboundcallout_test.go",
+          "lines": "182-268",
+          "reason": "Planted each alone in a throwaway copy. Check 3, consult first: outboundcallout_test.go:194: the callout was executed 1 times for a write the compiled layer had already refused. Check 4, error branch returns nil: outboundcallout_test.go:245: a broken callout (missing file) did not refuse: calls=1 err=\u003cnil\u003e; same for mode 0775, exit 3, sleeps past the deadline. Each fault taken out: both tests pass."
+        }
+      }
+    ],
+    "started": "2026-12-28T09:13:27Z",
+    "verdict": "pass",
+    "base_commit": "b7217d55004a68182290209f1c0f2dc8f35d711f",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
