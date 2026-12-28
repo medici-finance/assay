@@ -1,0 +1,163 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "windows-port/08",
+  "at": "2026-12-28T10:33:52Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "3",
+        "hash": "6a999b5c1a8052f08ba9d032699756e80f9a5796",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ea4743d4b52c718f877192b32922872212daab9864e44fd413c91d6164e35142",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "ba61d596e0919f5dabb2b9e70587cfa4591b315c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a39c32af9cc287c4f78792579e32b0c9b0bc13db6cc6518342cd1d60e15b453b",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "5be6eeb01a8f7dde21dc57d08a4aea0fd6a5144f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2e835dfb9beafb0a4b6e03ab1eb06495987e889db1b92bed220b6d4d7d622403",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "6",
+        "hash": "f188e8b47ce5a93c2856c8a796524206355195b9",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:88a725c9930418f61baec2d45e87c21bb58ed3d1cdb36175e5c3559fcd70c839",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "7",
+        "hash": "b0809962a66c4dd56f4bc0ea9d0933073ceea40b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e6c8e25bdb70c0dbe63d9c76b8677afa77a37fd650139d16f5fd7f7cca2bd76a",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "8",
+        "hash": "43dcf3cc9f6356ec46697a960cfcca315e8f5bda",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9b7889cf1b62439f8d55f1513b495546f3c080d9763b0a003ba0e787ab014262",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "9",
+        "hash": "758aefd12af9f7e64d7c86f84b3ed4cb6f183a2a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1656159228b229998c7aac998f4276e17af8d04fcc5af4e51680497a858ef1e1",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "10",
+        "hash": "74d075633eb420352578476a8c21cdf2f821f574",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:44b9f15e4d143d692564c03b0c4b157c8d0357ccd3febc6ff2f6702ed8526c7e",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "11",
+        "hash": "12d1b9644f608ddbd3ee46c54e30ff71e23bdbdf",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:0c1d7881dbe636e68ab321cca41d235f58f2c96d12e0d302dea4a222ec5a896e",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "12",
+        "hash": "44f5dd425fd77793c47fa8b71f0a3fded1660fa2",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d4c5d6d0b486e8ca4f98c36c62e39e66e23314a944d5ef366b763aeee2ca67c3",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "13",
+        "hash": "bf3e470ebefe10ff6e2f605b1a196c179ba14260",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:268284c085964e1638e55f2eb4143e4c80540eba7d05be1a065fc411718e6bc9",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "14",
+        "hash": "c9b8b4a3683554d22ccc1a1506d9a43e18e856fc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c8a02ef894b3c4202642ab233c516c16dd4238814d8c60bce4f76b8dfb3a6b18",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "15",
+        "hash": "e08fb40e7f108979f9d31e347de4beb5c4089715",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dfb2f6182a18a23c163471799885abbb7dba72802a8393bd0c98bb8a645edea0",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "16",
+        "hash": "e2810d8ad78b597741b384db48bf614441767e1a",
+        "result": "fail",
+        "answer": {
+          "asked": "20f7ef38c6c76620b7c43356a66c1bc6b9c0c5a6",
+          "path": "tools/desk/cmd/deskfleet/pushtoken.go",
+          "lines": "50-111",
+          "reason": "Read from code, not from a request log: the project step of row 6 (TestFleetTokenNeverEscapes) reaches three paths the list lacks: GET projects/:id/variables/:key (lines 50, 111), POST projects/:id/access_tokens (73), POST projects/:id/variables (98). The label check reads GET projects/:id/labels; the list has only POST. New REST surface for the reviewer to weigh."
+        }
+      },
+      {
+        "id": "18",
+        "hash": "c90332274f98298d315ea9fdb661ca8cff3ad441",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e81938a75b56c4f522182be26a606ce581e088a77c3027a94c999002920fe401",
+        "sandbox": "none",
+        "base": "pass"
+      }
+    ],
+    "started": "2026-12-28T10:17:26Z",
+    "verdict": "fail",
+    "base_commit": "7a821dd4cd0d00d4532f3e277bd841cf21d4f343",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
