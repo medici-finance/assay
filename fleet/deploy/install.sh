@@ -75,7 +75,12 @@ if [ -z "$fresh$test" ]; then
   # The default of earlier versions. Workers cannot look a name up any more.
   live=$(printf '%s\n' "$live" | grep -vx 'FLEET_URL=http://fleet-controller.fleet.svc:8080' || true)
 fi
-[ -z "$image" ] || live+=$'\n'"WORKER_IMAGE=$image"
+# The worker image follows the controller's only while they are the same: one with tools of its own stays.
+if [ -n "$image" ]; then
+  worker=$(printf '%s\n' "$live" | sed -n 's/^WORKER_IMAGE=//p' | tail -1)
+  [ -z "$worker" ] || old=$(k -n fleet get deployment fleet-controller --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}')
+  if [ -z "$worker" ] || [ "$worker" = "$old" ]; then live+=$'\n'"WORKER_IMAGE=$image"; fi
+fi
 setting() { printf '%s\n%s' "$live" "$sets" | sed -n "s/^$1=//p" | tail -1; }
 gitlab=
 if [ -z "$test" ]; then
