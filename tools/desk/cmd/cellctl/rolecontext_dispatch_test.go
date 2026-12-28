@@ -361,6 +361,9 @@ func TestBinaryDispatchRulesFlow(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Run(); err != nil {
+				if _, err := deskkit.SystemGit(); err != nil {
+					t.Logf("the compiled deskdispatch runs only a git it trusts: %v", err)
+				}
 				t.Fatalf("deskdispatch --dry-run: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
 			}
 			prompt, err := os.ReadFile(strings.TrimSuffix(pf, ".md") + ".emitted.md")
