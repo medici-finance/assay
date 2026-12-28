@@ -2403,15 +2403,21 @@ deskinbox merge owner/repo ...  # only these
   number, for example `all 12 except 3`.
 - In the list is only what is approved at its current commit by the reviewer App or a listed person
   other than the author, has passed its security review where one is needed, has no open request for
-  changes, has only finished and green checks, has no conflict, and is not held. Whatever could not
+  changes, has only finished and green checks, has no conflict, and is not held by an order. Whatever could not
   be read is not ready. The line below the list counts what waits, and for what.
 - Each one is read again right before its merge, and the merge names the commit from the list. One
   that changed is left out and named. If GitHub's answer is unclear, the run stops and says where.
 - It merges with a merge commit. It never approves, dismisses, marks ready or deletes a branch.
-- A repository with standing orders in `docs/orders` is held as a whole, because this version cannot
-  read them.
-- It refuses in a desk, agent or workflow session, and for every login but the roster's
-  `ASSAY_BLESS_LOGIN`. If its input or output is not a terminal, it only lists.
+- Marked is what touches a place that the repository's `.assay-surfaces` names, workflows, what
+  agents read as their instructions, or a brief that is there already. Marked is also what comes from
+  outside, belongs to a brief with a risk mark, has a risk label or is very large. A repository
+  without that file gets a mark on everything but the records of runs.
+- It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
+  is started for. A repository that ever had one needs a freshly fetched clone here, named in
+  `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
+- It refuses sessions that show themselves as a desk, agent or workflow, and every login but the
+  roster's `ASSAY_BLESS_LOGIN`. It is not a barrier against a program that runs as the driver. If its
+  input or output is not a terminal, it only lists.
 
 It exits 0 when everything chosen was merged, or nothing was chosen; 5 when some were left out or
 the run was refused; and 6 when it stopped or a repository could not be read.

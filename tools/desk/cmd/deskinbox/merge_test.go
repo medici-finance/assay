@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -44,7 +46,10 @@ type fakeGitHub struct {
 	merges  []string
 	reads   int
 	page    int
-	partial bool // an answer that also names an error
+	printed string         // with the marks around foreign text
+	partial bool           // an answer that also names an error
+	rest    map[string]any // the answers to other GETs, by path; an int is a status
+	asked   []string       // the repositories that a run is started with; nil = both
 }
 
 var pullAlias = regexp.MustCompile(`p(\d+):pullRequest`)
@@ -65,6 +70,24 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/user":
 		reply(f.status, f.user)
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/commits"):
+		if q := r.URL.Query(); q.Get("sha") != "main" || q.Get("path") != "docs/orders" {
+			f.t.Errorf("unexpected: %s", r.URL)
+		}
+		fallthrough
+	case r.Method == http.MethodGet:
+		answer, known := f.rest[r.URL.Path]
+		_, _ = fmt.Sscanf(strings.ReplaceAll(r.URL.Path, "/", " "), " repos %s %s pulls %d", &owner, &name, &merged)
+		if p := f.pulls[owner+"/"+name][merged]; p != nil && !known {
+			answer, known = obj{"number": merged, "merged": p["merged"]}, true
+		}
+		if status, bad := answer.(int); bad || !known && !strings.HasSuffix(r.URL.Path, "/commits") {
+			reply(max(status, 404), obj{"message": "no"})
+			return
+		} else if !known {
+			answer = []obj{}
+		}
+		reply(200, answer)
 	case r.Method == http.MethodPut && merged > 0 && strings.HasSuffix(r.URL.Path, "/merge"):
 		body, _ := io.ReadAll(r.Body)
 		f.merges = append(f.merges, fmt.Sprintf("%s/%s#%d %s", owner, name, merged, strings.TrimSpace(string(body))))
@@ -80,7 +103,6 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Variables struct {
 				Owner, Name, At string
 				After           *string
-				N               int
 			}
 		}
 		_ = json.NewDecoder(r.Body).Decode(&ask)
@@ -92,8 +114,6 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.t.Errorf("not a question: %s", ask.Query)
 		case pulls == nil:
 			fail("Could not resolve to a Repository")
-		case v.N > 0:
-			reply(200, obj{"data": obj{"repository": obj{"pullRequest": f.pulls[repo][v.N]}}})
 		case v.At != "":
 			reply(200, obj{"data": obj{"repository": obj{"object": f.objects[v.At]}}})
 		case strings.Contains(ask.Query, "pullRequests(states:OPEN"):
@@ -124,7 +144,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if f.before != nil {
 				f.before(f, numbers)
 			}
-			out := obj{"mergeCommitAllowed": true, "defaultBranchRef": obj{"name": "main"}, "orders": nil}
+			out := obj{"mergeCommitAllowed": true, "defaultBranchRef": obj{"name": "main"}, "surfaces": obj{"text": "# places\ngates/**\n**/*.sh\n"}}
 			for k, val := range f.repo[repo] {
 				out[k] = val
 			}
@@ -137,7 +157,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			answer := obj{"data": obj{"repository": out}}
 			if f.partial {
-				answer["errors"] = []obj{{"message": "Something went wrong", "path": []string{"repository", "orders"}}}
+				answer["errors"] = []obj{{"message": "Something went wrong", "path": []string{"repository", "surfaces"}}}
 			}
 			reply(200, answer)
 		}
@@ -162,6 +182,14 @@ func file(path, change string) obj { return obj{"path": path, "changeType": chan
 func checks(total int, of ...obj) obj {
 	return obj{"nodes": []obj{{"commit": obj{"oid": head1, "committedDate": "2026-01-02T00:00:00Z",
 		"statusCheckRollup": obj{"contexts": obj{"totalCount": total, "nodes": of}}}}}}
+}
+func suite(app, status, conclusion string, runs int) obj {
+	return obj{"app": obj{"slug": app}, "status": status, "conclusion": conclusion, "checkRuns": obj{"totalCount": runs}}
+}
+func suites(total int, of ...obj) obj {
+	c := checks(1, ran("build", "COMPLETED", "SUCCESS"))
+	c["nodes"].([]obj)[0]["commit"].(obj)["checkSuites"] = obj{"totalCount": total, "nodes": of}
+	return c
 }
 func ran(name, status, conclusion string) obj {
 	return obj{"typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion, "completedAt": "2026-01-02T01:00:00Z"}
@@ -193,6 +221,7 @@ func mergeWorld(t *testing.T, pulls ...obj) (*fakeGitHub, func(typed string) (in
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("DESK_ROOTS", "")
 	dir := filepath.Join(home, ".config", "assay")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -202,7 +231,7 @@ func mergeWorld(t *testing.T, pulls ...obj) (*fakeGitHub, func(typed string) (in
 	}
 	deskkit.ReloadConfig()
 	f := &fakeGitHub{t: t, status: 200, page: 100, user: obj{"login": "ada", "id": 2001, "type": "User"},
-		pulls: map[string]map[int]obj{"example-org/inner": {}, "example-org/open": {}}, repo: map[string]obj{}, objects: map[string]any{}}
+		pulls: map[string]map[int]obj{"example-org/inner": {}, "example-org/open": {}}, repo: map[string]obj{}, objects: map[string]any{}, rest: map[string]any{}}
 	for _, p := range pulls {
 		f.pulls["example-org/inner"][p["number"].(int)] = p
 	}
@@ -213,8 +242,17 @@ func mergeWorld(t *testing.T, pulls ...obj) (*fakeGitHub, func(typed string) (in
 	return f, func(typed string) (int, string) {
 		var out bytes.Buffer
 		m := &merger{token: "his-login", in: bufio.NewReader(strings.NewReader(typed)), out: &out, terminal: true, pause: func(time.Duration) {}}
-		code := m.run([]string{"example-org/inner", "example-org/open"})
-		return code, out.String()
+		repos := f.asked
+		if repos == nil {
+			repos = []string{"example-org/inner", "example-org/open"}
+		}
+		code := m.run(repos)
+		text := strings.NewReplacer("\u2068", "", "\u2069", "").Replace(out.String())
+		if strings.ContainsFunc(text, func(r rune) bool { return r != '\n' && unicode.In(r, unicode.Cc, unicode.Cf) }) {
+			t.Errorf("not safe to print: %q", text)
+		}
+		f.printed = out.String()
+		return code, text
 	}
 }
 
@@ -245,9 +283,11 @@ func TestMergeListsOnlyWhatIsReady(t *testing.T) {
 		"security failed on an older commit":    {obj{"reviews": nodes(review(app("example-reviewer"), "COMMENTED", head2, "Security-Review: fail", "2026-01-01T12:00:00Z"), approval)}, "stopped by the security review"},
 		"security failed, then passed":          {obj{"reviews": nodes(review(app("example-reviewer"), "COMMENTED", head2, "Security-Review: fail", "2026-01-01T12:00:00Z"), secured, approval)}, ""},
 		"risky path without security review":    {obj{"files": nodes(file("secrets/a.txt", "ADDED"))}, "without a passed security review of the current commit"},
+		"security passed by another":            {obj{"files": nodes(file("secrets/a.txt", "ADDED")), "reviews": nodes(review(human("eve", 7), "COMMENTED", head1, "Security-Review: pass", "2026-01-03T00:00:00Z"), approval)}, "without a passed security review of the current commit"},
 		"risky path with an older pass":         {obj{"files": nodes(file("secrets/a.txt", "ADDED")), "reviews": nodes(review(app("example-reviewer"), "COMMENTED", head2, "Security-Review: pass", "2026-01-03T00:00:00Z"), approval)}, "without a passed security review of the current commit"},
 		"surface label without security review": {obj{"labels": nodes(obj{"name": "surface:core"})}, "without a passed security review of the current commit"},
 		"app without a trailer":                 {obj{"body": "text"}, "without a passed security review of the current commit"},
+		"claims to write a brief only":          {obj{"body": "Authors: thing/01"}, "without a passed security review of the current commit"},
 		"unread brief":                          {obj{"body": "Brief: thing/01"}, "without a passed security review of the current commit"},
 		"files not whole":                       {obj{"files": more(file("app/main.go", "MODIFIED"))}, "without a passed security review of the current commit"},
 		"fewer files than changed":              {obj{"changedFiles": 2}, "without a passed security review of the current commit"},
@@ -255,6 +295,9 @@ func TestMergeListsOnlyWhatIsReady(t *testing.T) {
 		"failed check":                          {obj{"commits": checks(2, ran("build", "COMPLETED", "SUCCESS"), ran("extra", "COMPLETED", "FAILURE"))}, "with a failed or missing check"},
 		"running check":                         {obj{"commits": checks(2, ran("build", "COMPLETED", "SUCCESS"), ran("extra", "IN_PROGRESS", ""))}, "with checks still running"},
 		"pending status":                        {obj{"commits": checks(2, ran("build", "COMPLETED", "SUCCESS"), obj{"typename": "StatusContext", "context": "x", "state": "PENDING"})}, "with checks still running"},
+		"suite that never ran":                  {obj{"commits": suites(2, suite("ci", "COMPLETED", "SUCCESS", 1), suite("ci", "QUEUED", "", 0))}, "with checks that never finished or never started"},
+		"suite of a silent app":                 {obj{"commits": suites(2, suite("ci", "COMPLETED", "SUCCESS", 1), suite("other", "QUEUED", "", 0))}, ""},
+		"more suites than told":                 {obj{"commits": suites(2, suite("ci", "COMPLETED", "SUCCESS", 1))}, whyUnread},
 		"more checks than told":                 {obj{"commits": checks(101, ran("build", "COMPLETED", "SUCCESS"))}, whyUnread},
 		"no check":                              {obj{"commits": checks(0)}, "with a failed or missing check"},
 		"checks of another commit":              {obj{"headRefOid": head2}, whyUnread},
@@ -262,7 +305,7 @@ func TestMergeListsOnlyWhatIsReady(t *testing.T) {
 			"commits": obj{"nodes": []obj{{"commit": obj{"committedDate": "2026-01-02T00:00:00Z", "statusCheckRollup": obj{"contexts": obj{"totalCount": 1, "nodes": []obj{ran("build", "COMPLETED", "SUCCESS")}}}}}}}}, whyUnread},
 		"reviews not whole":        {obj{"reviews": more(approval)}, whyUnread},
 		"labels not whole":         {obj{"labels": more()}, whyUnread},
-		"conflict":                 {obj{"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}, "in conflict with main"},
+		"conflict":                 {obj{"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}, "in conflict with the main branch"},
 		"stopped by a branch rule": {obj{"mergeStateStatus": "BLOCKED"}, "stopped by a rule of the repository"},
 		"behind":                   {obj{"mergeStateStatus": "BEHIND"}, "stopped by a rule of the repository"},
 		"unsettled":                {obj{"mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN"}, whyUnsettled},
@@ -297,21 +340,6 @@ func TestMergeRepositoryRules(t *testing.T) {
 	f.repo["example-org/inner"] = obj{"mergeCommitAllowed": false}
 	if _, out := run("\n"); !strings.Contains(out, "1 in a repository that takes no merge commits") {
 		t.Error(out)
-	}
-	folder := func(names ...string) obj {
-		var in []obj
-		for _, n := range names {
-			in = append(in, obj{"name": n})
-		}
-		return obj{"orders": obj{"typename": "Tree", "entries": in}}
-	}
-	f.repo["example-org/inner"] = folder("README.md", "hold.yaml")
-	if _, out := run("\n"); !strings.Contains(out, "1 in a repository with standing orders") {
-		t.Error(out)
-	}
-	f.repo["example-org/inner"] = folder("README.md")
-	if _, out := run("\n"); !strings.Contains(out, "#1 ") {
-		t.Error("a folder without an order holds nothing:", out)
 	}
 	// A public repository always asks for the security review.
 	f.pulls["example-org/open"][2] = good(2)
@@ -364,33 +392,58 @@ func TestMergeMarks(t *testing.T) {
 		change obj
 		mark   string
 	}{
-		"plain":                  {obj{}, ""},
-		"workflow":               {obj{"files": nodes(file(".github/workflows/a.yml", "MODIFIED"))}, "changes workflows"},
-		"staged":                 {obj{"files": nodes(file(".github/workflows-staged/a.yml", "MODIFIED"))}, "changes workflows"},
-		"rules":                  {obj{"files": nodes(file("AGENTS.md", "MODIFIED"))}, "changes the rules or skills of the agents"},
-		"orders":                 {obj{"files": nodes(file("docs/orders/a.yaml", "ADDED"))}, "changes the rules or skills of the agents"},
-		"gate":                   {obj{"files": nodes(file("tools/lintcheck.go", "MODIFIED"))}, "changes the checks themselves"},
-		"credentials":            {obj{"files": nodes(file("lib/tokens/a.go", "MODIFIED"))}, "touches credentials or signing"},
-		"text on credentials":    {obj{"files": nodes(file("docs/tokens.md", "MODIFIED"))}, ""},
-		"move":                   {obj{"files": nodes(file("app/b.go", "RENAMED"))}, "moves files, or changes more than could be read"},
-		"label":                  {obj{"labels": nodes(obj{"name": "Risk:Funds"})}, "has the label risk:funds"},
-		"queue label":            {obj{"labels": nodes(obj{"name": "authorization-needed"})}, "has the label authorization-needed"},
-		"decision":               {obj{"title": "[HUMAN GATE] x"}, "is marked as a person's decision"},
-		"fork":                   {obj{"isCrossRepository": true}, "comes from outside"},
-		"stranger":               {obj{"author": human("eve", 7)}, "comes from outside"},
-		"large":                  {obj{"additions": 996}, "is very large (1001 lines)"},
-		"brief not here":         {obj{"body": "Brief: thing/01"}, "belongs to a brief that could not be read here"},
-		"changed brief, risk":    {obj{"files": nodes(file("docs/streams/a/brief-01-x.md", "MODIFIED"))}, "changes a brief with a risk mark"},
-		"changed brief, no risk": {obj{"files": nodes(file("docs/streams/a/brief-02-x.md", "MODIFIED"))}, ""},
-		"changed brief, unread":  {obj{"files": nodes(file("docs/streams/a/brief-03-x.md", "MODIFIED"))}, "changes a brief that was not read here"},
-		"record of a run":        {obj{"author": app("example-verifier"), "body": "Brief: thing/01", "files": nodes(file("docs/streams/a/records/01/x.json", "ADDED"))}, ""},
-		"record with more":       {obj{"author": app("example-verifier"), "body": "Brief: thing/01", "changedFiles": 2, "files": nodes(file("docs/streams/a/records/01/x.json", "ADDED"), file("app/a.go", "ADDED"))}, "belongs to a brief that could not be read here"},
+		"plain":                   {obj{}, ""},
+		"workflow":                {obj{"files": nodes(file(".github/workflows/a.yml", "MODIFIED"))}, "changes workflows"},
+		"staged":                  {obj{"files": nodes(file(".github/workflows-staged/a.yml", "MODIFIED"))}, "changes workflows"},
+		"rules":                   {obj{"files": nodes(file("AGENTS.md", "MODIFIED"))}, "changes the rules or skills of the agents"},
+		"orders":                  {obj{"files": nodes(file("docs/orders/a.yaml", "ADDED"))}, "changes the rules or skills of the agents"},
+		"gate":                    {obj{"files": nodes(file("gates/a.go", "MODIFIED"))}, "changes a place that the repository protects"},
+		"gate at any depth":       {obj{"files": nodes(file("docs/x/a.sh", "ADDED"))}, "changes a place that the repository protects"},
+		"general risk path":       {obj{"files": nodes(file("secrets/a.txt", "ADDED"))}, "changes a place that the repository protects"},
+		"list in the clone":       {obj{"files": nodes(file("later/a.go", "ADDED"))}, "changes a place that the repository protects"},
+		"the list itself":         {obj{"files": nodes(file(".assay-surfaces", "MODIFIED"))}, "changes the rules or skills of the agents"},
+		"staged elsewhere":        {obj{"files": nodes(file("ci/staged-workflows/a.yml", "MODIFIED"))}, "changes workflows"},
+		"move":                    {obj{"files": nodes(file("app/b.go", "RENAMED"))}, "moves files, or changes more than could be read"},
+		"label":                   {obj{"labels": nodes(obj{"name": "Risk:Funds"})}, "has the label risk:funds"},
+		"queue label":             {obj{"labels": nodes(obj{"name": "authorization-needed"})}, "has the label authorization-needed"},
+		"decision":                {obj{"title": "[HUMAN GATE] x"}, "is marked as a person's decision"},
+		"fork":                    {obj{"isCrossRepository": true}, "comes from outside"},
+		"stranger":                {obj{"author": human("eve", 7)}, "comes from outside"},
+		"large":                   {obj{"additions": 996}, "is very large (1001 lines)"},
+		"brief not there":         {obj{"body": "Brief: thing/01"}, "belongs to a brief that could not be read"},
+		"brief cut short":         {obj{"body": "Brief: a/04"}, "belongs to a brief that could not be read"},
+		"its brief has a risk":    {obj{"body": "Brief: a/01"}, "belongs to a brief with a risk mark"},
+		"its brief has none":      {obj{"body": "Brief: a/02"}, ""},
+		"new brief, risk":         {obj{"files": nodes(file("docs/streams/a/brief-01-x.md", "ADDED"))}, "adds a brief with a risk mark"},
+		"new brief, no risk":      {obj{"files": nodes(file("docs/streams/a/brief-02-x.md", "ADDED"))}, ""},
+		"new brief, unread":       {obj{"files": nodes(file("docs/streams/a/brief-03-x.md", "ADDED"))}, "adds a brief that could not be read"},
+		"changed brief":           {obj{"files": nodes(file("docs/streams/a/brief-02-x.md", "MODIFIED"))}, "changes or deletes a brief"},
+		"deleted brief":           {obj{"files": nodes(file("docs/streams/a/brief-02-x.md", "DELETED"))}, "changes or deletes a brief"},
+		"verifier changes brief":  {obj{"author": app("example-verifier"), "files": nodes(file("docs/streams/a/brief-01-x.md", "MODIFIED"))}, "changes or deletes a brief"},
+		"record and brief":        {obj{"author": app("example-verifier"), "changedFiles": 2, "files": nodes(file("docs/streams/a/records/01/x.json", "ADDED"), file("docs/streams/a/brief-01-x.md", "DELETED"))}, "changes or deletes a brief"},
+		"record of a run":         {obj{"author": app("example-verifier"), "body": "Brief: thing/01", "files": nodes(file("docs/streams/a/records/01/x.json", "ADDED"))}, ""},
+		"record by somebody else": {obj{"body": "Brief: thing/01", "files": nodes(file("docs/streams/a/records/01/x.json", "ADDED"))}, "belongs to a brief that could not be read"},
+		"changed record":          {obj{"author": app("example-verifier"), "files": nodes(file("docs/streams/a/records/01/x.json", "MODIFIED"))}, "changes the record of a run"},
+		"record with more":        {obj{"author": app("example-verifier"), "body": "Brief: thing/01", "changedFiles": 2, "files": nodes(file("docs/streams/a/records/01/x.json", "ADDED"), file("app/a.go", "ADDED"))}, "belongs to a brief that could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, run := mergeWorld(t, good(1, obj{"reviews": security}, c.change))
 			brief := "---\ngate: %s\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\n---\n"
 			f.objects[head1+":docs/streams/a/brief-01-x.md"] = obj{"text": fmt.Sprintf(brief, "human")}
 			f.objects[head1+":docs/streams/a/brief-02-x.md"] = obj{"text": fmt.Sprintf(brief, "model")}
+			f.objects["HEAD:docs/streams/a"] = obj{"entries": []obj{{"name": "README.md"}, {"name": "brief-01-x.md"}, {"name": "brief-02-x.md"}, {"name": "brief-04-x.md"}}}
+			f.objects["HEAD:docs/streams/a/brief-01-x.md"] = f.objects[head1+":docs/streams/a/brief-01-x.md"]
+			f.objects["HEAD:docs/streams/a/brief-02-x.md"] = f.objects[head1+":docs/streams/a/brief-02-x.md"]
+			f.objects["HEAD:docs/streams/a/brief-04-x.md"] = obj{"text": fmt.Sprintf(brief, "model"), "isTruncated": true}
+			// The clone on this machine calls every brief harmless. Only its list of places counts, on top.
+			clone := t.TempDir()
+			for name, text := range map[string]string{".assay-surfaces": "later/**\n", "docs/streams/a/brief-01-x.md": fmt.Sprintf(brief, "model"), "docs/streams/thing/brief-01-x.md": fmt.Sprintf(brief, "model")} {
+				_ = os.MkdirAll(filepath.Join(clone, filepath.Dir(name)), 0o755)
+				if err := os.WriteFile(filepath.Join(clone, name), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("DESK_ROOTS", "example-org/inner="+clone)
 			_, out := run("all\ny\n")
 			if c.mark == "" {
 				if len(f.merges) != 1 || strings.Contains(out, "  ! ") {
@@ -539,10 +592,134 @@ func TestMergeAnswers(t *testing.T) {
 }
 
 func TestMergePrintsStrangersTextSafely(t *testing.T) {
-	_, run := mergeWorld(t, good(1, obj{"title": "a\x1b[2Jb\nc"}), good(2, obj{"title": "Evidence: docs/streams/desk-tools/records/28/20260101T000000Z-run.json"}))
-	_, out := run("\n")
-	if strings.ContainsAny(out, "\x1b") || !strings.Contains(out, "Record of a verification run of desk-tools/28") || strings.Contains(out, "\nc") {
-		t.Errorf("%q", out)
+	const bad = "a\x1b[2Jb\n  7  #7  c\u202ed\u009be\u200bf\u2028g"
+	const run07 = "Evidence: docs/streams/desk-tools/records/07/x.json"
+	record := func(paths ...string) obj {
+		var files []obj
+		for _, p := range paths {
+			files = append(files, file(p, "ADDED"))
+		}
+		return obj{"title": run07, "author": app("example-verifier"), "files": nodes(files...), "changedFiles": len(files)}
+	}
+	f, run := mergeWorld(t, good(1, obj{"title": bad}), good(2, record("docs/streams/desk-tools/records/28/a.json", "docs/streams/desk-tools/records/28/b.json")),
+		good(3, obj{"title": run07}), good(4, record("docs/streams/X\x1b/records/01/a.json")))
+	f.put = func(int) (int, string) { return 405, `{"message":"no\u001b[1m\nMerged: 9"}` }
+	_, out := run("all\ny\n")
+	for _, want := range []string{"#1      a[2Jb 7 #7 cdef g\n", "#2      Record of a verification run of desk-tools/28\n", "#3      " + run07 + "\n", "#4      " + run07 + "\n",
+		"GitHub refused: no[1m Merged: 9\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is not in\n%s", want, out)
+		}
+	}
+	if !strings.Contains(f.printed, "\u2068a[2Jb 7 #7 cdef g\u2069\n") {
+		t.Errorf("the title does not stand alone: %q", f.printed)
+	}
+	if long := foreign(strings.Repeat("x", 200), 20); long != "\u2068"+strings.Repeat("x", 17)+"...\u2069" {
+		t.Errorf("%q", long)
+	}
+}
+
+func TestMergeNeedsAListOfPlaces(t *testing.T) {
+	record := obj{"author": app("example-verifier"), "files": nodes(file("docs/streams/a/records/01/x.json", "ADDED"))}
+	for _, none := range []any{nil, obj{"text": "gates/**", "isTruncated": true}} {
+		f, run := mergeWorld(t, good(1), good(2, record))
+		f.repo["example-org/inner"] = obj{"surfaces": none}
+		if _, out := run("all\ny\n"); !strings.Contains(out, "comes from a repository that does not say what it protects") || len(f.merges) != 1 || !strings.Contains(f.merges[0], "#2 ") {
+			t.Errorf("%v\n%s", f.merges, out)
+		}
+	}
+}
+
+// ordered gives example-org/open a clone with one order, which the driver merged.
+func ordered(t *testing.T, f *fakeGitHub, order string) {
+	t.Helper()
+	root := t.TempDir()
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	_ = os.MkdirAll(filepath.Join(root, "docs/orders"), 0o755)
+	if err := os.WriteFile(filepath.Join(root, "docs/orders/a.yaml"), []byte(order), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "order")
+	sha := git("rev-parse", "HEAD")
+	git("update-ref", "refs/remotes/origin/main", sha)
+	t.Setenv("DESK_ROOTS", "example-org/open="+root)
+	f.rest["/repos/example-org/open/commits"] = []obj{{"sha": sha}}
+	f.rest["/repos/example-org/open/commits/"+sha+"/pulls"] = []obj{{"number": 50}}
+	f.rest["/repos/example-org/open/pulls/50"] = obj{"number": 50, "merged": true, "merge_commit_sha": sha, "merged_by": obj{"login": "ada", "id": 2001}}
+}
+
+func TestMergeFollowsStandingOrders(t *testing.T) {
+	const hold = "kind: hold\nitems: [\"example-org/inner#1\"]\nuntil: {closed: \"example-org/open#60\"}\nwhy: Not yet.\n"
+	issue := func(state string, more obj) obj {
+		more["number"], more["state"] = 60, state
+		return more
+	}
+	const held, blind = "held by a standing order", "held, because not all standing orders could be read"
+	for name, c := range map[string]struct {
+		order  string
+		change func(f *fakeGitHub)
+		why    string
+	}{
+		"held from another repository": {hold, func(*fakeGitHub) {}, held},
+		"ended":                        {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = issue("closed", obj{}) }, ""},
+		"a pull request is no issue": {hold, func(f *fakeGitHub) {
+			f.rest["/repos/example-org/open/issues/60"] = issue("closed", obj{"pull_request": obj{}})
+		}, held},
+		"end unread":          {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = 500 }, held},
+		"another one":         {strings.Replace(hold, "inner#1", "inner#2", 1), func(*fakeGitHub) {}, ""},
+		"no order":            {"kind: nonsense\n", func(*fakeGitHub) {}, blind},
+		"no clone":            {hold, nil, blind},
+		"clone out of date":   {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}} }, blind},
+		"GitHub does not say": {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = 500 }, blind},
+		"nor for the other":   {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) { f.rest["/repos/example-org/inner/commits"] = 404 }, blind},
+		"too many for a commit": {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) {
+			for path := range f.rest {
+				if strings.Contains(path, "/commits/") {
+					f.rest[path] = slices.Repeat([]obj{{"number": 50}}, 100)
+				}
+			}
+		}, blind},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, run := mergeWorld(t, good(1))
+			f.asked = []string{"example-org/inner"} // the order lies in the other one
+			f.rest["/repos/example-org/open/issues/60"] = issue("open", obj{})
+			ordered(t, f, c.order)
+			if c.change == nil {
+				t.Setenv("DESK_ROOTS", "")
+			} else {
+				c.change(f)
+			}
+			code, out := run("all\ny\n")
+			if merged := len(f.merges) == 1; merged != (c.why == "") || c.why != "" && !strings.Contains(out, "Waiting: 1 "+c.why+".") {
+				t.Errorf("want %q\n%s", c.why, out)
+			}
+			if c.change == nil && !strings.Contains(out, "example-org/open could not be read: DESK_ROOTS names no clone of it") {
+				t.Error(out)
+			}
+			if blinded := strings.Contains(out, "Nothing is offered while a standing order could be missing: "); blinded != (c.why == blind) || blinded != (code == deskkit.ExitUnverifiable) {
+				t.Errorf("exit %d\n%s", code, out)
+			}
+		})
+	}
+	// An order that comes while he merges holds the rest.
+	f, run := mergeWorld(t, good(1), good(2))
+	ordered(t, f, strings.Replace(hold, "inner#1", "inner#9", 1))
+	f.put = func(int) (int, string) {
+		f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}}
+		return 200, `{"merged":true}`
+	}
+	if _, out := run("all\ny\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: it is now "+blind) {
+		t.Errorf("%v\n%s", f.merges, out)
 	}
 }
 
