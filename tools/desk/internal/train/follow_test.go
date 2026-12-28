@@ -1,0 +1,542 @@
+package train
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/gitcore/gittest"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/repin"
+	"github.com/medici-finance/assay/tools/desk/internal/repin/repintest"
+)
+
+// hub is a small GitHub: pull requests from one branch, issues, and workflow runs.
+type hub struct {
+	*httptest.Server
+	git     *gittest.Fixture
+	pull    map[string]any         // the one open pull request
+	issues  map[int]map[string]any // the open ones
+	runs    map[string]string      // workflow file -> JSON list
+	notes   map[string]string      // run id -> JSON annotations of its one job
+	checks  map[string]string      // commit -> JSON check runs
+	labels  string                 // JSON answer to the search for closed issues with a label
+	writes  []string               // every write, as "METHOD path"
+	reviews []any                  // of the pull request
+	said    []any                  // the comments on it
+	state   string                 // what GitHub says about merging it
+	refuse  string                 // a write whose name contains it answers 502
+	started map[string]any         // what a workflow was started with
+}
+
+// note is a comment by an App.
+func note(by string, body any) map[string]any {
+	return map[string]any{"databaseId": 1, "author": map[string]any{"login": by, "__typename": "Bot"}, "body": body}
+}
+
+func obj(s string) (v any) {
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func newHub(t *testing.T, git *gittest.Fixture) *hub {
+	h := &hub{git: git, issues: map[int]map[string]any{}, runs: map[string]string{}, notes: map[string]string{}, checks: map[string]string{}, labels: "[]", reviews: []any{}, said: []any{}, state: "clean"}
+	run := regexp.MustCompile(`/actions/workflows/([a-z-]+\.yml)/(runs|dispatches)$`)
+	h.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		if raw, _ := io.ReadAll(r.Body); len(raw) > 0 {
+			in, _ = obj(string(raw)).(map[string]any)
+		}
+		p := r.URL.Path
+		if r.Method != http.MethodGet {
+			name := r.Method + " " + p
+			if h.refuse != "" && strings.Contains(name, h.refuse) {
+				http.Error(w, "{}", http.StatusBadGateway)
+				return
+			}
+			h.writes = append(h.writes, name)
+		}
+		if h.git != nil && h.pull != nil {
+			head, _ := h.git.Git("rev-parse", "refs/heads/"+repin.Branch)
+			h.pull["head"] = map[string]any{"ref": repin.Branch, "sha": strings.TrimSpace(head)}
+		}
+		var out any = map[string]any{}
+		last := p[strings.LastIndex(p, "/")+1:]
+		switch m := run.FindStringSubmatch(p); {
+		case m != nil && m[2] == "dispatches":
+			h.started = in
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case m != nil && h.started != nil:
+			out = obj(`{"total_count": 1, "workflow_runs": [{"id": 9, "event": "workflow_dispatch", "head_branch": "main", "status": "queued", "created_at": "2999-01-01T00:00:00Z", "actor": {"login": "github-actions[bot]"}, "html_url": "https://run/9"}]}`)
+		case m != nil:
+			list := h.runs[m[1]]
+			if list == "" {
+				list = "[]"
+			}
+			out = map[string]any{"workflow_runs": obj(list)}
+		case last == "jobs":
+			out = obj(`{"jobs": [{"id": ` + strings.Split(p, "/")[6] + `}]}`)
+		case last == "annotations":
+			if n := h.notes[strings.Split(p, "/")[5]]; n != "" {
+				out = obj(n)
+			} else {
+				out = []any{}
+			}
+		case last == "check-runs":
+			list := "[]"
+			if c := h.checks[strings.Split(p, "/")[5]]; c != "" {
+				list = c
+			}
+			out = map[string]any{"check_runs": obj(list)}
+		case last == "status":
+		case last == "graphql":
+			q, _ := in["query"].(string)
+			switch {
+			case strings.Contains(q, "markPullRequestReadyForReview"):
+				h.pull["draft"], h.pull["mergeable_state"] = false, h.state
+			case strings.Contains(q, "convertPullRequestToDraft"):
+				h.pull["draft"] = true
+			case strings.Contains(q, "comments("):
+				out = map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"comments": map[string]any{"nodes": h.said}}}}}
+			default:
+				t.Errorf("unexpected query %s", q)
+			}
+		case last == "reviews":
+			out = h.reviews
+		case last == "pulls" && r.Method == http.MethodGet:
+			out = []any{}
+			if h.pull != nil {
+				out = []any{h.pull}
+			}
+		case last == "pulls":
+			h.pull = map[string]any{"number": 5, "state": "open", "node_id": "P5", "html_url": "https://pull/5", "user": map[string]any{"login": "train[bot]"}, "title": in["title"], "body": in["body"], "draft": in["draft"], "base": map[string]any{"ref": in["base"]}}
+			out = h.pull
+		case strings.Contains(p, "/pulls/") && r.Method == http.MethodGet:
+			out = h.pull
+		case strings.Contains(p, "/pulls/"):
+			for k, v := range in {
+				h.pull[k] = v
+			}
+		case last == "issues" && r.Method == http.MethodGet && r.URL.Query().Get("labels") != "":
+			out = obj(h.labels)
+		case last == "issues" && r.Method == http.MethodGet:
+			list := []any{}
+			for _, i := range h.issues {
+				list = append(list, i)
+			}
+			out = list
+		case last == "issues":
+			h.issues[40] = map[string]any{"number": 40, "state": "open", "title": in["title"], "body": in["body"], "html_url": "https://issue/40"}
+			out = h.issues[40]
+		case strings.HasSuffix(p, "/5/comments"):
+			h.said = append(h.said, note("train", in["body"]))
+		case last == "comments":
+			h.issues[40]["comment"] = in["body"]
+		case last == "40" && r.Method == http.MethodGet:
+			out = h.issues[40]
+		case last == "40" && in["state"] == "closed":
+			delete(h.issues, 40)
+		case last == "40":
+			h.issues[40]["body"] = in["body"]
+		case last == "5" && in["state"] == "closed":
+			h.pull = nil
+		case r.Method == http.MethodGet && strings.Count(p, "/") == 3:
+			out = map[string]any{"default_branch": "main"}
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(h.Close)
+	t.Cleanup(deskkit.SetCITokenAPIBaseForTest(h.URL))
+	return h
+}
+
+func (h *hub) forge(t *testing.T) deskkit.TrainForge {
+	t.Helper()
+	f, err := deskkit.ReleaseTrainForge("ghs_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func git(t *testing.T, f *gittest.Fixture, args ...string) string {
+	t.Helper()
+	out, err := f.Git(args...)
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(out)
+}
+
+func put(t *testing.T, f *gittest.Fixture, msg string, files map[string]string) string {
+	t.Helper()
+	for p, c := range files {
+		full := filepath.Join(f.Dir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(t, f, "add", "--", p)
+	}
+	git(t, f, "commit", "-q", "-m", msg)
+	return git(t, f, "rev-parse", "HEAD")
+}
+
+const rules = `schema: assay-repin-v1
+pinned: {path: pin, find: '^(v\S+)\n$'}
+wait: [{path: stamp, find: '^{next}\n$'}]
+author: {name: "train[bot]", email: "train@example.test"}
+commits: [{message: "pin {new}", edits: [{path: pin, write: "{new}\n"}]}]
+pull: {title: "Pin {new}", body: "From {old}.\n"}
+`
+
+func at(age time.Duration) string { return time.Now().Add(-age).UTC().Format(time.RFC3339) }
+
+func oneRun(id int, status, conclusion string, age time.Duration) string {
+	return fmt.Sprintf(`{"id": %d, "run_number": %d, "head_sha": "x", "status": %q, "conclusion": %q, "created_at": %q, "html_url": "https://run/%d"}`, id, id, status, conclusion, at(age), id)
+}
+
+type round struct {
+	*hub
+	f *Follower
+}
+
+func newRound(t *testing.T) *round {
+	t.Helper()
+	forge := gittest.NewFixture(t)
+	git(t, forge, "branch", "-M", "main")
+	put(t, forge, "base", map[string]string{repin.RulesPath: rules, "pin": "v1.0.0\n", "stamp": "1.0.2\n"})
+	h := newHub(t, forge)
+	h.runs[trainWorkflow] = "[" + oneRun(1, "completed", "success", time.Minute) + "]"
+	h.runs[ReleaseWorkflow] = "[" + oneRun(2, "completed", "success", time.Hour) + "]"
+	w := repintest.Publish(t, repintest.Release{Tag: "v1.0.1"})
+	place := deskkit.ForgeRepo{Owner: "o", Name: "place"}
+	return &round{h, &Follower{
+		Forge: h.forge(t), Sleep: func(time.Duration) {}, Git: func(deskkit.ForgeRepo) string { return forge.Dir }, Token: "t",
+		Get: w.Get, Root: w.Root, Home: deskkit.ForgeRepo{Owner: "o", Name: "home"}, House: deskkit.ForgeRepo{Owner: "o", Name: "house"},
+		Places: []Place{{place, gittest.NewFixture(t).Dir}}, Tell: "driver", Now: time.Now(), Log: t.Logf,
+	}}
+}
+
+func (r *round) run(t *testing.T) {
+	t.Helper()
+	r.writes = nil
+	if err := r.f.Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *round) issue() string {
+	if i := r.issues[40]; i != nil {
+		return i["body"].(string)
+	}
+	return ""
+}
+
+func TestFollowCarriesARelease(t *testing.T) {
+	r := newRound(t)
+	r.run(t)
+	if r.pull == nil || r.pull["title"] != "Pin v1.0.1" || r.pull["body"] != "From v1.0.0.\n" || r.pull["draft"] != true {
+		t.Fatalf("pull request %v", r.pull)
+	}
+	if got := git(t, r.git, "show", repin.Branch+":pin"); got != "v1.0.1" {
+		t.Errorf("it pins %q", got)
+	}
+	head := git(t, r.git, "rev-parse", repin.Branch)
+	r.run(t)
+	if len(r.writes) != 0 || git(t, r.git, "rev-parse", repin.Branch) != head {
+		t.Errorf("a second round wrote %v", r.writes)
+	}
+	// main changed the file meanwhile: the same pull request is made again.
+	put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+	r.run(t)
+	if git(t, r.git, "rev-parse", repin.Branch) == head || r.pull["body"] != "From v0.9.0.\n" || r.pull["number"] != 5 {
+		t.Errorf("not made again: %v", r.pull)
+	}
+	if r.issue() != "" {
+		t.Errorf("the issue is open: %s", r.issue())
+	}
+	// Too long open: a person is told once, and the issue closes when it is merged.
+	r.f.Now = time.Now().Add(5 * time.Hour)
+	r.run(t)
+	if !strings.Contains(r.issue(), "v1.0.1 has been out for 5 hours, and its pull request in o/place is still not merged: https://pull/5") || !strings.Contains(r.issue(), "@driver") {
+		t.Errorf("issue %q", r.issue())
+	}
+	put(t, r.git, "pinned by hand", map[string]string{"pin": "v1.0.1\n"})
+	r.f.Now = time.Now()
+	r.run(t)
+	if r.pull != nil || r.issue() != "" {
+		t.Errorf("after the merge: pull request %v, issue %q", r.pull, r.issue())
+	}
+}
+
+func TestFollowLeavesNothingHalfDone(t *testing.T) {
+	r := newRound(t)
+	r.refuse = "/pulls"
+	if err := r.f.Run(); err == nil {
+		t.Fatal("a forge that refuses went unnoticed")
+	}
+	r.refuse = ""
+	r.run(t)
+	if r.pull == nil {
+		t.Error("the next round did not finish it")
+	}
+}
+
+// The pull request leaves its draft only approved and green at its head, and comes back to it when
+// GitHub does not let it merge or when it is made again.
+func TestFollowTakesItOutOfDraft(t *testing.T) {
+	const green, red = `[{"id": 1, "name": "a", "status": "completed", "conclusion": "success"}]`, `[{"id": 1, "name": "a", "status": "completed", "conclusion": "failure"}]`
+	approve := func(r *round, state, at string) {
+		r.reviews = []any{map[string]any{"id": 1, "user": map[string]any{"login": "reviewer[bot]"}, "state": state, "commit_id": at, "submitted_at": "2026-01-01T00:00:00Z"}}
+	}
+	for name, c := range map[string]struct {
+		change func(r *round, head string)
+		draft  bool
+	}{
+		"approved and green": {func(r *round, head string) { approve(r, "APPROVED", head) }, false},
+		"no review":          {func(*round, string) {}, true},
+		"changes requested":  {func(r *round, head string) { approve(r, "CHANGES_REQUESTED", head) }, true},
+		"another commit approved": {func(r *round, _ string) {
+			approve(r, "APPROVED", strings.Repeat("a", 40))
+		}, true},
+		"red":          {func(r *round, head string) { approve(r, "APPROVED", head); r.checks[head] = red }, true},
+		"no check yet": {func(r *round, head string) { approve(r, "APPROVED", head); delete(r.checks, head) }, true},
+		"held by its text": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			r.pull["body"] = "Hold-until: nobody\n"
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRound(t)
+			r.run(t)
+			head := git(t, r.git, "rev-parse", repin.Branch)
+			r.checks[head] = green
+			c.change(r, head)
+			r.run(t)
+			if r.pull["draft"] != c.draft || r.issue() != "" {
+				t.Errorf("draft %v, issue %q", r.pull["draft"], r.issue())
+			}
+		})
+	}
+	t.Run("made again", func(t *testing.T) {
+		r := newRound(t)
+		r.run(t)
+		head := git(t, r.git, "rev-parse", repin.Branch)
+		r.checks[head] = green
+		approve(r, "APPROVED", head)
+		r.run(t)
+		put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+		r.run(t)
+		if r.pull["draft"] != true {
+			t.Error("the new commit is out of draft without a review")
+		}
+	})
+	t.Run("GitHub refuses", func(t *testing.T) {
+		r := newRound(t)
+		r.run(t)
+		head := git(t, r.git, "rev-parse", repin.Branch)
+		r.checks[head] = green
+		approve(r, "APPROVED", head)
+		r.said = []any{note("stranger", deskkit.ReadyBackstopRevertMarker(head))}
+		r.state = "dirty"
+		for range 2 {
+			r.run(t)
+			if r.pull["draft"] != true || !strings.Contains(r.issue(), "GitHub does not let https://pull/5 merge") || len(r.said) != 2 {
+				t.Errorf("draft %v, comments %v, issue %q", r.pull["draft"], r.said, r.issue())
+			}
+		}
+	})
+}
+
+func TestFollowKeepsWhatAPersonPushed(t *testing.T) {
+	r := newRound(t)
+	r.run(t)
+	git(t, r.git, "checkout", "-q", repin.Branch)
+	mine := put(t, r.git, "a repair", map[string]string{"more": "x\n"})
+	git(t, r.git, "checkout", "-q", "main")
+	r.run(t)
+	if git(t, r.git, "rev-parse", repin.Branch) != mine || !strings.Contains(r.issue(), "Somebody else has pushed to https://pull/5") {
+		t.Errorf("the branch is at %s, issue %q", git(t, r.git, "rev-parse", repin.Branch), r.issue())
+	}
+}
+
+func TestFollowTells(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(t *testing.T, r *round)
+		want   []string // nothing: no issue
+	}{
+		"all is well": {func(*testing.T, *round) {}, nil},
+		"the pin's rules do not fit": {func(t *testing.T, r *round) { put(t, r.git, "x", map[string]string{"pin": "none\n"}) },
+			[]string{"The pull request for v1.0.1 in o/place could not be made", "nowhere instead of once"}},
+		"waits for a short time": {func(t *testing.T, r *round) { put(t, r.git, "x", map[string]string{"stamp": "1.0.1\n"}) }, nil},
+		"waits for a long time": {func(t *testing.T, r *round) {
+			put(t, r.git, "x", map[string]string{"stamp": "1.0.1\n"})
+			r.f.Now = r.f.Now.Add(5 * time.Hour)
+		}, []string{"o/place does not get v1.0.1: "}},
+		"the train stands still": {func(_ *testing.T, r *round) {
+			r.runs[trainWorkflow] = "[" + oneRun(1, "completed", "success", 7*time.Hour) + "]"
+		},
+			[]string{"has not looked for new changes for 6 hours"}},
+		"it never ran": {func(_ *testing.T, r *round) { r.runs[trainWorkflow] = "" }, []string{"has not looked"}},
+		"switched off": {func(_ *testing.T, r *round) {
+			r.runs[trainWorkflow] = "[" + oneRun(1, "completed", "skipped", time.Minute) + "]"
+		}, nil},
+		"the look failed": {func(_ *testing.T, r *round) {
+			r.runs[trainWorkflow] = "[" + oneRun(1, "completed", "failure", time.Minute) + "]"
+		}, []string{`The look for changes that are ready for a release ended with "failure": https://run/1`}},
+		"the train wants a person": {func(_ *testing.T, r *round) {
+			r.notes["1"] = `[{"annotation_level": "failure", "title": "Release train", "message": "Look here."}, {"annotation_level": "failure", "title": "", "message": "noise"}]`
+		}, []string{"- Look here. https://run/1\n"}},
+		"the release failed": {func(_ *testing.T, r *round) {
+			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "completed", "failure", time.Hour) + "]"
+		},
+			[]string{`The release ended with "failure": https://run/2`}},
+		"the release waits for its approval": {func(_ *testing.T, r *round) {
+			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "waiting", "", time.Hour) + "," + oneRun(1, "completed", "failure", 9*time.Hour) + "]"
+		}, nil},
+		"the smoke test fell over": {func(_ *testing.T, r *round) {
+			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "in_progress", "", time.Hour) + "]"
+			r.runs[smokeWorkflow] = "[" + oneRun(8, "completed", "success", time.Minute) + "," + oneRun(7, "completed", "timed_out", 30*time.Minute) + "]"
+		}, []string{`The smoke test ended with "timed_out": https://run/7`}},
+		"an old smoke test fell over": {func(_ *testing.T, r *round) {
+			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "in_progress", "", time.Hour) + "]"
+			r.runs[smokeWorkflow] = "[" + oneRun(7, "completed", "failure", 2*time.Hour) + "]"
+		}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRound(t)
+			c.change(t, r)
+			r.run(t)
+			if (len(c.want) == 0) != (r.issue() == "") {
+				t.Errorf("issue %q", r.issue())
+			}
+			for _, w := range c.want {
+				if !strings.Contains(r.issue(), w) {
+					t.Errorf("issue %q lacks %q", r.issue(), w)
+				}
+			}
+			r.run(t)
+			if len(r.writes) != 0 {
+				t.Errorf("a second round wrote %v", r.writes)
+			}
+		})
+	}
+	t.Run("one more thing", func(t *testing.T) {
+		r := newRound(t)
+		r.runs[ReleaseWorkflow] = "[" + oneRun(2, "completed", "failure", time.Hour) + "]"
+		r.run(t)
+		r.runs[trainWorkflow] = "[" + oneRun(1, "completed", "failure", time.Minute) + "]"
+		r.run(t)
+		said, _ := r.issues[40]["comment"].(string)
+		if strings.Count(r.issue(), "\n- ") != 1 || !strings.Contains(said, "https://run/1") || strings.Contains(said, "https://run/2") {
+			t.Errorf("issue %q, comment %q", r.issue(), said)
+		}
+	})
+	t.Run("nobody is told when the forge does not answer", func(t *testing.T) {
+		r := newRound(t)
+		r.f.Get = func(string) ([]byte, error) { return nil, io.ErrUnexpectedEOF }
+		if err := r.f.Run(); err == nil || len(r.writes) != 0 {
+			t.Errorf("got %v, writes %v", err, r.writes)
+		}
+	})
+}
+
+// history is a clone of assay with a release and changes after it.
+func history(t *testing.T) (*gittest.Fixture, map[string]string) {
+	t.Helper()
+	f := gittest.NewFixture(t)
+	git(t, f, "branch", "-M", "main")
+	put(t, f, "before", map[string]string{"statusgen/x.go": "0\n"})
+	id := map[string]string{"released": put(t, f, "released", map[string]string{stampFile: `{"version": "1.0.1"}`})}
+	git(t, f, "tag", "-a", "-m", "x", "v1.0.1")
+	id["roll"] = put(t, f, "docs(changelog): aggregate fragments", map[string]string{"CHANGELOG.md": "x\n", stampFile: `{"version": "1.0.2"}`})
+	git(t, f, "checkout", "-q", "-b", "side")
+	put(t, f, "not on main's own line", map[string]string{"statusgen/x.go": "1\n"})
+	put(t, f, "entry", map[string]string{"changelog/x.md": "### Fixed\n- x\n"})
+	git(t, f, "checkout", "-q", "main")
+	git(t, f, "merge", "-q", "--no-ff", "-m", "Merge pull request #31 from o/side", "side")
+	id["fix"] = git(t, f, "rev-parse", "HEAD")
+	id["board"] = put(t, f, "chore(status): regenerate", map[string]string{"STATUS.md": "x\n"})
+	return f, id
+}
+
+func TestRead(t *testing.T) {
+	f, id := history(t)
+	h := newHub(t, nil)
+	h.runs[ReleaseWorkflow] = "[" + oneRun(2, "completed", "success", 30*time.Hour) + "]"
+	ran := func(status, conclusion, started, app string) string {
+		return fmt.Sprintf(`{"id": 1, "name": "build-test", "status": %q, "conclusion": %q, "started_at": %q, "app": {"slug": %q}}`, status, conclusion, started, app)
+	}
+	h.checks[id["fix"]] = "[" + ran("completed", "success", "2026-01-02T00:00:00Z", "github-actions") + "," + ran("completed", "failure", "2026-01-01T00:00:00Z", "github-actions") + "," + ran("completed", "failure", "2026-01-03T00:00:00Z", "other") + "]"
+	h.labels = `[{"number": 31, "pull_request": {"merged_at": "2026-01-01T00:00:00Z"}}, {"number": 32, "pull_request": {"merged_at": null}}, {"number": 33}]`
+	repo := open(t, f)
+	forge := h.forge(t)
+	home := deskkit.ForgeRepo{Owner: "o", Name: "home"}
+	now := time.Now().Add(3 * time.Hour)
+	facts, err := Read(repo, forge, home, "v1.0.1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shas []string
+	for _, m := range facts.Line {
+		shas = append(shas, m.SHA)
+	}
+	if !slices.Equal(shas, []string{id["board"], id["fix"], id["roll"]}) || facts.Version != "v1.0.2" || facts.Tagged {
+		t.Fatalf("line %v, version %s, tagged %v", shas, facts.Version, facts.Tagged)
+	}
+	fix := facts.Line[1]
+	if !fix.Fixes || !fix.Now || !fix.Ships() || facts.Line[0].Ships() || facts.Line[2].Ships() || facts.Checks[id["fix"]] != "passed" || len(facts.Runs) != 1 {
+		t.Errorf("facts %+v", facts)
+	}
+	if d := Decide(facts); !d.Start {
+		t.Errorf("not due: %+v", d)
+	}
+	for state, want := range map[string]string{ran("in_progress", "", "2026-01-04T00:00:00Z", "github-actions"): "running", ran("completed", "cancelled", "2026-01-04T00:00:00Z", "github-actions"): "", ran("completed", "timed_out", "2026-01-04T00:00:00Z", "github-actions"): "failed"} {
+		h.checks[id["fix"]] = "[" + state + "]"
+		if facts, err = Read(repo, forge, home, "v1.0.1", now); err != nil || facts.Checks[id["fix"]] != want {
+			t.Errorf("%s reads as %q, %v; want %q", state, facts.Checks[id["fix"]], err, want)
+		}
+	}
+	git(t, f, "tag", "v1.0.2")
+	if facts, err = Read(repo, forge, home, "v1.0.1", now); err != nil || !facts.Tagged {
+		t.Errorf("a tag of the next version went unnoticed: %v", err)
+	}
+	if _, err := Read(repo, forge, home, "v0.9.0", now); err == nil {
+		t.Error("a release without a tag was taken")
+	}
+	git(t, f, "tag", "v0.8.0", "side")
+	if _, err := Read(repo, forge, home, "v0.8.0", now); err == nil || !strings.Contains(err.Error(), "does not lead back") {
+		t.Errorf("a release beside main: %v", err)
+	}
+	h.Close()
+	if _, err := Read(repo, forge, home, "v1.0.1", now); err == nil {
+		t.Error("a silent forge was taken for good news")
+	}
+}
+
+func open(t *testing.T, f *gittest.Fixture) *gitcore.Repo {
+	t.Helper()
+	r, err := gitcore.Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}

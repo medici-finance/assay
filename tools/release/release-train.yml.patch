@@ -1,0 +1,172 @@
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 62077db40..0d55da548 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -100,6 +100,11 @@ on:
+         required: false
+         default: false
+         type: boolean
++      without_smoke_test:
++        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: the release train cannot set it."
++        required: false
++        default: false
++        type: boolean
+ 
+ permissions:
+   contents: read
+@@ -1633,8 +1638,41 @@ jobs:
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.tar
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.json
+ 
+-  release:
++  # THE SMOKE TEST, before anybody is asked for approval. The house runs it on exactly this
++  # commit once this job has started, and posts the commit status `smoke-gate`
++  # (tools/release/gate.py). Everything that is cheap must be green first, because one run of the
++  # test costs a lot. When it does not pass, the release stops here.
++  smoke-gate:
+     needs: [resolve, guard, test, artifacts, runner-arm64]
++    # Hosted, because it only waits.
++    runs-on: ubuntu-latest
++    timeout-minutes: 330
++    permissions:
++      contents: read
++      statuses: read
++    outputs:
++      result: ${{ steps.wait.outputs.result }}
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Wait for the smoke test of this commit
++        id: wait
++        env:
++          GH_TOKEN: ${{ github.token }}
++          SHA: ${{ github.sha }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          SKIP: ${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}
++        run: |
++          set -euo pipefail
++          if [ "$DRY_RUN" = true ]; then echo "result=not needed in a dry run" >> "$GITHUB_OUTPUT"; exit 0; fi
++          python3 -B tools/release/gate.py wait
++
++  release:
++    needs: [resolve, guard, test, artifacts, runner-arm64, smoke-gate]
++    # The approval page shows this name.
++    name: "release (smoke test: ${{ needs.smoke-gate.outputs.result }})"
+     runs-on: medici-builder-public-release
+     # One approval covers every publication write: images first, then tag/assets.
+     environment: release
+@@ -1670,6 +1708,15 @@ jobs:
+           if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
+           git checkout --detach "$SOURCE_SHA"
+           sha256sum -c checksums.txt
++      # The release train starts runs with the workflow's own token. Then the account that
++      # started the run authorized nothing, and the person who approved it did. For every other
++      # run this names nobody.
++      - name: Name the person who approved
++        id: approver
++        env:
++          ACTOR: ${{ github.actor }}
++          GH_TOKEN: ${{ github.token }}
++        run: python3 -B tools/release/gate.py approver
+       - name: Download checked native arm64 image
+         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+         with:
+@@ -1878,8 +1925,10 @@ jobs:
+           # via env:, never a ${{ }} splice inside run: — a login is
+           # user-controlled and the tag-format gate does not cover it.
+           RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}
++          RELEASE_APPROVER: ${{ steps.approver.outputs.name }}
+         run: |
+           set -euo pipefail
++          RELEASE_AUTHORIZER="${RELEASE_APPROVER:-$RELEASE_AUTHORIZER}"
+ 
+           # BUILD PROVENANCE (#3094) — refuse before the release is even created
+           # if any asset to be published lacks its bundle, or its bundle does
+diff --git a/ci/staged-workflows/release.yml b/ci/staged-workflows/release.yml
+index 62077db40..0d55da548 100644
+--- a/ci/staged-workflows/release.yml
++++ b/ci/staged-workflows/release.yml
+@@ -100,6 +100,11 @@ on:
+         required: false
+         default: false
+         type: boolean
++      without_smoke_test:
++        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: the release train cannot set it."
++        required: false
++        default: false
++        type: boolean
+ 
+ permissions:
+   contents: read
+@@ -1633,8 +1638,41 @@ jobs:
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.tar
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.json
+ 
+-  release:
++  # THE SMOKE TEST, before anybody is asked for approval. The house runs it on exactly this
++  # commit once this job has started, and posts the commit status `smoke-gate`
++  # (tools/release/gate.py). Everything that is cheap must be green first, because one run of the
++  # test costs a lot. When it does not pass, the release stops here.
++  smoke-gate:
+     needs: [resolve, guard, test, artifacts, runner-arm64]
++    # Hosted, because it only waits.
++    runs-on: ubuntu-latest
++    timeout-minutes: 330
++    permissions:
++      contents: read
++      statuses: read
++    outputs:
++      result: ${{ steps.wait.outputs.result }}
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Wait for the smoke test of this commit
++        id: wait
++        env:
++          GH_TOKEN: ${{ github.token }}
++          SHA: ${{ github.sha }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          SKIP: ${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}
++        run: |
++          set -euo pipefail
++          if [ "$DRY_RUN" = true ]; then echo "result=not needed in a dry run" >> "$GITHUB_OUTPUT"; exit 0; fi
++          python3 -B tools/release/gate.py wait
++
++  release:
++    needs: [resolve, guard, test, artifacts, runner-arm64, smoke-gate]
++    # The approval page shows this name.
++    name: "release (smoke test: ${{ needs.smoke-gate.outputs.result }})"
+     runs-on: medici-builder-public-release
+     # One approval covers every publication write: images first, then tag/assets.
+     environment: release
+@@ -1670,6 +1708,15 @@ jobs:
+           if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
+           git checkout --detach "$SOURCE_SHA"
+           sha256sum -c checksums.txt
++      # The release train starts runs with the workflow's own token. Then the account that
++      # started the run authorized nothing, and the person who approved it did. For every other
++      # run this names nobody.
++      - name: Name the person who approved
++        id: approver
++        env:
++          ACTOR: ${{ github.actor }}
++          GH_TOKEN: ${{ github.token }}
++        run: python3 -B tools/release/gate.py approver
+       - name: Download checked native arm64 image
+         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+         with:
+@@ -1878,8 +1925,10 @@ jobs:
+           # via env:, never a ${{ }} splice inside run: — a login is
+           # user-controlled and the tag-format gate does not cover it.
+           RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}
++          RELEASE_APPROVER: ${{ steps.approver.outputs.name }}
+         run: |
+           set -euo pipefail
++          RELEASE_AUTHORIZER="${RELEASE_APPROVER:-$RELEASE_AUTHORIZER}"
+ 
+           # BUILD PROVENANCE (#3094) — refuse before the release is even created
+           # if any asset to be published lacks its bundle, or its bundle does

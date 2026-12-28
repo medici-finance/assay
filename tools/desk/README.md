@@ -108,6 +108,7 @@ changed or discarded.
 | `desksourceguard` | CI gate — refuses a materialised desk-tools source tree that is not the pinned commit | CI | n/a |
 | `clusterguard` | exec-boundary shim for cluster CLIs (`kubectl`, `flux`, `helm`, `talosctl`, `k9s`) — installed as a directory of symlinks on the FRONT of a session's PATH. Refuses every shimmed CLI unless an operator shell exported `ASSAY_ALLOW_CLUSTER`, logs both verdicts, and otherwise execs the real CLI further along PATH. See [clusterguard — the cluster-CLI exec boundary](#clusterguard--the-cluster-cli-exec-boundary) | PATH shim | n/a |
 | `deskkube` | `-- <kubectl args>`, `doctor`, `whoami` — the desk kubectl verb: checks one bearer-token kubeconfig, passes listed read verbs and (off by default) test-namespace writes on namespaced kinds to the real kubectl (as deskkube read them: each flag self-contained, a write's `-f` objects staged as checked), refuses identity, endpoint and TLS overrides, records each call; `doctor` asserts the service account's RBAC. Not a security control. See [deskkube — the desk kubectl verb](#deskkube--the-desk-kubectl-verb) | cluster read | n/a |
+| `desktrain` | `start`, `follow`, `check` — the release train: starts the release workflow when a release is due, opens the pull requests that pin a published release, and proves right before a merge that such a pull request is exactly what the release gives. Workflows run it, no desk does. See [desktrain — the release train](#desktrain--the-release-train) | workflow | n/a |
 
 Two `deskrun` verbs added by forge-neutral brief 17, spelled out because the table row is long:
 
@@ -3912,6 +3913,49 @@ the call does not run.
 Exit codes: `0` kubectl (or doctor) succeeded, `1` kubectl failed, `3` stop or disabled flag,
 `5` refused shape, `6` unverifiable (config or credential missing, bad mode, expired, RBAC drift,
 could-not-check).
+
+## desktrain — the release train
+
+`desktrain` carries `main` of assay to a published release and that release into the repositories
+that pin it. A person does one thing in between: approve the release. Workflows run it, never a
+desk's session. It approves nothing and merges nothing.
+
+```
+desktrain start --orders-check <program> [--root <dir>] [--dry-run]
+desktrain follow --house <owner/name> --place <owner/name>=<dir>... [--tell <login>]
+desktrain check --repo <owner/name> --pr <n> --head <sha> [--root <dir>]
+```
+
+**`start`** (`release-train.yml`, every hour) starts `release.yml` with the version that main is
+stamped with, when a release is due. Only what ships counts: programs, skills, the installer. A
+change with a `### Fixed` entry goes out once nothing that ships has been merged for 2 hours, at
+most once a day. Everything else goes out 7 days after the oldest waiting change at the latest.
+The label `release-now` on a merged pull request skips that waiting. No release starts while one is under way, while the
+checks on main are not green, for a commit whose release failed, or while a standing order holds
+`medici-finance/assay:release` (see [deskboard orders](#deskboard-orders--the-drivers-standing-orders)).
+It asks that of the built program `internal/orders/check`, as every workflow does.
+
+`release.yml` then builds and tests, and its job `smoke-gate` waits for the smoke test of exactly
+that commit. Only after that does it ask for approval. The one who approved is recorded as the
+one who authorized the release.
+
+**`follow`** (a workflow of the house, every half hour) opens or renews one pull request in each
+place, from the branch `release-train/pins`. The content comes from the signed release and from
+`.assay-repin.yaml` on the place's main, and from nothing else. The pull request is a draft until it is
+approved and green at its head, and becomes one again when it is made again or GitHub does not let it
+merge. When somebody else has pushed to that
+branch, it leaves the branch alone. It keeps one issue in the house, "The release train needs you",
+with one sentence for each thing that needs a person, and closes it when nothing does.
+Its token is that of an App; that of a person is refused.
+
+**`check`** builds the same commit again from the release and the merge base. Exit 0: head is that commit, and
+main has not changed anything that it touches. Exit 5: it isn't, and standard output says why.
+Exit 6: that could not be found out. The job that merges asks right before it merges, and goes on
+only after exit 0. Build the program first: `go run` turns every other exit into 1.
+
+`.assay-repin.yaml` lists the files that carry a pin, with a pattern and the number of places for
+each. A file that has changed its shape stops the change, so nothing is pinned by half. The format is in
+`internal/repin/rules.go`.
 
 ## Operator reference
 

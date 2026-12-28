@@ -1,0 +1,166 @@
+"""Offline tests: made-up answers of the forge, and the two workflow files."""
+import copy
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import yaml
+
+from tools.release import gate, images_test
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def status(state, login=gate.JUDGE, context=gate.CONTEXT):
+    return {'state': state, 'context': context, 'creator': {'login': login}}
+
+
+class WaitTest(unittest.TestCase):
+    def wait(self, *answers, skip=False):
+        """answers are what the forge says, minute by minute; the last one stays."""
+        self.said, self.now, self.reads = [], 0, []
+
+        def get(path):
+            self.reads.append(path)
+            answer = answers[min(len(self.reads), len(answers)) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        def sleep(seconds):
+            self.now += seconds
+
+        return gate.wait('o/r', 'a' * 40, 'v1.0.2', skip, get, sleep, lambda: self.now, 3 * 3600, self.said.append)
+
+    def test_waits_for_the_pass(self):
+        self.assertEqual(self.wait([], [status('pending')], OSError('down'), {'message': 'odd'}, [status('success'), status('pending')]), ('passed', True))
+        self.assertEqual(self.now, 240)
+        self.assertTrue(all(('/commits/' + 'a' * 40 + '/statuses') in p for p in self.reads))
+
+    def test_stops_when_it_did_not_pass(self):
+        for state, result, sentence in (('failure', 'FAILED', 'has failed'), ('error', 'FELL OVER', 'fell over')):
+            self.assertEqual(self.wait([status(state), status('success')]), (result, False))
+            self.assertEqual(self.said, [f'::error title=Release train::The smoke test for v1.0.2 {sentence}, so the release was stopped before its approval.'])
+
+    def test_nobody_else_counts(self):
+        others = [status('success', 'someone'), status('success', context='other'), {'state': 'success', 'context': gate.CONTEXT, 'creator': None}]
+        self.assertEqual(self.wait(others), ('NOT RUN', False))
+        self.assertIn('gave no result in 3 hours', self.said[-1])
+        self.assertEqual(self.wait(others + [status('failure')])[0], 'FAILED')
+
+    def test_silence_is_no_pass(self):
+        self.assertEqual(self.wait(OSError('down')), ('NOT RUN', False))
+
+    def test_reads_every_page(self):
+        self.assertEqual(self.wait([status('success', 'someone')] * 100, [status('success')]), ('passed', True))
+        self.assertTrue(self.reads[1].endswith('&page=2'))
+
+    def test_a_person_may_skip_it_and_sees_so(self):
+        for answer, result in (([], 'NOT RUN'), (OSError('down'), 'NOT RUN'), ([status('failure')], 'FAILED'), ([status('success')], 'passed')):
+            self.assertEqual(self.wait(answer, skip=True), (result, True))
+            self.assertEqual(self.now, 0)
+
+
+class ApproverTest(unittest.TestCase):
+    GOOD = {'state': 'approved', 'user': {'login': 'some-one', 'type': 'User'}, 'environments': [{'name': 'release'}]}
+
+    def test_names_the_person(self):
+        seen = []
+        self.assertEqual(gate.approver('o/r', '7', lambda p: seen.append(p) or [self.GOOD, self.GOOD]), 'some-one')
+        self.assertEqual(seen, ['o/r/actions/runs/7/approvals'])
+
+    def test_refuses_without_one(self):
+        def but(**change):
+            a = copy.deepcopy(self.GOOD)
+            a.update(change)
+            return a
+        for name, answer in {
+            'nobody': [], 'declined': [but(state='rejected')], 'a program': [but(user={'login': 'x[bot]', 'type': 'Bot'})],
+            'elsewhere': [but(environments=[{'name': 'board-writer'}])], 'two': [self.GOOD, but(user={'login': 'other', 'type': 'User'})],
+            'no login': [but(user={'login': 'a\nresult=b', 'type': 'User'})],
+        }.items():
+            with self.subTest(name), self.assertRaises(SystemExit) as stopped:
+                gate.approver('o/r', '7', lambda _: answer)
+            self.assertIn('::error::', str(stopped.exception))
+
+
+class MainTest(unittest.TestCase):
+    def test_writes_the_result(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {'GITHUB_REPOSITORY': 'o/r', 'SHA': 'a' * 40, 'RELEASE_TAG': 'v1.0.2', 'SKIP': 'false', 'GITHUB_RUN_ID': '7', 'ACTOR': 'github-actions[bot]', 'GITHUB_OUTPUT': os.path.join(d, 'out')}
+            with mock.patch.object(gate, 'wait', return_value=('FAILED', False)):
+                self.assertEqual(gate.main(['wait'], env), 1)
+            with mock.patch.object(gate, 'approver', return_value='some-one'):
+                self.assertEqual(gate.main(['approver'], env), 0)
+                self.assertEqual(gate.main(['approver'], {**env, 'ACTOR': 'some-one'}), 0)
+            self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'result=FAILED\nname=some-one (approved this run; the release train started it)\nname=\n')
+
+
+def workflows():
+    """release.yml with the train's patch, whether a maintainer has applied it yet or not."""
+    live, staged = '.github/workflows/release.yml', 'ci/staged-workflows/release.yml'
+    text = (ROOT / live).read_text()
+    if '\n  smoke-gate:\n' in text:
+        return text
+    with tempfile.TemporaryDirectory() as d:
+        for p in live, staged:
+            (Path(d) / p).parent.mkdir(parents=True)
+            (Path(d) / p).write_bytes((ROOT / p).read_bytes())
+        subprocess.run(['git', 'apply', str(ROOT / 'tools/release/release-train.yml.patch')], cwd=d, check=True,
+                       env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(Path(d).parent)})
+        text = (Path(d) / live).read_text()
+        if text != (Path(d) / staged).read_text():
+            raise AssertionError('the patch leaves the two copies of release.yml different')
+        return text
+
+
+class WorkflowTest(unittest.TestCase):
+    """With its patch, release.yml puts the gate before the approval."""
+
+    def setUp(self):
+        self.text = workflows()
+        self.jobs = yaml.safe_load(self.text)['jobs']
+
+    def test_the_other_promises_still_hold(self):
+        self.assertEqual(images_test.publication_problems(self.text), [])
+        self.assertEqual(images_test.mutation_routing_problems(self.text), [])
+
+    def test_nobody_is_asked_before_the_result(self):
+        waits, release = self.jobs['smoke-gate'], self.jobs['release']
+        self.assertIn('smoke-gate', release['needs'])
+        self.assertNotIn('if', release)
+        self.assertNotIn('if', waits)
+        self.assertNotIn('continue-on-error', str(waits))
+        self.assertNotIn('environment', waits)
+        self.assertEqual(release['environment'], 'release')
+        self.assertIn('${{ needs.smoke-gate.outputs.result }}', release['name'])
+        # The house starts the test when this job runs, so every cheap job must be done by then.
+        self.assertEqual(set(waits['needs']), {'resolve', 'guard', 'test', 'artifacts', 'runner-arm64'})
+        self.assertGreater(waits['timeout-minutes'], 5 * 60)
+
+    def test_only_a_person_can_skip_it(self):
+        step = self.jobs['smoke-gate']['steps'][-1]
+        self.assertEqual(step['env']['SKIP'], "${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}")
+
+    def test_the_approver_is_known_before_anything_is_published(self):
+        steps = self.jobs['release']['steps']
+        names = [s.get('name', '') for s in steps]
+        at = names.index('Name the person who approved')
+        self.assertLess(at, names.index('Build, verify and publish the release images'))
+        self.assertNotIn('if', steps[at])
+
+    def test_the_train(self):
+        places = [ROOT / d / 'release-train.yml' for d in ('ci/staged-workflows', '.github/workflows')]
+        train = yaml.safe_load(next(p for p in places if p.exists()).read_text())
+        self.assertEqual(set(train[True]), {'schedule', 'workflow_dispatch'})
+        self.assertEqual(train['concurrency'], {'group': 'release-train', 'cancel-in-progress': False})
+        (job,) = train['jobs'].values()
+        self.assertEqual(job['if'], "vars.ASSAY_RELEASE_TRAIN == 'on' && github.ref == 'refs/heads/main'")
+        self.assertEqual({k for k, v in job['permissions'].items() if v == 'write'}, {'actions'})
+
+
+if __name__ == '__main__':
+    unittest.main()

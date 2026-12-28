@@ -3079,6 +3079,22 @@
       "state": "pending"
     },
     {
+      "executable": "desktrain",
+      "path": "tools/desk/cmd/desktrain",
+      "kind": "go",
+      "module": "tools/desk",
+      "release": "desk-tools release archive (release.yml cmd/* loop) and Makefile DESK_CMDS",
+      "consumers": [
+        "ci/staged-workflows/release-train.yml",
+        "tools/desk/README.md"
+      ],
+      "parser": "Cobra through tools/desk/internal/cli; generic owner fixture qualification pending",
+      "complexity": "simple",
+      "basis": "3 verbs (start, follow, check), 9 command flags; the rules belong to internal/train and internal/repin, shared CLI qualification to this owner",
+      "owner": "desktools-v2/56",
+      "state": "pending"
+    },
+    {
       "executable": "deskusage",
       "path": "tools/desk/cmd/deskusage",
       "kind": "go",

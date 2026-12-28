@@ -1,0 +1,361 @@
+package train
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
+	"github.com/medici-finance/assay/tools/desk/internal/repin"
+)
+
+const (
+	// Notice is the title under which a job of the train leaves a sentence for a person.
+	Notice = "Release train"
+	// IssueTitle names the one issue that says what the train needs a person for.
+	IssueTitle = "The release train needs you"
+
+	trainWorkflow = "release-train.yml"
+	smokeWorkflow = "assay-release-smoke.yml"
+
+	// Patience is how long a pin may stay open after its release before a person is told.
+	Patience = 4 * time.Hour
+	// Silence is how long the train may not have run.
+	Silence = 6 * time.Hour
+)
+
+// Place is a repository that follows the releases, and where a clone of it lies.
+type Place struct {
+	Repo deskkit.ForgeRepo
+	Dir  string
+}
+
+// Follower carries a published release into every place, and says in one issue what it needs a
+// person for.
+type Follower struct {
+	Forge  deskkit.TrainForge
+	Git    func(deskkit.ForgeRepo) string // the address that a clone is fetched from and pushed to
+	Token  string
+	Get    deskkit.Fetcher
+	Root   releaseattest.Root
+	Home   deskkit.ForgeRepo // publishes the releases
+	House  deskkit.ForgeRepo // runs the smoke test and holds the issue
+	Places []Place
+	Tell   string // the login that the issue mentions
+	Now    time.Time
+	Log    func(format string, a ...any)
+	Sleep  func(time.Duration) // nil: the clock's
+}
+
+// Run does one round. An error means that the round itself could not be done.
+func (f *Follower) Run() error {
+	rel, err := repin.Latest(f.Get, f.Root)
+	if err != nil {
+		return err
+	}
+	var needs []string
+	for _, p := range f.Places {
+		s, err := f.pin(rel, p)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.Repo.Slug(), err)
+		}
+		if s != "" {
+			needs = append(needs, s)
+		}
+	}
+	more, err := f.runs()
+	if err != nil {
+		return err
+	}
+	return f.tell(append(needs, more...))
+}
+
+// Check proves, for the job that merges, that head is still the last commit of pull request number
+// in p, and exactly what the latest release gives on main. It changes nothing on the forge. An
+// error that is one of repin's says that it isn't so; any other says that it could not be found out.
+func (f *Follower) Check(p Place, number int, head string) (repin.Change, error) {
+	repo, err := gitcore.Open(p.Dir)
+	if err != nil {
+		return repin.Change{}, err
+	}
+	site, err := f.site(repo, p.Repo)
+	if err != nil {
+		return repin.Change{}, err
+	}
+	return site.Check(number, head)
+}
+
+func (f *Follower) site(repo *gitcore.Repo, at deskkit.ForgeRepo) (*repin.Site, error) {
+	main, err := f.Forge.RepoDefaultBranch(at)
+	return &repin.Site{Repo: repo, Main: main, Get: f.Get, Root: f.Root,
+		Fetch: func(specs ...string) error {
+			return repo.Fetch(gitcore.FetchOpts{URL: f.Git(at), RefSpecs: specs, Auth: gitcore.BasicAuth(f.Token)})
+		},
+		Status: func(commit, context string) (string, string, error) {
+			return f.Forge.CommitStatusBy(at, commit, context)
+		}}, err
+}
+
+// pin makes, renews or leaves the pull request of one place. The sentence is for a person, the
+// error for the log: it means that the forge did not answer.
+func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
+	slug := p.Repo.Slug()
+	repo, err := gitcore.Open(p.Dir)
+	if err != nil {
+		return "", err
+	}
+	site, err := f.site(repo, p.Repo)
+	if err != nil {
+		return "", err
+	}
+	open, err := f.Forge.OpenChangeForBranch(p.Repo, repin.Branch)
+	if err != nil {
+		return "", err
+	}
+	head := ""
+	if open != nil {
+		head = open.HeadSHA
+	}
+	late := f.Now.Sub(rel.Time) >= Patience
+	c, err := site.Make(rel, head)
+	switch {
+	case errors.Is(err, repin.ErrDone):
+		f.Log("%s pins %s.", slug, rel.Tag)
+		if open != nil {
+			return "", f.Forge.CloseIssueTyped(p.Repo, open.Number, deskkit.TargetChange, "")
+		}
+		return "", nil
+	case errors.Is(err, repin.ErrNotYet):
+		f.Log("%s waits: %v", slug, err)
+		if late {
+			return fmt.Sprintf("%s does not get %s: %v.", slug, rel.Tag, err), nil
+		}
+		return "", nil
+	case err != nil:
+		return fmt.Sprintf("The pull request for %s in %s could not be made: %v.", rel.Tag, slug, err), nil
+	}
+	if c.Head != head {
+		if head != "" {
+			raw, err := repo.RawCommit(head)
+			if err != nil {
+				return "", err
+			}
+			if !strings.Contains(string(raw), "\nauthor "+c.Author+" ") {
+				return fmt.Sprintf("Somebody else has pushed to %s. The train leaves it alone from here, so a person has to finish it.", open.URL), nil
+			}
+		}
+		if err := repo.Push(gitcore.PushOpts{URL: f.Git(p.Repo), RefSpecs: []string{c.Head + ":refs/heads/" + repin.Branch}, Auth: gitcore.BasicAuth(f.Token), Force: true}); err != nil {
+			return "", err
+		}
+	}
+	if open == nil {
+		made, err := deskkit.CreateHeldDraftChange(f.Forge, p.Repo, deskkit.DraftChangeInput{Title: c.Title, Body: c.Body, Head: repin.Branch, Base: site.Main})
+		if err != nil {
+			return "", err
+		}
+		f.Log("%s: opened %s.", slug, made.URL)
+		return "", nil
+	}
+	if c.Head != head {
+		if err := f.Forge.EditChange(p.Repo, open.Number, deskkit.EditChangeInput{Title: c.Title, Body: c.Body}); err != nil {
+			return "", err
+		}
+		f.Log("%s: made %s again.", slug, open.URL)
+		if !open.Draft {
+			return "", f.Forge.ConvertToDraft(open.NodeID)
+		}
+	} else if open.Draft {
+		if s, err := f.ready(p.Repo, open); err != nil || s != "" {
+			return s, err
+		}
+	}
+	if late {
+		return fmt.Sprintf("%s has been out for %s, and its pull request in %s is still not merged: %s", rel.Tag, hours(f.Now.Sub(rel.Time)), slug, open.URL), nil
+	}
+	return "", nil
+}
+
+// ready takes the pull request out of its draft when it is approved and green at its head, under the
+// rules of the desks' own flip. The job that merges looks at the reviews themselves.
+func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (string, error) {
+	reviews, err := f.Forge.ReviewsAtHead(repo, pull.Number)
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(reviews, func(r deskkit.Review) bool { return r.State == "APPROVED" && r.CommitID == pull.HeadSHA }) {
+		f.Log("%s waits for its review.", pull.URL)
+		return "", nil
+	}
+	checks, err := f.Forge.ChecksAtHead(repo, pull.HeadSHA)
+	if err != nil {
+		return "", err
+	}
+	if is, why := deskkit.EvalChecksAtHead(checks); is != deskkit.ChecksGreen {
+		f.Log("%s waits for its checks: %s.", pull.URL, why)
+		return "", nil
+	}
+	said, err := f.Forge.ListCommentsTyped(repo, pull.Number, deskkit.TargetChange)
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(said, func(c deskkit.Comment) bool {
+		return c.Author.Login == pull.Author.Login && deskkit.HasReadyBackstopRevert(c.Body, pull.HeadSHA)
+	}) {
+		return fmt.Sprintf("GitHub does not let %s merge, though it is approved and green. Its last comment says why.", pull.URL), nil
+	}
+	if err := deskkit.HoldUntilGate(pull.Body, repo, f.Forge); err != nil {
+		f.Log("%s stays a draft: %v", pull.URL, err)
+		return "", nil
+	}
+	if err := f.Forge.MarkReadyForReview(pull.NodeID); err != nil {
+		return "", err
+	}
+	f.Log("%s is approved and green, and no draft any more.", pull.URL)
+	return f.readyBackstop(repo, pull), nil
+}
+
+// readyBackstop makes it a draft again when GitHub says that it cannot be merged.
+func (f *Follower) readyBackstop(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) string {
+	out := deskkit.ReadyBackstop{
+		Repo: repo.Slug(), Number: pull.Number, HeadSHA: pull.HeadSHA,
+		ReadState: func() (string, bool, error) {
+			p, err := f.Forge.GetPullRequest(repo, pull.Number)
+			if err != nil {
+				return "", false, err
+			}
+			return p.MergeStateStatus, p.Draft, nil
+		},
+		ConvertToDraft: func() error { return f.Forge.ConvertToDraft(pull.NodeID) },
+		Comment: func(body string) error {
+			_, err := f.Forge.PostCommentTyped(repo, pull.Number, deskkit.TargetChange, body)
+			return err
+		},
+		Requirements: func() (*deskkit.MergeRequirements, error) { return f.Forge.MergeRequirements(repo, pull.Number) },
+		Deadline:     deskkit.ReadyBackstopDeadline, Interval: deskkit.ReadyBackstopInterval, Sleep: f.Sleep,
+	}.Run()
+	if out.Notice != "" {
+		f.Log("%s", out.Notice)
+	}
+	if out.Err != nil {
+		return fmt.Sprintf("GitHub does not let %s merge, though it is approved and green: %v.", pull.URL, out.Err)
+	}
+	return ""
+}
+
+// runs says what stopped in the workflows before the pull requests.
+func (f *Follower) runs() ([]string, error) {
+	var needs []string
+	starts, err := f.Forge.WorkflowRuns(f.Home, trainWorkflow)
+	if err != nil {
+		return nil, err
+	}
+	switch i := slices.IndexFunc(starts, func(r deskkit.WorkflowRun) bool { return r.Status == "completed" }); {
+	case len(starts) == 0 || f.Now.Sub(starts[0].Created) > Silence:
+		needs = append(needs, fmt.Sprintf("The release train in %s has not looked for new changes for %s.", f.Home.Slug(), hours(Silence)))
+	case i >= 0:
+		s, err := f.stopped(f.Home, starts[i], "The look for changes that are ready for a release")
+		if err != nil {
+			return nil, err
+		}
+		needs = append(needs, s...)
+	}
+	releases, err := f.Forge.WorkflowRuns(f.Home, ReleaseWorkflow)
+	if err != nil || len(releases) == 0 {
+		return needs, err
+	}
+	last := releases[0]
+	if last.Status == "completed" {
+		s, err := f.stopped(f.Home, last, "The release")
+		if err != nil {
+			return nil, err
+		}
+		needs = append(needs, s...)
+	}
+	if last.Status == "completed" && last.Conclusion == "success" {
+		return needs, nil
+	}
+	smokes, err := f.Forge.WorkflowRuns(f.House, smokeWorkflow)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range smokes {
+		if r.Status == "completed" && r.Created.After(last.Created) && !fine(r) {
+			s, err := f.stopped(f.House, r, "The smoke test")
+			if err != nil {
+				return nil, err
+			}
+			needs = append(needs, s...)
+			break
+		}
+	}
+	return needs, nil
+}
+
+func fine(r deskkit.WorkflowRun) bool {
+	return slices.Contains([]string{"success", "skipped", "neutral"}, r.Conclusion)
+}
+
+// stopped returns the sentences that a run left for a person, or one of its own when it failed
+// without any.
+func (f *Follower) stopped(repo deskkit.ForgeRepo, r deskkit.WorkflowRun, what string) ([]string, error) {
+	said, err := f.Forge.RunNotices(repo, r.ID, Notice)
+	if err != nil {
+		return nil, err
+	}
+	for i := range said {
+		said[i] += " " + r.URL
+	}
+	if len(said) == 0 && !fine(r) {
+		return []string{fmt.Sprintf("%s ended with %q: %s", what, r.Conclusion, r.URL)}, nil
+	}
+	return said, nil
+}
+
+// tell keeps the one issue: open with every sentence while there is one, closed when not.
+func (f *Follower) tell(needs []string) error {
+	for _, n := range needs {
+		f.Log("needs a person: %s", n)
+	}
+	all, err := f.Forge.ListOpenIssues(f.House)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(all, func(s deskkit.IssueSummary) bool { return s.Title == IssueTitle })
+	if len(needs) == 0 {
+		if i < 0 {
+			return nil
+		}
+		return f.Forge.CloseIssue(f.House, all[i].Number, "completed")
+	}
+	body := "- " + strings.Join(needs, "\n- ") + "\n\nThis issue closes by itself when nothing of it is left."
+	if f.Tell != "" {
+		body += " @" + f.Tell
+	}
+	if i < 0 {
+		_, err := f.Forge.FileIssue(f.House, deskkit.IssueInput{Title: IssueTitle, Body: body})
+		return err
+	}
+	was, err := f.Forge.GetIssueTyped(f.House, all[i].Number, deskkit.TargetIssue)
+	if err != nil || was.Body == body {
+		return err
+	}
+	if err := f.Forge.SetIssueBody(f.House, was.Number, body); err != nil {
+		return err
+	}
+	// A comment sends a message, a changed text doesn't.
+	var fresh []string
+	for _, n := range needs {
+		if !strings.Contains(was.Body, "- "+n+"\n") {
+			fresh = append(fresh, n)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	_, err = f.Forge.PostCommentTyped(f.House, was.Number, deskkit.TargetIssue, "New: "+strings.Join(fresh, "\n"))
+	return err
+}

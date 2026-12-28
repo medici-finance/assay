@@ -1,0 +1,96 @@
+"""What stands between a release and the person who approves it.
+
+wait      waits for the result of the smoke test on the release's own commit. The house runs the
+          test and posts the commit status `smoke-gate`. Only a status from its App counts.
+approver  names the person who approved this run in the `release` environment. It is needed when a
+          program started the run: then the account that started it authorized nothing.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+
+CONTEXT = 'smoke-gate'
+JUDGE = 'assay-release-app[bot]'
+TRAIN = 'github-actions[bot]'  # who starts a run with the workflow's own token
+NOTICE = '::error title=Release train::'
+RESULTS = {'success': 'passed', 'failure': 'FAILED', 'error': 'FELL OVER'}
+SAID = {'FAILED': 'has failed', 'FELL OVER': 'fell over'}
+
+
+def read(path):
+    request = urllib.request.Request('https://api.github.com/repos/' + path, headers={
+        'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+        'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.load(answer)
+
+
+def look(repo, sha, get):
+    """The newest final result of the smoke test on sha, or None."""
+    for page in range(1, 11):
+        found = get(f'{repo}/commits/{sha}/statuses?per_page=100&page={page}')  # newest first
+        for s in found:
+            if s['context'] == CONTEXT and (s.get('creator') or {}).get('login') == JUDGE:
+                return RESULTS.get(s['state'])
+        if len(found) < 100:
+            return None
+    raise OSError('too many statuses')
+
+
+def wait(repo, sha, version, skip, get=read, sleep=time.sleep, clock=time.monotonic, limit=5 * 3600, say=print):
+    """Returns the result in words, and whether the release may go on."""
+    end = clock() + limit
+    while True:
+        try:
+            result = look(repo, sha, get)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            say(f'The status could not be read: {error}')
+            result = None
+        if skip:
+            return result or 'NOT RUN', True
+        if result == 'passed':
+            return result, True
+        if result:
+            say(f'{NOTICE}The smoke test for {version} {SAID[result]}, so the release was stopped before its approval.')
+            return result, False
+        if clock() >= end:
+            say(f'{NOTICE}The smoke test for {version} gave no result in {limit // 3600} hours, so the release was stopped before its approval.')
+            return 'NOT RUN', False
+        sleep(60)
+
+
+def approver(repo, run, get=read):
+    """The one person who approved the environment `release` for this run."""
+    people = {a['user']['login'] for a in get(f'{repo}/actions/runs/{run}/approvals')
+              if a['state'] == 'approved' and a['user']['type'] == 'User'
+              and any(e['name'] == 'release' for e in a['environments'])}
+    if len(people) != 1:
+        raise SystemExit(f'::error::{len(people)} people approved this run in the environment `release`, not one. Nothing is published without a name.')
+    name = people.pop()
+    if not re.fullmatch(r'[A-Za-z0-9-]{1,39}', name):
+        raise SystemExit('::error::the name of the approver is no login')
+    return name
+
+
+def main(argv, env=os.environ):
+    repo = env['GITHUB_REPOSITORY']
+    if argv == ['wait']:
+        result, go = wait(repo, env['SHA'], env['RELEASE_TAG'], env['SKIP'] == 'true')
+        out = f'result={result}'
+    elif argv == ['approver']:
+        out, go = 'name=', True
+        if env['ACTOR'] == TRAIN:
+            out += f'{approver(repo, env["GITHUB_RUN_ID"])} (approved this run; the release train started it)'
+    else:
+        raise SystemExit('usage: gate.py wait | approver')
+    with open(env['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+        f.write(out + '\n')
+    print(out)
+    return 0 if go else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

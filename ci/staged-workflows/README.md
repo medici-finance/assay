@@ -104,6 +104,20 @@ reviewable artifact, not a run.
   carries the sibling module, without which the corroboration guard cannot build a base that
   already has `forgeread/`. The rest of that staged change (the hourly `reconcile` job and the
   board-writer Environment) was promoted with it, as described below.
+- `release-train.yml` — starts `release.yml` by itself when a release is due. The rules are in
+  `tools/desk/internal/train/due.go`; a person still approves every release. **Staged, not
+  live.** It goes live together with `tools/release/release-train.yml.patch`, which makes
+  `release.yml` wait for the smoke test before it asks for approval, and name the person who
+  approved. Without that patch the train starts nothing. A maintainer promotes both:
+  ```
+  git apply tools/release/release-train.yml.patch
+  git mv ci/staged-workflows/release-train.yml .github/workflows/release-train.yml
+  git rm ci/staged-workflows/release-train.yml.pending
+  git commit -m "ci: activate the release train" -- .github/workflows ci/staged-workflows
+  git push
+  ```
+  It then stands still until the repository variable `ASSAY_RELEASE_TRAIN` is `on`. Any other
+  value stops it again.
 - `gremlins-daily.yml` — the daily Gremlins mutation sweep (#2647) over the desk tools'
   muhar-spec packages (`tools/gremlins/run.sh`). **Discovery, never a gate**: surviving
   mutants go to the job summary and the uploaded JSON artifact as leads, and survivors in
@@ -273,7 +287,7 @@ reference validation finish before the tag or GitHub release is written.
 
 The old reusable `docker-publish.yml` is retired, so it cannot create a second
 approval or an independent image-publication route. Consumers never dispatch an
-image build. `release-on-merge.yml` remains pending and is not activated here.
+image build. `release-on-merge.yml` is dropped (DR-release-by-merge) and is not activated.
 An already-published immutable release cannot acquire metadata later; use a
 complete later release and never move or reuse a published version.
 
