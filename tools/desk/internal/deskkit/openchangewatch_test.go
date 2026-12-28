@@ -309,3 +309,36 @@ func TestGitLabQueuedChangesReadsChosenPipelines(t *testing.T) {
 		t.Fatalf("%+v %v, pipelines read for %v", got, err, shas)
 	}
 }
+
+// A repository name or a number that cannot be real is refused before a request leaves.
+func TestQueuedChangesRefusesWhatItCannotName(t *testing.T) {
+	one := []OpenChange{{Number: 7}}
+	for _, tc := range []struct {
+		name string
+		repo ForgeRepo
+		rows []OpenChange
+	}{
+		{"no owner", ForgeRepo{Name: "widget"}, one},
+		{"no name", ForgeRepo{Owner: "acme"}, one},
+		{"a path in the name", ForgeRepo{Owner: "acme", Name: "widget/x"}, one},
+		{"a space in the owner", ForgeRepo{Owner: "ac me", Name: "widget"}, one},
+		{"number 0", pagedRepo, []OpenChange{{Number: 7}, {Number: 0}}},
+		{"a negative number", pagedRepo, []OpenChange{{Number: -1}}},
+		{"a number past the forge's own range", pagedRepo, []OpenChange{{Number: 1 << 31}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &chosenChanges{node: chosenNode}
+			got, err := QueuedChanges(chosenForge(t, fake), tc.repo, tc.rows)
+			if ExitCodeOf(err) != ExitRefused || len(got.Read) != 0 {
+				t.Errorf("got %d changes and %v, want a refusal", len(got.Read), err)
+			}
+			if len(fake.asked) != 0 {
+				t.Errorf("the forge was asked for %v", fake.asked)
+			}
+		})
+	}
+	fake := &chosenChanges{node: chosenNode}
+	if got, err := QueuedChanges(chosenForge(t, fake), pagedRepo, []OpenChange{{Number: 1<<31 - 1}}); err != nil || len(got.Read) != 1 {
+		t.Errorf("the largest number a forge can use must be read: %d changes, %v", len(got.Read), err)
+	}
+}
