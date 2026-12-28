@@ -1,7 +1,6 @@
 package intake
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -94,11 +93,10 @@ func labelHold(c *tree.Config, i *tree.Issue) string {
 		}
 	}
 	released := func(at time.Time) bool { return !at.IsZero() && word.After(at) }
-	who := func(a fact.Actor) string { return cmp.Or(a.Login, "an unidentified actor") }
 	const release = "it is released when the blessing identity comments on the issue after that"
 	for _, e := range log {
 		if strings.TrimSpace(e.Label) == "" && !released(e.At) {
-			return fmt.Sprintf("%s changed a label the forge no longer names, which may have been an excluded one; %s", who(e.By), release)
+			return fmt.Sprintf("%s changed a label the forge no longer names, which may have been an excluded one; %s", e.By.Called(), release)
 		}
 	}
 	for _, label := range tree.NotWork() {
@@ -117,10 +115,10 @@ func labelHold(c *tree.Config, i *tree.Issue) string {
 		switch {
 		case last == nil:
 		case !last.Removed:
-			return fmt.Sprintf("the excluded label %q was last put on by %s and is gone with no removal on record; it is released only when a declared person puts it on and takes it off", label, who(last.By))
+			return fmt.Sprintf("the excluded label %q was last put on by %s and is gone with no removal on record; it is released only when a declared person puts it on and takes it off", label, last.By.Called())
 		case among(people(c), last.By):
 		case seen && !released(applied), last.At.IsZero(), !seen && !released(last.At):
-			return fmt.Sprintf("%s, who is not a declared person, took off the excluded label %q; %s", who(last.By), label, release)
+			return fmt.Sprintf("%s, who is not a declared person, took off the excluded label %q; %s", last.By.Called(), label, release)
 		}
 	}
 	return ""
@@ -175,9 +173,9 @@ func Armed(c *tree.Config, rule, url string, s *SignOff) (bool, string) {
 	case s.Missing != "":
 		return false, rule + "'s sign-off could not be read: " + s.Missing
 	case s.By.Kind != "human":
-		return false, fmt.Sprintf("%s was signed by %s, which the forge does not call a person", rule, s.By.Login)
+		return false, fmt.Sprintf("%s was signed by %s, and not by a person", rule, s.By.Called())
 	case !is(c.Bless, s.By):
-		return false, fmt.Sprintf("%s was signed by %s (id %d), who may not sign it", rule, s.By.Login, s.By.UID)
+		return false, rule + " was signed by an account that may not sign it"
 	case s.Edited:
 		return false, rule + "'s sign-off was edited after it was posted; post a new one"
 	case !slices.Contains(strings.FieldsFunc(s.Body, func(r rune) bool {

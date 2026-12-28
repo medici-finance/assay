@@ -111,7 +111,7 @@ func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 		"the author":     {func(w *world, b *tree.Brief, line string) { w.say(b, ada, line) }, false},
 		"an app":         {func(w *world, b *tree.Brief, line string) { w.say(b, reviewer, line) }, false},
 		"a stranger": {func(w *world, b *tree.Brief, line string) {
-			w.say(b, fact.Actor{Login: "eve", UID: 99, Kind: "human"}, line)
+			w.say(b, fact.Actor{Login: "eve-login", UID: 99, Kind: "human"}, line)
 		}, false},
 		"no digest":              {func(w *world, b *tree.Brief, _ string) { w.say(b, mallory, "approve x/01 own-brief") }, false},
 		"the delivery alone":     {func(w *world, b *tree.Brief, _ string) { w.say(b, mallory, "approve x/01 delivery") }, false},

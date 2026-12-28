@@ -100,7 +100,7 @@ func (s *subject) ranBy(e *fact.Event, about string) []Reason {
 	}
 	who, why := s.signer(c)
 	if why == nil && who.UID != e.By.UID {
-		return fail("actor-forged", "verifier", about+"the record says "+e.By.Login+" ran it, and the forge says "+who.Login+" wrote that")
+		return fail("actor-forged", "verifier", about+"the record says "+e.By.Called()+" ran it, and the forge says "+another(e.By, who)+" wrote that")
 	}
 	if why == nil {
 		// The opener is a second word of the forge for the same thing.
@@ -108,7 +108,7 @@ func (s *subject) ranBy(e *fact.Event, about string) []Reason {
 		if len(changes) == 0 || slices.ContainsFunc(changes, func(ch tree.Change) bool { return ch.Opener.UID == who.UID }) {
 			return nil
 		}
-		why = unknown("runner-unconfirmed", "verifier", "the record came with #"+strconv.Itoa(changes[0].Number)+", which "+changes[0].Opener.Login+" opened and not the runner")
+		why = unknown("runner-unconfirmed", "verifier", "the record came with #"+strconv.Itoa(changes[0].Number)+", which "+changes[0].Opener.Called()+" opened and not the runner")
 	}
 	mine := func(p proven) []Reason {
 		if p.bound != this || p.by.UID != e.By.UID && p.name == "" {
@@ -119,13 +119,21 @@ func (s *subject) ranBy(e *fact.Event, about string) []Reason {
 	if p, _ := s.approve(scopeRun, true, mine); p != nil {
 		return nil
 	}
-	return unknown(why[0].Code, why[0].Owner, about+why[0].Detail+"; or let "+e.By.Login+" or a mapped person comment \"approve "+string(s.b.ID)+" "+scopeRun+" "+this+"\" on the pull request that delivered the work")
+	return unknown(why[0].Code, why[0].Owner, about+why[0].Detail+"; or let whoever ran it, or a mapped person, comment \"approve "+string(s.b.ID)+" "+scopeRun+" "+this+"\" on the pull request that delivered the work")
+}
+
+// another is how a sentence speaks of b, where it has named a and they are not the same.
+func another(a, b fact.Actor) string {
+	if a.Called() == b.Called() {
+		return "somebody else"
+	}
+	return b.Called()
 }
 
 // mayRun: the account is the verifier of the roster or a mapped person.
 func (s *subject) mayRun(who fact.Actor, about string) []Reason {
 	if who.UID != s.people.Bots["verifier"].UID && !slices.ContainsFunc(slices.Collect(maps.Values(s.people.Humans)), func(a fact.Actor) bool { return a.UID == who.UID }) {
-		return unknown("actor-unlisted", "operator", about+who.Login+" is neither the verifier of the roster nor a mapped person, so its run does not count")
+		return unknown("actor-unlisted", "operator", about+"whoever ran it, "+who.Called()+", is neither the verifier of the roster nor a mapped person, so its run does not count")
 	}
 	return nil
 }
