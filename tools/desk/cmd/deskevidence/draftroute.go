@@ -153,7 +153,7 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 	if rerr != nil && !deskkit.IsForgeNotFound(rerr) {
 		return rerr
 	}
-	resumed := rerr == nil && held != nil && held.Exists && bytes.Equal(held.Content, in.Content)
+	resumed := ac.batch == "" && rerr == nil && held != nil && held.Exists && bytes.Equal(held.Content, in.Content)
 	var res *deskkit.WriteFileResult
 	if !resumed {
 		var werr error
@@ -198,6 +198,7 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 		}
 	}
 
+	target = firstOf(ac.batch, target)
 	// CreateHeldDraftChange, never the raw CreateDraftChange: the draft must carry the desk's
 	// merge-hold marker thread, or deskflip's reviewer-approved condition has nothing to release
 	// and refuses the Evidence change however it was reviewed (#2254).
@@ -242,6 +243,9 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 	}
 	_, _ = fmt.Fprintf(stdout, "landed %s on %s: %s, so wrote branch %s and opened draft %s (%s) — %s\n",
 		target, repoSlug, outWhy, side, loc, commit, attr)
+	if ac.batch != "" {
+		return nil // nothing is added to a batch
+	}
 	_, _ = fmt.Fprintf(stdout, "further rows of this run, the status flip included, land on branch %s (pass it in place of %s)\n",
 		side, base)
 	return nil
