@@ -50,7 +50,7 @@ func plantColliding(t *testing.T) *collidingForge {
 	t.Helper()
 	fg := &collidingForge{}
 	old := forgeForFn
-	forgeForFn = func(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+	forgeForFn = func(repo, _ string) (deskkit.Forge, deskkit.ForgeRepo, error) {
 		owner, name := splitOwnerRepo(repo)
 		return fg, deskkit.ForgeRepo{Owner: owner, Name: name}, nil
 	}

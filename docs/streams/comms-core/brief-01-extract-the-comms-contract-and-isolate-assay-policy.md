@@ -32,6 +32,55 @@ consumers:
   - "tools/desk/internal/commsqueue: fixed-here"
   - "comms/server: follow-up comms-core/02"
   - "comms/client: follow-up comms-core/03"
+files:
+    - comms/go.mod
+    - comms/go.sum
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - tools/desk/internal/comms
+    - tools/desk/internal/deskkit
+    - tools/desk/internal/commspolicy
+    - tools/desk/cmd/commsgw
+    - tools/desk/cmd/commsloop
+    - tools/desk/cmd/deskcomms
+    - tools/desk/internal/commsqueue
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/comms-contract.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: 'cd comms && GOWORK=off go test -count=1 -v ./... -run ''^TestContractCompatibility$'' > ${TMPDIR:-/tmp}/comms-core-01-flow.log 2>&1 && grep -F -- ''--- PASS: TestContractCompatibility '' ${TMPDIR:-/tmp}/comms-core-01-flow.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`TestContractCompatibility` runs the legacy valid/refused envelope and assertion-byte fixtures through the `comms/contract` parser and shows byte-identical structural results; it makes no policy claim'
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'cd comms && GOWORK=off go test -count=1 -v ./... -run ''^TestContractDependencyBoundary$'' > ${TMPDIR:-/tmp}/comms-core-01-boundary.log 2>&1 && grep -F -- ''--- PASS: TestContractDependencyBoundary '' ${TMPDIR:-/tmp}/comms-core-01-boundary.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`TestContractDependencyBoundary` walks the `comms` module''s transitive imports and fails on tools/desk, deskkit, forge, credential or process-launch packages'
+  - id: "3"
+    class: host
+    run: (cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./internal/comms/... ./internal/commsqueue/... ./cmd/commsgw/... ./cmd/commsloop/... ./cmd/deskcomms/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing and moved tests pass
+  - id: "4"
+    class: host
+    run: (cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Windows compile/vet only, not a native-runtime witness
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: 'cd tools/desk && GOWORK=off go test -count=1 -v ./internal/... -run ''^TestPolicyAdapterRefusesForbiddenMessage$'' > ${TMPDIR:-/tmp}/comms-core-01-policy.log 2>&1 && grep -F -- ''--- PASS: TestPolicyAdapterRefusesForbiddenMessage '' ${TMPDIR:-/tmp}/comms-core-01-policy.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the test runs in the module that owns the Assay policy adapter, in whichever `tools/desk/internal` package holds it: a structurally valid but policy-forbidden message is refused through the extracted contract, and the same test fails when the policy call is removed (mutation)'
 ---
 
 # Brief 01 — Extract the comms contract and isolate Assay policy
@@ -102,13 +151,6 @@ test names below are deliverables, not claims they already exist.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractCompatibility$' > ${TMPDIR:-/tmp}/comms-core-01-flow.log 2>&1 && grep -F -- '--- PASS: TestContractCompatibility ' ${TMPDIR:-/tmp}/comms-core-01-flow.log` | exit 0; `TestContractCompatibility` runs the legacy valid/refused envelope and assertion-byte fixtures through the `comms/contract` parser and shows byte-identical structural results; it makes no policy claim |
-| 2 | check +flow | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractDependencyBoundary$' > ${TMPDIR:-/tmp}/comms-core-01-boundary.log 2>&1 && grep -F -- '--- PASS: TestContractDependencyBoundary ' ${TMPDIR:-/tmp}/comms-core-01-boundary.log` | exit 0; `TestContractDependencyBoundary` walks the `comms` module's transitive imports and fails on tools/desk, deskkit, forge, credential or process-launch packages |
-| 3 | check | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./internal/comms/... ./internal/commsqueue/... ./cmd/commsgw/... ./cmd/commsloop/... ./cmd/deskcomms/...)` | exit 0; existing and moved tests pass |
-| 4 | check | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | exit 0; Windows compile/vet only, not a native-runtime witness |
-| 5 | check +flow | `cd tools/desk && GOWORK=off go test -count=1 -v ./internal/... -run '^TestPolicyAdapterRefusesForbiddenMessage$' > ${TMPDIR:-/tmp}/comms-core-01-policy.log 2>&1 && grep -F -- '--- PASS: TestPolicyAdapterRefusesForbiddenMessage ' ${TMPDIR:-/tmp}/comms-core-01-policy.log` | exit 0; the test runs in the module that owns the Assay policy adapter, in whichever `tools/desk/internal` package holds it: a structurally valid but policy-forbidden message is refused through the extracted contract, and the same test fails when the policy call is removed (mutation) |
 
 ## Pre-mortem
 
@@ -124,13 +166,6 @@ line-count assertion.
 
 <!-- Independent verifier records commands, exits, output, revision, date and identity. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractCompatibility$' > ${TMPDIR:-/tmp}/comms-core-01-flow.log 2>&1 && grep -F -- '--- PASS: TestContractCompatibility ' ${TMPDIR:-/tmp}/comms-core-01-flow.log` | pass exit=0 | sha256:a148007abc0c | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractDependencyBoundary$' > ${TMPDIR:-/tmp}/comms-core-01-boundary.log 2>&1 && grep -F -- '--- PASS: TestContractDependencyBoundary ' ${TMPDIR:-/tmp}/comms-core-01-boundary.log` | fail exit=1 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./internal/comms/... ./internal/commsqueue/... ./cmd/commsgw/... ./cmd/commsloop/... ./cmd/deskcomms/...)` | fail exit=1 | sha256:92d05c4fab0d | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test -count=1 -v ./internal/... -run '^TestPolicyAdapterRefusesForbiddenMessage$' > ${TMPDIR:-/tmp}/comms-core-01-policy.log 2>&1 && grep -F -- '--- PASS: TestPolicyAdapterRefusesForbiddenMessage ' ${TMPDIR:-/tmp}/comms-core-01-policy.log` | pass exit=0 | sha256:3c0007441c51 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4985 run=c70c4258dd71eb01876a3d7d1669af95086fb01845532d4c37ff04b465351025 source=5fdae0d07b58aba9042b112258727ac33862bd93 brief=docs/streams/comms-core/brief-01-extract-the-comms-contract-and-isolate-assay-policy.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: FAIL** — rows 2 and 3 exit 1; rows 1, 4 and 5 pass. Source 5fdae0d07b58, Go 1.27.2 darwin/arm64, witness written by statusgen verifyrun v1.0.67 with TMPDIR set to a scratch directory outside any Go module. Evidence only: gate human, sensitive-data risk, lifecycle left at its current state for the human gate.
@@ -151,13 +186,6 @@ Risk-bearing values (risk sensitive-data yes, irreversible no). Enumeration cove
 - RISK-VALUE: NAMED, NOT DERIVED — DefaultTTL = 2 * time.Minute @ comms/contract/identity.go:88 — unchanged by the extraction, as the brief requires; whether two minutes is the right assertion lifetime belongs to the brief that introduced it and is not derived here.
 - RISK-VALUE: NAMED, NOT DERIVED — DefaultSkew = 1 * time.Minute @ comms/contract/identity.go:93 — unchanged by the extraction; the right clock-skew tolerance is not derived here for the same reason.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractCompatibility$' > ${TMPDIR:-/tmp}/comms-core-01-flow.log 2>&1 && grep -F -- '--- PASS: TestContractCompatibility ' ${TMPDIR:-/tmp}/comms-core-01-flow.log` | pass exit=0 | sha256:e879805da36d | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractDependencyBoundary$' > ${TMPDIR:-/tmp}/comms-core-01-boundary.log 2>&1 && grep -F -- '--- PASS: TestContractDependencyBoundary ' ${TMPDIR:-/tmp}/comms-core-01-boundary.log` | fail exit=1 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./internal/comms/... ./internal/commsqueue/... ./cmd/commsgw/... ./cmd/commsloop/... ./cmd/deskcomms/...)` | fail exit=1 | sha256:40c42cb64298 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test -count=1 -v ./internal/... -run '^TestPolicyAdapterRefusesForbiddenMessage$' > ${TMPDIR:-/tmp}/comms-core-01-policy.log 2>&1 && grep -F -- '--- PASS: TestPolicyAdapterRefusesForbiddenMessage ' ${TMPDIR:-/tmp}/comms-core-01-policy.log` | pass exit=0 | sha256:3c0007441c51 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5197 run=6dd744216345ae7ad5adda2d2f4aee68ee1afc55fe312eea00ce45d7b5277466 source=1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88 brief=docs/streams/comms-core/brief-01-extract-the-comms-contract-and-isolate-assay-policy.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: FAIL** — rows 2 and 3 exit 1; rows 1, 4 and 5 exit 0. Fresh independent run at source 1bfcf9a4dcb5 (unchanged under comms/ and tools/desk/internal/comms since 5fdae0d07b58), Go 1.27.2 darwin/arm64, witness written by statusgen verifyrun v1.0.67 on the host (every row is class check, none check:ci, so no container bracket applies), TMPDIR set to a scratch directory outside the home and outside any Go module. Evidence only: gate human, sensitive-data risk; lifecycle left at its current state.
@@ -178,13 +206,6 @@ Risk-bearing values (risk sensitive-data yes, irreversible no). Enumeration cove
 - RISK-VALUE: NAMED, NOT DERIVED — DefaultTTL = 2 * time.Minute @ comms/contract/identity.go:88 — unchanged by the extraction as the brief requires; whether two minutes is the right assertion lifetime belongs to the brief that introduced it.
 - RISK-VALUE: NAMED, NOT DERIVED — DefaultSkew = 1 * time.Minute @ comms/contract/identity.go:93 — unchanged by the extraction; the right clock-skew tolerance is not derived here for the same reason.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractCompatibility$' > ${TMPDIR:-/tmp}/comms-core-01-flow.log 2>&1 && grep -F -- '--- PASS: TestContractCompatibility ' ${TMPDIR:-/tmp}/comms-core-01-flow.log` | pass exit=0 | sha256:e879805da36d | 2026-11-15 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=d71c48d61886 red rc=1 · head=876ca4bca37c output=sha256:98c736a1e3fd5d15d2d87f9cdd225594a468829afebc89bc8999dde880917061 log=row-000001.log |
-| 2 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestContractDependencyBoundary$' > ${TMPDIR:-/tmp}/comms-core-01-boundary.log 2>&1 && grep -F -- '--- PASS: TestContractDependencyBoundary ' ${TMPDIR:-/tmp}/comms-core-01-boundary.log` | pass exit=0 | sha256:bd1fb854e363 | 2026-11-15 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=d71c48d61886 red rc=1 · head=876ca4bca37c output=sha256:98c736a1e3fd5d15d2d87f9cdd225594a468829afebc89bc8999dde880917061 log=row-000002.log |
-| 3 | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./internal/comms/... ./internal/commsqueue/... ./cmd/commsgw/... ./cmd/commsloop/... ./cmd/deskcomms/...)` | pass exit=0 | sha256:1189ee64b7c3 | 2026-11-15 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=d71c48d61886 red rc=1 · head=876ca4bca37c output=sha256:98c736a1e3fd5d15d2d87f9cdd225594a468829afebc89bc8999dde880917061 log=row-000003.log |
-| 4 | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-15 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=d71c48d61886 red rc=1 · head=876ca4bca37c output=sha256:98c736a1e3fd5d15d2d87f9cdd225594a468829afebc89bc8999dde880917061 log=row-000004.log |
-| 5 | `cd tools/desk && GOWORK=off go test -count=1 -v ./internal/... -run '^TestPolicyAdapterRefusesForbiddenMessage$' > ${TMPDIR:-/tmp}/comms-core-01-policy.log 2>&1 && grep -F -- '--- PASS: TestPolicyAdapterRefusesForbiddenMessage ' ${TMPDIR:-/tmp}/comms-core-01-policy.log` | pass exit=0 | sha256:3c0007441c51 | 2026-11-15 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=d71c48d61886 red rc=1 · head=876ca4bca37c output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000005.log |
 Verification-Attestation: medici-finance/assay#6504 run=79210b56885cb7c195723c67df2e89eab0aabba776e2a994eaeca8849ca29e81 source=876ca4bca37c465d80158bc8c11a5f9346736ef0 brief=docs/streams/comms-core/brief-01-extract-the-comms-contract-and-isolate-assay-policy.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: PASS** — 5 of 5 rows exit 0, each red at base d71c48d61886 (first parent of the delivering merge 2cb2b41f02e6, #3061) and passing at head. Fresh independent run at merged main 876ca4bca37c, which carries the boundary-walk fix 017a40c96142 (#5293, merged at 894081ea57fd) for the row 2 and row 3 failure recorded above (#5201). Go 1.27.4 darwin/arm64; witness written by statusgen verifyrun v1.0.84 on the host with --fail-first --base d71c48d61886 (every row is class check, none check:ci, so no container bracket applies). TMPDIR was a short scratch directory outside the home and outside any Go module. Evidence only: gate human, sensitive-data risk; the lifecycle stays at its current state for the human sign-off.

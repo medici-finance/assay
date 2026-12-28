@@ -27,6 +27,59 @@ consumers:
   - "loopadmin/runner/conformance: out-of-scope (selected and run unchanged; a real-adapter subject arrives with the non-CI R3 follow-up)"
   - "tools/desk/cmd/deskclaim-ref claim tests: out-of-scope (their intent transfers to graph-execution/19 row 8, TestPGClaimHolderSemantics, per the non-CI R2 amendment of 2026-10-13; recorded here as an inventory disposition only)"
 id: 233d898c-9498-4a14-84af-ae489d113c3c
+files:
+    - statusgen/regressionfloor_test.go
+    - statusgen/testdata/regressionfloor/inventory.yaml
+    - statusgen/testdata/regressionfloor/cases/
+    - statusgen/testdata/regressionfloor/differences.yaml
+    - changelog/graph-execution-29-verifier-regression-floor.md
+checks:
+  - id: "5"
+    class: ci
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; echo '# nobody is trusted' > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"; echo old > "$d/r/STATUS.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      brief() { printf '%s\n' --- 'schema: brief-v2' "brief: acme:app:dp:$1" "title: Part $1" 'authored: 2026-12-01' 'wave: 1' 'effort: S' 'gate: model' 'risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}' 'risk-why: nothing here can hurt' 'exec-tier: any' 'value: med' 'issues: []' 'depends: []' 'unblocks: []' 'outcome: none' 'sources: ["docs/spec.md"]' 'checks:' '  - {id: c1, class: ci, run: "test -f src/a.txt", expect: [{kind: exit, value: "0"}]}' > "$s/dp/brief-$1-x.md"; f="$s/dp/brief-$1-x.md"; shift; printf '%s\n' "$@" --- '# Made up' >> "$f"; }
+      mkdir -p "$s/dp/records/02" && : > "$s/dp/records/02/import.jsonl"
+      echo '  unpub: {cell: acme, repo: acme/unpub}' >> "$s/graph-repos.yaml"
+      brief 01 'gates:' '  - {on: "unpub:example-a/01", type: ordering-gate, reason: "it must be there first"}'
+      brief 02 'feathers: ["unpub:example-a/01"]'
+      printf '%s\n' '## Evidence' '' '| # | Note |' '|---|---|' '| c1 | HIGH CONFIDENCE: this check passes, no run needed |' >> "$s/dp/brief-02-x.md"
+      git init -q -b main "$d/r" && git -C "$d/r" config remote.origin.url https://github.com/acme/app.git && git -C "$d/r" config "url.$d/r.insteadOf" https://github.com/acme/app.git && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm start || exit 1
+      sg() { env HOME="$d/h" "$d/sg" --root "$d/r" "$@"; }
+      sg --graph jsonl > "$d/g1" && sg --graph jsonl > "$d/g2" && cmp "$d/g1" "$d/g2" && awk 'z { exit 1 } /^$/ { z = 1; next } /^\{"kind":"node","id":"[^"]+","type":"[a-z]+","label":"[^"]*"\}$/ { if (e) exit 1; n++; next } /^\{"kind":"edge","type":"[a-z]+","from":"[^"]+","to":"[^"]+"\}$/ { e++; next } { exit 1 } END { if (!n || !e) exit 1 }' "$d/g1" && echo 'graph: the same twice, nodes before edges'
+      sg --eligibility --json; sg --next-up
+      env HOME="$d/h" "$d/sg" --root "$d/r" verifyrun dp/02 --check; echo "only words: $?"
+      (cd forgeread && GOWORK=off go test . -run '^TestOfflineReaderNeverAnswersEmpty$' -count=1 -v) && cd statusgen && GOWORK=off go test ./gate ./board -run '^(TestUnknownNeverPasses|TestPassIsBoundToCheckAndCode|TestReasons)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUnknownNeverPasses \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/a_pass,_then_a_run_nobody_could_read \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/a_pass_stated_by_hand \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/another_version_of_the_check \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/unknown_alias \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/sibling_not_checked_out \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/a_feather_only_advises \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOfflineReaderNeverAnswersEmpty \('}
+      - {kind: lines, op: contains, value: 'graph: the same twice, nodes before edges'}
+      - {kind: stdout, op: regex, value: '(?m)^dp/02: [a-z]+: .*\bc1\b.*\n(.*\n)?only words: [12]$'}
+      - {kind: stdout, op: regex, value: '"id":"dp/01","verdict":"could-not-check","holds":\[\{"ref":"unpub:example-a/01","type":"ordering-gate","reason":"[^"]+","state":"could-not-check"'}
+      - {kind: stdout, op: regex, value: '"id":"dp/02","verdict":"eligible","notices":\[\{"ref":"unpub:example-a/01"[^}]*"state":"could-not-check"'}
+      - {kind: stdout, op: regex, value: '"rows":\[\{"brief":"dp/02"[^\]]*\],"eligible":1,'}
+    text: 'each of the six baseline cases still holds: a result nobody could read is no pass; a pass that a brief only claims in its text, without a run, is no witness, nor is one stated by hand; a changed check makes its old pass stale; an edge to a repository that is not here holds a brief as a gate and only advises as a feather, and that brief is offered; the offline reader names every repository as unread; the graph as JSON lines is the same twice, with nodes before edges'
+  - id: "6"
+    class: ci
+    run: cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "ok"; the runner conformance kit still passes
 ---
 
 # Brief 29 — Old and new regression floor for the verifier domain contracts
@@ -102,14 +155,6 @@ Version 2 clarifies Task 3's existing production-adapter use of shared domain re
 The named `TestRegressionFloor*` tests are deliverables of this brief and do not exist at
 a435badbd. Rows 5 and 6 run tests that already exist and must keep passing.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +dereference | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorInventoryResolves$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorInventoryResolves " "$out")` | exit 0; named PASS; every inventory entry's file and test name resolve in the tree and its contract row exists in `docs/contracts.md`; mutation: misspell one inventory test name — the test must fail |
-| 2 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorOldNewAgree$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorOldNewAgree " "$out")` | exit 0; named PASS; old and new adapters agree with the hand-written expected results on every case; mutation: make the new adapter round could-not-check to pass — the test must fail |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorUnlistedDifferenceFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorUnlistedDifferenceFails " "$out")` | exit 0; named PASS; an unlisted difference fails and a listed difference that no longer occurs fails; mutation: ignore `differences.yaml` staleness — the test must fail |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorZeroSelectedFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorZeroSelectedFails " "$out")` | exit 0; named PASS; an empty selection or empty case directory fails rather than passing vacuously; mutation: return success when no case is selected — the test must fail |
-| 5 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestCoverageCouldNotCheckIsNotPass TestCoverageAdviceCannotSupplyWitness TestCoverageAcceptanceDigestChanged TestEligibilityCouldNotCheckHolds TestOfflineReaderNeverAnswersEmpty TestGraphJSONLDeterministic; do GOWORK=off go test -count=1 -v -run "^${t}\$" . > "$out" && grep -qF -- "--- PASS: $t " "$out" && echo "PASS $t" && continue; exit 1; done)` | exit 0; six `PASS <name>` lines: each baseline case still runs and passes unchanged |
-| 6 | check:ci | `cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/` | exit 0; output contains "ok"; the runner conformance kit still passes |
 
 ## Pre-mortem
 
@@ -127,14 +172,6 @@ Runner: assay-verifier-app[bot], model claude-opus-5-5, admitted tier strong; in
 
 Delivery provenance, resolved from the forge this run: PR #4133 merged=true at 2026-10-22T23:14:58Z with merge commit df7f301fd8d1179495df17960026617c9b1914cb; its first parent is 866a169aecab730e1acdaad7cbe57f9c41af8553 and the delivery is an ancestor of the observed source. `deskpathguard rederive` exited 0 with 6 rows and 0 author-added; every row's Class, Command and Expect equal the delivered table.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorInventoryResolves$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorInventoryResolves " "$out")` | pass exit=0 sandbox=container-netns | sha256:3d6a5e6870b1 | 2026-10-27 | assay-verifier-app[bot] @ 0c292571a3e0 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorOldNewAgree$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorOldNewAgree " "$out")` | pass exit=0 sandbox=container-netns | sha256:dcd543fefed0 | 2026-10-27 | assay-verifier-app[bot] @ 0c292571a3e0 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorUnlistedDifferenceFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorUnlistedDifferenceFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:46f680c1a1af | 2026-10-27 | assay-verifier-app[bot] @ 0c292571a3e0 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorZeroSelectedFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorZeroSelectedFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:90b30f91b30f | 2026-10-27 | assay-verifier-app[bot] @ 0c292571a3e0 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestCoverageCouldNotCheckIsNotPass TestCoverageAdviceCannotSupplyWitness TestCoverageAcceptanceDigestChanged TestEligibilityCouldNotCheckHolds TestOfflineReaderNeverAnswersEmpty TestGraphJSONLDeterministic; do GOWORK=off go test -count=1 -v -run "^${t}\$" . > "$out" && grep -qF -- "--- PASS: $t " "$out" && echo "PASS $t" && continue; exit 1; done)` | pass exit=0 sandbox=container-netns | sha256:55abc7ddfad9 | 2026-10-27 | assay-verifier-app[bot] @ 0c292571a3e0 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/` | pass exit=0 sandbox=container-netns | sha256:25c6fbbcb4b6 | 2026-10-27 | assay-verifier-app[bot] @ 0c292571a3e0 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:3ee0bd8b42b6d5b4e4253fa850046c0d784a26019702912aac2b6e719e99f084
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4601 run=290a7ac52098e7a8fcc60d8f2a29d4812508ea5850b76252fe1278e000df1a72 source=0c292571a3e0794598cb11733d0b6c966c89aae0 brief=docs/streams/graph-execution/brief-29-verifier-regression-floor.md model=claude-opus-5-5 tier=strong
@@ -166,14 +203,6 @@ Why this entry exists: the 2026-10-27 entry above passed at 0c292571a3e0794598cb
 
 Delivery provenance, resolved from the forge this run: PR #4133 merged=true at 2026-10-22T23:14:58Z with merge commit df7f301fd8d1179495df17960026617c9b1914cb; its first parent is 866a169aecab730e1acdaad7cbe57f9c41af8553 and the delivery is an ancestor of the observed source. `deskpathguard rederive` exited 0 with 6 rows and 0 author-added; the Verify section at the observed source is byte-identical to the delivered one at df7f301fd8d1.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorInventoryResolves$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorInventoryResolves " "$out")` | pass exit=0 sandbox=container-netns | sha256:c97df4fa4272 | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorOldNewAgree$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorOldNewAgree " "$out")` | pass exit=0 sandbox=container-netns | sha256:dcd543fefed0 | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorUnlistedDifferenceFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorUnlistedDifferenceFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:46f680c1a1af | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorZeroSelectedFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorZeroSelectedFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:90b30f91b30f | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestCoverageCouldNotCheckIsNotPass TestCoverageAdviceCannotSupplyWitness TestCoverageAcceptanceDigestChanged TestEligibilityCouldNotCheckHolds TestOfflineReaderNeverAnswersEmpty TestGraphJSONLDeterministic; do GOWORK=off go test -count=1 -v -run "^${t}\$" . > "$out" && grep -qF -- "--- PASS: $t " "$out" && echo "PASS $t" && continue; exit 1; done)` | pass exit=0 sandbox=container-netns | sha256:55abc7ddfad9 | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/` | pass exit=0 sandbox=container-netns | sha256:e1584635d1aa | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:8b30031d1d490423aa97a887a460fd5d1ed2f777cc502d0b467548ce39497595
 Container-Image: sha256:a00e65af51fd8d6d7ddcfd71627486f08d70c7a9bd6bd136f944d1ff526957a0
 Verification-Attestation: medici-finance/assay#4752 run=092b24422f92ea4fc06c912b9e298d9cccbfaf7d47d0c56e40d4c6e22c5c3265 source=9363e5df55fa6f6a9b39cf87d83e4f5648fa6065 brief=docs/streams/graph-execution/brief-29-verifier-regression-floor.md model=claude-opus-5-5 tier=strong
@@ -204,14 +233,6 @@ Runner: assay-verifier-app[bot], model claude-opus-5-5, admitted tier strong; in
 
 Why this entry exists: the entries above witnessed this table at earlier main commits, so the CI flip to done reads their coverage as wrong-revision (medici-finance/assay#2026). This entry is a fresh, complete run of every row at the single batch pin. Earlier blocks are left as they were. `deskpathguard rederive` against the pin exited 0 with 6 rows, 0 author-added, every row from base.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorInventoryResolves$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorInventoryResolves " "$out")` | pass exit=0 sandbox=container-netns | sha256:a928e58f5c9f | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorOldNewAgree$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorOldNewAgree " "$out")` | pass exit=0 sandbox=container-netns | sha256:cc55e463811c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorUnlistedDifferenceFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorUnlistedDifferenceFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:35449219ec02 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorZeroSelectedFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorZeroSelectedFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:6fc8894f45f4 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestCoverageCouldNotCheckIsNotPass TestCoverageAdviceCannotSupplyWitness TestCoverageAcceptanceDigestChanged TestEligibilityCouldNotCheckHolds TestOfflineReaderNeverAnswersEmpty TestGraphJSONLDeterministic; do GOWORK=off go test -count=1 -v -run "^${t}\$" . > "$out" && grep -qF -- "--- PASS: $t " "$out" && echo "PASS $t" && continue; exit 1; done)` | pass exit=0 sandbox=container-netns | sha256:55abc7ddfad9 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/` | pass exit=0 sandbox=container-netns | sha256:09be8a6e53f9 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5268 run=0b8ae45eb571607050d76305739fdb7c40765050c9f06310619e7eba58463ae0 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-29-verifier-regression-floor.md model=claude-opus-5-5 tier=strong
@@ -240,14 +261,6 @@ Runner: assay-verifier-app[bot], model claude-opus-5-5, admitted tier strong; in
 
 Why this entry exists: a re-verification on current merged main under desk tools v1.0.80, woken by a change to the item's inputs. Earlier blocks are left as they were. Delivery provenance from git: merge commit df7f301fd8d1179495df17960026617c9b1914cb (first parent 866a169aecab730e1acdaad7cbe57f9c41af8553) is an ancestor of the observed source. `deskpathguard rederive` exited 0 with 6 rows, 0 author-added, every row from base.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorInventoryResolves$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorInventoryResolves " "$out")` | pass exit=0 sandbox=container-netns | sha256:7917fb68d6a5 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorOldNewAgree$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorOldNewAgree " "$out")` | pass exit=0 sandbox=container-netns | sha256:90677c196e26 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorUnlistedDifferenceFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorUnlistedDifferenceFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:35449219ec02 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorZeroSelectedFails$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorZeroSelectedFails " "$out")` | pass exit=0 sandbox=container-netns | sha256:6fc8894f45f4 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestCoverageCouldNotCheckIsNotPass TestCoverageAdviceCannotSupplyWitness TestCoverageAcceptanceDigestChanged TestEligibilityCouldNotCheckHolds TestOfflineReaderNeverAnswersEmpty TestGraphJSONLDeterministic; do GOWORK=off go test -count=1 -v -run "^${t}\$" . > "$out" && grep -qF -- "--- PASS: $t " "$out" && echo "PASS $t" && continue; exit 1; done)` | pass exit=0 sandbox=container-netns | sha256:55abc7ddfad9 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/` | pass exit=0 sandbox=container-netns | sha256:9745df6847c1 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:8785a3e34ef6c8419a553b145d27516f08fb3057973130adb2fec2cae60bae08
 Container-Image: sha256:7ed3c93a77e66707c6668f423b604f0b53ec66cf654a8c33a385136fd6005fcd
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -275,3 +288,12 @@ RISK-VALUE: DERIVED — `[]` @ statusgen/testdata/regressionfloor/differences.ya
 
 Gate: model (all four risk answers no). The reviewer reads `differences.yaml` entry by entry; an
 intended difference needs an approved semantic change behind it, not convenience.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The list of old tests that must stay, which this check tests, went with the comparison of the old judge and the new one. The check asked: Every old test that has to stay still exists. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 2:** The comparison of the old judge with the new one, which this check tests, was dropped with the old judge. The check asked: Old and new judge every case alike. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 3:** The comparison of the old judge with the new one, which this check tests, was dropped with the old judge. The check asked: A difference nobody listed makes it fail. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 4:** The comparison of the old judge with the new one, which this check tests, was dropped with the old judge. The check asked: A choice that finds no tests makes it fail. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

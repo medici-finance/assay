@@ -54,6 +54,7 @@ USAGE:
                [--row <NN> [--row <NN> ...]] [--dry-run] [--acceptance-forge]
   deskevidence <owner/repo> <branch> --outcome-record <local-file> [--outcome-only | --flip-verified]
                [--root <dir>] [--dry-run]
+  deskevidence <owner/repo> <branch> --run-record <local-file> [--root <dir>] [--dry-run]
   deskevidence check <record-file>
   deskevidence flip --root <worktree> --brief <stream>/<NN> --sha <sha> [--base main] [--dry-run]
   deskevidence --version
@@ -76,6 +77,10 @@ verifier session and a proven, authorized repository origin; it never changes ro
 flip to verified land together, and a verified record for an implemented brief is accepted
 only there. No other order is sanctioned; the rule is written once, in
 docs/witness-readers.md, "Flip and outcome record ordering".
+
+--run-record lands the record "statusgen verifyrun" wrote for a brief of a converted stream (one
+with a records/ directory). Move the file out of --root first: the verifier home must be as it was
+dispatched. The bytes and the name do not change. The other routes refuse a converted stream.
 
 check runs, offline, the gates --outcome-record applies to the record's own bytes, before any
 landing is attempted (` + "`deskevidence check --help`" + `).
@@ -114,7 +119,9 @@ is unaffected by any of this.
 
 When --brief-path is given, the evidence content (from --evidence-file) is appended
 to the brief file at --brief-path in the Evidence section, and THAT file is committed.
-Otherwise the file at --evidence-file is committed as-is.
+Otherwise the file at --evidence-file is committed as-is. Two targets are refused there: any
+path in the outcome records directory (use --outcome-record), and a brief whose text
+outside ## Evidence differs from the target branch's copy (use --brief-path).
 
 The target path (--brief-path when set, --evidence-file otherwise) must resolve under
 docs/streams/, and the landing must not introduce any statusgen PROBLEM (checked via
@@ -167,15 +174,43 @@ func main() {
 // It is a value, never package state shared by concurrent calls.
 type childOptions struct {
 	acceptanceForge bool
-	credential      deskkit.RoleCredential
+	// asksForge lets statusgen read the forge through deskread, which uses the session's own
+	// read credential. No credential is handed to the child for it.
+	asksForge  bool
+	credential deskkit.RoleCredential
+	// repo is the repository that the landing or the flip is for, as owner/name.
+	repo string
+	// renew returns the landing's credential, minted again if its life has run down
+	// (admitLanding). Every copy carries it, so a child started late in a check that was
+	// handed one copy up front still starts on a live credential (#9484).
+	renew func() (deskkit.RoleCredential, error)
+	// rev is the commit statusgen reads in place of the working tree.
+	rev string
+	// roots tells statusgen where the repositories beside this one are checked out.
+	roots string
+	// with is what lands in the same commit as the file under judgement: its read sets.
+	with []boardEdit
 }
 
 func (o childOptions) args(args ...string) []string {
 	result := append([]string(nil), args...)
 	if o.acceptanceForge {
 		result = append(result, "--acceptance-forge")
+	} else if o.asksForge {
+		result = append(result, "--forge")
+	}
+	if o.rev != "" {
+		result = append(result, "--rev", o.rev)
 	}
 	return result
+}
+
+// unasked ends a refusal for want of an answer that nobody was allowed to fetch.
+func (o childOptions) unasked() string {
+	if o.acceptanceForge {
+		return ""
+	}
+	return "; statusgen was not permitted to ask the forge: on GitHub, add --acceptance-forge and land it again"
 }
 
 func run(args []string) int {

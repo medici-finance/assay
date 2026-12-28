@@ -144,8 +144,8 @@ func TestConcurrentInvocationsCannotBothSpendTheLastWrite(t *testing.T) {
 	rootA := rootWithFile(t, pathA, "# A\n\n## Evidence\n| 1 | a | a |\n")
 	pathB := "docs/streams/x/brief-b.md"
 	rootB := rootWithFile(t, pathB, "# B\n\n## Evidence\n| 1 | b | b |\n")
-	f.setFile(pathA, "old-a")
-	f.setFile(pathB, "old-b")
+	f.setFile(pathA, "# A\n\n## Evidence\n")
+	f.setFile(pathB, "# B\n\n## Evidence\n")
 
 	aDone := make(chan int, 1)
 	go func() {

@@ -18,15 +18,39 @@ const npmFixturePkg = "pkg"
 // build script, a fixed dist output.
 func npmStagingFixture(t *testing.T) (string, *verifierForge, VerifierReceipt) {
 	t.Helper()
-	root, f := verifierFixtureWith(t, "gpt-6-astra", "brief.md", map[string]string{
+	return npmStagingFixtureLock(t, `{"name":"fixture","lockfileVersion":3,"packages":{"":{"name":"fixture"}}}`)
+}
+
+// npmStagingFixtureLock is npmStagingFixture with the given attested
+// package-lock.json, and a node on PATH that reports the fleet's pinned
+// v22.11.0 with its bundled npm 10.9.0.
+func npmStagingFixtureLock(t *testing.T, lock string) (string, *verifierForge, VerifierReceipt) {
+	t.Helper()
+	return npmStagingFixtureFiles(t, lock, nil)
+}
+
+// npmStagingFixtureFiles is npmStagingFixtureLock with extra attested files.
+func npmStagingFixtureFiles(t *testing.T, lock string, extra map[string]string) (string, *verifierForge, VerifierReceipt) {
+	t.Helper()
+	files := map[string]string{
 		npmFixturePkg + "/package.json":      `{"name":"fixture","scripts":{"build":"tsc"}}`,
-		npmFixturePkg + "/package-lock.json": `{"name":"fixture","lockfileVersion":3}`,
+		npmFixturePkg + "/package-lock.json": lock,
 		npmFixturePkg + "/src/main.ts":       "export const x = 1\n",
-	})
+	}
+	for k, v := range extra {
+		files[k] = v
+	}
+	root, f := verifierFixtureWith(t, "gpt-6-astra", "brief.md", files)
 	receipt, err := IssueVerifierAttestation(root, f)
 	if err != nil {
 		t.Fatal(err)
 	}
+	prevNode := npmStageNodeVersion
+	t.Cleanup(func() { npmStageNodeVersion = prevNode })
+	npmStageNodeVersion = func([]string) (string, error) { return "v22.11.0", nil }
+	prevNpm := npmStageNpmVersion
+	t.Cleanup(func() { npmStageNpmVersion = prevNpm })
+	npmStageNpmVersion = func(string, []string) (string, error) { return "10.9.0", nil }
 	prev := npmStageCommand
 	t.Cleanup(func() { npmStageCommand = prev })
 	npmStageCommand = func(dir string, env []string, args ...string) error {
@@ -41,6 +65,23 @@ func npmStagingFixture(t *testing.T) (string, *verifierForge, VerifierReceipt) {
 		}
 		switch args[0] {
 		case "ci":
+			// npm records the tree it installed in node_modules/.package-lock.json:
+			// the attested lock's entries, without the root.
+			var lock struct {
+				Packages map[string]json.RawMessage `json:"packages"`
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, "package-lock.json")); err == nil {
+				_ = json.Unmarshal(b, &lock) // a lock the screen refused never reaches npm
+			}
+			delete(lock.Packages, "")
+			if lock.Packages == nil {
+				lock.Packages = map[string]json.RawMessage{}
+			}
+			hidden, err := json.Marshal(map[string]any{"lockfileVersion": 3, "packages": lock.Packages})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write("node_modules/.package-lock.json", string(hidden), 0o644)
 			write("node_modules/lib/package.json", `{"name":"lib","version":"1.0.0"}`, 0o644)
 			write("node_modules/lib/bin/tool.js", "#!/usr/bin/env node\n", 0o755)
 			if err := os.MkdirAll(filepath.Join(dir, "node_modules/.bin"), 0o755); err != nil {

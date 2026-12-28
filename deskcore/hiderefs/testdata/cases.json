@@ -1,0 +1,31 @@
+{
+  "register": "example-org/register",
+  "visibility": {
+    "example-org/open": "public",
+    "example-org/closed": "private",
+    "example-org/inside": "internal",
+    "example-org/odd": "public-ish"
+  },
+  "cases": {
+    "#7": "#7",
+    "example-org/register#7": "example-org/register#7",
+    "Example-Org/Open#7": "Example-Org/Open#7",
+    "example-org/open": "example-org/open",
+    "example-org/closed": "withheld",
+    "example-org/closed#7": "withheld",
+    "example-org/closed@0123456": "withheld",
+    "example-org/inside#7": "withheld",
+    "example-org/odd#7": "withheld",
+    "example-org/unread#7": "withheld",
+    "group/part/project!7": "withheld",
+    "https://github.com/example-org/open/pull/7": "https://github.com/example-org/open/pull/7",
+    "https://github.com/example-org/closed": "withheld",
+    "https://github.com/example-org/closed/issues/7#issuecomment-1": "withheld",
+    "https://git.example.com/group/part/project/-/merge_requests/7": "withheld",
+    "https://git.example.com/example-org/closed/actions/runs/7": "withheld",
+    "https://docs.example.com/guide/start": "https://docs.example.com/guide/start",
+    "example-stream/14": "example-stream/14",
+    "docs/streams/example-stream/brief-14-stub.md": "docs/streams/example-stream/brief-14-stub.md",
+    "waits for example-org/closed#7 (see example-org/open#8), <soon>": "waits for withheld (see example-org/open#8), <soon>"
+  }
+}

@@ -31,9 +31,9 @@ var publicRepoGateFn = deskkit.PublicRepoGate
 // quietly rebound — fails loudly instead of leaving every gate test vacuous.
 var productionGateFn = publicRepoGateFn
 
-// ghToken holds the worker App installation token value set by mintWorkerToken. deskreply
-// ALWAYS mints it before any forge call, so every read and every write is performed as the
-// worker App.
+// ghToken holds the App installation token value set by mintReplyToken. deskreply ALWAYS
+// mints it before any forge call, so every read and every write is performed as a role App
+// (the worker, or the verifier: see replyRole).
 //
 // WHY AN EMPTY VALUE IS A HARD REFUSAL AND NEVER A FALLBACK. deskreply writes a comment
 // under a role identity. With no minted token the write would land as whatever account the
@@ -51,7 +51,7 @@ var ghToken string
 // variable that sets it.
 var forgeAPIBase string
 
-// init installs deskreply's already-minted worker token as the GitHub custody step
+// init installs deskreply's already-minted role token as the GitHub custody step
 // deskkit.ForgeFor calls.
 //
 // WHY A HOOK RATHER THAN ForgeFor's DEFAULT PATH. deskreply mints with an explicit
@@ -68,24 +68,24 @@ func init() {
 	deskkit.SetGitHubCustodyMinter(func(role string, repo deskkit.ForgeRepo) (token, baseURL string, err error) {
 		if ghToken == "" {
 			return "", "", errors.New(
-				"refusing to reach the forge with no minted worker token — deskreply never falls back to " +
+				"refusing to reach the forge with no minted " + role + " token — deskreply never falls back to " +
 					"an ambient forge identity/keyring")
 		}
 		return ghToken, forgeAPIBase, nil
 	})
 }
 
-// forgeFor resolves the forge that serves repo, under the worker App's custody. Which forge
+// forgeFor resolves the forge that serves repo, under role's custody. Which forge
 // it is comes from the resolver (the roster's binding, else an unambiguous origin host, else
 // a refusal naming the configuration that would answer) — never from a flag, an environment
 // variable, or a default.
-func forgeFor(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+func forgeFor(repo, role string) (deskkit.Forge, deskkit.ForgeRepo, error) {
 	owner, name := splitOwnerRepo(repo)
 	fr := deskkit.ForgeRepo{Owner: owner, Name: name}
 	if owner == "" || name == "" {
 		return nil, fr, deskkit.Unverifiable("cannot parse owner/name from "+repo, nil)
 	}
-	fg, err := deskkit.ForgeFor(fr, "worker")
+	fg, err := deskkit.ForgeFor(fr, role)
 	if err != nil {
 		return nil, fr, err
 	}
@@ -159,9 +159,53 @@ func git(dir string, args ...string) (string, error) {
 	return runCmd(dir, "git", args...)
 }
 
-// mintWorkerToken reads the worker role's credential SCOPED TO repo's owner READ-ONLY through
+// workerRole and verifierRole are the only identities deskreply posts under. The reviewer is
+// not one of them, from any window or on any PR.
+const (
+	workerRole   = "worker"
+	verifierRole = "verifier"
+)
+
+// startingRole is the role deskreply reads the PR as: the verifier in the verifier's own
+// window, the worker everywhere else. A session role that cannot be read is a refusal.
+func startingRole() (string, error) {
+	role, _, err := deskkit.SessionTokenRole("deskreply")
+	if err != nil {
+		return "", err
+	}
+	if role == verifierRole {
+		return verifierRole, nil
+	}
+	return workerRole, nil
+}
+
+// replyRole is the role deskreply posts as. The verifier App speaks only when the session is
+// the verifier's AND the PR's author is the verifier App (#9515), so a reply on its own
+// Evidence PR does not read as another role's. Every other pairing posts as the worker. In
+// the verifier's window an unreadable author or an unbound verifier role is a refusal: a
+// guess either way could post under the wrong name.
+func replyRole(start, author string, pr int) (string, error) {
+	if start != verifierRole {
+		return workerRole, nil
+	}
+	verifier, ok := deskkit.RoleAppLogin(verifierRole)
+	if !ok {
+		return "", deskkit.Unverifiable("cannot resolve the verifier App identity (role \"verifier\" is "+
+			"unbound in the roster), so which App this reply posts as is unknown", nil)
+	}
+	if strings.TrimSpace(author) == "" {
+		return "", deskkit.Unverifiable(fmt.Sprintf(
+			"the forge reported PR #%d without an author, so which App this reply posts as is unknown", pr), nil)
+	}
+	if deskkit.SameActor(author, verifier) {
+		return verifierRole, nil
+	}
+	return workerRole, nil
+}
+
+// mintReplyToken reads role's credential SCOPED TO repo's owner READ-ONLY through
 // deskkit.WriteVerbRoleCredential (never the desktoken binary, so never its rotation path —
-// #5457), then sets it as ghToken so every subsequent forge call authenticates as the worker.
+// #5457), then sets it as ghToken so every subsequent forge call authenticates as that role.
 //
 // The repo is not optional here (#562): the worker App is installed on more than one
 // account, and the installation is chosen by the repo's owner. Without it,
@@ -172,11 +216,11 @@ func git(dir string, args ...string) (string, error) {
 // just confirmed via preflight() matches this worktree's origin) makes resolution
 // deterministic regardless of which worktree/remote deskreply happens to run in.
 //
-// deskreply posts as the worker App from whichever window calls it (an intake or verify
-// window replying on its own PR, too), so under another loop the helper admits the audited
-// cross-role override (#6069) rather than refusing it. The reason names this verb.
-func mintWorkerToken(repo string) error {
-	cred, err := deskkit.WriteVerbRoleCredential("deskreply", "worker", repo)
+// For the worker role the helper admits the audited cross-role override (#6069) under another
+// loop rather than refusing it; the reason names this verb. The verifier role has no override
+// here: the helper refuses it outside the verifier's own loop.
+func mintReplyToken(repo, role string) error {
+	cred, err := deskkit.WriteVerbRoleCredential("deskreply", role, repo)
 	if err != nil {
 		return err
 	}

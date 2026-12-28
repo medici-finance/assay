@@ -1,0 +1,26 @@
+<!-- decision-gate: example:ex:sdlc:18 -->
+
+A human decision is needed on work item `example:ex:sdlc:18` — **Pick the retention window**. Everything needed to
+decide is in this issue.
+
+How to reply: comment from your own account, copying this block and replacing `<option>` with
+your choice:
+
+```text
+sdlc/18: <option>
+Ruling-Subject: example:ex:sdlc:b-18@2 card=none
+```
+
+The first line names the board id of this item. The second names what you are ruling on; a reply
+without it is refused, so keep it exactly, on its own line, once. It matches the brief at version
+2 and this issue as filed: a newer `version:` or a changed typed card needs a new line.
+The comment is the decision record, so post a new one instead of editing it. A bare option number
+or a one-word "approved" is not accepted as a ruling when the item later moves on the board. The
+desk can close this decision issue with your reply and the continuing tracker.
+
+Context: logs grow.
+
+1. Keep 30 days.
+2. Keep 90 days.
+
+Default if no answer: option 1 after 2026-12-01

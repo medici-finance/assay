@@ -68,6 +68,109 @@ exec-tier-why: >-
   fate is a design choice the facts leave open, which is why it is the `## Human decision`.
 domain: complicated
 id: a164160b-9849-4188-a296-2fde438db66b
+files:
+    - tools/create-fleet-gitlab.sh
+    - tools/create-fleet-gitlab_test.sh
+    - tools/renew-fleet-gitlab-tokens.sh
+    - tools/renew-fleet-gitlab-tokens_test.sh
+    - tools/fleet-gitlab-roles.sh
+    - tools/desk/cmd/deskfleet/tables_parity_test.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - docs/adopting-assay-gitlab.md
+    - docs/adopting-assay.md
+    - plugins/assay/skills/adopt/SKILL.md
+    - plugins/assay/skills/install/SKILL.md
+checks:
+  - id: "1"
+    class: human
+    tags: [flow, risk-bearing]
+    target: '`desktoken --forge gitlab --no-rotate`'
+    text: |-
+      **LIVE proof, by a human in their own identity** (Task 2): provision dry-run then real, renew dry-run then real, one role's [command] read, all from native Windows PowerShell
+      recorded as classes only: dry-run enumeration equals the actions taken; 7/7 accounts created or present; 7/7 token files written with custody verdict owner-only; 9/9 labels; `main` protection, tags, approvals and merge checks read back as intended; 7/7 rotated (or each skip named by role); the `desktoken` read succeeded; OS class `windows/amd64` native; tier class free, premium or ultimate. **could-not-check ⇒ rows 4-9 do not run and nothing is deleted**
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''MatchesBash'' -count=1 -v > parity.out; s=$?; for t in TestRoleTableMatchesBash TestLabelTableMatchesBash TestPATDaysDefaultMatchesBash TestMainProtectionMatchesBash TestProtectedTagsMatchesBash TestApprovalsMatchesBash TestMergeChecksMatchesBash; do grep -q -- "--- PASS: $t (" parity.out || exit 1; done; ! grep -q -- ''--- SKIP'' parity.out && test $s -eq 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Parity at the pre-deletion commit** (the SHA named in the PR body):
+      each of the seven named tests (roles, access levels/scopes, labels, PAT days, `main` protection, tags, approvals and merge checks) shows PASS, none skipped
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: |-
+      cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && go build -o "$d/muhar" ./cmd/muhar || exit 1
+      while IFS="|" read -r t p n; do jq --arg n "$n" --arg c "go test $p -count=1 -run '$t'" '[.mutations[] | select(.name == $n)] as $m | del(.build, .select) | .test = $c | .control = $m[0] | .mutations = $m' cmd/deskfleet/mutations.json > "$d/spec.json"; if "$d/muhar" -spec "$d/spec.json" > "$d/out" 2>&1 && grep -q -E '^ *CAUGHT ' "$d/out"; then echo "RED $t: $n"; else echo "NOT RED $t: $n"; tail -3 "$d/out"; fi; done <<'ROWS'
+      TestFleetTablesGolden|./cmd/deskfleet/ ./internal/...|rows 12 and 13 — the board-writer role is deleted from the Go table
+      ROWS
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'RED TestFleetTablesGolden: rows 12 and 13 — the board-writer role is deleted from the Go table'}
+      - {kind: stdout, op: excludes, value: NOT RED}
+    text: |-
+      **Fail-first: the guard that remains catches a missing role.** On the final head, delete one row (e.g. `board-writer`) from the Go role table, then run `cd tools/desk && go test ./cmd/deskfleet/ ./internal/... -run 'TestFleetTablesGolden' -count=1`
+      observed FAILING on the mutation (paste under `## Fail-first` in the PR body); exit 0 once the mutation is reverted
+    unmatched:
+      - The implementer adds the mutation entries under exactly these names to the spec file; the lines they change cannot be named before the code exists.
+      - That the output is also pasted under `## Fail-first` in the pull request (reviewer).
+  - id: "4"
+    class: host
+    run: test ! -e tools/create-fleet-gitlab.sh && test ! -e tools/create-fleet-gitlab_test.sh && test ! -e tools/renew-fleet-gitlab-tokens.sh && test ! -e tools/renew-fleet-gitlab-tokens_test.sh && test ! -e tools/fleet-gitlab-roles.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**The five files are gone:**'
+  - id: "5"
+    class: host
+    run: git grep -n -e MatchesBash -e requireBashSources -- tools/desk; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **No bash-comparing test is left to skip:**
+      (nothing found)
+  - id: "6"
+    class: host
+    run: git grep -n -e create-fleet-gitlab -e fleet-gitlab-roles -e renew-fleet-gitlab-tokens -- . ':!CHANGELOG.md' ':!changelog/' ':!docs/streams/'; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Reference sweep, records excluded:**
+      (nothing found). Positive control: `git grep -q -e create-fleet-gitlab -- docs/streams/windows-port/` exits 0
+  - id: "7"
+    class: model
+    tags: [dereference]
+    target: '**The documented commands exist as written:** build with `cd tools/desk && go build -o deskfleet.bin ./cmd/deskfleet`, run `./deskfleet.bin provision --help` and `./deskfleet.bin renew --help`, and compare with every `deskfleet` flag the edited runbook and skill sections name'
+    text: every flag named in the docs appears in the help. A documented flag the verb lacks is a FAIL
+  - id: "8"
+    class: model
+    tags: [neighbour]
+    target: '`git grep -n -i -e git-bash -- docs/adopting-assay.md docs/adopting-assay-gitlab.md`'
+    text: |-
+      **Git-Bash survives only for the hooks:**
+      every remaining hit concerns the SessionStart hooks (or `bash`+`jq` for them). None concerns fleet provisioning or renewal. At least one hit exists
+  - id: "9"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./... && go test ./cmd/deskfleet/ ./internal/deskkit/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**Go and board stay green:**'
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers windows-port/17
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Consumers routing corroborated by the diff:'
+  - id: "11"
+    class: ci
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: PASS$'}
+      - {kind: exit, op: unknown, value: "5"}
+    text: |-
+      Board lint:
+      `0` PROBLEMs
 ---
 
 # Brief 17 — Go-only GitLab fleet: prove live, then retire the bash scripts
@@ -184,19 +287,6 @@ needs a human's decision.
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | **LIVE proof, by a human in their own identity** (Task 2): provision dry-run then real, renew dry-run then real, one role's `desktoken --forge gitlab --no-rotate` read, all from native Windows PowerShell | recorded as classes only: dry-run enumeration equals the actions taken; 7/7 accounts created or present; 7/7 token files written with custody verdict owner-only; 9/9 labels; `main` protection, tags, approvals and merge checks read back as intended; 7/7 rotated (or each skip named by role); the `desktoken` read succeeded; OS class `windows/amd64` native; tier class free, premium or ultimate. **could-not-check ⇒ rows 4-9 do not run and nothing is deleted** | `gate:human +flow` |
-| 2 | **Parity at the pre-deletion commit** (the SHA named in the PR body): `cd tools/desk && go test ./cmd/deskfleet/ -run 'MatchesBash' -count=1 -v > parity.out; s=$?; for t in TestRoleTableMatchesBash TestLabelTableMatchesBash TestPATDaysDefaultMatchesBash TestMainProtectionMatchesBash TestProtectedTagsMatchesBash TestApprovalsMatchesBash TestMergeChecksMatchesBash; do grep -q -- "--- PASS: $t (" parity.out \|\| exit 1; done; ! grep -q -- '--- SKIP' parity.out && test $s -eq 0` | exit 0; each of the seven named tests (roles, access levels/scopes, labels, PAT days, `main` protection, tags, approvals and merge checks) shows PASS, none skipped | `check +dereference` |
-| 3 | **Fail-first: the guard that remains catches a missing role.** On the final head, delete one row (e.g. `board-writer`) from the Go role table, then run `cd tools/desk && go test ./cmd/deskfleet/ ./internal/... -run 'TestFleetTablesGolden' -count=1` | observed FAILING on the mutation (paste under `## Fail-first` in the PR body); exit 0 once the mutation is reverted | `check +mutation` |
-| 4 | **The five files are gone:** `test ! -e tools/create-fleet-gitlab.sh && test ! -e tools/create-fleet-gitlab_test.sh && test ! -e tools/renew-fleet-gitlab-tokens.sh && test ! -e tools/renew-fleet-gitlab-tokens_test.sh && test ! -e tools/fleet-gitlab-roles.sh` | exit 0 | `check` |
-| 5 | **No bash-comparing test is left to skip:** `git grep -n -e MatchesBash -e requireBashSources -- tools/desk; test $? -eq 1` | exit 0 (nothing found) | `check` |
-| 6 | **Reference sweep, records excluded:** `git grep -n -e create-fleet-gitlab -e fleet-gitlab-roles -e renew-fleet-gitlab-tokens -- . ':!CHANGELOG.md' ':!changelog/' ':!docs/streams/'; test $? -eq 1` | exit 0 (nothing found). Positive control: `git grep -q -e create-fleet-gitlab -- docs/streams/windows-port/` exits 0 | `check` |
-| 7 | **The documented commands exist as written:** build with `cd tools/desk && go build -o deskfleet.bin ./cmd/deskfleet`, run `./deskfleet.bin provision --help` and `./deskfleet.bin renew --help`, and compare with every `deskfleet` flag the edited runbook and skill sections name | every flag named in the docs appears in the help. A documented flag the verb lacks is a FAIL | `gate:model +dereference` |
-| 8 | **Git-Bash survives only for the hooks:** `git grep -n -i -e git-bash -- docs/adopting-assay.md docs/adopting-assay-gitlab.md` | every remaining hit concerns the SessionStart hooks (or `bash`+`jq` for them). None concerns fleet provisioning or renewal. At least one hit exists | `gate:model +neighbour` |
-| 9 | **Go and board stay green:** `cd tools/desk && go build ./... && go vet ./... && go test ./cmd/deskfleet/ ./internal/deskkit/ -count=1` | exit 0 | `check` |
-| 10 | Consumers routing corroborated by the diff: `statusgen --root . --consumers windows-port/17` | exit 0 | `check` |
-| 11 | Board lint: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
 
 ## Evidence
 <!-- appended by a NON-implementer: one row per Verify item. Row 1 is transcribed from the

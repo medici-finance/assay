@@ -61,7 +61,7 @@ work tree's status or any module's go.mod or go.sum changed while it ran.
 risk assessment. The scanner is golangci-lint **2.14.0**, released 24 September 2026,
 built with **Go 1.27.1** (released 1 September 2026). Project package loading uses a
 separately installed **Go 1.27.1** (`ANALYSIS_GO`). The rest of the fleet has since moved
-to one Go version (1.27.4, `go 1.27.0`; #2918); these analysis pins lag it on purpose
+to one Go version (1.27.5, `go 1.27.0`; #2918); these analysis pins lag it on purpose
 and are listed exceptions in that single-version guard
 (`tools/desk/internal/deskkit/goversion_test.go`) until a separately reviewed
 reviewed policy migration moves them (see "Maintain the comparison").

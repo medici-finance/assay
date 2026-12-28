@@ -66,3 +66,27 @@ func TestReposPageCeiling(t *testing.T) {
 		t.Errorf("the walk read %d pages past a ceiling of 3", n)
 	}
 }
+
+// twoShortPages answers two pages of one entry each; the first names the second.
+type twoShortPages struct{}
+
+func (twoShortPages) RoundTrip(r *http.Request) (*http.Response, error) {
+	h := http.Header{}
+	if r.URL.Query().Get("page") == "1" {
+		h.Set("Link", `<https://example.invalid/?page=2>; rel="next"`)
+	}
+	body := `{"repositories":[{"full_name":"example-org/r"}]}`
+	if r.URL.Path == "/app/installations" {
+		body = `[{"id":1}]`
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: h, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestCoverageFollowsTheNextPage(t *testing.T) {
+	if repos, err := listInstallationRepos("example-credential", &http.Client{Transport: twoShortPages{}}); err != nil || len(repos) != 2 {
+		t.Errorf("%d repositories of two pages, %v", len(repos), err)
+	}
+	if installs, err := listInstallations("example-jwt", &http.Client{Transport: twoShortPages{}}); err != nil || len(installs) != 2 {
+		t.Errorf("%d installations of two pages, %v", len(installs), err)
+	}
+}

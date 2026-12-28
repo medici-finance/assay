@@ -14,7 +14,7 @@ import (
 //
 // THE PROPERTY, unchanged: deskreply must never fall back to an ambient forge identity — a
 // stale keyring account, an operator's own login — instead of the freshly minted worker token.
-// Tracing every forge call site shows they all run strictly after mintWorkerToken succeeds, so
+// Tracing every forge call site shows they all run strictly after mintReplyToken succeeds, so
 // ghToken is never actually empty at a call in production; the guard is tested directly here
 // rather than left implicit.
 //
@@ -30,7 +30,7 @@ func TestForgeRefusesWithoutMintedToken(t *testing.T) {
 		ghToken = ""
 		t.Cleanup(func() { ghToken = old })
 
-		_, _, err := forgeFor("example-org/tracker")
+		_, _, err := forgeFor("example-org/tracker", workerRole)
 		if err == nil {
 			t.Fatal("the resolver produced a backend with no minted worker token; it must refuse rather " +
 				"than fall through to an ambient forge identity/keyring")

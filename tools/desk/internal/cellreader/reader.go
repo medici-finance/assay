@@ -117,17 +117,42 @@ func config(o Options) map[string]any {
 	}
 	return map[string]any{"model": o.Model, "model_reasoning_effort": o.Effort, "approval_policy": "never", "sandbox_mode": "read-only", "web_search": "disabled", "features": features, "tools": map[string]bool{"view_image": false}, "mcp_servers": map[string]any{}, "update_plan_tool": false, "experimental_request_user_input": false}
 }
+
+// PinRefusal is why the pinned Codex executable may not run. Its text is fixed: it names no
+// path and no setting value, so a caller may print it.
+type PinRefusal string
+
+func (r PinRefusal) Error() string { return string(r) }
+
+const (
+	PinMissing    PinRefusal = "the pinned Codex executable is missing"
+	PinUnreadable PinRefusal = "the pinned Codex executable could not be read"
+	PinChanged    PinRefusal = "the pinned Codex executable's hash changed"
+)
+
+// CheckPin reports whether binary is still the executable whose SHA-256 was pinned. Every
+// failure is a PinRefusal.
+func CheckPin(binary, pinned string) error {
+	b, err := os.ReadFile(binary)
+	if errors.Is(err, os.ErrNotExist) {
+		return PinMissing
+	}
+	if err != nil {
+		return PinUnreadable
+	}
+	sum := sha256.Sum256(b)
+	if pinned == "" || hex.EncodeToString(sum[:]) != pinned {
+		return PinChanged
+	}
+	return nil
+}
+
 func startNative(ctx context.Context, o Options) (*nativeRPC, func(), error) {
 	if o.Binary == "" || o.Model == "" || o.Home == "" || o.Workspace == "" {
 		return nil, nil, fmt.Errorf("reader configuration is incomplete")
 	}
-	b, err := os.ReadFile(o.Binary)
-	if err != nil {
+	if err := CheckPin(o.Binary, o.SHA256); err != nil {
 		return nil, nil, err
-	}
-	sum := sha256.Sum256(b)
-	if o.SHA256 == "" || hex.EncodeToString(sum[:]) != o.SHA256 {
-		return nil, nil, fmt.Errorf("Codex executable pin changed; review and reconfigure the reader after the upgrade")
 	}
 	args := []string{o.Binary, "app-server", "-c", "web_search=\"disabled\"", "-c", "approval_policy=\"never\"", "-c", "sandbox_mode=\"read-only\""}
 	for _, key := range disabledFeatures {

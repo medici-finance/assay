@@ -25,6 +25,8 @@ type fakeForge struct {
 	diffErr   error
 	applyErr  error
 	diffCalls int
+	unlisted  int  // files the forge counts and does not list
+	uncounted bool // the read that gives the count fails
 	applied   []deskkit.LabelChange
 }
 
@@ -296,5 +298,32 @@ func TestBriefRenameAttribution(t *testing.T) {
 				t.Fatalf("want protected=%t with one read and no writes, got %s", tc.protect, buf.String())
 			}
 		})
+	}
+}
+
+func TestAListThatIsNotWholeIsNotClean(t *testing.T) {
+	for name, c := range map[string]struct {
+		author, protected string
+		unlisted          int
+		uncounted         bool
+		want              int
+		label             bool
+	}{
+		"every file is listed":       {author: workerLogin},
+		"files are missing":          {author: workerLogin, unlisted: 1, want: deskkit.ExitUnverifiable},
+		"no count":                   {author: workerLogin, uncounted: true, want: deskkit.ExitUnverifiable},
+		"what is listed is enough":   {author: workerLogin, protected: ".github/workflows/x.yml", unlisted: 1, label: true},
+		"an account that is let off": {author: deskLogin, unlisted: 1},
+	} {
+		fg := &fakeForge{issue: &deskkit.Issue{IsPullRequest: true, Author: deskkit.Account{Login: c.author}},
+			files: []deskkit.ChangedFile{{Filename: "main.go"}}, unlisted: c.unlisted, uncounted: c.uncounted}
+		if c.protected != "" {
+			fg.files = append(fg.files, deskkit.ChangedFile{Filename: c.protected})
+		}
+		plantCheckWorld(t, fg)
+		err := cmdCheck([]string{fixtureRepo, "42"}, &bytes.Buffer{})
+		if deskkit.ExitCodeOf(err) != c.want || (len(fg.applied) == 1) != c.label {
+			t.Errorf("%s: %d labels, %v", name, len(fg.applied), err)
+		}
 	}
 }

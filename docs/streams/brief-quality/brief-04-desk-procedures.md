@@ -23,6 +23,39 @@ sources: ["docs/streams/brief-quality/spec.md", "freshness-checked 2026-09-26 @ 
 exec-tier: "strong"
 exec-tier-why: "Cross-contract design and attribution errors can survive happy-path tests."
 outcome: "none"
+files:
+    - plugins/assay/skills/author-brief/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/references/brief-quality.md
+checks:
+  - id: "1"
+    class: host
+    run: git diff --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: patch whitespace clean
+  - id: "2"
+    class: host
+    run: python3 -c "from pathlib import Path; p=Path('plugins/assay/references/brief-quality.md'); assert p.is_file(); assert all('brief-quality' in Path('plugins/assay/skills',s,'SKILL.md').read_text() for s in ['author-brief','pr-review-desk','worker-desk','verify-desk'])"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: shared reference wired; independent reviewer performs scenario walkthrough, not grep-quality certification
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief brief-quality/04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked
+  - id: "91"
+    class: host
+    tags: [dereference]
+    run: 'python3 -c "from pathlib import Path; p=Path(''statusgen/briefdoc/document.go''); assert ''func ParseMapping('' in p.read_text(); assert ''f.num(\"version\")'' in Path(''statusgen/tree/brief.go'').read_text(); assert Path(''qualgen/telemetry/source.go'').is_file(); print(''found: parser, version, telemetry'')"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'found: parser, version, telemetry'}
+    text: cited parser and telemetry seams resolve in this checkout; this does not prove document adequacy
 ---
 
 # Brief 04 — Rewrite authoring and review procedures around assessed contracts
@@ -59,12 +92,6 @@ layering: Extend existing tools; pure assessment/reduction rules in qualgen/brie
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check | `git diff --check` | exit 0; patch whitespace clean |
-| 2 | check | `python3 -c "from pathlib import Path; p=Path('plugins/assay/references/brief-quality.md'); assert p.is_file(); assert all('brief-quality' in Path('plugins/assay/skills',s,'SKILL.md').read_text() for s in ['author-brief','pr-review-desk','worker-desk','verify-desk'])"` | exit 0; shared reference wired; independent reviewer performs scenario walkthrough, not grep-quality certification |
-| 90 | check | `statusgen --root . --consumers --brief brief-quality/04` | exit 0 on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked |
-| 91 | check +dereference | `python3 -c "from pathlib import Path; assert Path('statusgen/briefv2.go').is_file(); assert 'parseBriefV2Keys' in Path('statusgen/briefv2.go').read_text(); assert Path('qualgen/telemetry/source.go').is_file()"` | exit 0; cited parser and telemetry seams resolve in this checkout; this does not prove document adequacy |
 
 ## Pre-mortem
 

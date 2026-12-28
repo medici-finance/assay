@@ -137,11 +137,16 @@ func NewRegistry(roots []Root, bindings []Binding) (Registry, error) {
 
 var (
 	nameRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	numberRe    = regexp.MustCompile(`^[0-9]{2,4}[a-z]?$`)
 	milestoneRe = regexp.MustCompile(`^[0-9]{2,}$`)
 	issueRe     = regexp.MustCompile(`^[A-Za-z0-9._/-]*#[0-9]+$`)
 	crossRepoRe = regexp.MustCompile(`^([a-z][a-z0-9_-]{0,31}):([^:/\s]+)/([0-9]+)$`)
 )
+
+// BriefNumber reports a brief's number: 2 to 4 digits, then a letter for a part of a split brief.
+func BriefNumber(s string) bool {
+	n := strings.TrimRight(s, "abcdefghijklmnopqrstuvwxyz")
+	return len(n) >= 2 && len(n) <= 4 && len(s)-len(n) <= 1 && strings.Trim(n, "0123456789") == ""
+}
 
 // Parse interprets syntax only. Typed accepts the contract's legacy aliases;
 // legacy profiles retain their deliberately different historical acceptance sets.
@@ -218,7 +223,7 @@ func Parse(ref string, profile Profile) (Reference, error) {
 		if !milestoneRe.MatchString(number) || err != nil || n == 0 || revision == 0 {
 			return Reference{}, fmt.Errorf("milestone needs a padded positive number and exact positive version")
 		}
-	} else if !numberRe.MatchString(number) {
+	} else if !BriefNumber(number) {
 		return Reference{}, fmt.Errorf("invalid brief number %q", number)
 	}
 	for _, name := range parts[:len(parts)-1] {
@@ -285,7 +290,7 @@ func (r Registry) canonical(id Identity) (Identity, error) {
 	if !nameRe.MatchString(id.Cell) || !nameRe.MatchString(id.Repo) || !nameRe.MatchString(id.Stream) {
 		return Identity{}, fmt.Errorf("invalid owning context")
 	}
-	if id.Kind == Brief && !numberRe.MatchString(id.Number) {
+	if id.Kind == Brief && !BriefNumber(id.Number) {
 		return Identity{}, fmt.Errorf("invalid brief identity")
 	}
 	if id.Kind == Milestone {

@@ -55,6 +55,7 @@ initialize, check, run or recover a cell's interim comms service
   --reader-cmd               string   optional external contained ACP reader as JSON argv
   --reader-contained                  attest that an external ACP reader has enforced containment
   --reader-pin               string   external reader version pin
+  --repin-reader                      init only: pin an existing native reader to the Codex now on PATH; keeps every other setting
   --repo                     string   quarantine issue destination owner/repo
 ```
 

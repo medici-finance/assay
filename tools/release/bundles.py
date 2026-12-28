@@ -31,7 +31,7 @@ import json
 from pathlib import Path
 import re
 
-# deskinstall's bundleAssetExt and maxBundleBytes (tools/desk/cmd/deskinstall/attest.go).
+# BundleAssetExt and MaxBundleBytes (tools/desk/internal/releaseattest/attest.go).
 BUNDLE_EXT = '.sigstore.json'
 MAX_BUNDLE_BYTES = 1 << 20
 

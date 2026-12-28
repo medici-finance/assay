@@ -34,6 +34,7 @@ func jrec(t testing.TB, over map[string]any) string {
 		"ts": "2026-10-06T14:20:00Z", "brief": "example-stream/14", "outcome": "verify-fail", "sha": jSHA,
 		"wake_schema": deskkit.SchemaWakeV1, "receipt_id": "vw1-0123456789abcdef", "blocker_kind": "implementation",
 		"wake_predicate": "explicit-recheck-with-reason", "recheck_reason": "fixture",
+		"repo": jRegister, "verifier": "example-verifier-app[bot]",
 		"prs":           []any{map[string]any{"repo": jRegister, "number": 7, "merge_sha": jMerge}},
 		"verifier_tier": "strong", "started": "2026-10-06T14:00:00Z", "finished": "2026-10-06T14:10:00Z",
 		"rows_passed": 0, "rows_total": 1,
@@ -674,23 +675,21 @@ func TestOutcomeRecord_NonPrivateRedaction(t *testing.T) {
 		f.visibility = "public"
 		f.visibilityByRepo = map[string]string{jHiddenA: "private"}
 		hiddenPR(f, jHiddenA, 9)
-		line := hiddenRec(t, jHiddenA, nil)
+		line := hiddenRec(t, jHiddenA, map[string]any{"repo": pubRegister})
 		code, msg := jlandAt(t, pubRegister, line)
 		if code != deskkit.ExitOK {
 			t.Fatalf("a record naming a withheld repo must be rewritten, not refused: exit = %d (stderr %q)", code, msg)
 		}
 		landed(t, f)
-		// Control: with the redaction switched off the very same record IS refused by the scan, so
-		// the pass above is the redaction's doing and the token map is live.
-		old := redactOutcomeFn
-		redactOutcomeFn = func(raw []byte, _ deskkit.JoinInput, _ joinFacts) ([]byte, error) { return raw, nil }
-		t.Cleanup(func() { redactOutcomeFn = old })
+		// Control: the same name in words that are no reference IS refused by the scan, so the
+		// pass above is the redaction's doing and the token map is live.
+		line = hiddenRec(t, jHiddenA, map[string]any{"repo": pubRegister, "note": "the hidden-lane is slow"})
 		g, _ := joinFake(t)
 		g.visibility = "public"
 		g.visibilityByRepo = map[string]string{jHiddenA: "private"}
 		hiddenPR(g, jHiddenA, 9)
 		if code, _ := jlandAt(t, pubRegister, line); code == deskkit.ExitOK || len(g.writes) != 0 {
-			t.Errorf("control: the unredacted record landed (exit %d); the token map is not live", code)
+			t.Errorf("control: the record with the name in its words landed (exit %d); the token map is not live", code)
 		}
 	})
 	t.Run("legacy_verified_non_public_pr_withheld", func(t *testing.T) {

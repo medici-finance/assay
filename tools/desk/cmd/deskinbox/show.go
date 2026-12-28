@@ -19,6 +19,7 @@ import (
 type inboxAction struct {
 	State, Owner, Title, URL, Act, Evidence, Verify string
 	command                                         string // single verified runsheet line, displayed only by show
+	brief                                           string // the file of the brief whose reply the issue prints, "" when unread
 	awaitsPacket                                    bool   // no ruling or fork to carry; a reviewed runsheet can supply the act
 }
 
@@ -125,6 +126,7 @@ func readInboxAction(repo string, number int, observers ...deskkit.RequestObserv
 	if err != nil {
 		return a.next("unknown", "desk", "Could not read the complete decision thread."), nil
 	}
+	a.brief = deskkit.ReadDecisionBrief(f, fr, iss.Body)
 	action := screenDecision(iss, a, cs)
 	if action.awaitsPacket && !hasInboxLabel(iss.Labels, "needs-decision") {
 		links := sheetLink.FindAllStringSubmatch(deskkit.VisibleDecisionText(iss.Body), -1)
@@ -270,5 +272,8 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	}
 	a.Evidence = strings.Join(choices, " | ")
 	a.Verify = "The desk reads the authorized person's ruling on this issue, records it, and confirms the escalation label moved."
+	if shape := deskkit.DecisionReplyShape(iss.Body, a.brief); shape != "" {
+		return a.next("ready", "human", "Reply on "+a.URL+": "+shape)
+	}
 	return a.next("ready", "human", "Reply on "+a.URL+" with your chosen option ("+strings.Join(options.Letters, "/")+").")
 }

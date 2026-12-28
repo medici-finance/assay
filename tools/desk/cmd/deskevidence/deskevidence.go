@@ -72,6 +72,32 @@ func refuseAppendedOutcomesLog(targetRepoPath string) error {
 	return nil
 }
 
+// refuseRecordByEvidenceFile keeps the verify-outcome records directory for --outcome-record
+// (#9565). That route checks a record's shape, completeness, binding and redaction and derives
+// its name; this one commits bytes as given, so every rule added there was missing here. The
+// whole directory is refused, not only paths shaped like a record.
+func refuseRecordByEvidenceFile(targetRepoPath string) error {
+	if strings.HasPrefix(path.Clean(targetRepoPath), deskkit.OutcomeRecordsDir+"/") {
+		return deskkit.Refused("refused: " + targetRepoPath + " is under " + deskkit.OutcomeRecordsDir +
+			"/, which --evidence-file does not write — land a verify-outcome record with --outcome-record <local-file>, " +
+			"which checks the record and derives its path")
+	}
+	return nil
+}
+
+// refuseStaleBrief refuses a whole-file landing of a brief whose text outside ## Evidence is not
+// the target branch's (#9565). CheckEvidenceContent compares with the brief the run was admitted
+// on, so a run admitted before the brief was edited passes it while putting the old text back.
+func refuseStaleBrief(targetRepoPath string, receipt deskkit.VerifierReceipt, remote, commit []byte) error {
+	isBrief := isBriefFile(targetRepoPath) || path.Clean(targetRepoPath) == receipt.Binding.Brief
+	if !isBrief || deskkit.SameOutsideEvidence(remote, commit) {
+		return nil
+	}
+	return deskkit.Refused("refused: the local copy of " + targetRepoPath + " differs from the target branch's outside ## Evidence, " +
+		"so landing the whole file would overwrite that text — land only the new rows with --brief-path " + targetRepoPath +
+		" --evidence-file <fragment>; if the brief changed after this run was admitted, the run needs a new admission")
+}
+
 // cmdEvidence implements the evidence-commit logic. Flow:
 //  1. Parse args, validate repo + evidence file
 //  2. Read local evidence file
@@ -139,14 +165,15 @@ func admitVerifierEvidence(root, repo, target string, fg deskkit.Forge, ac *audi
 //
 // Admission reads the forge, so it cannot precede the mint: run first, its read meets the
 // custody step's empty-token refusal and every landing refuses. Both landing shapes call
-// this, and every later read and the write use the forge it returns — one forge, one minted
-// token, for admission and the landing alike.
+// this, and every later read and the write use the forge it returns — one forge for admission
+// and the landing alike, renewed in place after a long phase (renew, #9484).
 //
 // The caller places it after the refusals that need only the command line (and, for an
 // outcome record, the record's own bytes), so those still never mint, and BEFORE any read
 // the landing takes as input to its write: the local evidence file, the branch content, the
 // merge and the gates over them all follow admission.
 func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditCtx) (deskkit.Forge, deskkit.ForgeRepo, deskkit.VerifierReceipt, error) {
+	ac.options.repo = repoSlug
 	credential, merr := mintTokenFn(repoSlug)
 	if merr != nil {
 		return nil, deskkit.ForgeRepo{}, deskkit.VerifierReceipt{}, merr
@@ -163,6 +190,38 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	if aerr != nil {
 		return nil, fr, receipt, aerr
 	}
+	// The lint pair can outlast the credential minted above (#9484). At each later phase
+	// (around the lint, before each statusgen child given the credential, and at the write
+	// window) renew mints again through the same path,
+	// which hands back the held token while it has its full life left. It moves both forges
+	// this landing holds, the snapshot one and the re-read one, in place onto a forge
+	// resolved after that mint, so every reference preparation took follows; and it moves
+	// the statusgen children onto the credential.
+	landing := fg
+	ac.renew = func() error {
+		credential, err := mintTokenFn(repoSlug)
+		if err != nil {
+			return err
+		}
+		if credential == ac.options.credential {
+			return nil // the held credential still has its full life: nothing moves
+		}
+		next, _, err := forgeForFn(owner, name)
+		if err != nil {
+			return err
+		}
+		for _, held := range []deskkit.Forge{landing, fresh} {
+			if err := deskkit.RenewLandingCredential(held, next); err != nil {
+				return err
+			}
+		}
+		ac.options.credential = credential
+		return nil
+	}
+	ac.options.renew = func() (deskkit.RoleCredential, error) {
+		err := ac.renew()
+		return ac.options.credential, err
+	}
 	fg = ac.guardBase(fg)
 	// A merged or closed change's branch is done: refuse before anything is written to it. Read
 	// through the landing's own forge, so the one choke point covers every landing shape.
@@ -172,8 +231,8 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	// Admission (the attestation record, its trust events and labels, the verifier home's
 	// checkout and tree) was read during preparation, outside the audit lock. It is re-run in
 	// the write window through the forge WITHOUT the publication snapshot — so its reads are
-	// fresh, under the same minted credential — and the landing refuses when it no longer
-	// admits, or admits a different binding or read root.
+	// fresh, under the credential renewed for the write window (renew) — and the landing
+	// refuses when it no longer admits, or admits a different binding or read root.
 	ac.addRecheck(func() error {
 		again, err := verifierEvidenceAdmissionFn(root, repoSlug, target, fresh)
 		if err != nil {
@@ -295,6 +354,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// It is counted (onceString): the preparation lock is keyed on this parsed value, and a
 	// repeated --root (in any spelling the flag package accepts: --root, -root, --root=…) would
 	// leave the landing on the last one while a reader of the command line saw the first.
+	runRecord := fs.String("run-record", "", "absolute path, outside --root, of the run record statusgen verifyrun wrote for a converted stream; it lands unchanged under its own name")
 	var rootFlag onceString
 	fs.Var(&rootFlag, "root", "the dispatched verifier home: admission is checked here and a repo-relative --evidence-file resolves against it instead of the current working directory (a --brief-path fragment may be an absolute path outside it)")
 	root := &rootFlag.value
@@ -375,6 +435,12 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		}
 		return cmdOutcomeRecordRemove(*removeSuperseded, *supersededBy, repoSlug, owner, name, branch, *root, *dryRun, ac)
 	}
+	if *runRecord != "" {
+		if ferr := refuseUnhonouredFlags(fs, routeRunRecord); ferr != nil {
+			return ferr
+		}
+		return cmdRunRecord(*runRecord, repoSlug, owner, name, branch, *root, *dryRun, ac)
+	}
 	if *outcomeRecord != "" {
 		if *evidenceFile != "" || *briefPath != "" {
 			return deskkit.Refused("refused: --outcome-record is mutually exclusive with --evidence-file/--brief-path")
@@ -433,6 +499,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		targetRepoPath = evidenceRepoPath
 	}
 	ac.file = targetRepoPath
+	if rerr := refuseRecordByEvidenceFile(targetRepoPath); rerr != nil {
+		return rerr
+	}
 
 	// Mint, resolve the forge, then pre-work admission through that forge — bound to the
 	// exact target this landing writes (admitLanding). Everything above is a refusal that
@@ -447,6 +516,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	evidenceRoot := receipt.EvidenceRoot(*root)
 	if receipt.Binding.Version == 2 && strings.TrimSpace(evidenceRoot) == "" {
 		return deskkit.Unverifiable("admission supplied no Evidence read root", nil)
+	}
+	if cerr := refuseConverted(evidenceRoot, receipt); cerr != nil {
+		return cerr
 	}
 	// The gates below stage into this root (lintRoot); lock it before anything reads it.
 	if perr := ac.enterPrep(evidenceRoot); perr != nil {
@@ -713,6 +785,12 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		return nil
 	}
 
+	if *briefPath == "" && remoteExists {
+		if err := refuseStaleBrief(targetRepoPath, receipt, remoteContent, commitContent); err != nil {
+			return err
+		}
+	}
+
 	// Append-only sidecars (the .jsonl streams under docs/streams/) grow row-by-row and
 	// never shrink in normal use; a net row DROP is the #1709 signature. Auto-enable the
 	// shrink guard for that class, and honour an explicit --append-only for any other file.
@@ -808,6 +886,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	if perr != nil {
 		return perr
 	}
+	for _, c := range companions {
+		ac.options.with = append(ac.options.with, boardEdit{Path: c.File, Content: c.Content})
+	}
 
 	// statusgen PROBLEM-diff guard (deskevidence: refuse a landing that adds a statusgen
 	// PROBLEM or lands outside docs/streams/). Diffs the PROBLEM set statusgen --lint
@@ -862,9 +943,15 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	if err := gateNonDecisiveVerdict(targetRepoPath, landedRoot, boardEdits, remoteContent, commitContent, remoteExists, ac.options); err != nil {
 		return err
 	}
+	if err := ac.renewCredential(); err != nil {
+		return err
+	}
 	introduced, lerr := lintDiffFn(landedRoot, targetRepoPath, commitContent, ac.options)
 	if lerr != nil {
 		return lerr
+	}
+	if err := ac.renewCredential(); err != nil {
+		return err
 	}
 	if len(introduced) > 0 {
 		return deskkit.Refused(fmt.Sprintf(
@@ -1022,7 +1109,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		Companions:  companions,
 	}
 	writeInput.ExpectedHead = landedHead
-	res, cerr := fg.WriteFile(fr, writeInput)
+	res, cerr := landWrite(fg, fr, writeInput)
 	if cerr != nil {
 		return cerr
 	}
@@ -1205,6 +1292,15 @@ type auditCtx struct {
 	rechecks      []func() error  // preparation reads re-validated in the write window (addRecheck)
 	rechecked     bool            // the rechecks ran (once per run)
 	freshForge    deskkit.Forge   // the landing's forge WITHOUT the publication snapshot, for re-reads
+	renew         func() error    // mints again and moves the landing onto it (admitLanding, #9484)
+}
+
+// renewCredential runs the landing's renewal, if it has been admitted (#9484).
+func (a *auditCtx) renewCredential() error {
+	if a.renew == nil {
+		return nil
+	}
+	return a.renew()
 }
 
 func (a *auditCtx) log(result, detail string) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -64,6 +65,23 @@ func (v *VerifyLoop) dispatchNative(it loopengine.Item, tier loopengine.Tier) (l
 		return nil, fmt.Errorf("native dispatch for %s: %w", it.ID, err)
 	}
 
+	model, strength := "", ""
+	if v.RunnerTable != nil {
+		entry, e := v.RunnerTable.Resolve(tier)
+		if e != nil {
+			return nil, e
+		}
+		model, strength = entry.Model, deskkit.ModelTier(entry.Model)
+	}
+	if model == "" && v.Attest == nil {
+		return nil, fmt.Errorf("native verifier requires an explicit selected model in its runner table")
+	}
+	admitted, err := runTier(it, strength)
+	if err != nil {
+		v.auditNative("dispatch", deskkit.ResultRefused, it, "native dispatch refused: "+err.Error())
+		return nil, fmt.Errorf("native dispatch for %s: %w", it.ID, err)
+	}
+
 	// The association is re-checked here only without an injected attester; with
 	// one, queuedVerifierReceipt binds the admitted receipt to the queued source,
 	// brief and tracking/source association instead (attestation.go).
@@ -85,20 +103,7 @@ func (v *VerifyLoop) dispatchNative(it loopengine.Item, tier loopengine.Tier) (l
 		cleanup = func() {}
 	}
 
-	model := ""
-	if v.RunnerTable != nil {
-		entry, e := v.RunnerTable.Resolve(tier)
-		if e != nil {
-			cleanup()
-			return nil, e
-		}
-		model = entry.Model
-	}
-	if model == "" && v.Attest == nil {
-		cleanup()
-		return nil, fmt.Errorf("native verifier requires an explicit selected model in its runner table")
-	}
-	receipt, aerr := v.attestRun(it, dir, model)
+	receipt, aerr := v.attestRun(it, dir, model, admitted)
 	if aerr == nil {
 		receipt, aerr = v.bindDispatchWorld(it, dir, receipt, v.Attest == nil)
 	}
@@ -116,9 +121,15 @@ func (v *VerifyLoop) dispatchNative(it loopengine.Item, tier loopengine.Tier) (l
 	prompt += "\n" + receipt.EvidenceBinding() + "\nRecheck deskdispatch --check-verifier before Verify rows.\n"
 	done := make(chan loopengine.Result, 1)
 	go func() {
-		done <- v.runNativeDispatch(it, dir, prompt, runnerCmd, runnerID)
+		done <- v.runNativeDispatch(it, dir, prompt, runnerCmd, runnerID, nativeEnv(dir, model, strength))
 	}()
 	return &handle{item: it, done: done}, nil
+}
+
+// nativeEnv is all a spawned verifier gets: nothing is inherited, and its model and tier come from
+// the runner the operator configured and the owner's list of strong models.
+func nativeEnv(dir, model, strength string) []string {
+	return deskkit.VerifierRunEnv(deskkit.VerifierGitEnv(confinement.OfflineEnv(dir)), model, cmp.Or(strength, "any"))
 }
 
 // resolveRunner picks the runner argv + RunnerID for one dispatch. The tier→runner
@@ -148,7 +159,7 @@ func (v *VerifyLoop) resolveRunner(tier loopengine.Tier) (cmd []string, runnerID
 // error: an unrecoverable protocol/spawn failure, and an unparseable report, both land as a
 // VerdictBlocked Result (with the cause preserved in the audit log) so the drain continues and
 // Land files a bug rather than the engine wedging.
-func (v *VerifyLoop) runNativeDispatch(it loopengine.Item, dir, prompt string, runnerCmd []string, runnerID string) loopengine.Result {
+func (v *VerifyLoop) runNativeDispatch(it loopengine.Item, dir, prompt string, runnerCmd []string, runnerID string, env []string) loopengine.Result {
 	blocked := func(detail, raw string) loopengine.Result {
 		if tail := auditTail(raw); tail != "" {
 			detail += " | raw-tail: " + tail
@@ -172,7 +183,7 @@ func (v *VerifyLoop) runNativeDispatch(it loopengine.Item, dir, prompt string, r
 	cl, err := acp.Spawn(argv, acp.Opts{
 		Dir:              dir,
 		CleanEnv:         true,
-		Env:              deskkit.VerifierGitEnv(confinement.OfflineEnv(dir)),
+		Env:              env,
 		ReadOnlyFS:       true,
 		Stderr:           &stderr,
 		FSRoot:           dir, // the fs fence: reads/writes are refused outside the worktree

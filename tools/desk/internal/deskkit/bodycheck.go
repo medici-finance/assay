@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/deskcore/secretshape"
 )
 
 // bodycheck is the shared secret scan. It lives in deskkit because
@@ -531,7 +533,26 @@ func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []b
 			&ScanFinding{Rule: "url-userinfo", Line: lineOf(s, at), Length: len(pw),
 				Shape: "userinfo-password (" + runClass(pw) + ")"})
 	}
+	if name, line := issuedToken(s); name != "" {
+		return RefusedFinding("refused: "+surface+" contains a "+name+" — remove the credential",
+			&ScanFinding{Rule: "issued-token", Line: line, Shape: name})
+	}
 	return nil
+}
+
+// issuedToken finds a credential whose form only its issuer makes, in the list that every tool
+// shares. The other entries of that list also match prose about a secret, or a marker that an arm
+// above has judged with its context.
+func issuedToken(s string) (name string, line int) {
+	for l := range strings.Lines(s) {
+		line++
+		switch name = secretshape.Of(l); name {
+		case "", "private key", "authorization header", "login in an address", "value of a secret name":
+		default:
+			return name, line
+		}
+	}
+	return "", 0
 }
 
 // urlUserinfoAt returns the byte offset and password of the first URL in s whose userinfo
@@ -1702,6 +1723,46 @@ func isDigestKeyAssign(raw string, start int, run string) bool {
 		}
 	}
 	return false
+}
+
+// reArchPinHead is everything an arch-pinned digest line may carry in front of its `=`:
+// optional indentation, an optional Dockerfile ARG or ENV, then the key TOOL_SHA256_ARCH.
+// TOOL is one or more ALL-CAPS words joined by `_`; ARCH is one of archPinArches. Anything
+// else on the line before the `=` fails the match, a diff's `+` or `-` included: the diff
+// readers (DiffLineIndex, AddedLinesByFile) strip that marker before they scan.
+var reArchPinHead = regexp.MustCompile(
+	`^[ \t]*(?:(?:ARG|ENV)[ \t]+)?([A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*)_SHA256_(` +
+		strings.Join(archPinArches, "|") + `)$`)
+
+// isArchDigestPin reports whether the run raw[start:end] is the tail of a per-architecture
+// SHA-256 pin line, `ARG GH_SHA256_AMD64=<64 hex>` (#9265). The key's ARCH suffix sits after
+// the digest word, so the run reaches the loop as `AMD64=<64 hex>` (70 characters) and
+// isDigestKeyAssign, which reads only the tail behind the last `_`, never sees SHA256. The
+// maintainer's ruling on #9243 exempts exactly this one shape. Every condition is
+// load-bearing:
+//
+//  1. The VALUE after the one `=` is exactly 64 lowercase hex: no other length, no
+//     uppercase, nothing glued on.
+//  2. The run ends the line: only blanks (and a CR) may follow it before the newline or the
+//     end of the surface. A pin followed by any other text is refused.
+//  3. The line up to the `=` matches reArchPinHead in full: optional indentation,
+//     ARG or ENV, then TOOL_SHA256_ARCH with ARCH on the closed archPinArches list. Text in
+//     front of the key, a lowercase key or any other suffix is refused.
+//  4. TOOL carries no credentialStems entry, the same fence isDigestKeyAssign keeps.
+func isArchDigestPin(raw string, start, end int) bool {
+	run := raw[start:end]
+	eq := strings.IndexByte(run, '=')
+	if eq <= 0 || len(run)-eq-1 != 64 || !reLowerHex.MatchString(run[eq+1:]) {
+		return false
+	}
+	for i := end; i < len(raw) && raw[i] != '\n'; i++ {
+		if raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\r' {
+			return false
+		}
+	}
+	ls := strings.LastIndexByte(raw[:start], '\n') + 1
+	m := reArchPinHead.FindStringSubmatch(raw[ls : start+eq])
+	return m != nil && !hasCredentialStem(m[1])
 }
 
 // isCapsKeyAssign reports whether run, starting at offset start in raw, is an ALL-CAPS

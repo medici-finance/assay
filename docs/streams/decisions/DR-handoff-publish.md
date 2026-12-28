@@ -24,6 +24,7 @@ accepted:
   - "The issue wire carries no event time, so the scan cannot match a judgment against the issue's live event; it publishes the log's latest event and cannot detect a stale record. This substitution for the brief's event-time match is declared in the pull request's Desk-decided section."
   - "`scanloop land --exit bug` or `--exit placeholder` without `--handoff` is refused with exit 5, naming `--handoff` and `--handoff-reader`, before any record is written. `finding`, `needs-decision` and `rejected-watching` are unchanged. This is the scoping document's D2, ruled when the plan merged; it is recorded here because it ships in the same change, not because it is reopened."
   - "The judgment log is read without the audit lock, so an append in flight can leave a partial last line; it is skipped, named and counted, and picked up on the next pass. The scan-carrier lane discards the scan's unpublished-judgment notices (advisory 6362-a4, deferred to a follow-up)."
+status: approved
 ---
 
 **Status:** approved — the driver ruled on the brief's decision issue, #6364, from their own

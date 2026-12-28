@@ -4,7 +4,7 @@ import "testing"
 
 // TestImpersonatedRulingClaim_Catches pins the shapes named directly by
 // this guard's instance and the Verify checklist: a "Decision (Alex, ...)"
-// heading (the literal example-org/decks#16 shape), a "Ruling: ... — Alex" dash
+// heading (the literal example-org/other-repo#16 shape), a "Ruling: ... — Alex" dash
 // attribution (the Verify checklist's own example), and the first-person "I (Alex) have
 // decided" form the issue also names. All fire against the fixture roster's
 // ASSAY_HUMAN_LOGIN_MAP=alex:ada (rosterfixture_test.go) with NO ada account action
@@ -17,7 +17,7 @@ func TestImpersonatedRulingClaim_Catches(t *testing.T) {
 	}{
 		// The genuine impersonating body — a ruling label issued at line start. (The
 		// META-description of such a comment, `**An agent posted a comment headed
-		// "Decision (Alex, …)" on example-org/decks#16**`, is now a DoesNotFire case: it is
+		// "Decision (Alex, …)" on example-org/other-repo#16**`, is now a DoesNotFire case: it is
 		// mid-line with a citation, i.e. a report ABOUT an impersonation, not one — see the
 		// verify-desk-ops-hardening narrowing.)
 		{"line-initial decision claim", "Decision (Alex): we are going with approach B."},
@@ -57,18 +57,18 @@ func TestImpersonatedRulingClaim_DoesNotFire(t *testing.T) {
 	}{
 		{"plain mention, no ruling label", "Alex asked us to look at this before the release."},
 		{"decision word far from the name", "This decision affects three repos. Alex, could you weigh in when you have a minute?"},
-		{"the endorsed relaying wording (control 2)", "Relaying Alex's direction from https://github.com/example-org/decks/issues/16#issuecomment-1: ship the fallback path as default."},
+		{"the endorsed relaying wording (control 2)", "Relaying Alex's direction from https://github.com/example-org/other-repo/issues/16#issuecomment-1: ship the fallback path as default."},
 		{"decision label with no name at all", "Decision: ship the fallback path as the default."},
 		{"name with no ruling/decision label nearby", "I checked with Alex and they agreed the approach looks right."},
 		{"past-tense narration, not a claim", "Alex's ruling on the custody split is still pending; see #44."},
 		// Narrowing (verify-desk-ops-hardening): a mid-line paren label that is not
 		// positioned as issuing a ruling is a mention/description, not a claim — a report
-		// ABOUT an impersonation (the old decks#16 instance-shape fixture), and a
+		// ABOUT an impersonation (the old instance-shape fixture), and a
 		// forward-looking diagram node in a stream-README.
-		{"meta-description of an impersonation (old decks#16 fixture)", `**An agent posted a comment headed "Decision (Alex, 2026-07-14)" on example-org/decks#16.**`},
+		{"meta-description of an impersonation (old instance-shape fixture)", `**An agent posted a comment headed "Decision (Alex, 2026-07-14)" on example-org/other-repo#16.**`},
 		{"forward-looking diagram node label, mid-line no colon", "03 ruling (Alex) ──► 04 neutral core"},
 		{"cited relay in paren tail (a link where they said it)", "by ruling (alex, 2026-08-03, PR #414): ship it"},
-		{"cited relay with a URL in the paren", "Decision (Alex, https://github.com/example-org/decks/issues/952): invert the gate"},
+		{"cited relay with a URL in the paren", "Decision (Alex, https://github.com/example-org/other-repo/issues/952): invert the gate"},
 		{"empty body", ""},
 	}
 	for _, tc := range cases {
@@ -131,7 +131,7 @@ func TestImpersonatedRulingClaim_CitedRelayAndPositionNarrowing(t *testing.T) {
 	nowPass := []struct{ name, text string }{
 		{"forward-looking diagram node label", "03 ruling (Alex) ──► 04 neutral core"},
 		{"cited relay, paren tail issue ref", "by ruling (alex, 2026-08-03, PR #414): x"},
-		{"cited relay, URL in paren", "Decision (Alex, https://github.com/example-org/decks/issues/952): invert"},
+		{"cited relay, URL in paren", "Decision (Alex, https://github.com/example-org/other-repo/issues/952): invert"},
 	}
 	for _, c := range nowPass {
 		t.Run("pass/"+c.name, func(t *testing.T) {
@@ -188,7 +188,7 @@ func TestScanSurface_RefusesImpersonatedRuling(t *testing.T) {
 // real decision with a link, rather than writing in the human's voice, must
 // pass unchanged.
 func TestScanSurface_PassesEndorsedRelayingWording(t *testing.T) {
-	body := []byte("Relaying Alex's direction from https://github.com/example-org/decks/issues/16#issuecomment-1: ship the fallback path as default.")
+	body := []byte("Relaying Alex's direction from https://github.com/example-org/other-repo/issues/16#issuecomment-1: ship the fallback path as default.")
 	if err := BodyCheck(body); err != nil {
 		t.Fatalf("BodyCheck on the endorsed relaying wording = %v, want nil", err)
 	}
@@ -211,7 +211,7 @@ func TestScanSurfaceRulingClaim_RefusesClaim(t *testing.T) {
 		t.Fatalf("refusal = %q, want it to name the surface it was given", err.Error())
 	}
 	if err := ScanSurfaceRulingClaim("added lines of branch diff vs origin/main",
-		[]byte("Relaying Alex's direction from https://github.com/example-org/decks/issues/16#issuecomment-1: ship it.")); err != nil {
+		[]byte("Relaying Alex's direction from https://github.com/example-org/other-repo/issues/16#issuecomment-1: ship it.")); err != nil {
 		t.Fatalf("ScanSurfaceRulingClaim on the endorsed relaying wording = %v, want nil", err)
 	}
 }

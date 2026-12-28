@@ -14,15 +14,54 @@
 #
 # Re-runnable: the tree is rebuilt from scratch every time. Offline — git only,
 # no network, no forge.
+#
+# WHERE IT IS BUILT. With no argument, at testdata/credits-fixture-repo (the
+# git-ignored path, kept for callers that still name it). With one argument, at
+# that path instead, which must lie OUTSIDE this checkout: a verify bracket
+# refuses any row that changes the checkout, ignored files included, so a
+# caller that needs a clean tree passes a path under its TMPDIR, e.g.
+#   fx=$(./testdata/make-credits-fixture.sh "$(mktemp -d)/credits-fixture-repo")
+# The builder deletes its target before rebuilding, so a caller-supplied path
+# must be absent, an empty directory, or a fixture this script built earlier
+# (it marks its own with .git/credits-fixture); anything else is refused, exit 2.
+# The built path is printed on stdout either way.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-fixture="$here/credits-fixture-repo"
+mark=".git/credits-fixture"
+
+refuse() { echo "make-credits-fixture: $1" >&2; exit 2; }
+
+if [ "$#" -gt 1 ]; then
+  refuse "usage: make-credits-fixture.sh [out-of-tree-path]"
+elif [ "$#" = 1 ]; then
+  [ -n "$1" ] || refuse "empty path"
+  case "$(basename "$1")" in .|..|/) refuse "not a fixture path: $1" ;; esac
+  parent="$(dirname "$1")"
+  [ -d "$parent" ] || refuse "parent directory does not exist: $parent"
+  fixture="$(cd "$parent" && pwd -P)/$(basename "$1")"
+  top="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$top" ]; then
+    top="$(cd "$top" && pwd -P)"
+    case "$fixture/" in
+      "$top"/*) refuse "refusing a path inside this checkout: $fixture" ;;
+    esac
+  fi
+  if [ -e "$fixture" ] || [ -L "$fixture" ]; then
+    [ -d "$fixture" ] && [ ! -L "$fixture" ] || refuse "not a directory: $fixture"
+    if [ -n "$(ls -A "$fixture")" ] && [ ! -f "$fixture/$mark" ]; then
+      refuse "refusing to replace a directory this script did not build: $fixture"
+    fi
+  fi
+else
+  fixture="$here/credits-fixture-repo"
+fi
 
 rm -rf "$fixture"
 mkdir -p "$fixture"
 
 git init -q -b main "$fixture"
+: > "$fixture/$mark"
 git -C "$fixture" config user.name  'fixture'
 git -C "$fixture" config user.email 'fixture@example.invalid'
 git -C "$fixture" config commit.gpgsign false

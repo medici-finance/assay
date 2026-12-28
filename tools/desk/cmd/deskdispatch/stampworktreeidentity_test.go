@@ -30,7 +30,8 @@ const verifierWorktreeEmail = "300000005+assay-verifier-app[bot]@users.noreply.g
 // regression: #1490
 func TestVerifierDispatchStampsWorktreeIdentityNotTheSharedCheckouts(t *testing.T) {
 	s := &stub{}
-	_, root := s.install(t)
+	home, root := s.install(t)
+	listStrong(t, home, "gpt-6-astra")
 	bkSpec(t, root, "verdict-lane/05")
 	plantScripts(t, root)
 

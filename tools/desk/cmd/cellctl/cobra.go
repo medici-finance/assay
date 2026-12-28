@@ -1039,6 +1039,8 @@ func commsCmd() *cobra.Command {
 		Long: "Initialize: cellctl comms <cell> init [--model <pin>] [--repo owner/repo]. Creates private keys and a contained\n" +
 			"Codex reader using an existing auth.json login. Both reset modes preserve configuration, keys and login stores;\n" +
 			"retained paths overlapping cleanup storage refuse preflight.\n\n" +
+			"After a Codex update: cellctl comms <cell> init --repin-reader. Shows the old and new Codex version and\n" +
+			"hash, then changes only the reader's executable, hash and version pin. Nothing re-pins without it.\n\n" +
 			"Set the manifest: cellctl set <cell> CELL_COMMS_CONFIG=<absolute-path>. `up` opens one configured interim\n" +
 			"service window; `down` stops it. `recover` needs --confirm-stopped. See docs/cellctl-comms.md.",
 		Annotations: map[string]string{leadingArgsKey: "2"},
@@ -1046,7 +1048,8 @@ func commsCmd() *cobra.Command {
 	}
 	set := declare(cmd, bBool("confirm-stopped", "recover only: confirm the prior gateway, drain and every owned child have stopped"),
 		bBool("reader-contained", "attest that an external ACP reader has enforced containment"),
-		bStr("reader-cmd", "optional external contained ACP reader as JSON argv"), bStr("reader-pin", "external reader version pin"), bStr("model", "reader model or configured tier (default Codex fast tier)"), bStr("effort", "reader reasoning effort"), bStr("repo", "quarantine issue destination owner/repo"))
+		bStr("reader-cmd", "optional external contained ACP reader as JSON argv"), bStr("reader-pin", "external reader version pin"), bStr("model", "reader model or configured tier (default Codex fast tier)"), bStr("effort", "reader reasoning effort"), bStr("repo", "quarantine issue destination owner/repo"),
+		bBool("repin-reader", "init only: pin an existing native reader to the Codex now on PATH; keeps every other setting"))
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 && args[1] == "init" {
 			cmdCommsInit(args[0], resolve(set, nil))

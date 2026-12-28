@@ -38,7 +38,7 @@ exec-tier-why: Durable state, authority and cross-component failure cases requir
 domain: complicated
 consumers:
 - 'workflow/controller: follow-up graph-execution/21'
-- 'statusgen/coverage.go: follow-up graph-execution/19 (this brief; flips to fixed-here when the implementation edits the path)'
+- 'statusgen/gate: follow-up graph-execution/19 (this brief; flips to fixed-here when the implementation edits the path)'
 - 'workflow/workspace: follow-up graph-execution/23'
 - 'workflow/store PostgreSQL coordination schema (spec/coordination-store-v1.md): follow-up graph-execution/19 (this brief; flips to fixed-here when the implementation edits the path)'
 - 'drainloop transactional intent/outbox handoff seam: follow-up graph-execution/04 (19 implements it in PostgreSQL)'
@@ -48,6 +48,196 @@ consumers:
 - 'forge-neutral file/served claim store (forge-neutral/22-32): out-of-scope (supported legacy desk-tools claim path; applicability note in the forge-neutral README; retirement is the non-CI R8 decision)'
 version: 11
 id: ead4e747-4d61-4ec6-abaf-332873c79b21
+files:
+    - workflow/go.mod
+    - workflow/README.md
+    - docs/lifecycle.md
+    - workflow/store/
+    - workflow/bindings/
+    - workflow/testdata/store/
+    - statusgen/domain/
+    - statusgen/gate/
+    - statusgen/instance.go
+    - changelog/graph-execution-19-durable-instance-store.md
+    - spec/coordination-store-v1.md
+    - workflow/store/migrations/
+    - workflow/store/reconstruct/
+    - workflow/testdata/reconstruct/
+    - .github/workflows/assay-workflow.yml
+checks:
+  - id: "1"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestWorkflowStoreRestartBinding$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkflowStoreRestartBinding \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; real PostgreSQL restart preserves work and all pattern obligations; the stored shared qualified work, candidate/acceptance, required-fact completeness, reevaluation generation and separate progress states reach domain.Assess and the real evaluator unchanged; missing binding, missing or could-not-check required facts hold, while valid complete facts retain their supported result; mutation controls, each planted independently: reload instances without their pattern-obligation binding; round unknown required facts to present — each must make the named test fail, while the healthy positive baseline passes'
+    unmatched:
+      - 'Only inside the test, not in its output: real PostgreSQL restart preserves work and all pattern obligations; the stored shared qualified work, candidate/acceptance, required-fact completeness, reevaluation generation and separate progress states reach domain.Assess and the real evaluator unchanged; missing binding, missing or could-not-check required facts hold, while valid complete facts retain their supported result.'
+      - 'Not run by this command, the verifier plants it: mutation controls, each planted independently: reload instances without their pattern-obligation binding; round unknown required facts to present — each must make the named test fail, while the healthy positive baseline passes.'
+  - id: "2"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestWorkflowStoreIncompleteRestoreDenied$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkflowStoreIncompleteRestoreDenied \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; real PostgreSQL restore retains a valid shared record and evaluator result; missing artifact or tampered acceptance (including version/digest and its exact candidate binding) refuses restore; any changed candidate repository/base commit/base tree/commit/tree/manifest or stale reevaluation generation is refused by the actual assessment seam before current-result reuse; mutation controls, each planted independently: skip manifest validation on restore; substitute a different candidate; substitute a different acceptance definition; overwrite the recorded reevaluation generation as current when rebuilding observations — each must make the named test fail, while the healthy positive baseline passes'
+    unmatched:
+      - 'Only inside the test, not in its output: real PostgreSQL restore retains a valid shared record and evaluator result; missing artifact or tampered acceptance (including version/digest and its exact candidate binding) refuses restore; any changed candidate repository/base commit/base tree/commit/tree/manifest or stale reevaluation generation is refused by the actual assessment seam before current-result reuse.'
+      - 'Not run by this command, the verifier plants it: mutation controls, each planted independently: skip manifest validation on restore; substitute a different candidate; substitute a different acceptance definition; overwrite the recorded reevaluation generation as current when rebuilding observations — each must make the named test fail, while the healthy positive baseline passes.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestWorkflowStoreStaleTransitionDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestWorkflowStoreStaleTransitionDenied " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; two expected-version transitions cannot both advance; mutation: drop the expected-version predicate from the transition write — the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestStoreBypassFenced$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStoreBypassFenced " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; with the store''s expected-version predicate bypassed, a stale owner generation''s transition is still refused by the existing ownership authority''s fence and no effect is recorded; mutation: accept a transition whose owner generation the ownership authority has fenced — the named test must fail'
+  - id: "5"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestPGIntentClaimOneTxn$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGIntentClaimOneTxn \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS against a real disposable PostgreSQL; admission, claim generation and effect intent commit in one transaction before the executor is invoked, and a crash after commit resumes from the outbox exactly once; mutation: commit the effect intent in a separate transaction after invoking the executor — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: admission, claim generation and effect intent commit in one transaction before the executor is invoked, and a crash after commit resumes from the outbox exactly once.'
+      - 'Not run by this command, the verifier plants it: mutation: commit the effect intent in a separate transaction after invoking the executor — the named test must fail.'
+  - id: "6"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestPGDeleteReconstructs$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGDeleteReconstructs \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; after the whole database is dropped, reconstruction from Git-definition, published-evidence and fake forge-read fixtures recovers canonical identities and obligations, marks lost attempts unknown, holds unknown resources and starts with admission paused; mutation: treat a missing attempt row as never started instead of unknown — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: after the whole database is dropped, reconstruction from Git-definition, published-evidence and fake forge-read fixtures recovers canonical identities and obligations, marks lost attempts unknown, holds unknown resources and starts with admission paused.'
+      - 'Not run by this command, the verifier plants it: mutation: treat a missing attempt row as never started instead of unknown — the named test must fail.'
+  - id: "7"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestPGRollbackStaleRefused$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRollbackStaleRefused \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; restoring an earlier backup while an old capability survives starts the store paused, the old capability cannot admit an effect even when its SQL generation reappears, and a stale outbox entry is reconciled or held, never replayed; mutation: accept the restored activation record as current without checking the operator incarnation — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: restoring an earlier backup while an old capability survives starts the store paused, the old capability cannot admit an effect even when its SQL generation reappears, and a stale outbox entry is reconciled or held, never replayed.'
+      - 'Not run by this command, the verifier plants it: mutation: accept the restored activation record as current without checking the operator incarnation — the named test must fail.'
+  - id: "8"
+    class: service
+    tags: [flow, mutation, risk-bearing]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestPGClaimHolderSemantics$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGClaimHolderSemantics \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; a live holder refuses a second claim, a malformed claim is refused, a non-holder release leaves the claim intact, a stale-generation release or publication is refused and an unknown transport outcome holds; mutation: release on holder-name match without comparing role, lane, attempt and generation — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: a live holder refuses a second claim, a malformed claim is refused, a non-holder release leaves the claim intact, a stale-generation release or publication is refused and an unknown transport outcome holds.'
+      - 'Not run by this command, the verifier plants it: mutation: release on holder-name match without comparing role, lane, attempt and generation — the named test must fail.'
+  - id: "9"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestPGPendingFeedbackDurable$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGPendingFeedbackDurable \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; feedback racing attempt completion survives each crash boundary and is not cleared with the previous generation, and retirement resumes from its last recorded step; mutation: clear pending feedback by work ID instead of by generation — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: feedback racing attempt completion survives each crash boundary and is not cleared with the previous generation, and retirement resumes from its last recorded step.'
+      - 'Not run by this command, the verifier plants it: mutation: clear pending feedback by work ID instead of by generation — the named test must fail.'
+  - id: "10"
+    class: ci
+    tags: [mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestNoSQLiteRuntimeStore$" ./... > "$routing_out" && grep -q -- "--- PASS: TestNoSQLiteRuntimeStore " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; no package under `workflow/store` imports a SQLite or other embedded database driver, and an unreachable database refuses rather than falling back; mutation: add an embedded-driver import under `workflow/store` — the named test must fail'
+  - id: "11"
+    class: ci
+    tags: [dereference, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestCoordinationSpecMatchesMigrations$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCoordinationSpecMatchesMigrations " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; every table and column `spec/coordination-store-v1.md` (planned) names exists in `workflow/store/migrations/` (planned), and every migrated table is named in the contract; mutation: drop one column from the contract text — the named test must fail'
+  - id: "12"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestPGContextRestore$'' ./store/'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGContextRestore \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; real PostgreSQL reload/restore retains old cutoff and expiry; binding flow holds stale context and accepts current context; mutation: replace expiry with restore time'
+    unmatched:
+      - 'Only inside the test, not in its output: real PostgreSQL reload/restore retains old cutoff and expiry; binding flow holds stale context and accepts current context.'
+      - 'Not run by this command, the verifier plants it: mutation: replace expiry with restore time.'
+  - id: "13"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd workflow && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check}" && GOWORK=off go test -count=1 -v -run ''^TestPGOperationCountSeedAndBrake$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGOperationCountSeedAndBrake \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS against a real disposable PostgreSQL; with at least two processes and a seed at most half the cap, after the pacing counter rows are dropped mid-window, the estimate is re-derived from the window''s effect intents and receipts before each admission, and restarts and concurrent processes admit no more than cap + C; with intents committed but every pacing-row update skipped, admissions still stay within cap + C; after whole-database loss one reset is recorded, admissions stay within 2 × (cap + C), and a second reset, or a reset record deleted while the activation record survives, treats the window as exhausted; an unknown brake count holds; mutation: seed the lost estimate at zero, keep a per-process estimate, or admit against the cached pacing row instead of the re-derived estimate — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: with at least two processes and a seed at most half the cap, after the pacing counter rows are dropped mid-window, the estimate is re-derived from the window''s effect intents and receipts before each admission, and restarts and concurrent processes admit no more than cap + C; with intents committed but every pacing-row update skipped, admissions still stay within cap + C; after whole-database loss one reset is recorded, admissions stay within 2 × (cap + C), and a second reset, or a reset record deleted while the activation record survives, treats the window as exhausted; an unknown brake count holds.'
+      - 'Not run by this command, the verifier plants it: mutation: seed the lost estimate at zero, keep a per-process estimate, or admit against the cached pacing row instead of the re-derived estimate — the named test must fail.'
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd workflow && GOWORK=off go test -count=1 -v ./store/... -run ''^TestDeskInstanceRestore$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceRestore '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceRestore \('}
+    text: 'Disposable PostgreSQL restores two workers/three reviewers, paused peer and partial replacement without workflow rows, a second successor or renewed authority. A missing/stale pacing cache is labelled unknown and refreshed best-effort, not treated as a required slot ledger. Mutation: couple role counter reconstruction/update to publication or capacity admission, or drop paused/ownership history, makes the test fail.'
+    unmatched:
+      - 'Only inside the test, not in its output: two workers and three reviewers restored without workflow rows or renewed authority.'
+      - 'Not run by this command: coupling the role counter to admission, or dropping the paused history.'
+      - 'Only inside the test: the paused peer and partial replacement come back without a second successor, and a missing or stale pacing cache is labelled unknown and refreshed best-effort.'
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 5, 6, 7, 8, 9, 12, 13 and I1 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation controls, each planted independently: reload instances without their pattern-obligation binding; round unknown required facts to present — each must make the named test fail, while the healthy positive baseline passes. Check 2: mutation controls, each planted independently: skip manifest validation on restore; substitute a different candidate; substitute a different acceptance definition; overwrite the recorded reevaluation generation as current when rebuilding observations — each must make the named test fail, while the healthy positive baseline passes. Check 5: mutation: commit the effect intent in a separate transaction after invoking the executor — the named test must fail. Check 6: mutation: treat a missing attempt row as never started instead of unknown — the named test must fail. Check 7: mutation: accept the restored activation record as current without checking the operator incarnation — the named test must fail. Check 8: mutation: release on holder-name match without comparing role, lane, attempt and generation — the named test must fail. Check 9: mutation: clear pending feedback by work ID instead of by generation — the named test must fail. Check 12: mutation: replace expiry with restore time. Check 13: mutation: seed the lost estimate at zero, keep a per-process estimate, or admit against the cached pacing row instead of the re-derived estimate — the named test must fail. Check I1: Mutation: couple role counter reconstruction/update to publication or capacity admission, or drop paused/ownership history, makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 3, 4, 10 and 11 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: mutation: drop the expected-version predicate from the transition write — the named test must fail. Check 4: mutation: accept a transition whose owner generation the ownership authority has fenced — the named test must fail. Check 10: mutation: add an embedded-driver import under `workflow/store` — the named test must fail. Check 11: mutation: drop one column from the contract text — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 19 — Durable instance store and production coverage binding
@@ -57,7 +247,7 @@ id: ead4e747-4d61-4ec6-abaf-332873c79b21
 
 ## Context
 
-files: `workflow/go.mod` (planned), `workflow/README.md` (planned), `docs/lifecycle.md`, `workflow/store/` (planned), `workflow/bindings/` (planned), `workflow/testdata/store/` (planned), `statusgen/coverage.go`, `statusgen/instance.go` (planned), `changelog/graph-execution-19-durable-instance-store.md` (planned). Added by the R2 amendment (2026-10-13): `spec/coordination-store-v1.md` (planned), `workflow/store/migrations/` (planned), `workflow/store/reconstruct/` (planned), `workflow/testdata/reconstruct/` (planned), `.github/workflows/assay-workflow.yml` (planned).
+files: `workflow/go.mod` (planned), `workflow/README.md` (planned), `docs/lifecycle.md`, `workflow/store/` (planned), `workflow/bindings/` (planned), `workflow/testdata/store/` (planned), `statusgen/domain/`, `statusgen/gate/`, `statusgen/instance.go` (planned), `changelog/graph-execution-19-durable-instance-store.md` (planned). Added by the R2 amendment (2026-10-13): `spec/coordination-store-v1.md` (planned), `workflow/store/migrations/` (planned), `workflow/store/reconstruct/` (planned), `workflow/testdata/reconstruct/` (planned), `.github/workflows/assay-workflow.yml` (planned).
 
 facts: The graph instance, admission and recovery contracts are the canonical source. The workflow module is new at the inspected revision. Existing role capabilities and human merge/verification gates remain binding. All named commands/tests below are implementation deliverables, not tests already run.
 
@@ -78,9 +268,10 @@ single-point-of-failure: the store's expected-version/generation predicate on ev
 
 ## Library-first amendment — 2026-10-08
 
-Read `docs/library-first.md`. statusgen/15 owns the canonical eligibility/coverage API;
-this brief owns durable bindings and their observations. Pin that package, preserve its
-unknown/held outcomes and test the real binding-to-evaluator flow. Do not create a second
+Read `docs/library-first.md`. The two evaluators are `statusgen/board` (may a brief start) and
+`statusgen/gate` (do its checks count as passed); this brief owns durable bindings and their
+observations. Pin the statusgen module, preserve its unknown/held outcomes and test the real
+binding-to-evaluator flow. Do not create a second
 `graphcontract` package or move the evaluator into workflow. Store acceptance, admission,
 process lifecycle and effect authority remain distinct.
 
@@ -141,7 +332,10 @@ nothing here pre-empts them.
 
 ## Public runtime context amendment — 2026-10-14
 
-Persist /30's versioned context, dependency/coverage fingerprint and validity bounds beside
+The code of /30 left with the statusgen rebuild on 25 December 2026; its format stays
+(`spec/evaluation-context-v1.md`). Whichever of this brief and /14 comes first writes the reader and
+the validity check for that format in `statusgen/domain`, and the other uses them.
+Persist that versioned context, dependency/coverage fingerprint and validity bounds beside
 existing candidate/acceptance bindings; no new coordination ledger or operational backend.
 Restoring an old valid-looking result cannot renew its time/access/ownership validity.
 Return source cutoff and incomplete context explicitly through the binding adapter; /14
@@ -200,7 +394,7 @@ The inspected open desk-instance authoring PRs 5033 and 4429 add enduring desk r
 
 1. Create the workflow Go module and a single-controller SQLite store (engine superseded 2026-10-13: PostgreSQL per the R2 amendment above) with transactions, versioned migrations and content-addressed artifact references. Select and pin a maintained driver; document supported filesystem/durability assumptions. Persist canonical instance/node/attempt IDs, revisions, wait/stop state and artifact manifests. No second work identity or claim authority.
 2. Implement expected-version/generation transitions, complete export/import and restore validation. Reject missing artifacts, unsupported mandatory schema and stale ownership; never acknowledge a transition before durability. Restore is passive until the existing ownership authority fences the previous owner.
-3. Connect real instance-to-pattern-node bindings to coverage. Consume `statusgen/evaluation` from statusgen/15; that brief alone owns extraction. Update binding adapters without changing evaluator semantics. Do not copy coverage logic into workflow. No binding found for a declared instance means held, not an unpatterned success. Import /28's verification-domain-v1 records rather than defining another candidate or acceptance binding. Persist qualified work, exact candidate and acceptance version/digest, required-fact completeness, reevaluation generation and separate progress states; after restart/restore, feed those actual records through domain.Assess into the existing evaluator. Present observation never means passed observation, and supported assessment never grants acceptance.
+3. Connect real instance-to-pattern-node bindings to coverage. Consume `statusgen/gate` and `statusgen/board`; the old `statusgen/coverage.go` is gone. Update binding adapters without changing evaluator semantics. Do not copy coverage logic into workflow. No binding found for a declared instance means held, not an unpatterned success. Import /28's verification-domain-v1 records rather than defining another candidate or acceptance binding. Persist qualified work, exact candidate and acceptance version/digest, required-fact completeness, reevaluation generation and separate progress states; after restart/restore, feed those actual records through `domain.Assess` into `statusgen/board` and `statusgen/gate`. `domain.Assess` left with the rebuild too: write it in `statusgen/domain` as `spec/verification-domain-v1.md` describes it, on top of those two and never as a second judge. Present observation never means passed observation, and supported assessment never grants acceptance.
 4. Add restart, version-conflict, missing-artifact and stale-acceptance flow fixtures, and one fixture that bypasses the store's expected-version predicate to show the ownership fence still refuses a stale writer. The restart/restore fixtures must use the real store-to-shared-record-to-evaluator path, with valid recovery positive controls and missing/could-not-check facts, changed candidate/definition and stale-generation negatives. Keep reevaluation generation distinct from ownership generation. Wire cross-module CI paths for statusgen and workflow so consumer tests run on changes in either. Update lifecycle/storage documentation and the changelog.
 5. (R2, 2026-10-13) Write `spec/coordination-store-v1.md` (planned) and implement the store on PostgreSQL with versioned migrations, one transaction for admission, claim generation and effect intent, an outbox with stable operation identities that implements graph-execution/04's handoff seam, and the activation record graph-execution/16's incarnation check reads. Add a static guard that the runtime store imports no SQLite or other embedded engine. Provide the disposable PostgreSQL service in the module's CI job. Add a test that resolves the contract's named tables and columns against the migrations in both directions.
 6. (R2) Implement whole-database reconstruction over supplied Git-definition, published-evidence and forge-read fixtures, and backup rollback that starts paused under a mismatched incarnation. Mark lost attempts unknown, hold unknown resources and never replay stale outbox entries blindly.
@@ -214,22 +408,6 @@ Pinned instance/attempt/subject and actor capability enter; typed state, evidenc
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestWorkflowStoreRestartBinding$" ./... > "$routing_out" && grep -q -- "--- PASS: TestWorkflowStoreRestartBinding " "$routing_out")` | exit 0; named PASS; real PostgreSQL restart preserves work and all pattern obligations; the stored shared qualified work, candidate/acceptance, required-fact completeness, reevaluation generation and separate progress states reach domain.Assess and the real evaluator unchanged; missing binding, missing or could-not-check required facts hold, while valid complete facts retain their supported result; mutation controls, each planted independently: reload instances without their pattern-obligation binding; round unknown required facts to present — each must make the named test fail, while the healthy positive baseline passes |
-| 2 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestWorkflowStoreIncompleteRestoreDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestWorkflowStoreIncompleteRestoreDenied " "$routing_out")` | exit 0; named PASS; real PostgreSQL restore retains a valid shared record and evaluator result; missing artifact or tampered acceptance (including version/digest and its exact candidate binding) refuses restore; any changed candidate repository/base commit/base tree/commit/tree/manifest or stale reevaluation generation is refused by the actual assessment seam before current-result reuse; mutation controls, each planted independently: skip manifest validation on restore; substitute a different candidate; substitute a different acceptance definition; overwrite the recorded reevaluation generation as current when rebuilding observations — each must make the named test fail, while the healthy positive baseline passes |
-| 3 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestWorkflowStoreStaleTransitionDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestWorkflowStoreStaleTransitionDenied " "$routing_out")` | exit 0; named PASS; two expected-version transitions cannot both advance; mutation: drop the expected-version predicate from the transition write — the named test must fail |
-| 4 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestStoreBypassFenced$" ./... > "$routing_out" && grep -q -- "--- PASS: TestStoreBypassFenced " "$routing_out")` | exit 0; named PASS; with the store's expected-version predicate bypassed, a stale owner generation's transition is still refused by the existing ownership authority's fence and no effect is recorded; mutation: accept a transition whose owner generation the ownership authority has fenced — the named test must fail |
-| 5 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGIntentClaimOneTxn$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPGIntentClaimOneTxn " "$routing_out")` | exit 0; named PASS against a real disposable PostgreSQL; admission, claim generation and effect intent commit in one transaction before the executor is invoked, and a crash after commit resumes from the outbox exactly once; mutation: commit the effect intent in a separate transaction after invoking the executor — the named test must fail |
-| 6 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGDeleteReconstructs$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPGDeleteReconstructs " "$routing_out")` | exit 0; named PASS; after the whole database is dropped, reconstruction from Git-definition, published-evidence and fake forge-read fixtures recovers canonical identities and obligations, marks lost attempts unknown, holds unknown resources and starts with admission paused; mutation: treat a missing attempt row as never started instead of unknown — the named test must fail |
-| 7 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGRollbackStaleRefused$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPGRollbackStaleRefused " "$routing_out")` | exit 0; named PASS; restoring an earlier backup while an old capability survives starts the store paused, the old capability cannot admit an effect even when its SQL generation reappears, and a stale outbox entry is reconciled or held, never replayed; mutation: accept the restored activation record as current without checking the operator incarnation — the named test must fail |
-| 8 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGClaimHolderSemantics$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPGClaimHolderSemantics " "$routing_out")` | exit 0; named PASS; a live holder refuses a second claim, a malformed claim is refused, a non-holder release leaves the claim intact, a stale-generation release or publication is refused and an unknown transport outcome holds; mutation: release on holder-name match without comparing role, lane, attempt and generation — the named test must fail |
-| 9 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGPendingFeedbackDurable$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPGPendingFeedbackDurable " "$routing_out")` | exit 0; named PASS; feedback racing attempt completion survives each crash boundary and is not cleared with the previous generation, and retirement resumes from its last recorded step; mutation: clear pending feedback by work ID instead of by generation — the named test must fail |
-| 10 | check:ci +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestNoSQLiteRuntimeStore$" ./... > "$routing_out" && grep -q -- "--- PASS: TestNoSQLiteRuntimeStore " "$routing_out")` | exit 0; named PASS; no package under `workflow/store` imports a SQLite or other embedded database driver, and an unreachable database refuses rather than falling back; mutation: add an embedded-driver import under `workflow/store` — the named test must fail |
-| 11 | check:ci +dereference +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCoordinationSpecMatchesMigrations$" ./... > "$routing_out" && grep -q -- "--- PASS: TestCoordinationSpecMatchesMigrations " "$routing_out")` | exit 0; named PASS; every table and column `spec/coordination-store-v1.md` (planned) names exists in `workflow/store/migrations/` (planned), and every migrated table is named in the contract; mutation: drop one column from the contract text — the named test must fail |
-| 12 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGContextRestore$" ./store/ > "$out" && grep -F -- "--- PASS: TestPGContextRestore " "$out")` | exit 0; named PASS; real PostgreSQL reload/restore retains old cutoff and expiry; binding flow holds stale context and accepts current context; mutation: replace expiry with restore time |
-| 13 | check:ci +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPGOperationCountSeedAndBrake$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPGOperationCountSeedAndBrake " "$routing_out")` | exit 0; named PASS against a real disposable PostgreSQL; with at least two processes and a seed at most half the cap, after the pacing counter rows are dropped mid-window, the estimate is re-derived from the window's effect intents and receipts before each admission, and restarts and concurrent processes admit no more than cap + C; with intents committed but every pacing-row update skipped, admissions still stay within cap + C; after whole-database loss one reset is recorded, admissions stay within 2 × (cap + C), and a second reset, or a reset record deleted while the activation record survives, treats the window as exhausted; an unknown brake count holds; mutation: seed the lost estimate at zero, keep a per-process estimate, or admit against the cached pacing row instead of the re-derived estimate — the named test must fail |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd workflow && GOWORK=off go test -count=1 -v ./store/... -run '^TestDeskInstanceRestore$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceRestore ' "$o")` | Disposable PostgreSQL restores two workers/three reviewers, paused peer and partial replacement without workflow rows, a second successor or renewed authority. A missing/stale pacing cache is labelled unknown and refreshed best-effort, not treated as a required slot ledger. Mutation: couple role counter reconstruction/update to publication or capacity admission, or drop paused/ownership history, makes the test fail. |
 
 ## Pre-mortem and dispatch checks
 

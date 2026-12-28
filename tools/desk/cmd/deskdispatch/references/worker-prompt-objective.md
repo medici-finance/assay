@@ -25,9 +25,9 @@ step, and do not treat the section order in this document as a sequence you must
 top to bottom. The non-negotiable clauses further down bind regardless of the order you
 reach them in.
 
-"Mergeable draft PR" means: the item's Verify table run and its evidence recorded, a
+"Mergeable draft PR" means: the item's checks run and passing, a
 fail-first run captured for every new or changed behaviour-asserting test, the item's own
-board row flipped to `implemented`, the branch current with `origin/main`, and the PR body
+board row flipped to `implemented` where the row is yours to flip, the branch current with `origin/main`, and the PR body
 self-contained and carrying its required trailer. Falling short of any one of those is not
 a different objective reached partway — it is the same objective, not yet met.
 
@@ -164,6 +164,9 @@ no expansion boundary to get wrong.
   cascade of problems that aborts the whole board regeneration. PR refs, dates and
   sign-offs belong in the Verified/Reviewed columns. A PR whose diff contains no board-row
   change is INCOMPLETE.
+  Where the brief's stream has a `records/` folder, or the brief has `checks:` in its frontmatter,
+  the row is not yours: change none and add no record. The `Brief:` trailer is enough, and
+  statusgen records the delivery after the merge.
 
 ### Lineage self-check before the PR
 
@@ -665,6 +668,22 @@ keeping its record, output tail and Git data. Acknowledgment never overrides liv
 and bounds failed-run diagnostics. No role adds a shell deletion hook. Older unmarked or
 harness owned scratch remains inventory-only until its ownership and evidence are proved.
 See `docs/cellctl-scratch.md` and the shipped desk-shell reference, "Managed task scratch".
+
+## C8. Stop a process only by a recorded process id
+
+> Never use `pkill`, `killall`, or a `kill` fed by `pgrep`.
+> Record the process id (`$!`) when you start the process.
+> Before you stop it, confirm it with `ps -p <pid> -o command=`,
+> then run `kill <pid>`.
+> Do not discard the output of the stop command.
+> If you recorded no id, leave the process running and report it; never pick one by
+> matching a name or a command line.
+
+A pattern match selects processes across the whole host: other agent sessions, their tests
+and builds, unrelated applications. It can also select far more than the command appears
+to: BSD `pkill` stops reading options at the first pattern, so every later word, option
+flags included, is one more pattern. A background task started through the runtime's own
+task facility is stopped through that facility, by the task id it returned.
 <!-- common-clauses:end -->
 
 ## Architecture pickup

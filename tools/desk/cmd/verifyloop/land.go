@@ -52,7 +52,7 @@ func (v *VerifyLoop) Land(r loopengine.Result) error {
 	if !admitted {
 		return fmt.Errorf("no dispatcher attestation for verifier result %s", r.Item.ID)
 	}
-	receipt, err := v.attestRun(r.Item, run.home, "")
+	receipt, err := v.attestRun(r.Item, run.home, "", "")
 	if err != nil {
 		return err
 	}
