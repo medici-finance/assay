@@ -55,11 +55,15 @@ checks:
       cut() { [ "$(grep -cF -- "$2" "$1")" = 1 ] || { echo "COULD-NOT-CHECK: the line to change is not in $1 once"; exit 3; }
         O=$2 N=$3 awk '{ i = index($0, ENVIRON["O"]); if (i) $0 = substr($0, 1, i-1) ENVIRON["N"] substr($0, i + length(ENVIRON["O"])); print }' "$1" > "$T/cut.go"
         printf '{"Replace":{"%s":"%s"}}' "$PWD/$1" "$T/cut.go" > "$T/ov.json"; }
+      ok() { for x; do grep -q "^--- PASS: $x " "$T/o" || { echo "$x does not pass"; exit 1; }; done; }
       t statusgen ./cli '^(TestTheTestDatabaseOfAnAdmittedRunStandsInAPod|TestPodRun)$'
-      cut cli/run.go 'r.InPod = []string{"disposable-postgres"}' 'r.InPod = nil'
-      t 'this machine answers' ./cli '^TestTheTestDatabaseOfAnAdmittedRunStandsInAPod$' -overlay "$T/ov.json"
+      ok TestTheTestDatabaseOfAnAdmittedRunStandsInAPod TestPodRun
       cd ../tools/desk || exit 1
       t witness.sh ./internal/deskkit '^(TestVerifyRunnerServesPostgres)$'
+      ok TestVerifyRunnerServesPostgres
+      cd ../../statusgen || exit 1
+      cut cli/run.go 'r.InPod = []string{"disposable-postgres"}' 'r.InPod = nil'
+      t 'this machine answers' ./cli '^TestTheTestDatabaseOfAnAdmittedRunStandsInAPod$' -overlay "$T/ov.json"
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: lines, op: contains, value: statusgen rc=0}
