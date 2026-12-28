@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/68",
+  "at": "2026-12-28T04:30:23Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "57672ebbc9cf790e6001795c38604dd4a954b5bc",
+        "result": "fail",
+        "answer": {
+          "asked": "650660da3d366b4a07adf490ad72fa0b7fa91e39",
+          "path": "tools/desk/cmd/deskdispatch/briefadmission.go",
+          "lines": "217-221",
+          "reason": "Not every path. When the added call NewItemRepos in briefDecisionHold returns an error, the code only prints a note ending in 'dispatching' and returns nil: no exit 5 or 6, and no test covers it. Earlier roster checks of both repositories make this branch hard to reach. The other added calls do stop: itemrepos.go returns Refused or Unverifiable, association.go:88-91 passes the error on, and verifywake.go:541 reports could-not-check."
+        }
+      },
+      {
+        "id": "Q2",
+        "hash": "2d9fcf6d7d13cb65dfc615f7011a50a7f9c63978",
+        "result": "fail",
+        "answer": {
+          "asked": "10c1168beff2d6419d0a0c81ed8d60481cf101f6",
+          "path": "tools/desk/internal/deskkit/itemrepos.go",
+          "lines": "193-223",
+          "reason": "No. configuredCheckouts skips empty entries and has no check that any entry is left, so a single comma gives no entry and no error, like unset. DESK_ROOTS refuses it (roots.go:100-102). README line 165 still says DESK_CHECKOUTS refuses exactly what DESK_ROOTS refuses, and the README does not state that letter case is ignored only here."
+        }
+      }
+    ],
+    "started": "2026-12-28T04:30:23Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
