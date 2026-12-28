@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strconv"
+	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/orders"
@@ -13,30 +15,43 @@ var standingOrders func(tool string) *orders.List
 
 var kitDesk = map[string]string{"worker": "worker-desk", "reviewer": "review-desk", "verifier": "verify-desk"}
 
+// namesOf spells the work of a dispatch as an order would. A key can have a part before its brief or issue
+// and one after it, as in repo--stream--NN--rr2, so every place is looked at. That can only hold more.
+func namesOf(repo string, o dispatchOpts) []string {
+	names := orders.Items(repo, briefIDFromItem(o.item))
+	if _, id, ok := streamBriefID(o.brief); ok {
+		names = append(names, orders.Items(repo, id)...)
+	}
+	key := o.item[strings.LastIndex(o.item, ":")+1:]
+	parts := strings.Split(strings.ReplaceAll(strings.Trim(key, "/ "), "/", "--"), "--")
+	for i, p := range parts {
+		names = append(names, orders.Items(repo, p)...)
+		if i > 0 {
+			names = append(names, orders.Items(repo, parts[i-1]+"/"+p)...)
+		}
+	}
+	return names
+}
+
 // orderAdmit refuses, before the claim, work that an order holds, and any work while the orders cannot
 // be read. A dry run reads no forge, so it says nothing about them.
 func orderAdmit(o dispatchOpts, plan dispatchPlan) error {
 	if standingOrders == nil || o.dryRun {
 		return nil
 	}
-	key := briefIDFromItem(o.item)
-	if _, id, ok := streamBriefID(o.brief); ok {
-		key = id
-	}
-	if n, ok := issueNumFromItem(o.item); ok {
-		key = "issue-" + strconv.Itoa(n)
-	}
 	// The brief belongs to the repository that tracks it, the pull request to the one it lands in.
 	tracking := plan.claimNamespace()
 	if plan.dl.trackingRepo != "" {
 		tracking = plan.dl.trackingRepo
 	}
-	names := orders.Items(tracking, key)
+	names := namesOf(tracking, o)
 	if o.pr > 0 {
 		names = append(names, orders.Items(plan.repo, "", strconv.Itoa(o.pr))...)
 	}
 	role, _ := kitRole(o.kit)
-	if err := standingOrders(toolName).Hold(kitDesk[role], names...); err != nil {
+	list := standingOrders(toolName)
+	_, _ = fmt.Fprint(os.Stderr, list.NotRead())
+	if err := list.Hold(kitDesk[role], names...); err != nil {
 		e := deskkit.Refused(fmt.Sprintf("step %s: %v Nothing was claimed and no worktree was created.", stepClaimAcquire, err))
 		e.Code = deskkit.ExitCodeOf(err)
 		return e

@@ -14,7 +14,7 @@ import (
 // useOrders gives the tool these standing orders; stops says why they could not be read.
 func useOrders(t *testing.T, stops []string, os ...format.Order) {
 	t.Helper()
-	list := &orders.List{Stops: stops}
+	list := &orders.List{Stops: stops, Roots: []deskkit.RootConfig{{Repo: allowedRepo}}}
 	for _, o := range os {
 		o.Name, o.Why = o.Kind, "The repair comes first."
 		list.Orders = append(list.Orders, orders.Order{Order: o, Repo: "example-org/orders", Waits: "the repair"})
@@ -36,14 +36,18 @@ func TestOrdersStopADispatch(t *testing.T) {
 		stops  []string
 		code   int
 	}{
-		"its brief":         {args: brief, orders: hold(allowedRepo + ":example-stream/07"), code: deskkit.ExitRefused},
-		"its stream":        {args: brief, orders: hold(allowedRepo+":example-stream/*", "worker-desk"), code: deskkit.ExitRefused},
-		"its issue":         {args: []string{"issue-12"}, orders: hold(allowedRepo + "#12"), code: deskkit.ExitRefused},
-		"its pull request":  {args: []string{"pr-5", "--kit", "review", "--pr", "5", "--model", "example-model-1", "--tier", "strong"}, orders: hold(allowedRepo+"#5", "review-desk"), code: deskkit.ExitRefused},
-		"unread":            {args: brief, stops: []string{"the forge is down"}, code: deskkit.ExitUnverifiable},
-		"another brief":     {args: brief, orders: hold(allowedRepo + ":example-stream/08")},
-		"another desk":      {args: brief, orders: hold(allowedRepo+":example-stream/07", "verify-desk")},
-		"unread, a dry run": {args: append([]string{"--dry-run"}, brief...), stops: []string{"the forge is down"}},
+		"its brief":                      {args: brief, orders: hold(allowedRepo + ":example-stream/07"), code: deskkit.ExitRefused},
+		"its stream":                     {args: brief, orders: hold(allowedRepo+":example-stream/*", "worker-desk"), code: deskkit.ExitRefused},
+		"its issue":                      {args: []string{"issue-12"}, orders: hold(allowedRepo + "#12"), code: deskkit.ExitRefused},
+		"its pull request":               {args: []string{"pr-5", "--kit", "review", "--pr", "5", "--model", "example-model-1", "--tier", "strong"}, orders: hold(allowedRepo+"#5", "review-desk"), code: deskkit.ExitRefused},
+		"unread":                         {args: brief, stops: []string{"the forge is down"}, code: deskkit.ExitUnverifiable},
+		"its brief, a key with a suffix": {args: []string{"example-stream--07--rr2"}, orders: hold(allowedRepo + ":example-stream/07"), code: deskkit.ExitRefused},
+		"its brief, a key with a prefix": {args: []string{"tracker--example-stream--07"}, orders: hold(allowedRepo + ":example-stream/07"), code: deskkit.ExitRefused},
+		"its issue, a key with a suffix": {args: []string{"issue-12--rr2"}, orders: hold(allowedRepo + "#12"), code: deskkit.ExitRefused},
+		"a key without a name":           {args: []string{"sweep"}, orders: hold(allowedRepo + "#12"), code: deskkit.ExitUnverifiable},
+		"another brief":                  {args: brief, orders: hold(allowedRepo + ":example-stream/08")},
+		"another desk":                   {args: brief, orders: hold(allowedRepo+":example-stream/07", "verify-desk")},
+		"unread, a dry run":              {args: append([]string{"--dry-run"}, brief...), stops: []string{"the forge is down"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &stub{}
@@ -63,5 +67,59 @@ func TestOrdersStopADispatch(t *testing.T) {
 				t.Errorf("it says %v", err)
 			}
 		})
+	}
+}
+
+// The reservation of the worker desk is kept out of the lanes that a limit leaves.
+func TestReservationFollowsALimit(t *testing.T) {
+	(&stub{}).install(t)
+	lanes := func() int {
+		n, _, err := (&claimToolAdmissionBackend{}).reservation()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := lanes()
+	useOrders(t, nil, format.Order{Kind: format.Limit, AtOnce: 1, For: format.Words{admissionLoop}})
+	if n := lanes(); n != 1 || before < 2 {
+		t.Errorf("%d lanes, before %d", n, before)
+	}
+}
+
+// Work of a repository that is no configured root could be held there.
+func TestDispatchForARepositoryThatIsNotRead(t *testing.T) {
+	s := &stub{}
+	_, root := s.install(t)
+	plantScripts(t, root)
+	plantBrief(t, root, "brief: example-stream/07\ngate: model\n")
+	s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+	useOrders(t, nil)
+	standingOrders("").Roots[0].Repo = "example-org/elsewhere"
+	err := cmdDispatch([]string{"example-stream--07", "--brief", "b.md", "--root", root, "--repo", allowedRepo, "--prompt-file", filepath.Join(t.TempDir(), "p.md")})
+	if deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || strings.Contains(fmt.Sprint(s.calls), "acquire") {
+		t.Errorf("%v\n%v", err, s.calls)
+	}
+}
+
+// A dispatch says which repositories' orders are not on this machine, and starts nothing of them.
+func TestDispatchNamesAnAbsentRepository(t *testing.T) {
+	for repo, code := range map[string]int{"example-org/elsewhere": deskkit.ExitOK, allowedRepo: deskkit.ExitUnverifiable} {
+		s := &stub{}
+		_, root := s.install(t)
+		plantScripts(t, root)
+		plantBrief(t, root, "brief: example-stream/07\ngate: model\n")
+		s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+		standingOrders = func(string) *orders.List {
+			return &orders.List{Roots: []deskkit.RootConfig{{Repo: allowedRepo}}, Absent: []string{repo}}
+		}
+		t.Cleanup(func() { standingOrders = nil })
+		var err error
+		said := captureStderr(t, func() {
+			err = cmdDispatch([]string{"example-stream--07", "--brief", "b.md", "--root", root, "--repo", allowedRepo, "--prompt-file", filepath.Join(t.TempDir(), "p.md")})
+		})
+		if deskkit.ExitCodeOf(err) != code || !strings.Contains(said, "ORDERS NOT READ "+repo) {
+			t.Errorf("%s: %v\n%s", repo, err, said)
+		}
 	}
 }

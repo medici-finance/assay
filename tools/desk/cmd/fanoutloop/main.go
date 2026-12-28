@@ -225,7 +225,7 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	if _, err := fmt.Fprintf(out, "worker-desk plan: %d item(s) to dispatch (addressed to:worker items first, board rows then inbox issues, then orphan resumes, then Next-up in board order)\n", len(items)); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, classLine(items))
+	_, _ = fmt.Fprintln(out, classLine(items, f.Orders))
 	// The fresh lane HELD on a could-not-check represented read (#1339): stated up front so a reader
 	// never mistakes an empty fresh lane for "nothing to do" when it is actually "could not verify".
 	if held := f.freshHoldReason(); held != "" {
@@ -390,7 +390,7 @@ func classOf(it loopengine.Item) string {
 // with nothing in the queue. It is advisory, like the write-scope overlap warnings below it:
 // nothing here drops, reorders, or gates a row `plan` already rendered — it states the ceiling a
 // pool sizing itself off this ID should use.
-func classLine(items []loopengine.Item) string {
+func classLine(items []loopengine.Item, limits *orders.List) string {
 	var resumeN, reworkN, freshN int
 	for _, it := range items {
 		switch classOf(it) {
@@ -414,6 +414,13 @@ func classLine(items []loopengine.Item) string {
 			resumeN, reworkN, freshN, err)
 	}
 
+	why := "reservation"
+	if limits != nil {
+		var by string
+		if width, by, _ = limits.Width(workerDesk, width); by != "" {
+			why += "; " + by
+		}
+	}
 	floor := 0
 	if resumeN > 0 {
 		floor += reserve["resume"]
@@ -422,8 +429,8 @@ func classLine(items []loopengine.Item) string {
 		floor += reserve["rework"]
 	}
 	if floor > 0 {
-		return fmt.Sprintf("classes: resume=%d rework=%d fresh=%d (fresh capped at %d by reservation)",
-			resumeN, reworkN, freshN, width-floor)
+		return fmt.Sprintf("classes: resume=%d rework=%d fresh=%d (fresh capped at %d by %s)",
+			resumeN, reworkN, freshN, max(0, width-floor), why)
 	}
 	return fmt.Sprintf("classes: resume=%d rework=%d fresh=%d (no reservation applied: no reserved-class item waiting)",
 		resumeN, reworkN, freshN)
