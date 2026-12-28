@@ -269,6 +269,23 @@ func TestDatesOutOfOrder(t *testing.T) {
 	w.want(w.load(), "", brief, held)
 }
 
+// An order that lies on main counts, whatever the forge or a remembered line says about it.
+func TestTheFolderIsThere(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		w := newWorld(t)
+		w.options.Strict = strict
+		w.order("wait", hold("day: 2027-02-01"))
+		w.merge(driver)
+		w.silent = true // the forge names no change of the folder
+		w.want(w.load(), "", brief, unknown)
+		w.silent = false
+		if err := os.WriteFile(w.options.Seen, []byte("none "+app+" "+w.git("rev-parse", mainRef)+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.want(w.load(), "", brief, held)
+	}
+}
+
 // A checkout with a part of the history asks the forge whether there ever was an order.
 func TestCutHistoryWithoutTheFolder(t *testing.T) {
 	w := newWorld(t)
