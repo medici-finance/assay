@@ -152,6 +152,14 @@ class WorkflowTest(unittest.TestCase):
         self.assertLess(at, names.index('Build, verify and publish the release images'))
         self.assertNotIn('if', steps[at])
 
+    def test_the_reader_of_the_orders_ships(self):
+        """The house has no source of it, and merges no pins without it."""
+        step = next(s for s in self.jobs['artifacts']['steps'] if s.get('name') == 'Build and package desk-tools binaries')
+        build = step['run'].index('-o "$stage/orders-check" ./internal/orders/check')
+        self.assertIn('if [ "$platform" = linux-amd64 ]; then', step['run'][:build])
+        self.assertLess(build, step['run'].index('desk_manifest write'))
+        self.assertIn('package main\n', (ROOT / 'tools/desk/internal/orders/check/main.go').read_text())
+
     def test_the_train(self):
         places = [ROOT / d / 'release-train.yml' for d in ('ci/staged-workflows', '.github/workflows')]
         train = yaml.safe_load(next(p for p in places if p.exists()).read_text())

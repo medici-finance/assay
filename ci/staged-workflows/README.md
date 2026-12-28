@@ -108,7 +108,9 @@ reviewable artifact, not a run.
   `tools/desk/internal/train/due.go`; a person still approves every release. **Staged, not
   live.** It goes live together with `tools/release/release-train.yml.patch`, which makes
   `release.yml` wait for the smoke test before it asks for approval, and name the person who
-  approved. Without that patch the train starts nothing. A maintainer promotes both:
+  approved. The patch also puts the reader of the standing orders (`orders-check`) into the
+  linux-amd64 desk tools, because the house merges no pins without it.
+  Without that patch the train starts nothing. A maintainer promotes both:
   ```
   git apply tools/release/release-train.yml.patch
   git mv ci/staged-workflows/release-train.yml .github/workflows/release-train.yml

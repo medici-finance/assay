@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
-index 62077db40..0d55da548 100644
+index 62077db..43b87fc 100644
 --- a/.github/workflows/release.yml
 +++ b/.github/workflows/release.yml
 @@ -100,6 +100,11 @@ on:
@@ -14,7 +14,20 @@ index 62077db40..0d55da548 100644
  
  permissions:
    contents: read
-@@ -1633,8 +1638,41 @@ jobs:
+@@ -1311,6 +1316,12 @@ jobs:
+             # Go already schedules compilation and linking within each build.
+             GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
+               -o "$stage/" ./cmd/...
++            # The house merges the pins of a release after it has read the standing orders. It has
++            # no source to build their reader from, and runs it on linux-amd64 only.
++            if [ "$platform" = linux-amd64 ]; then
++              GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
++                -o "$stage/orders-check" ./internal/orders/check
++            fi
+             # Include the pre-push hook so consumers can install the main-commit
+             # backstop alongside the binaries.
+             mkdir -p "$stage/hooks"
+@@ -1633,8 +1644,41 @@ jobs:
              ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.tar
              ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.json
  
@@ -57,7 +70,7 @@ index 62077db40..0d55da548 100644
      runs-on: medici-builder-public-release
      # One approval covers every publication write: images first, then tag/assets.
      environment: release
-@@ -1670,6 +1708,15 @@ jobs:
+@@ -1670,6 +1714,15 @@ jobs:
            if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
            git checkout --detach "$SOURCE_SHA"
            sha256sum -c checksums.txt
@@ -73,7 +86,7 @@ index 62077db40..0d55da548 100644
        - name: Download checked native arm64 image
          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
          with:
-@@ -1878,8 +1925,10 @@ jobs:
+@@ -1878,8 +1931,10 @@ jobs:
            # via env:, never a ${{ }} splice inside run: — a login is
            # user-controlled and the tag-format gate does not cover it.
            RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}
@@ -85,7 +98,7 @@ index 62077db40..0d55da548 100644
            # BUILD PROVENANCE (#3094) — refuse before the release is even created
            # if any asset to be published lacks its bundle, or its bundle does
 diff --git a/ci/staged-workflows/release.yml b/ci/staged-workflows/release.yml
-index 62077db40..0d55da548 100644
+index 62077db..43b87fc 100644
 --- a/ci/staged-workflows/release.yml
 +++ b/ci/staged-workflows/release.yml
 @@ -100,6 +100,11 @@ on:
@@ -100,7 +113,20 @@ index 62077db40..0d55da548 100644
  
  permissions:
    contents: read
-@@ -1633,8 +1638,41 @@ jobs:
+@@ -1311,6 +1316,12 @@ jobs:
+             # Go already schedules compilation and linking within each build.
+             GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
+               -o "$stage/" ./cmd/...
++            # The house merges the pins of a release after it has read the standing orders. It has
++            # no source to build their reader from, and runs it on linux-amd64 only.
++            if [ "$platform" = linux-amd64 ]; then
++              GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
++                -o "$stage/orders-check" ./internal/orders/check
++            fi
+             # Include the pre-push hook so consumers can install the main-commit
+             # backstop alongside the binaries.
+             mkdir -p "$stage/hooks"
+@@ -1633,8 +1644,41 @@ jobs:
              ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.tar
              ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.json
  
@@ -143,7 +169,7 @@ index 62077db40..0d55da548 100644
      runs-on: medici-builder-public-release
      # One approval covers every publication write: images first, then tag/assets.
      environment: release
-@@ -1670,6 +1708,15 @@ jobs:
+@@ -1670,6 +1714,15 @@ jobs:
            if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
            git checkout --detach "$SOURCE_SHA"
            sha256sum -c checksums.txt
@@ -159,7 +185,7 @@ index 62077db40..0d55da548 100644
        - name: Download checked native arm64 image
          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
          with:
-@@ -1878,8 +1925,10 @@ jobs:
+@@ -1878,8 +1931,10 @@ jobs:
            # via env:, never a ${{ }} splice inside run: — a login is
            # user-controlled and the tag-format gate does not cover it.
            RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}
