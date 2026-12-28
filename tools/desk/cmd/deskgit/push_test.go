@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,17 +54,12 @@ func onBranch(t *testing.T, work, branch string) {
 
 // gitCallWith returns the recorded argv of the git invocation whose token slice contains
 // verb (e.g. "push"/"fetch"), or nil. Unlike fetchArgv it does not assume a fixed position,
-// because the authenticated forms prepend `-c credential.helper=` before the verb.
+// because the authenticated forms prepend `-c credential.helper=` before the verb. It does not
+// look at the program: only git is recorded, and a name it did not know would hide a push.
 func gitCallWith(calls [][]string, verb string) []string {
 	for _, c := range calls {
-		// "gitcore" is the synthetic entry the in-process fetch seam records (see withEnvCmds).
-		if len(c) == 0 || (c[0] != "/usr/bin/git" && c[0] != "gitcore") {
-			continue
-		}
-		for _, a := range c[1:] {
-			if a == verb {
-				return c
-			}
+		if len(c) > 0 && slices.Contains(c[1:], verb) {
+			return c
 		}
 	}
 	return nil
@@ -122,9 +118,37 @@ func TestPushAdvancesFixtureRemote(t *testing.T) {
 		t.Fatalf("ephemeral helper %s still exists after the push (stat err %v)", helperSpec, err)
 	}
 	argv := strings.Join(append(append([]string{}, call[:4]...), call[5:]...), " ")
-	want := "/usr/bin/git -c credential.helper= -c push --porcelain --receive-pack=git-receive-pack --no-recurse-submodules origin refs/heads/feature-1:refs/heads/feature-1"
+	git, err := systemGit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := git + " -c credential.helper= -c push --porcelain --receive-pack=git-receive-pack --no-recurse-submodules origin refs/heads/feature-1:refs/heads/feature-1"
 	if argv != want {
 		t.Fatalf("push argv (helper path elided) = %q\n want %q", argv, want)
+	}
+}
+
+// The checks that no push ran have to see one whichever git the machine finds first.
+func TestPushIsSeenWithAnotherGit(t *testing.T) {
+	real, err := systemGit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(other, []byte("#!/bin/sh\nexec '"+real+"' \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	work := newRepo(t, allowedSlug)
+	onBranch(t, work, "feature-other-git")
+	calls := withEnv(t, work)
+	asWorker(t)
+	t.Setenv("PATH", filepath.Dir(other)+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if code := run([]string{"push", "--as", "worker"}); code != deskkit.ExitOK {
+		t.Fatalf("push --as worker exit = %d, want %d (ok)", code, deskkit.ExitOK)
+	}
+	if call := gitCallWith(*calls, "push"); len(call) == 0 || call[0] != other {
+		t.Fatalf("the push that %s ran was seen as %q", other, call)
 	}
 }
 

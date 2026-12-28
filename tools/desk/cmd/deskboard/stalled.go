@@ -202,7 +202,7 @@ func cmdStalled(hdr Header, minAgeHours int) (*Report, error) {
 			hdr.AsOf, minAgeHours, len(rep.Stalled), len(rep.Unassessable))
 		for _, repo := range rep.Truncated {
 			fmt.Fprintf(w, "TRUNCATED %s hit the %d-PR listing cap — open PRs beyond it were never examined\n",
-				shortRepo(repo), prListLimit)
+				shortRepo(repo), deskkit.OpenChangesCeiling)
 		}
 		if len(rep.Stalled) == 0 {
 			fmt.Fprintln(w, "(no stalled drafts)")
@@ -564,8 +564,8 @@ func sweepStalledRepo(repo string, c stalledCtx) (stalledPartial, error) {
 		// repo X" cannot be claimed when repo X's open PRs could not be read (#236).
 		return stalledPartial{}, err
 	}
-	if truncated || len(prs) >= prListLimit {
-		// At the cap: some open PRs in this repo were never enumerated, so a clean
+	if truncated {
+		// Past the ceiling: some open PRs in this repo were never enumerated, so a clean
 		// board for it means "nothing stalled among the ones we saw", not "nothing
 		// stalled". Say so in the report shape both audiences read.
 		part.truncated = true

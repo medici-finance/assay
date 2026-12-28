@@ -206,7 +206,10 @@ def script_cases(at, script):
     n = night(a_02=[refused], then_a_02=[refused])
     yield 'the same, and not possible where it passed before either: left out, and not new', n.code == 0 and 'Newly' not in n.summary and '- a/02, check 1:' in n.under('Left out: they need more') and '| do not pass here, nor where they passed before | 0 |' in n.summary, n
     yield 'the same: no warning', '::warning' not in n.out, n
-    for name, then in {'fails there for another reason': said('1: fail no docker here (1ms)\nVERIFY: FAIL\n', 1), 'could not be run there for another reason': said('1: unknown Go modules could not be downloaded: x (1ms)\nVERIFY: UNKNOWN\n', 2), 'gave no answer there': said('', 1)}.items():
+    chown = lambda folder: said('1: unknown ' + refuses.split('bwrap')[0] + f'chown /tmp/{folder}/x.sock: invalid argument (1ms)\nVERIFY: UNKNOWN\n', 2)
+    n = night(a_02=[chown('T1')], then_a_02=[chown('T2')])
+    yield 'the same in another temporary folder: not new', n.code == 0 and 'Newly' not in n.summary and '- a/02, check 1:' in n.under('Left out: they need more'), n
+    for name, then in {'was refused something else there': chown('T1'), 'fails there for another reason': said('1: fail no docker here (1ms)\nVERIFY: FAIL\n', 1), 'could not be run there for another reason': said('1: unknown Go modules could not be downloaded: x (1ms)\nVERIFY: UNKNOWN\n', 2), 'gave no answer there': said('', 1)}.items():
         n = night(a_02=[refused], then_a_02=[then])
         yield f'the same, and it {name}: named at the top, as nobody knows', n.code == 0 and top(n).startswith('**Newly left out: a/02 check 1, ') and '(not compared with ' in top(n), n
     n = night(a_02=[refused], record={'kind': 'state'})
@@ -305,7 +308,7 @@ SCRIPT_BREAKS = [
     ("c.get('id') == check and ", ''), ("if (commit := last.get('commit')) and known(commit):", "if commit := last.get('commit'):"),
     (".replace('T00:00:00Z', 'T23:59:59Z')", ''), ('if landed and known(landed) and', 'if False and'), ('elif never and not still:', 'elif False:'),
     ("self.git('checkout', '-q', head, '--', *now, at=at)", 'pass'), ('(path, records(brief), REGISTER)', '(path, records(brief))'), ('shutil.rmtree(at, ignore_errors=True)', 'pass'), ('return self.ask(brief, ids, at)', 'return self.ask(brief, ids)'),
-    (" or got[i][1].startswith(REFUSED):", ':'), ("elif got[i][0] == 'held' and before[i][1].startswith(REFUSED):", "elif got[i][0] == 'held':"), ('                        refused.add(i)', '                        pass'),
+    (" or got[i][1].startswith(REFUSED):", ':'), ("elif got[i][0] == 'held' and PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1]):", "elif got[i][0] == 'held':"), ("elif got[i][0] == 'held' and PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1]):", "elif got[i][0] == 'held' and before[i][1].startswith(REFUSED):"), ("PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1])", 'before[i][1] == got[i][1]'), ('                        refused.add(i)', '                        pass'),
     ("elif got[i][0] == 'fail' and before[i][1].startswith(REFUSED):", 'elif False:'), (' and i not in refused]', ' and False]'), ("if result == 'held' and why.startswith(REFUSED) and", "if result == 'held' and"), ("if result == 'held' and why", 'if why'),
     (" for i in bad if got[i][0] == 'held'}", ' for i in ()}'), (", why, 'warning')", ', why)'),
     ('        if gone:', '        if False:'), ('text[1:1] =', 'text +='),

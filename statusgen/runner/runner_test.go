@@ -866,6 +866,8 @@ func TestNeighbours(t *testing.T) {
 		{"on the host", with(one("a", "host", "cat ../lib/v", two), "lib"), fact.Pass, []fact.Beside{read}},
 		{"no clone", with(one("a", "ci", "true"), "lib", "away"), fact.Held, nil},
 		{"does not say so", one("a", "ci", "cat ../lib/v"), fact.Held, nil},
+		{"does not say so of a default", one("a", "ci", `cat "${LIB:-../lib}/v"`), fact.Held, nil},
+		{"does not say so of a loop", one("a", "ci", `for r in lib; do cat "../$r/v"; done`), fact.Held, nil},
 		{"no such repository", with(one("a", "ci", "true"), "stranger"), fact.Held, nil},
 		{"a directory that is no clone", with(one("a", "ci", "true"), "plain"), fact.Held, nil},
 		{"a commit it does not have", with(one("a", "ci", "true"), "lib@"+commit), fact.Held, nil},

@@ -1929,8 +1929,8 @@ partial data is labelled, not fabricated. The granularity boundary is deliberate
 whole-repo PR-list failure is **fatal** (exit 6), because "no stalled drafts in that
 repo" would be a claim nothing verified.
 
-The same rule applies to the enumeration's own limits: a repo whose open-PR list comes
-back **at** the listing cap is named in a `truncated` array (and a `TRUNCATED` line in
+The same rule applies to the enumeration's own limits: a repo with **more** open PRs than
+one read takes is named in a `truncated` array (and a `TRUNCATED` line in
 the table), because some of its open PRs were never examined. The stderr WARN that
 already existed is invisible to a loop consuming `--json` — the array is empty, never
 absent, so "we enumerated everything" is a positive statement.
@@ -2033,9 +2033,10 @@ the whole enum, and a parity check fails if `board.go`'s own list of the values 
 can hold grows past the table.
 
 **The open-PR population states whether it is complete (#400 T2).** Every count the board
-prints — `mergeNowCount`, `unreviewedCount`, the row set itself — rides on `gh pr list`
-capped at `--limit 100`. A read *at* the cap may be short, and that was a **stderr warning
-and nothing else**: the machine consumer reads the JSON, where a truncated population was
+prints — `mergeNowCount`, `unreviewedCount`, the row set itself — rides on one read of the open
+PRs. That read walks to the end of the list, up to 1000 PRs per repo
+([#6041](https://github.com/medici-finance/assay/issues/6041)). A repo with more is cut, and that was
+a **stderr warning and nothing else**: the machine consumer reads the JSON, where a truncated population was
 indistinguishable from a complete one. Every verb that reads a PR list now carries
 `prPopulation` in its header — `complete`, the `cap`, and `truncatedRepos` — and the table
 path prints `POPULATION TRUNCATED` naming the repos, saying in words that the counts below
@@ -2403,7 +2404,7 @@ row changed.
 
 | Flag | Behaviour |
 |------|-----------|
-| `--delta` | Prints only rows that are **new (`+`), field-changed (`~`), or removed (`-`)** since the prior invocation. Nothing moved → one `no change (N items unchanged)` line. |
+| `--delta` | Prints only rows that are **new (`+`), field-changed (`~`), or removed (`-`)** since the prior invocation. Nothing moved → one `no change (N items unchanged)` line. A repo whose open PRs were not all read gets a `could-not-check` line: its rows that were not seen stay in the snapshot and are not reported as removed. |
 | `--quiet` | One line: the state-bucket summary, the `Δ` segment, and a labelled attention count. Prints **no rows** — by design. Composable with `--delta`. |
 
 Both select the **text** path; they are refused (exit 5) on a subcommand that does not
@@ -7268,6 +7269,18 @@ only a real change refuses, never relax the check. Inherited `GIT_*` variables a
 admission read. Out of scope: config that changes how a Verify row presents or matches
 content (diff drivers, pagers, aliases, grep settings) and refs other than `HEAD`, which
 the refresh flow moves by design.
+
+**Several runs in one change.** `deskevidence batch <owner/repo> --manifest <file>` lands the run
+records of a round in one commit and one draft change on `verify-desk/batch-<window>`. The manifest is
+a JSON list of `{"run_record": "<absolute file>", "root": "<verifier home>"}`. Each entry passes every
+check of `--run-record`, then all are judged together; one that is refused, cannot be checked or has to
+wait is printed with its reason and left out. The commit and the change carry the
+`Verification-Attestation` of every entry. A branch or change that is already there is never written
+again. `--drop <stream>/<NN> --branch <branch>` takes one entry out while the change is a draft
+and its head is a commit of the verifier. GitLab cannot pin such a removal to the head, so there it is refused.
+The roster key `ASSAY_EVIDENCE_BATCH` (`~/.config/assay/roster.env`, file only) sets
+`<window>/<most entries>`; unset is `15m/10`, and a malformed value refuses the batch.
+
 Write logs, binaries and other
 outputs outside the admitted source worktree; additional files (including ignored files)
 refuse admission at execution and Evidence landing. Keep the worktree detached; changing

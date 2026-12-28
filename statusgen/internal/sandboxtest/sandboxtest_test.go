@@ -49,12 +49,13 @@ func TestNeed(t *testing.T) {
 var others = map[string]string{
 	"runner.TestSealedRefusesANetwork": "it needs a network to refuse",
 
-	"runner.TestContainerLive": "it needs an image",
-	"cli.TestInsidePod":        "it is a part of other tests",
-	"cli.asRole":               "the stand-ins are shell scripts",
-	"cli.halves":               "the stand-ins are shell scripts",
-	"cli.TestClaimBridge":      "the stand-ins are shell scripts",
-	"cli.atTerminal":           "it needs a terminal",
+	"runner.TestContainerLive":               "it needs an image",
+	"runner.TestTheFloorHidesNoOtherFailure": "the script is for Linux and macOS",
+	"cli.TestInsidePod":                      "it is a part of other tests",
+	"cli.asRole":                             "the stand-ins are shell scripts",
+	"cli.halves":                             "the stand-ins are shell scripts",
+	"cli.TestClaimBridge":                    "the stand-ins are shell scripts",
+	"cli.atTerminal":                         "it needs a terminal",
 }
 
 func TestNoOtherTestSkipsForWantOfASandbox(t *testing.T) {

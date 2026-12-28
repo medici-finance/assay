@@ -56,7 +56,13 @@ It never silently goes blind:
     reads as this session's App token (resolved from $DESK_LOOP);
   · a repo whose read fails RETAINS its previous state and prints
     MONITOR-DEGRADED: <slug> ...;
-  · a read that comes back AT the --limit is TRUNCATED: retain + go loud.
+  · a read that comes back AT the --limit, or at the forge read's own ceiling, is
+    TRUNCATED: retain + go loud, for that repo alone.
+
+A repo with more than 100 open PRs is listed whole every cycle, so opened, pushed,
+draft-flip and closed are never late. Reviews, checks and merge state are read for
+100 PRs a cycle: first those that changed or whose checks still run, and always
+some of those not read for longest, so every PR gets its turn.
 
 It never floods the forge:
   · ASSAY_MONITOR_PACE_SECONDS is slept between consecutive repo reads;
@@ -66,7 +72,7 @@ It never floods the forge:
 
 Environment:
   PR_MONITOR_STATE_DIR               per-repo state (default <temp dir>/assay-pr-monitor).
-  PR_MONITOR_LIMIT                   per-repo read cap (default 100).
+  PR_MONITOR_LIMIT                   per-repo read cap (default 1000).
   ASSAY_MONITOR_PACE_SECONDS         seconds slept between repo reads (default 2).
   ASSAY_MONITOR_MAX_REPOS_PER_CYCLE  repos read per cycle, 0 = all (default 0).
 
@@ -93,6 +99,10 @@ type prConfig struct {
 // forge). The page cap matters only when it sits BELOW the configured limit.
 type prSnapshot struct {
 	feedback   map[int]deskkit.MonitorFeedback
+	late       map[int]bool      // prwatch.go: read in full for the first time after its push or opening was reported
+	merge      map[string]string // prwatch.go: by PR number, a merge state that is learnt late and needs no line
+	marks      []string          // prwatch.go: what the next cycle knows of each PR
+	unread     string            // prwatch.go: whose reviews, checks and merge state could not be read, and why
 	source     string
 	rows       []prRow
 	forgeCapAt int
@@ -103,12 +113,15 @@ type prRow struct {
 	line   string // "<num> <head-sha> <draft|ready> <state> <mergeState>" — the state-file line
 }
 
-// fetchPRRows reads one repo's open PRs through the resolved forge. A package var so the property
-// tests can drive a cycle without a backend.
-var fetchPRRows = func(repo string) (prSnapshot, error) {
+// fetchPRRows reads one repo's open PRs through the resolved forge: whole, or a long queue as
+// prwatch.go does. A package var so the property tests can drive a cycle without a backend.
+var fetchPRRows = func(repo string, known prKnown, limit int) (prSnapshot, error) {
 	f, fr, err := forgeFor(repo)
 	if err != nil {
 		return prSnapshot{}, err
+	}
+	if len(known.marks) > prDetailPerCycle && deskkit.CanWatchOpenChanges(f) {
+		return watchPRs(f, fr, known, limit)
 	}
 	oc, err := f.ReviewQueueSnapshot(fr)
 	if err != nil {
@@ -118,21 +131,24 @@ var fetchPRRows = func(repo string) (prSnapshot, error) {
 	if err != nil {
 		return prSnapshot{}, err
 	}
-	snap := prSnapshot{source: string(resolution.Kind), feedback: make(map[int]deskkit.MonitorFeedback)}
+	snap := prSnapshot{source: string(resolution.Kind)}
 	reviewer, _ := deskkit.RoleAppLogin("reviewer")
 	if oc.TruncatedAtCap {
 		snap.forgeCapAt = oc.Cap
 	}
 	for _, c := range oc.Changes {
-		snap.feedback[c.Number] = c.MonitorFeedback(reviewer)
-		draft := "ready"
-		if c.Draft {
-			draft = "draft"
-		}
-		snap.rows = append(snap.rows, prRow{number: c.Number,
-			line: fmt.Sprintf("%d %s %s %s %s", c.Number, orNull(c.HeadSHA), draft, orNull(c.State), c.MergeStateStatus)})
+		snap.addRead(c.OpenChange, c, known, reviewer)
 	}
 	return snap, nil
+}
+
+func prRowOf(c deskkit.OpenChange, mergeState string) prRow {
+	draft := "ready"
+	if c.Draft {
+		draft = "draft"
+	}
+	return prRow{number: c.Number,
+		line: fmt.Sprintf("%d %s %s %s %s", c.Number, orNull(c.HeadSHA), draft, orNull(c.State), mergeState)}
 }
 
 // orNull is jq's rendering of an absent string field, so a key matches the script's for the same answer.
@@ -158,7 +174,7 @@ func runPR(args []string, stdout, stderr io.Writer) int {
 	}
 	var cfg prConfig
 	var err error
-	if cfg.limit, err = knob("PR_MONITOR_LIMIT", "LIMIT", 100); err != nil {
+	if cfg.limit, err = knob("PR_MONITOR_LIMIT", "LIMIT", deskkit.OpenChangesCeiling); err != nil {
 		return fail(err)
 	}
 	if cfg.pace, err = knob("ASSAY_MONITOR_PACE_SECONDS", "PACE", 2); err != nil {
@@ -265,7 +281,7 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 		snap, observed := cfg.observed[strings.ToLower(repo)]
 		var rerr error
 		if cfg.observed == nil {
-			snap, rerr = fetchPRRows(repo)
+			snap, rerr = fetchPRRows(repo, readKnown(cfg.stateDir, repo), cfg.limit)
 		} else if !observed {
 			return true, precondition("repository missing from qualified feedback")
 		}
@@ -297,10 +313,12 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 			cur = append([]prRow(nil), rows...)
 			sort.SliceStable(cur, func(a, b int) bool { return cur[a].number < cur[b].number })
 			curN = len(cur)
-			atLimit = cfg.observed == nil && curN >= cfg.limit
-			// A forge page cap BELOW the configured limit truncates the read where gh would not
-			// have: the same moving window, so the same fail-closed treatment.
-			forgeCapped = !atLimit && snap.forgeCapAt > 0 && snap.forgeCapAt < cfg.limit
+			// The forge read's own ceiling truncates the read where gh would not have: the same
+			// moving window, so the same fail-closed treatment. It is asked first, because a
+			// higher --limit does not help there and the message must not say so.
+			forgeCapped = snap.forgeCapAt > 0 && snap.forgeCapAt <= cfg.limit
+			// At or above that ceiling the read ends by itself, so a queue of just that many is whole.
+			atLimit = cfg.observed == nil && !forgeCapped && curN >= cfg.limit && cfg.limit < deskkit.OpenChangesCeiling
 		}
 		snap.rows = cur
 		lines := make([]string, len(cur))
@@ -317,11 +335,14 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 					repo, curN, cfg.limit)
 			case readOK && forgeCapped:
 				degraded = true
-				fmt.Fprintf(out, "MONITOR-DEGRADED: %s seed returned %d == the forge page cap %d (below --limit %d) — results TRUNCATED, no baseline established; lower PR_MONITOR_LIMIT to at most %d\n",
-					repo, curN, snap.forgeCapAt, cfg.limit, snap.forgeCapAt)
+				_, _ = fmt.Fprintf(out, "MONITOR-DEGRADED: %s seed returned %d, the most that one read takes, and there are more — results TRUNCATED, no baseline established; no setting raises this (medici-finance/assay#6041)\n",
+					repo, curN)
 			case readOK:
 				if err := writeState(cfg.stateDir, repo, lines); err != nil {
 					return degraded, precondition("cannot write state file '%s': %v", sf, err)
+				}
+				if err := writeMarks(cfg.stateDir, repo, snap); err != nil {
+					return degraded, err
 				}
 				if err := checkpointFeedback(cfg.stateDir, repo, snap, nil, out); err != nil {
 					return degraded, err
@@ -353,19 +374,27 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 			continue
 		case forgeCapped:
 			degraded = true
-			fmt.Fprintf(out, "MONITOR-DEGRADED: %s returned %d == the forge page cap %d (below --limit %d) — results TRUNCATED, treating as could-not-check; keeping its previous %d PR(s)\n",
-				repo, curN, snap.forgeCapAt, cfg.limit, prevN)
+			_, _ = fmt.Fprintf(out, "MONITOR-DEGRADED: %s returned %d, the most that one read takes, and there are more — results TRUNCATED, treating as could-not-check; keeping its previous %d PR(s); no setting raises this (medici-finance/assay#6041)\n",
+				repo, curN, prevN)
 			continue
 		}
 
 		if err := checkpointFeedback(cfg.stateDir, repo, snap, prev, out); err != nil {
 			return degraded, err
 		}
-		for _, ev := range prEvents(repo, prev, lines) {
+		for _, ev := range prEvents(repo, snap.learnt(prev), lines) {
 			fmt.Fprintln(out, ev)
 		}
 		if err := writeState(cfg.stateDir, repo, lines); err != nil {
 			return degraded, precondition("cannot write state file '%s': %v", sf, err)
+		}
+		if err := writeMarks(cfg.stateDir, repo, snap); err != nil {
+			return degraded, err
+		}
+		if snap.unread != "" {
+			degraded = true
+			_, _ = fmt.Fprintf(out, "MONITOR-DEGRADED: %s reviews, checks and merge state of %s — keeping what was known of them; pushes, new and closed PRs are reported\n",
+				repo, snap.unread)
 		}
 	}
 

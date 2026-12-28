@@ -3,6 +3,11 @@
 # Usage: check-floor.sh [manifest]   (default: MANIFEST.md beside this script)
 # Every row's `go test` starts through floor-go.sh, which clears the caller's GIT_*
 # variables and global git config first: the reused rows keep their own fixtures.
+#
+# The runner of the checks relies on this script. It excuses a run of it when each failed test in the output was
+# refused a sandbox, and it reads nothing else. So any other failure has to stop the script before the refused
+# rows are printed, or be printed as a failed test. TestTheFloorHidesNoOtherFailure in statusgen/runner plants
+# each one beside a refused row.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
@@ -43,12 +48,18 @@ while read -r pkg name; do
   if ! ( cd "$root/$module" && bash "$here/floor-go.sh" test -run "^${name}$" -count=1 -timeout 5m -v "$package" ) > "$out" 2>&1; then
     # Only a refused sandbox lets the other rows still say what they have to say. It is printed
     # last: whatever stands behind a failed test might be another reason why the run failed.
-    if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out"; then cat "$out" >> "$refused"; rm -f "$out"; failed=1; continue; fi
+    # An output that was cut off would run into the next one.
+    if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out" && [ "$(tail -n 1 "$out")" = FAIL ]; then cat "$out" >> "$refused"; rm -f "$out"; failed=1; continue; fi
     cat "$out"; rm -f "$out"; fail "$name failed"
   fi
-  if ! grep -E -e "^--- PASS: $name [(]" "$out"; then
+  # A test can print a result too, so there may be only one, on a line of its own, and go's own end behind it.
+  result=$(grep -F -e "--- PASS: $name (" -e "--- SKIP: $name (" -e "--- FAIL: $name (" "$out") || result=
+  one="^--- PASS: $name \\([0-9.]+s\\)\$"
+  end=$(tail -n 2 "$out")
+  if ! [[ $result =~ $one && $end == PASS$'\n'"ok  "* ]]; then
     cat "$out"; rm -f "$out"; fail "no top-level PASS for $name"
   fi
+  printf '%s\n' "$result"
   rm -f "$out"
   count=$((count + 1))
 done < "$rows"

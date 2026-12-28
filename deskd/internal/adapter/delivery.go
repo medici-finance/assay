@@ -30,7 +30,14 @@ type DeliverySnapshot struct {
 	Pulls             []DeliveryPR
 	Decisions         map[int]DecisionState
 	Partial, NoBranch bool
+	// Cut: OpenPRCeiling open pull requests were read, and there are more.
+	Cut bool
 }
+
+// OpenPRCeiling is how many open pull requests of a repository one scan reads, the oldest first.
+// It is the ceiling of the desk tools (deskkit.OpenChangesCeiling), which this module cannot import.
+const OpenPRCeiling = 1000
+const openPRPage = 100
 
 var errDeliveryUnavailable = errors.New("delivery data unavailable")
 var oidPattern = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
@@ -94,11 +101,15 @@ func (c *Client) Delivery(ctx context.Context, repo Repo, numbers []int) (Delive
 	}
 	cursor := "null"
 	seen := map[int]bool{}
-	for page := 0; page < 5; page++ {
-		fields := q.String() + fmt.Sprintf(`pullRequests(states: OPEN, first: 50, after: %s, orderBy: {field: CREATED_AT, direction: ASC}){
+	for page := range OpenPRCeiling / openPRPage {
+		fields := q.String() + fmt.Sprintf(`pullRequests(states: OPEN, first: %d, after: %s, orderBy: {field: CREATED_AT, direction: ASC}){
     pageInfo{hasNextPage endCursor} totalCount nodes{number title state body baseRefName isDraft}
-  }`, cursor)
+  }`, openPRPage, cursor)
 		data, err := c.deliveryQuery(ctx, repo, fields)
+		if err != nil && page > 0 {
+			d.Partial = true // the pages before it stand
+			return d, nil
+		}
 		if err != nil {
 			return d, err
 		}
@@ -152,11 +163,12 @@ func (c *Client) Delivery(ctx context.Context, repo Repo, numbers []int) (Delive
 		}
 		b, _ := json.Marshal(pulls.PageInfo.EndCursor)
 		if pulls.PageInfo.EndCursor == "" || string(b) == cursor {
-			break
+			d.Partial = true
+			return d, nil
 		}
 		cursor = string(b)
 	}
-	d.Partial = true
+	d.Partial, d.Cut = true, true
 	return d, nil
 }
 
