@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/30",
+  "at": "2026-12-28T06:38:01Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "11",
+        "hash": "ad5647e326777aea8a52a78121762f94729552cc",
+        "result": "unknown",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      }
+    ],
+    "started": "2026-12-28T06:27:26Z",
+    "verdict": "unknown",
+    "blocker": {
+      "kind": "environment",
+      "ref": "11: timed out"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
