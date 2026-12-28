@@ -23,6 +23,16 @@ Pending notable changes are recorded as one-file-per-PR fragments under
 here at release time. This section is written only by the release workflow;
 do not add highlight bullets to it directly.
 
+## v1.0.110 — 2026-12-28
+
+### Fixed
+- `deskevidence` lands a record as a draft change from a verifier home that main has left 300 or more changed files (GitHub) behind. It refused with "ReadTreeListing is served only by the GitHub backend" (exit 6). On GitLab every draft landing from a home behind main was refused.
+- `deskread self` names the account of a desk's App again. It refused with "this read does not run as an account that can be named", so `statusgen check-change` recorded nothing and a run by `statusgen verifyrun` did not count as an independent verification (#9803).
+- `statusgen verifyrun` records a run that takes longer than 10 minutes. What a command writes is now judged by the time at which it writes, and no longer by the time at which it read the board. An event that is dated more than 10 minutes ahead is refused as before.
+
+### Changed
+- The Assay installer now pairs statusgen and desk-tools with v1.0.109. The verification image, the base desk image input and all five compatibility desk images use the same published release.
+
 ## v1.0.109 — 2026-12-27
 
 ### Added
