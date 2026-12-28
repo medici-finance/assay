@@ -2395,7 +2395,7 @@ merge, asks once more, and merges them one by one:
 
 ```
 deskinbox merge                 # the repositories of the roster
-deskinbox merge owner/repo ...  # only these
+deskinbox merge owner/repo ...  # only these of them
 ```
 
 - Answer with `all`, `all except 3 7`, or numbers such as `1 4 6-9`. Enter alone merges nothing.
@@ -2413,8 +2413,10 @@ deskinbox merge owner/repo ...  # only these
   outside, belongs to a brief with a risk mark, has a risk label or is very large. A repository
   without that file gets a mark on everything but the records of runs.
 - It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
-  is started for. A repository that ever had one needs a freshly fetched clone here, named in
-  `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
+  is started for. A repository that ever had one needs a freshly fetched clone with its whole history
+  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
+  Without a clone, only GitHub's list of changes says that a repository never had one, and that list
+  does not show a folder that a merge commit dropped.
 - It refuses sessions that show themselves as a desk, agent or workflow, and every login but the
   roster's `ASSAY_BLESS_LOGIN`. It is not a barrier against a program that runs as the driver. If its
   input or output is not a terminal, it only lists.

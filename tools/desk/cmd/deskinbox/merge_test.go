@@ -443,6 +443,11 @@ func TestMergeMarks(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "first"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
+				if out, err := exec.Command("git", append([]string{"-C", clone, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
 			t.Setenv("DESK_ROOTS", "example-org/inner="+clone)
 			_, out := run("all\ny\n")
 			if c.mark == "" {
@@ -674,13 +679,14 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		"a pull request is no issue": {hold, func(f *fakeGitHub) {
 			f.rest["/repos/example-org/open/issues/60"] = issue("closed", obj{"pull_request": obj{}})
 		}, held},
-		"end unread":          {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = 500 }, held},
-		"another one":         {strings.Replace(hold, "inner#1", "inner#2", 1), func(*fakeGitHub) {}, ""},
-		"no order":            {"kind: nonsense\n", func(*fakeGitHub) {}, blind},
-		"no clone":            {hold, nil, blind},
-		"clone out of date":   {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}} }, blind},
-		"GitHub does not say": {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = 500 }, blind},
-		"nor for the other":   {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) { f.rest["/repos/example-org/inner/commits"] = 404 }, blind},
+		"end unread":             {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = 500 }, held},
+		"another one":            {strings.Replace(hold, "inner#1", "inner#2", 1), func(*fakeGitHub) {}, ""},
+		"no order":               {"kind: nonsense\n", func(*fakeGitHub) {}, blind},
+		"no clone":               {hold, nil, blind},
+		"clone out of date":      {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}} }, blind},
+		"GitHub does not say":    {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = 500 }, blind},
+		"nor for the other":      {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) { f.rest["/repos/example-org/inner/commits"] = 404 }, blind},
+		"folder lost in a merge": {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{} }, blind},
 		"too many for a commit": {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) {
 			for path := range f.rest {
 				if strings.Contains(path, "/commits/") {
@@ -791,5 +797,23 @@ func TestMergeKinds(t *testing.T) {
 	release := &mergePull{HeadRefName: "release-train/v1"}
 	if release.kind() != "Versions" {
 		t.Error(release.kind())
+	}
+}
+
+func TestMergeRefusesWhatIsNotInTheRoster(t *testing.T) {
+	f, _ := mergeWorld(t, good(1))
+	was := mergeToken
+	t.Cleanup(func() { mergeToken = was })
+	mergeToken = func() (string, error) { return "his-login", nil }
+	for _, key := range agentSigns {
+		t.Setenv(key, "")
+	}
+	f.pulls["example-org/other"] = map[int]obj{1: good(1)}
+	for repo, want := range map[string]int{"example-org/inner": deskkit.ExitOK, "example-org/other": deskkit.ExitRefused, "Example-Org/inner": deskkit.ExitRefused, "nonsense": deskkit.ExitRefused} {
+		var out, stderr bytes.Buffer
+		code := mergeCommand(&out, &stderr, []string{repo})
+		if code != want || (want == deskkit.ExitOK) == strings.Contains(stderr.String(), "is not a repository of the roster") {
+			t.Errorf("%s: exit %d\n%s%s", repo, code, out.String(), stderr.String())
+		}
 	}
 }

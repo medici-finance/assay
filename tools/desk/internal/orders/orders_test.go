@@ -568,6 +568,9 @@ func TestStrict(t *testing.T) {
 	w.git("rm", "-qr", "docs/orders")
 	w.merge("somebody")
 	w.want(w.load(), "", brief, held)
+	w.silent = true // as after a merge commit that dropped the folder
+	w.want(w.load(), "", brief, unknown)
+	w.silent = false
 	w.write("docs/orders/README.md", "x") // and somebody puts a page there again
 	w.merge("somebody")
 	w.want(w.load(), "", brief, held)

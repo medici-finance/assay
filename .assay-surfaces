@@ -41,6 +41,7 @@ plugins/**
 **/AGENTS.md
 **/CLAUDE.md
 **/SKILL.md
+docs/brief-rules.md
 docs/orders/**
 docs/decisions/**
 
@@ -58,6 +59,7 @@ gitcore/**
 forgeread/**
 comms/**
 workspace/**
+perfrec/**
 
 # What builds and ships.
 Makefile
@@ -65,6 +67,8 @@ Makefile
 images/**
 containers/**
 components/**
+providers/**
+schemas/**
 scripts/**
 
 # What the checks are told.

@@ -162,14 +162,10 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 		return nil, l.unlessNone(r.Path, err)
 	}
 	tip := h.String()
+	changed := false
 	if l.Strict {
-		if changed, err := l.current(repo, r.Repo, tip); err != nil {
+		if changed, err = l.current(repo, r.Repo, tip); err != nil {
 			return nil, err
-		} else if !changed {
-			if _, none := repo.TreeishID(tip, orders.Dir); none == nil {
-				return nil, errors.New("the forge names no commit that changed " + orders.Dir)
-			}
-			return nil, nil
 		}
 	}
 	var out []Order
@@ -177,11 +173,12 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 	n := 0
 	err = l.changes(repo, r.Repo, tip, func(rev string) (more bool, err error) {
 		if n++; n == 1 && !l.Strict {
-			if changed, err := l.current(repo, r.Repo, tip); err != nil {
+			if changed, err = l.current(repo, r.Repo, tip); err != nil {
 				return false, err
-			} else if !changed {
-				return false, errors.New("the forge names no commit that changed " + orders.Dir)
 			}
+		}
+		if !changed { // a merge that drops the folder leaves no trace in what the forge lists
+			return false, errors.New("the forge names no commit that changed " + orders.Dir + ", but main had it")
 		}
 		his, err := l.driverMerged(r.Repo, rev)
 		if err != nil {
@@ -216,7 +213,7 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 			return nil, nil
 		}
 	}
-	if n == 0 && err == nil && l.Strict {
+	if n == 0 && err == nil && changed {
 		err = errors.New("the forge names a change of " + orders.Dir + " that main does not show")
 	}
 	return out, err

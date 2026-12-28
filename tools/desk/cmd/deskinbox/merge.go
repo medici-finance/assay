@@ -381,8 +381,8 @@ func (m *merger) ListFileCommits(repo deskkit.ForgeRepo, ref, file string, limit
 }
 
 // readOrders reads the standing orders of every repository of the roster, because one can hold a pull
-// request in another. A repository that never had any needs no clone here. While no folder changed, no
-// new order can have come, and the last reading stays.
+// request in another. A repository without a clone here counts as one that never had any if GitHub names
+// no change of the folder. While no folder changed, no new order can have come, and the last reading stays.
 func (m *merger) readOrders() {
 	o := orders.Options{Driver: deskkit.IsBlessAuthorityIDStrict, Version: deskkit.ReleaseTagOrDev(), Now: time.Now(), Strict: true,
 		Forge: func(deskkit.ForgeRepo) (orders.Forge, error) { return m, nil }}
@@ -395,11 +395,11 @@ func (m *merger) readOrders() {
 		switch {
 		case err != nil:
 			stops = append(stops, fmt.Sprintf("the orders of %s could not be read: %v", repo, err))
-		case len(last) == 0:
+		case root == "" && len(last) == 0:
 		case root == "":
 			stops = append(stops, fmt.Sprintf("the orders of %s could not be read: %s names no clone of it", repo, deskkit.RootsEnv))
 		default:
-			at += " " + last[0].SHA
+			at += fmt.Sprint(" ", repo, last)
 			o.Roots = append(o.Roots, deskkit.RootConfig{Repo: repo, Path: root})
 		}
 	}
@@ -1028,10 +1028,16 @@ func mergeCommand(out, stderr io.Writer, repos []string) int {
 	if code := begin(stderr, nil); code != deskkit.ExitOK {
 		return code
 	}
-	err := validateRepos(repos)
+	var err error
+	roster, where := deskkit.AllowedRepos(), " ("+deskkit.EnvAllowedRepos+" in "+deskkit.ConfigHomePath()+")"
 	if len(repos) == 0 {
-		if repos = deskkit.AllowedRepos(); len(repos) == 0 {
-			err = deskkit.Refused("the roster names no repository (" + deskkit.EnvAllowedRepos + " in " + deskkit.ConfigHomePath() + ")")
+		if repos = roster; len(repos) == 0 {
+			err = deskkit.Refused("the roster names no repository" + where)
+		}
+	}
+	for _, repo := range repos {
+		if !slices.Contains(roster, repo) { // its standing orders would not be read
+			err = deskkit.Refused(strconv.Quote(repo) + " is not a repository of the roster" + where)
 		}
 	}
 	repos = slices.Compact(slices.Sorted(slices.Values(repos)))
