@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -203,6 +204,21 @@ func (a *auditCtx) enterPrep(root string) error {
 	return nil
 }
 
+// enterRoot takes the preparation lock and then runs the capability preflight on the PARSED root,
+// so every spelling of the flag checks the tree the landing uses. The preflight reads only the
+// local tree at that root and the tool version, before landing reads, credentials and effects,
+// and a refused attempt still leaves one row.
+func (a *auditCtx) enterRoot(root string) error {
+	if err := a.enterPrep(root); err != nil {
+		return err
+	}
+	var diagnostic strings.Builder
+	if code := deskkit.RefuseIfTreeV2BelowV1([]string{firstOf(root, ".")}, deskkit.EffectiveToolVersion(version), "deskevidence", &diagnostic); code != 0 {
+		return capabilityError(code, diagnostic.String())
+	}
+	return nil
+}
+
 // releasePrep drops every preparation lock this run took, newest first.
 func (a *auditCtx) releasePrep() {
 	for i := len(a.prep) - 1; i >= 0; i-- {
@@ -329,6 +345,10 @@ func runOutward(args []string, options childOptions) (err error) {
 	defer ac.releasePrep()
 	defer ac.releaseAuditLock()
 	defer func() { ac.lockForAppend(); ac.finalize(err) }()
+
+	if len(args) > 0 && args[0] == "batch" {
+		return cmdBatch(args[1:], ac)
+	}
 
 	// Capability preflight (RefuseIfTreeV2BelowV1) runs inside cmdEvidence, under the
 	// preparation lock on the parsed --root it reads.
