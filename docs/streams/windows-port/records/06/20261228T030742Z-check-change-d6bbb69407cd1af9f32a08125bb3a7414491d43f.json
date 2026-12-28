@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/06",
+  "at": "2026-12-28T03:07:42.275222Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "91cfe5efdfbcdfd80f01025e177b7837b9b41be9",
+    "new": "b157c9184a25f77f5c0ade71c6679edf1b59f95b",
+    "why": "The number to reach was read as words, so the check could never pass. It also counted all refusals together, so one could go unnoticed. Each failure that the brief names, except an unreadable manifest, and the download that does not match, has to have its own message now."
+  }
+}

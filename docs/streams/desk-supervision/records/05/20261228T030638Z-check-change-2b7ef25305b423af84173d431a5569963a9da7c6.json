@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/05",
+  "at": "2026-12-28T03:06:38.532306Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "89705f2722f0aa906c34a0fd9d19785cb32efc92",
+    "new": "02d393cbb9ae2b502c6f1d335439ab67a1c5df61",
+    "why": "The line has to end after the name of the test. Before, a longer name with the same beginning passed too."
+  }
+}

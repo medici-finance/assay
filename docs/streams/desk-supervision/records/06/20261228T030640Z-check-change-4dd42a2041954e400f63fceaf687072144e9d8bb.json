@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/06",
+  "at": "2026-12-28T03:06:40.587871Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "093e980e3db9f3f14ec23d08d15938bbc8c16654",
+    "new": "6d5fa0d9a65ba916fde54090fabdf4f7cdc0f1d9",
+    "why": "On main the command confirmed no entry and passed all the same. It reads the claims against the commit that delivered the brief now, and the summary has to name the figures."
+  }
+}

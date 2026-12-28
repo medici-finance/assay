@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-28T03:07:47.344598Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "d2cefc16e9927df948175921af68d0f4ff690613",
+    "new": "242cd2405386dddac3d51c06e81b568b435b9b10",
+    "why": "The number to reach was read as words, so the check could never pass."
+  }
+}

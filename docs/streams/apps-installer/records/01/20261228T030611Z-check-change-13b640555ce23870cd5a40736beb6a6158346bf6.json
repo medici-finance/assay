@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "apps-installer/01",
+  "at": "2026-12-28T03:06:11.722417Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "047a5a72772a3a0b19a2fae56203df32f97c0fe3",
+    "new": "7318f7a21c30489423d091b7a1239532b75ad03b",
+    "why": "The command used a program that check 2 had left in `/tmp`, and it had no roster. It builds the program itself now and gets an invented roster. That `--version` works without a roster is no longer shown; the text never asked for it."
+  }
+}

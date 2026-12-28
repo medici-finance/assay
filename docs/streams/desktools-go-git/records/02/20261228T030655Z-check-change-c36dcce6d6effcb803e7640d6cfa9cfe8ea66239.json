@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-go-git/02",
+  "at": "2026-12-28T03:06:55.163994Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "d6404e1fa63a5c79761cadb663cbf258cba79c93",
+    "new": "f4e194b35582f90a42458c00e4d1512ea622f588",
+    "why": "The package has moved from tools/desk/internal/gitcore to gitcore, a module of its own. The same tests run in the new place, without the cache. The output has to say that the package was tested: `go test` ends with 0 also when it finds no tests."
+  }
+}

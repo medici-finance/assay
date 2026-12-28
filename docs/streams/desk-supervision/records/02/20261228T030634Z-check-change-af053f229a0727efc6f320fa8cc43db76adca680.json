@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/02",
+  "at": "2026-12-28T03:06:34.54951Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "9c3e70c26aad3cb6d8fd128740e56df46ca89f36",
+    "new": "c5ffc0697b958da660d6251b0925fa8c2d6fd620",
+    "why": "The old command hid every failure behind `|| echo SKIP`. Now both runs have to end with 0 and say that they are clean, and `FAIL` is looked for in the whole output."
+  }
+}

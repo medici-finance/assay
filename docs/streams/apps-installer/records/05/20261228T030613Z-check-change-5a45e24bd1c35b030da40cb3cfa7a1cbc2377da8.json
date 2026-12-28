@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "apps-installer/05",
+  "at": "2026-12-28T03:06:13.558507Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "f8738cc41a22e9a873d0198b5b9d54c9c6dc5091",
+    "new": "8e5531ea54c3ed672681e25f045cc5a20f6240fc",
+    "why": "The check used a program that check 2 had left in `/tmp`, but every check runs in a fresh copy. It builds the program itself now. An empty folder no longer counts as \"no difference\"."
+  }
+}

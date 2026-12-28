@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-go-git/02",
+  "at": "2026-12-28T03:06:55.164994Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "fe37655c447ece1e56776a5e54a0c706cb0fca30",
+    "new": "f7e4fd19d64631d8b52a5b4794fc04b312fa9058",
+    "why": "The package has moved from tools/desk/internal/gitcore to gitcore, a module of its own. The same search runs on the file in its new place."
+  }
+}

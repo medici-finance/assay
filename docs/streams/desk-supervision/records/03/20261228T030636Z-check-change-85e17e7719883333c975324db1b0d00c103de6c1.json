@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/03",
+  "at": "2026-12-28T03:06:36.480371Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "a0557f348564ad8a2fedaa7906a168ccfd06b7ba",
+    "new": "566f83035da3b77d63b5abaf65d48fa588d7f947",
+    "why": "The words that must not appear are looked for in the whole output now, with standard error. The command builds the program itself, because each check starts from a clean copy. The program prints its settings first, and one of them is called ASSAY_RELEASE_REPO, so those lines are left out."
+  }
+}

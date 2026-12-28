@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/03",
+  "at": "2026-12-28T03:06:36.481371Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "f4e9c4ad3f15fadef5f9373128ef5e15610b6df1",
+    "new": "618c5216c0c6af8364ea1b8677b3a8c751f729a0",
+    "why": "The words that must not appear are looked for in the whole output now, with standard error. The command builds the program itself, because each check starts from a clean copy. `STOP` was missing from the list of these words."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-containers/04",
+  "at": "2026-12-28T03:06:30.504355Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "9bc204ab3821ef99f9696d78ad9ec198801a799f",
+    "new": "6289136d89ec7eb487900ce6136872df724113d5",
+    "why": "The command gives a path to a key file that is not there, and an environment file that is, so only the key can be what is missing. The output has to name the place. The script never prints a path that somebody gave it, so the default place is used."
+  }
+}

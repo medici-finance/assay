@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/07",
+  "at": "2026-12-28T03:06:42.585442Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "eb8c351bff4c4684a5fe910f9c82db6397d42d6c",
+    "new": "506307ec5c82178982b31cd493baf12c9c4f9011",
+    "why": "The keys that the program prints are compared with the keys of `stops.json`, and no other key of the claims may stand anywhere in the output. The program is built first."
+  }
+}

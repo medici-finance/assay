@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/14",
+  "at": "2026-12-28T03:07:02.264214Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "9",
+    "old": "4fecda6a740e946f7b28526de82c2712073805e5",
+    "new": "43f3140972aa57e2190ba964cbeeabdac6dedb89",
+    "why": "A third test begins with `TestFloorR` now, so the fixed number 2 no longer fits. The two tests that the check is about have to have passed by their names, and every test that the command picks has to pass."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/02",
+  "at": "2026-12-28T03:06:26.921851Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "eb7e26f421674a1824a0f1650bd24fc5a0a30e95",
+    "new": "b9eab85bb930ca52793f5176c0491919ebba3d43",
+    "why": "`go run` answers 1 for every failure, so the program's own exit code could never be seen, and nothing asked for the word. The program is built first. It gets a roster of its own with made-up names and the role it works for, because it stops without them. The refusal on stderr has to name the duplicate line."
+  }
+}

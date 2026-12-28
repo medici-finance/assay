@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/02",
+  "at": "2026-12-28T03:07:39.93577Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "5861063db721a0519f22967bf5820cae08cd57d0",
+    "new": "0c6d56e412505028aa863dc79b876d6aea4fcc8c",
+    "why": "The number to reach was read as words, so the check could never pass. It also counted all four words together, so one of them was enough. Each is counted on its own now, and only in the rows of the table."
+  }
+}

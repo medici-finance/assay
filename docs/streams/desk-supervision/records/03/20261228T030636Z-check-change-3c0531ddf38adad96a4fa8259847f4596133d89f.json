@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/03",
+  "at": "2026-12-28T03:06:36.479371Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "3831b2ccf9e2d38d878990cb3ac2e15d49ae34c7",
+    "new": "28a751342c652987f4c55e9fada11f1ce48a1890",
+    "why": "The check used a program that check 2 had built, but every check runs in a fresh copy. It builds the program itself now, with the command of check 2."
+  }
+}

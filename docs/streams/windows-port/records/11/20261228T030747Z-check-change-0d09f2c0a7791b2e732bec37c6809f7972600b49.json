@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-28T03:07:47.348606Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "11",
+    "old": "59cf02382808614dd3c7fe21116091d025d11eb7",
+    "new": "b2c001272046ae50370d16b87ef3a00e98fedb56",
+    "why": "The command named the brief without the option `--brief`, and statusgen refuses that. The option is there now, and so is the commit that built the brief, because the text asks about the delivery. The summary has to name the figures. Three claims cannot be judged by a program; they are listed for the reviewer."
+  }
+}
