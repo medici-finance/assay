@@ -111,7 +111,7 @@ checks:
     text: at least one matching line from each (the contributor's path runs `CONTRIBUTING.md` to the published model to the description of what the provenance comment measures, and every hop exists)
   - id: "11"
     class: host
-    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:06 --delivery a5c8286832514bf1e1ce2dad552612389bbc02b1 --base 7e5f189e36e774a13925beb3ab85e7ed8c6720b4 > "$o" && cat "$o" && grep -Fxq ''summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:06 --delivery a5c8286832514bf1e1ce2dad552612389bbc02b1 --base 7e5f189e36e774a13925beb3ab85e7ed8c6720b4 > "$o" && cat "$o" && grep -Fxq ''summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'' "$o" && grep -q ''^  CORROBORATED  CONTRIBUTING\.md: fixed-here '' "$o" && grep -q ''^  CORROBORATED  docs/contributor-trust\.md: fixed-here '' "$o" && grep -q ''^  UNCHECKED     SECURITY\.md: out-of-scope '' "$o" && grep -q ''^  UNCHECKED     \.github/PULL_REQUEST_TEMPLATE\.md: follow-up contributor-trust/06 '' "$o" && git show a5c8286832514bf1e1ce2dad552612389bbc02b1:.github/PULL_REQUEST_TEMPLATE.md > "$o" && grep -q ''How you verified'' "$o" && grep -q ''^- Claim:'' "$o")'
     expect:
       - {kind: stdout, op: excludes, value: DISPROVED}
       - {kind: stdout, op: excludes, value: COULD-NOT-CHECK}

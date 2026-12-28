@@ -120,7 +120,11 @@ checks:
     text: and named PASS; production gate invokes shared assessment with zero landing/dispatch effects on incompatibility even with the outer check bypassed; Evidence named reads use the admitted root, final bytes are checked after a late mutation, and bounded refusal rows preserve a following ordinary write. Audit append failures are visible.
   - id: F2
     class: model
-    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: ignoring a required capability makes the case fail. Check 2: planted unsupported advertisement fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: ignoring a required capability makes the case fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F3
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: planted unsupported advertisement fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    waits: The page that lists all readers of the evidence tables is gone, and so is its test.
 ---
 
 # Brief 02 — Negotiate reader capabilities through one shared contract

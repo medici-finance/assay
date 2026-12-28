@@ -196,15 +196,15 @@ checks:
   - id: "10"
     class: host
     tags: [risk-bearing]
-    run: n=0; for p in $(sed -n '/^## Verify/,/^## Evidence/p' docs/streams/harness-portability/brief-0{1,2,6,7}-*.md docs/streams/harness-portability/brief-12-*.md | grep -oE '(tools|plugins|docs|statusgen)/[A-Za-z0-9._/-]+' | sed 's/[.,)]*$//' | sort -u); do case "$p" in *codex-smoke-runs*|plugins/assay/cursor-no-such-token|plugins/assay/skills/zzz-ctl|plugins/assay/skills/zzz-ctl/SKILL.md) continue;; docs/research/codex-harness-capabilities|plugins/assay/references/claude-code|plugins/assay/references/codex) p="$p.md";; esac; test -e "$p" || { echo "UNRESOLVED $p"; n=$((n+1)); }; done; echo "unresolved=$n"; test "$n" -eq 0
+    run: n=0; for i in 01 02 06 07 12; do awk '/^checks:/{f=1; next} /^---$/{f=0} f' docs/streams/harness-portability/brief-$i-*.md | grep -cE '(tools|plugins|docs|statusgen)/[A-Za-z0-9._/-]+' > /dev/null || { echo "no path in brief $i"; exit 1; }; done; for p in $(awk '/^checks:/{f=1; next} /^---$/{f=0} f' docs/streams/harness-portability/brief-0{1,2,6,7}-*.md docs/streams/harness-portability/brief-12-*.md | grep -oE '(tools|plugins|docs|statusgen)/[A-Za-z0-9._/-]+' | sed 's/[.,)]*$//' | sort -u); do case "$p" in *codex-smoke-runs*|plugins/assay/cursor-no-such-token|plugins/assay/skills/zzz-ctl|plugins/assay/skills/zzz-ctl/SKILL.md) continue;; docs/research/codex-harness-capabilities|plugins/assay/references/claude-code|plugins/assay/references/codex) p="$p.md";; esac; test -e "$p" || { echo "UNRESOLVED $p"; n=$((n+1)); }; done; echo "unresolved=$n"; test "$n" -eq 0
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: |-
-      **The acceptance row — the five held briefs become runnable here.** For each of briefs 01, 02, 06, 07 and 12, extract every repository-relative path literal appearing in its Verify table and resolve it against this tree:
+      **The acceptance row — the five held briefs become runnable here.** For each of briefs 01, 02, 06, 07 and 12, extract every repository-relative path literal appearing in its checks and resolve it against this tree:
       `docs/codex-smoke-runs/` is excluded by name and by name only: it is brief 07 row 7's BLOCKED live-run output, which no de-house can produce. Any other unresolved path is a file this brief failed to list, and it is reported by name
   - id: "11"
     class: host
-    run: 'b=$(echo docs/streams/harness-portability/brief-02-*.md) && o=$(mktemp) && sed -n ''/^## Verify/,/^## Evidence/p'' $b > "$o" && test "$(grep -c -F ''commit: [0-9a-f]{40}'' "$o")" -ge 2 && c=$(mktemp) && cp plugins/assay/SOURCES.yaml "$c" && test "$(grep -cE ''^ +commit: [0-9a-f]{40}$'' "$c" || true)" -eq 0 && printf ''    commit: 0000000000000000000000000000000000000000\n'' >> "$c" && test "$(grep -cE ''^ +commit: [0-9a-f]{40}$'' "$c")" -eq 1'
+    run: 'b=$(echo docs/streams/harness-portability/brief-02-*.md) && o=$(mktemp) && awk ''/^checks:/{f=1; next} /^---$/{f=0} f'' $b > "$o" && test "$(grep -E ''^ +run:'' "$o" | grep -c -F ''commit: [0-9a-f]{40}'')" -ge 2 && c=$(mktemp) && cp plugins/assay/SOURCES.yaml "$c" && test "$(grep -cE ''^ +commit: [0-9a-f]{40}$'' "$c" || true)" -eq 0 && printf ''    commit: 0000000000000000000000000000000000000000\n'' >> "$c" && test "$(grep -cE ''^ +commit: [0-9a-f]{40}$'' "$c")" -eq 1'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: |-
