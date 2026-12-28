@@ -735,6 +735,36 @@ class CleanMergeTests(unittest.TestCase):
             self.assertEqual(self.run_merge(), 1)
             self.assertEqual(self.writes(), [])
 
+    def test_the_reader_of_the_orders_decides_when_there_is_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+            git("init", "-q", "-b", "main", str(tmp / "up"))
+            git("-C", str(tmp / "up"), "commit", "-q", "--allow-empty", "-m", "one")
+            git("clone", "-q", str(tmp / "up"), str(tmp / "clone"))
+            git("-C", str(tmp / "up"), "commit", "-q", "--allow-empty", "-m", "two")
+            # Orders lie on main, and the reader says what they mean.
+            docs, orders = ("repos/example/project/contents/docs" + more + "?ref=main" for more in ("", "/orders"))
+            self.contents = {docs: [{"name": "orders"}], orders: [{"name": "ended.md"}]}
+            reader, log = tmp / "orders-check", tmp / "log"
+            for code, want, writes in ((0, 0, 1), (5, 0, 0), (6, 1, 0)):
+                with self.subTest(code=code):
+                    self.calls.clear()
+                    reader.write_text("#!/bin/sh\necho \"$* ${GH_TOKEN-none} $(git -C " + str(tmp / "clone") + " log -1 --format=%s origin/main)\" >> " + str(log) + "\nexit " + str(code) + "\n")
+                    reader.chmod(0o700)
+                    with patch.dict(os.environ, ORDERS_CHECK=str(reader), CHECK_ROOT=str(tmp / "clone"), GH_TOKEN="app"):
+                        self.assertEqual(self.run_merge(), want)
+                    self.assertEqual(len(self.writes()), writes)
+            first = log.read_text().splitlines()[0]
+            self.assertEqual(first, "--root " + str((tmp / "clone").resolve()) + " example/project#1 none two")
+            shutil.rmtree(tmp / "up")
+            reader.write_text("#!/bin/sh\nexit 0\n")
+            self.calls.clear()
+            with patch.dict(os.environ, ORDERS_CHECK=str(reader), CHECK_ROOT=str(tmp / "clone")):
+                self.assertEqual(self.run_merge(), 1)
+            self.assertEqual(self.writes(), [])
+
     def run_kind(self, kind, answers=(0, 0), **env):
         """Runs one kind; answers are the exit codes of the comparison with the release."""
         if kind == "versions":
@@ -816,7 +846,7 @@ class CleanMergeTests(unittest.TestCase):
         self.assertIn("      max-parallel: 1\n", enable)
         self.assertIn("          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES || 'evidence' }}\n", top)
         # The workflow's own token only reads; the App's is minted here, narrowed, after the guards.
-        self.assertIn("    permissions:\n      contents: read\n      pull-requests: read\n      statuses: read\n", enable)
+        self.assertIn("    permissions:\n      contents: read\n      issues: read\n      pull-requests: read\n      statuses: read\n", enable)
         self.assertNotIn("BOARD_APP", text)
         self.assertNotIn("enablePullRequestAutoMerge", text)
         self.assertEqual(re.findall(r"^ +(permission-[\w-]+: \w+)$", enable, re.M),

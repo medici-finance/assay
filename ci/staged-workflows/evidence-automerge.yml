@@ -13,7 +13,7 @@ name: evidence-automerge
 #   1. author, branch, base, not a draft, and the content rule of its kind;
 #   2. the reviewer App's approval AND its security pass, both at the current head;
 #   3. every check at the head finished and none failed;
-#   4. nothing under `docs/orders/`, and no order on main that this lane cannot read;
+#   4. nothing under `docs/orders/`, and no order on main that holds it;
 #   5. GitHub itself. The merging App is on main's list of who can push and on NO
 #      ruleset bypass list, so the required approval and the required checks bind it
 #      as they bind a person. The write names the inspected head, and GitHub refuses
@@ -133,6 +133,7 @@ jobs:
     environment: release-app
     permissions:
       contents: read
+      issues: read
       pull-requests: read
       statuses: read
     strategy:
@@ -297,17 +298,9 @@ jobs:
           echo "eligible=true" >> "$GITHUB_OUTPUT"
 
       # The scripts come from main as this run started, never from the pull request, and
-      # no credential is kept.
-      - name: Check out the lane's scripts from main
-        if: matrix.category == 'evidence' && steps.guard.outputs.eligible == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          sparse-checkout: tools/evidence-automerge
-
-      - name: Check out main with its history, for the rebuild
-        if: matrix.category == 'versions'
+      # no credential is kept. The history is for the rebuild and for the orders.
+      - name: Check out main
+        if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -319,7 +312,19 @@ jobs:
         env:
           # The hosted image's Go fetches the toolchain that go.mod names, checksum-verified.
           GOTOOLCHAIN: auto
-        run: go -C tools/desk build -o "${RUNNER_TEMP}/desktrain" ./cmd/desktrain
+        run: |
+          go -C tools/desk build -o "${RUNNER_TEMP}/desktrain" ./cmd/desktrain
+          echo "DESKTRAIN=${RUNNER_TEMP}/desktrain" >> "$GITHUB_ENV"
+
+      # Without this reader, any order on main holds every merge of the lane.
+      - name: Build the reader of the orders, once main has it
+        if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          [ -d tools/desk/internal/orders/check ] || exit 0
+          go -C tools/desk build -o "${RUNNER_TEMP}/orders-check" ./internal/orders/check
+          echo "ORDERS_CHECK=${RUNNER_TEMP}/orders-check" >> "$GITHUB_ENV"
 
       # This App never approves. It is on main's list of who can push and on no bypass
       # list. The token reaches this repository only.
@@ -341,7 +346,8 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           DESKTRAIN_TOKEN: ${{ github.token }}
-          DESKTRAIN: ${{ runner.temp }}/desktrain
+          ORDERS_TOKEN: ${{ github.token }}
+          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
           CATEGORY: ${{ matrix.category }}
           PR_NODE_ID: ${{ matrix.node_id }}
           PR: ${{ matrix.number }}

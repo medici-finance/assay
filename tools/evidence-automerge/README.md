@@ -19,8 +19,9 @@ right before the write. It holds the merge unless all of these are true:
 - every check at the head has finished and none failed. For `versions`, every check that
   `main` requires, or that the workflow names in `REQUIRED_CHECKS`, must be there and
   successful: a missing, skipped or neutral one holds the merge, and so does an empty list;
-- it touches nothing under `docs/orders/`, and `main` holds no order there. Nothing here
-  can read an order yet, so the first one stops the lane until its reader is wired in.
+- it touches nothing under `docs/orders/`, and no order on `main` holds it. This is the
+  last read before the write. The workflow builds the reader of the orders as soon as
+  `main` has it; without a reader, any order there holds every merge of the lane.
 
 A refusal is a printed reason and exit 0. Anything that could not be read is exit 1, and
 nothing is merged. The write names the inspected head and the merge method `merge`, so

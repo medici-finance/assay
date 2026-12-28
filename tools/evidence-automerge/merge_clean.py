@@ -356,8 +356,42 @@ def touches_orders(files):
                for file in files for key in ("filename", "previous_filename"))
 
 
+def tool(name, args):
+    """Runs a built program of this repository without the merging token.
+
+    Never through `go run`, which turns every refusal into exit 1.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    result = subprocess.run([os.environ[name], *args], env=env, text=True, capture_output=True, timeout=900)
+    if result.returncode == 5:
+        print("clean merge held: " + result.stdout.strip())
+        return False
+    if result.returncode:
+        raise RuntimeError(name + " could not decide: " + (result.stderr or result.stdout).strip()[-2000:])
+    return True
+
+
+def clone():
+    """The clone of the repository that is merged into; this file's own by default."""
+    return str(Path(os.environ.get("CHECK_ROOT") or ROOT).resolve())
+
+
+def free_of_orders(call, repo, pr):
+    """No order on main, as it is now, holds this pull request."""
+    if os.environ.get("ORDERS_CHECK"):
+        fetched = subprocess.run(["git", "-C", clone(), "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"],
+                                 text=True, capture_output=True, timeout=300)
+        if fetched.returncode:
+            raise RuntimeError("main could not be fetched for its orders: " + fetched.stderr.strip())
+        return tool("ORDERS_CHECK", ["--root", clone(), repo + "#" + pr])
+    if orders_unread(call, repo):
+        print("clean merge held: main holds an order under " + ORDERS + " and this run has no reader for it")
+        return False
+    return True
+
+
 def orders_unread(call, repo):
-    """main carries orders now, and nothing here can read them yet: no automatic merge."""
+    """main carries an order now, whatever it says."""
     def names(path):
         listing = call(["api", "repos/" + repo + "/contents/" + path + "?ref=main"])
         return {entry["name"] for entry in listing}
@@ -368,17 +402,7 @@ def orders_unread(call, repo):
 
 def rebuilt(repo, pr, head):
     """Asks whether head is exactly the commit that the signed release gives."""
-    # A built program, never `go run`, which turns every refusal into exit 1.
-    root = Path(os.environ.get("CHECK_ROOT") or ROOT).resolve()
-    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-    result = subprocess.run([os.environ["DESKTRAIN"], "check", "--repo", repo, "--pr", pr, "--head", head,
-                             "--root", str(root)], env=env, text=True, capture_output=True, timeout=900)
-    if result.returncode == 5:
-        print("clean merge held: not the rebuild of the signed release: " + result.stdout.strip())
-        return False
-    if result.returncode:
-        raise RuntimeError("the rebuild could not be compared: " + (result.stderr or result.stdout).strip()[-2000:])
-    return True
+    return tool("DESKTRAIN", ["check", "--repo", repo, "--pr", pr, "--head", head, "--root", clone()])
 
 
 def candidate_eligible(metadata, view, node, repo, category=CATEGORIES["evidence"]):
@@ -421,7 +445,7 @@ def merge_once(call, repo, pr, node, category):
         files = pages(call(["api", "--paginate", "--slurp", prefix + "/files?per_page=100"]))
         if type(metadata.get("changed_files")) is not int or len(files) != metadata["changed_files"]:
             raise ValueError("incomplete changed-file read")
-        if touches_orders(files) or orders_unread(call, repo):
+        if touches_orders(files):
             print("clean merge held: " + ORDERS + " is for people to write and to lift")
             return
         # The slow comparison first, so that the reads of what people said and of
@@ -436,6 +460,8 @@ def merge_once(call, repo, pr, node, category):
             return
         if category["rebuilt"] and not required_green(checks, required_contexts(call, repo)):
             print("clean merge held: a required check is missing, skipped or not successful")
+            return
+        if not free_of_orders(call, repo, pr):
             return
     # The token of this step belongs to an App with no bypass: the REST write
     # independently enforces protection and atomically rejects a different head SHA.
