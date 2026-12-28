@@ -179,7 +179,7 @@
       "name": "installs over a build without a release order",
       "file": "cmd/deskinstall/pinned.go",
       "old": "\t\tif !ok {\n",
-      "new": "\t\tif false {\n"
+      "new": "\t\tif !ok && false {\n"
     },
     {
       "name": "follows a link to the install directory",
@@ -230,10 +230,10 @@
       "new": "_ = os.RemoveAll(p.bin)\n\treturn os.Rename(next, p.bin)"
     },
     {
-      "name": "the one-step exchange is two steps",
+      "name": "the one-step exchange is a plain rename",
       "file": "cmd/deskinstall/swap_linux.go",
       "old": "return unix.Renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, unix.RENAME_EXCHANGE)",
-      "new": "return errors.Join(os.RemoveAll(b), os.Rename(a, b))"
+      "new": "return unix.Renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, 0)"
     },
     {
       "name": "accepts any word as the tag",
@@ -257,7 +257,7 @@
       "name": "does not compare the installed programs",
       "file": "cmd/deskinstall/pinned.go",
       "old": "err != nil || sha256Hex(body) != sum {",
-      "new": "err != nil {"
+      "new": "err != nil || len(body) == 0 || sum == \"\" {"
     },
     {
       "name": "does not notice a manifest without the release",
@@ -371,7 +371,7 @@
       "name": "lets a copy from elsewhere speak for the installed release",
       "file": "cmd/deskinstall/pinned.go",
       "old": "err == nil && !os.SameFile(self, installed)",
-      "new": "err == nil && !os.SameFile(self, self)"
+      "new": "err == nil && !os.SameFile(self, installed) && false"
     }
   ]
 }

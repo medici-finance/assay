@@ -230,7 +230,7 @@ func TestPinnedRefuses(t *testing.T) {
 		"no sudo user":          {func(f *pinnedFixture) { f.p.user = "" }, "with sudo"},
 		"root itself":           {func(f *pinnedFixture) { f.p.user = "root" }, "with sudo"},
 		"user is not a name":    {func(f *pinnedFixture) { f.p.user = "-c" }, "with sudo"},
-		"directory not trusted": {func(f *pinnedFixture) { f.p.owned = func(string) error { return errors.New("is writable") } }, "is writable"},
+		"directory not trusted": {func(f *pinnedFixture) { f.p.owned = func(string) error { return errors.New("is writable") } }, "not safe to install into"},
 		"origin unreachable":    {func(f *pinnedFixture) { f.git("-C", f.checkout, "remote", "set-url", "origin", "/nowhere") }, "fetching main"},
 		"other bytes": {func(f *pinnedFixture) {
 			for url := range f.served {

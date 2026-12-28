@@ -48,7 +48,7 @@ func TestApartGivesNothingOfItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 	in := filepath.Join(t.TempDir(), "in")
 	if err := os.WriteFile(in, []byte("the caller's"), 0o600); err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestApartGivesNothingOfItsOwn(t *testing.T) {
 	if os.Stdin, err = os.Open(in); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Stdin.Close()
+	defer func() { _ = os.Stdin.Close() }()
 	err = runApart(func(ctx context.Context) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestApartFixture$")
 		cmd.Env = append(os.Environ(), "DESKINSTALL_APART_FIXTURE=1")
