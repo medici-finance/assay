@@ -436,8 +436,8 @@
     {
       "name": "does not say what it could not end",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "time.Since(asked) >= userDelay",
-      "new": "false"
+      "old": "_, err := io.Copy(io.Discard, gone); err != nil {",
+      "new": "_, err := io.Copy(io.Discard, gone); false && err != nil {"
     },
     {
       "name": "the watch outlives the script",
@@ -448,7 +448,7 @@
     {
       "name": "hands the pipe on to the script",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "\"$1\" 4<&-;",
+      "old": "\"$1\" 5<&-;",
       "new": "\"$1\";"
     },
     {
@@ -508,14 +508,26 @@
     {
       "name": "passes the 8-bit control characters on",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "if unicode.IsControl(r) &&",
-      "new": "if unicode.IsControl(r) && r < 0x80 &&"
+      "old": "if unicode.In(r, unicode.Cc, unicode.Cf) &&",
+      "new": "if unicode.In(r, unicode.Cf) &&"
     },
     {
       "name": "collects an answer without a limit",
       "file": "cmd/deskinstall/pinned.go",
       "old": "if len(*a)+len(b) > maxAnswer {",
       "new": "if len(b) > maxAnswer {"
+    },
+    {
+      "name": "does not see a program with its own output",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "\"$1\" 5<&-;",
+      "new": "\"$1\" 5<&- 4<&-;"
+    },
+    {
+      "name": "passes invisible formatting characters on",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "unicode.In(r, unicode.Cc, unicode.Cf)",
+      "new": "unicode.In(r, unicode.Cc)"
     }
   ]
 }

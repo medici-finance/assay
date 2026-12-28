@@ -1425,7 +1425,8 @@ files match the `MANIFEST.sha256` there, it downloads nothing, checks no signatu
 directory. git runs as you but without a terminal, so the fetch must work without asking for a
 password. A login shell that closes the descriptors it inherits, as tcsh does, cannot be used: the
 command is refused. After an interrupt the command ends what it started as you before it lets
-another install run, and says so if something did not end. If the commit carries a
+another install run. It cannot end a program that left its process group, as `timeout` does; it then
+waits 5 seconds and says that something may still be running. If the commit carries a
 `tools/plugin-sync.sh`, it runs last, as you, with `--repo <checkout> --at <commit>`. sudo drops the
 environment, so `--claude-config-dirs "<dir> ..."` and `--cells-root <dir>` give that script
 `CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says that the release is installed but this sync

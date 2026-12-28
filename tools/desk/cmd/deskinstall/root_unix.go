@@ -51,20 +51,23 @@ func lockInstall(bin string) (*os.File, error) {
 // errInterrupted is the answer of a user's program that the operator stopped.
 var errInterrupted = errors.New("interrupted")
 
-// userDelay is how long the user's part may keep the answer open after it ended or was
-// interrupted. It is longer than leash needs.
+// userDelay is how long the user's part may keep the answer open after it ended, or go on after
+// an interrupt. It is longer than leash needs.
 var userDelay = 5 * time.Second
 
 // leash is the user's side of an interrupt, run by sh with the script as its argument.
 // Descriptor 3 is a pipe from this process on which nothing is ever sent. When it closes, also
-// because this process was killed, leash ends its own process group: the script and all it
+// because this process was killed, leash ends its own process group: the script and what it
 // started there, whatever su put between the two. A script that ended by itself ends the watch.
-const leash = `exec 4<&3 3<&- </dev/null; (trap "" TERM; read -r x <&4; kill -TERM 0; sleep 2; kill -KILL 0) & w=$!; ` +
-	`sh -c "$1" 4<&-; r=$?; exec 2>/dev/null; kill -KILL $w; exit $r`
+// Descriptor 4 stays open in all programs of the script, so that this process sees their end.
+const leash = `exec 5<&3 3<&- </dev/null; (trap "" TERM; read -r x <&5; kill -TERM 0; sleep 2; kill -KILL 0) & w=$!; ` +
+	`sh -c "$1" 5<&-; r=$?; exec 2>/dev/null; kill -KILL $w; exit $r`
 
 // runApart runs script as a program of the user, started by start, in a session of its own: no
 // terminal, nothing to read, and pipes for its answers. After an interrupt of this process it
-// returns when the user's side has ended, or says that it did not end in time.
+// returns when the user's side has ended, or says that a program may still be running: one that
+// left the process group, as timeout does, is not ended. Only one that also closed descriptor 4
+// goes unnoticed.
 func runApart(start func(ctx context.Context, script string) *exec.Cmd, script string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, unix.SIGTERM, unix.SIGHUP)
 	defer stop()
@@ -73,19 +76,33 @@ func runApart(start func(ctx context.Context, script string) *exec.Cmd, script s
 		return err
 	}
 	defer func() { _, _ = end.Close(), hold.Close() }()
+	gone, alive, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer func() { _, _ = gone.Close(), alive.Close() }()
 	c := start(ctx, "/bin/sh -c "+deskkit.ShellQuote(leash)+" sh "+deskkit.ShellQuote(script))
 	c.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	out, errOut := &piped{w: stdout}, &piped{w: stderr}
 	c.Stdin, c.Stdout, c.Stderr = nil, out, errOut
-	c.ExtraFiles = []*os.File{end}
+	c.ExtraFiles = []*os.File{end, alive}
 	var asked time.Time
 	c.Cancel = func() error { asked = time.Now(); return hold.Close() }
 	c.WaitDelay = userDelay
-	err = c.Run()
+	if err = c.Start(); err != nil {
+		return err
+	}
+	_ = alive.Close() // the user's side has its own
+	err = c.Wait()
 	switch {
-	case ctx.Err() != nil && (asked.IsZero() || time.Since(asked) >= userDelay):
-		return fmt.Errorf("%w, but a program started as you did not end and may still be running", errInterrupted)
 	case ctx.Err() != nil:
+		if asked.IsZero() { // the script had ended, but not all that it started
+			asked = time.Now()
+		}
+		_ = gone.SetReadDeadline(asked.Add(userDelay))
+		if _, err := io.Copy(io.Discard, gone); err != nil {
+			return fmt.Errorf("%w, but a program started as you did not end and may still be running", errInterrupted)
+		}
 		return errInterrupted
 	case out.err != nil || errOut.err != nil: // the reason for what the program then said
 		return errors.Join(out.err, errOut.err)
@@ -96,7 +113,7 @@ func runApart(start func(ctx context.Context, script string) *exec.Cmd, script s
 }
 
 // piped hides that a writer is a file, which os/exec would hand to the program itself, and
-// passes on text only: no control character except tab and newline.
+// passes on text only: no control or invisible formatting character except tab and newline.
 type piped struct {
 	w   io.Writer
 	err error // of w, which ends the program
@@ -104,7 +121,7 @@ type piped struct {
 
 func (p *piped) Write(b []byte) (int, error) {
 	text := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		if unicode.In(r, unicode.Cc, unicode.Cf) && r != '\n' && r != '\t' {
 			return -1
 		}
 		return r

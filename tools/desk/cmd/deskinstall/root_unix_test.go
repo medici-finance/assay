@@ -132,7 +132,7 @@ func TestApartLeftRunning(t *testing.T) {
 	for name, start := range starts { // a script that ended leaves no watch and gets no other descriptor
 		var out bytes.Buffer
 		begin := time.Now()
-		if err := runApart(start, "for n in 3 4; do if (: <&$n) 2>/dev/null; then echo open $n; fi; done", &out, &out); err != nil || out.Len() > 0 || time.Since(begin) >= userDelay {
+		if err := runApart(start, "for n in 3 5; do if (: <&$n) 2>/dev/null; then echo open $n; fi; done", &out, &out); err != nil || out.Len() > 0 || time.Since(begin) >= userDelay {
 			t.Errorf("%s: %v, %q after %v", name, err, &out, time.Since(begin))
 		}
 	}
@@ -154,7 +154,7 @@ func TestApartLeftRunning(t *testing.T) {
 // TestApartPassesTextOnly: the user's side cannot send control sequences to the terminal.
 func TestApartPassesTextOnly(t *testing.T) {
 	var out, errOut bytes.Buffer
-	script := `printf 'a\033[2J\033]0;x\007b\rc\177\302\233d\233e\tf \303\274\n'`
+	script := `printf 'a\033[2J\033]0;x\007b\rc\177\302\233d\233e\tf \303\274\342\200\256\n'`
 	if err := runApart(bash, script+"; "+script+" >&2", &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
@@ -280,28 +280,28 @@ func TestAwayFixture(t *testing.T) {
 	os.Exit(0)
 }
 
-// TestApartSaysWhatItCouldNotEnd: the caller waits for the whole delay and is told.
+// TestApartSaysWhatItCouldNotEnd: the caller waits for the whole delay for a program that left the
+// process group, and is told, also when its output goes elsewhere.
 func TestApartSaysWhatItCouldNotEnd(t *testing.T) {
 	t.Setenv("DESKINSTALL_AWAY", "1")
-	file := filepath.Join(t.TempDir(), "file")
-	out, err := os.Create(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = out.Close() }()
-	go func() {
-		waitFor(t, file, "<nil>")
-		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
-	}()
-	begin := time.Now()
-	err = runApart(bash, "'"+os.Args[0]+"' -test.run='^TestAwayFixture$'", out, io.Discard)
-	if !errors.Is(err, errInterrupted) || !strings.Contains(err.Error(), "may still be running") || time.Since(begin) < userDelay {
-		t.Errorf("%v after %v", err, time.Since(begin))
-	}
-	b, _ := os.ReadFile(file)
-	pid, _, _ := strings.Cut(string(b), " ")
-	if n, _ := strconv.Atoi(pid); n > 1 {
-		_ = syscall.Kill(n, syscall.SIGKILL)
+	for name, to := range map[string]string{"with our output": " | tee '%s'", "with its own output": " > '%s' 2>/dev/null"} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "file")
+			go func() {
+				waitFor(t, file, "<nil>")
+				_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+			}()
+			begin := time.Now()
+			err := runApart(bash, "'"+os.Args[0]+"' -test.run='^TestAwayFixture$'"+fmt.Sprintf(to, file), io.Discard, io.Discard)
+			if !errors.Is(err, errInterrupted) || !strings.Contains(err.Error(), "may still be running") || time.Since(begin) < userDelay {
+				t.Errorf("%v after %v", err, time.Since(begin))
+			}
+			b, _ := os.ReadFile(file)
+			pid, _, _ := strings.Cut(string(b), " ")
+			if n, _ := strconv.Atoi(pid); n > 1 {
+				_ = syscall.Kill(n, syscall.SIGKILL)
+			}
+		})
 	}
 }
 
