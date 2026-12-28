@@ -21,10 +21,13 @@ test -s "$rows"
 count=0
 while read -r pkg name; do
   case "$pkg" in
+    *..*) echo "invalid owning package: $pkg" >&2; exit 1 ;;
     tools/desk/*) module=tools/desk; package="./${pkg#tools/desk/}" ;;
     statusgen/) module=statusgen; package=. ;;
+    statusgen/*) module=statusgen; package="./${pkg#statusgen/}" ;;
     *) echo "invalid owning package: $pkg" >&2; exit 1 ;;
   esac
+  test -d "$root/$pkg" || { echo "invalid owning package: $pkg" >&2; exit 1; }
   # -run is anchored: a renamed/missing test cannot hide behind another match.
   # -v is retained so an empty selection is detected below.
   # -timeout 5m sits above the wrapped shell suites' own 4m budget (shellBudget in

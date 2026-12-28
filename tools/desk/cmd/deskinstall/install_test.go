@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 )
 
 // sum returns the lowercase-hex sha256 of b, the exact shape a manifest pins.
@@ -48,7 +50,7 @@ func tarGz(t *testing.T, name string, content []byte) []byte {
 // trust root to pass as Options.TrustedRoot. The returned statusgen bytes are
 // what the manifest's sha256 was computed over — callers TAMPER them to drive
 // the negative path.
-func fixture(t *testing.T, tag string) (manifestPath string, statusgen, desktools []byte, fetch Fetcher, trust []byte) {
+func fixture(t *testing.T, tag string) (manifestPath string, statusgen, desktools []byte, fetch Fetcher, trust releaseattest.Root) {
 	t.Helper()
 	f := newAttestFixture(t)
 	if tag != f.tag {

@@ -14,11 +14,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -150,6 +152,8 @@ func TestDesklabelRefusesUnownedLabel(t *testing.T) {
 			[]string{"raised-by:worker", "no desklabel vocabulary entry", "worker"}},
 		{"a size-family label some other verb provisions", roleReviewer, "size:xl",
 			[]string{"size:xl", "no desklabel vocabulary entry", "reviewer"}},
+		{"the label only a person may take off", "desk", "risk:high",
+			[]string{"risk:high", "no desklabel vocabulary entry", "desk"}},
 	}
 	for _, tc := range cases {
 		for _, verb := range []string{"add", "rm"} {
@@ -725,6 +729,21 @@ func TestDesklabelSharedRowsAreTheLoadersEscalationSet(t *testing.T) {
 	for _, e := range buildVocabulary(bent) {
 		if e.Owner != ownerShared && loaderSet[strings.ToLower(e.Canonical)] {
 			t.Errorf("desklabel-owned row %q is also a loader-declared label — it would be a second copy", e.Canonical)
+		}
+	}
+}
+
+// The labels that make a person's approval necessary are the owner's: no role adds or removes one.
+func TestNoRoleRemovesAnApprovalLabel(t *testing.T) {
+	for _, label := range []string{"risk:high", "security", "funds", "Risk:High", " security "} {
+		for _, role := range slices.Sorted(maps.Keys(deskkit.LoopTokenRoles())) {
+			for _, verb := range []string{"add", "rm"} {
+				fg := &fakeForge{issue: issueWith("risk:high", "security", "funds")}
+				plantWorld(t, role, fg)
+				if code, out := runVerb(t, verb, allowedRepo, "12", label); code != deskkit.ExitRefused || len(fg.writes) != 0 {
+					t.Errorf("%s %s %q: exit %d, %d writes: %s", role, verb, label, code, len(fg.writes), out)
+				}
+			}
 		}
 	}
 }

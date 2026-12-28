@@ -24,6 +24,37 @@ sources:
   - "freshness-checked 2026-11-17 @ d7a10023e92ace806ab6d11e670025aa4c6b800a (origin/main)"
 consumers:
   - "tools/test-fixture-environment.sh: follow-up test-fixture-isolation/04 (joined full-suite caller)"
+files:
+    - tools/desk/cmd/cellctl/hotfix_test.go
+    - tools/desk/cmd/cellctl/policy_binary_test.go
+    - tools/desk/cmd/cellctl/cli_nonhelp_parity_test.go
+    - tools/desk/cmd/cellctl/compiled_fixture_env_test.go
+    - changelog/cellctl-compiled-fixture-environment.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: full package executes
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run ''^TestCompiledFixtureParentEnvironment$'' ./cmd/cellctl) > "$o" 2>&1 && grep -F -- ''--- PASS: TestCompiledFixtureParentEnvironment'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: real compiled consumer ignores parent build controls without changing its assertions or parent state
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -v -count=1 -run 'TestHotfixShim' ./cmd/cellctl
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing shim cases execute with fixture-owned synthetic inputs and no parent forge CLI invocation
+  - id: "4"
+    class: ci
+    run: cd tools/desk && GOWORK=off go vet ./cmd/cellctl
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 10 — Compiled cellctl and shim fixture environment
@@ -60,12 +91,6 @@ design-fit:
 
 Run from repository root with prepared offline Go dependencies and synthetic/local fixtures.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-|1|check:ci|`cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl`|exit 0; full package executes|
-|2|check:ci +mutation|`o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestCompiledFixtureParentEnvironment$' ./cmd/cellctl) > "$o" 2>&1 && grep -F -- '--- PASS: TestCompiledFixtureParentEnvironment' "$o"`|exit 0; real compiled consumer ignores parent build controls without changing its assertions or parent state|
-|3|check:ci|`cd tools/desk && GOWORK=off go test -v -count=1 -run 'TestHotfixShim' ./cmd/cellctl`|exit 0; existing shim cases execute with fixture-owned synthetic inputs and no parent forge CLI invocation|
-|4|check:ci|`cd tools/desk && GOWORK=off go vet ./cmd/cellctl`|exit 0|
 
 ## Evidence
 

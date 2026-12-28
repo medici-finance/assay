@@ -81,7 +81,7 @@ func TestWorkrefPublicImportBoundary(t *testing.T) {
 	// workspace assistance disabled and go.sum pinning (consumerGo). Positive
 	// named guards reject an absent test.
 	for _, consumer := range []struct{ dir, pkg, test string }{
-		{"statusgen", "./contexthandoff", "TestLegacyQIDParity"},
+		{"statusgen", "./report/milestone", "TestPlan"},
 		{"tools/desk", "./internal/deskkit", "TestSharedWorkrefTrailerParity"},
 	} {
 		out, err := consumerGo(t, filepath.Join(root, consumer.dir), "test", "-count=1", "-timeout=45s", "-v", "-run", "^"+consumer.test+"$", consumer.pkg)
@@ -110,7 +110,7 @@ func TestWorkrefPublicImportBoundary(t *testing.T) {
 		}
 	}
 	add("go.mod")
-	for _, pkg := range []string{"workref", "contexthandoff"} {
+	for _, pkg := range []string{"workref"} {
 		files, err := filepath.Glob(filepath.Join(root, "statusgen", pkg, "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -167,7 +167,7 @@ func runGo(t *testing.T, dir string, extra []string, args ...string) (string, er
 }
 
 // consumerGo tests a real consumer module of this repository. Those packages
-// import third-party modules (yaml in contexthandoff; go-git and others in
+// import third-party modules (yaml in report/milestone; go-git and others in
 // desk) that a cold module cache does not hold, so lookup cannot be disabled
 // (#4238). Workspace resolution stays off; the job's proxy and checksum
 // database are inherited, and -mod=readonly holds the child to its own

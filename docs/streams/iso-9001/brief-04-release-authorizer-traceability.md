@@ -36,6 +36,71 @@ sources:
   - "freshness-checked 2026-08-25 @ 6871a3b (origin/main) — `git grep -n authorized-by -- .github/workflows/release.yml` returns nothing; the release body carries no authorizer field."
 version: 1
 id: 2b9ed68c-8429-444b-9bc0-60c778016773
+files:
+    - .github/workflows/release.yml
+    - tools/desk/internal/deskkit/
+checks:
+  - id: "1"
+    class: host
+    run: git grep -n 'authorized-by' -- .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE, inverts**: no authorizer field at authoring (2026-08-25 @ `6871a3b`)'
+  - id: "2"
+    class: host
+    run: git grep -nF 'dispatched by $ACTOR' -- .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the existing actor interpolation in the tag message still stands; the new output reuses that source rather than adding a second one'
+  - id: "3"
+    class: host
+    run: 'git grep -nF ''environment: release'' -- .github/workflows/release.yml'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the gated environment that carries the real approval is untouched by this change'
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampedFromReleaseWorkflow
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the source-coupling test passes against the edited workflow
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestVersionStampedFromReleaseWorkflow
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'neighbour row (rule 17)**: the pre-existing test that reads the same workflow file still passes; the edit did not disturb the stamp it guards'
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampMissingIsCaught
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'mutation row (rule 16), positive control**: with the authorizer line removed from a fixture copy of the workflow, the coupling test reports failure; with it present, it passes'
+  - id: "7"
+    class: host
+    run: git grep -cE -e 'signature' -e 'attestation' -- .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a non-zero count — the note distinguishing "who authorized" from "who built" is in the workflow source, so the release body cannot be read as a provenance claim
+  - id: "8"
+    class: host
+    run: git grep -c 'NOT CAUGHT' -- .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "6"}
+    text: 'a count of **at least 6** — **neighbour row**: the six release-blocking mutation assertions are untouched'
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the kit's full suite passes
+  - id: "10"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tree still lints clean
 ---
 
 # Brief 04 — release-authorizer traceability
@@ -121,18 +186,6 @@ facts:
    authorizer by design.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -n 'authorized-by' -- .github/workflows/release.yml` | exit 0 — **DEREFERENCE, inverts**: no authorizer field at authoring (2026-08-25 @ `6871a3b`) |
-| 2 | `git grep -nF 'dispatched by $ACTOR' -- .github/workflows/release.yml` | exit 0 — **DEREFERENCE**: the existing actor interpolation in the tag message still stands; the new output reuses that source rather than adding a second one |
-| 3 | `git grep -nF 'environment: release' -- .github/workflows/release.yml` | exit 0 — **DEREFERENCE**: the gated environment that carries the real approval is untouched by this change |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampedFromReleaseWorkflow` | exit 0 — the source-coupling test passes against the edited workflow |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestVersionStampedFromReleaseWorkflow` | exit 0 — **neighbour row (rule 17)**: the pre-existing test that reads the same workflow file still passes; the edit did not disturb the stamp it guards |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampMissingIsCaught` | exit 0 — **mutation row (rule 16), positive control**: with the authorizer line removed from a fixture copy of the workflow, the coupling test reports failure; with it present, it passes |
-| 7 | `git grep -cE -e 'signature' -e 'attestation' -- .github/workflows/release.yml` | exit 0; a non-zero count — the note distinguishing "who authorized" from "who built" is in the workflow source, so the release body cannot be read as a provenance claim |
-| 8 | `git grep -c 'NOT CAUGHT' -- .github/workflows/release.yml` | exit 0; a count of **at least 6** — **neighbour row**: the six release-blocking mutation assertions are untouched |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -count=1` | exit 0 — the kit's full suite passes |
-| 10 | `cd statusgen && go run . --root .. --lint` | exit 0 — the tree still lints clean |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -140,18 +193,6 @@ facts:
      "verified" status in the stream README requires this section filled
      by someone who did NOT implement. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `git grep -n 'authorized-by' -- .github/workflows/release.yml` | pass exit=0 | sha256:42786216b980 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `git grep -nF 'dispatched by $ACTOR' -- .github/workflows/release.yml` | pass exit=0 | sha256:37136a715503 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `git grep -nF 'environment: release' -- .github/workflows/release.yml` | pass exit=0 | sha256:75351e5faacf | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampedFromReleaseWorkflow` | pass exit=0 | sha256:a21b2ad93413 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestVersionStampedFromReleaseWorkflow` | pass exit=0 | sha256:a3bef04956e3 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampMissingIsCaught` | pass exit=0 | sha256:b3dd5b308c2c | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `git grep -cE -e 'signature' -e 'attestation' -- .github/workflows/release.yml` | pass exit=0 | sha256:fc243c9201d7 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `git grep -c 'NOT CAUGHT' -- .github/workflows/release.yml` | pass exit=0 | sha256:766ac6b3bacc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -count=1` | pass exit=0 | sha256:b84457c53aca | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd statusgen && go run . --root .. --lint` | pass exit=0 | sha256:2d1c8d84c917 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
 
 **Verifier notes** (2026-09-27, opus-5.5 verifier, non-implementer; merged main 9585b4b6cc2e; implemented by cb7682396, PR #1364).
 

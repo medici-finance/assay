@@ -92,6 +92,7 @@ type Credential interface {
 type IssueState struct {
 	Closed    bool
 	UpdatedAt time.Time
+	Body      string // the issue text, for the reply pair a decision-gate issue prints
 }
 
 // credentialKey is the request-context key the per-request credential travels
@@ -261,11 +262,12 @@ func (w *HumanWriter) CurrentState(ctx context.Context, ref Ref) (IssueState, er
 	var body struct {
 		State     string    `json:"state"`
 		UpdatedAt time.Time `json:"updated_at"`
+		Body      string    `json:"body"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return IssueState{}, fmt.Errorf("issue-state response did not decode: %w", err)
 	}
-	return IssueState{Closed: strings.EqualFold(body.State, "closed"), UpdatedAt: body.UpdatedAt}, nil
+	return IssueState{Closed: strings.EqualFold(body.State, "closed"), UpdatedAt: body.UpdatedAt, Body: body.Body}, nil
 }
 
 // Comment posts the decision as a operator-authored comment.

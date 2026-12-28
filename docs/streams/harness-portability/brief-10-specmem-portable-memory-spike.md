@@ -28,6 +28,32 @@ exec-tier-why: >-
   faithfully to two different agents is exactly the portability claim under test, not a demo.
 version: 1
 id: 148d23f1-9a9b-4b3f-8797-fc24fb467156
+files:
+    - docs/research/specmem-portability-spike.md
+    - freshness.yaml
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/research/specmem-portability-spike.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the findings doc exists (planned deliverable)
+  - id: "2"
+    class: host
+    run: grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: faithfulness verdicts present (separate `-e` patterns; `\|` in `-E` is a literal pipe)
+  - id: "3"
+    class: human
+    target: (dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted
+    text: two harnesses' outputs for one query are both quoted and compared
+  - id: "4"
+    class: host
+    run: grep -q 'specmem-portability-spike' freshness.yaml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the empirical file is registered
 ---
 
 # Brief 10 — SpecMem portable-memory spike
@@ -40,7 +66,7 @@ out-of-repo files: none (SpecMem runs as an MCP server against a chosen stream's
 facts:
 - the SECOND harness is whichever is available to pair with Claude Code — Codex (this stream's primary target) or jcode (HP/09). The claim under test is harness-INDEPENDENCE, so the pairing is the point, not the specific partner.
 - pick a LOW-STAKES stream's briefs/registers for the trial — never a load-bearing register (the desk registers stay authoritative in-git during the spike).
-- the test is faithfulness, not presence: does querying the SAME SpecMem store from two harnesses return the same specs/impact/context, or does one harness silently get a degraded view?
+- the test is faithfulness, not presence: does querying the SAME SpecMem store from two harnesses return the same specs/context (impact: dropped, see task 2), or does one harness silently get a degraded view?
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating kubectl. Commit only per the task instructions.
@@ -49,28 +75,17 @@ facts:
 
 ## Task
 1. Stand up SpecMem (Apache-2.0) as an MCP server over a COPY of one low-stakes stream's briefs/registers.
-2. Query it from Claude Code AND from a second harness (Codex or jcode) via its MCP surface — specs lookup, impact analysis, optimized-context retrieval.
+2. Query it from Claude Code AND from a second harness (Codex or jcode) via its MCP surface — specs lookup, optimized-context retrieval.
+   (Dropped on 25 December 2026: impact analysis, which stood between these two. SpecMem 1.0.0, the release that was tried, no longer has it. Earlier versions did, the last of them 0.3.0; what it does there was not measured. The owner decided that the trial is enough without it. Everything else in this brief is asked as before.)
 3. Fill the planned findings file: what served IDENTICALLY across both harnesses vs what still needed each harness's native format; and where SpecMem's spec model does / does not fit Assay's brief-v1 + register shapes.
 4. Write the go/no-go read: does SpecMem meaningfully de-couple memory from the harness (making a Claude-Code↔other switch cheap), and at what adoption cost. Register the file in `freshness.yaml`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | exit 0 — the findings doc exists (planned deliverable) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | exit 0 — faithfulness verdicts present (separate `-e` patterns; `\|` in `-E` is a literal pipe) |
-| 3 | (dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted | two harnesses' outputs for one query are both quoted and compared |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | exit 0 — the empirical file is registered |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer at implementation time -->
 SpecMem portable-memory spike. Documentary/architectural spike (no code, no gating config — "informs, does not gate" HP/03). Verified in-tree at the source repo. SpecMem referenced as documentary upstream only (no local clone).
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | 0 | present | 2026-08-24 | opus-4.8[1m]-verifier |
-| 2 | grep -qiE identical/degraded/portable/native-only in the doc | 0 | all four faithfulness terms present (§4 table + §5) | 2026-08-24 | opus-4.8[1m]-verifier |
-| 3 | SAME query from BOTH harnesses, outputs compared | — | COULD-NOT-CHECK / BLOCKED by design — no live specmem-mcp server + no 2nd MCP harness offline; doc declares BLOCKED §7, gives verbatim reproduction protocol §6, does NOT fabricate output | 2026-08-24 | opus-4.8[1m]-verifier |
-| 4 | `grep -q specmem-portability-spike freshness.yaml` | 0 | registered (last-reviewed 2026-08-24, max-age-days 45, upstreams []) | 2026-08-24 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — top value = `go/no-go verdict = NO-GO (watch-list)`, DERIVED in §5 from the §4 register-mapping (SpecMem ships no adapter for brief-v1/Verify/freshness/STATUS; only CLAUDE.md natively ingested; adoption would re-lock registers to Kiro's SDD triad) — internally sound, follows from documented upstream facts, not a bare assertion. `max-age-days=45`, `last-reviewed="2026-08-24"`/`upstreams:[]` — NAMED, house-consistent, reversible (empty-upstreams justified inline: SpecMem not a locally-tracked clone). No irreversible operational literal.
 
@@ -79,12 +94,6 @@ SpecMem portable-memory spike. Documentary/architectural spike (no code, no gati
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR opened, no push, no status flip attempted.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | exit 0 | **FAIL — exit 1**, file absent on merged main | 2026-09-18 | sonnet-5-verifier |
-| 2 | grep identical/degraded/portable/native-only in the doc | exit 0 | **FAIL — exit 2**, target file absent | 2026-09-18 | sonnet-5-verifier |
-| 3 | dereference: same query run from both harnesses, quoted output | verdicts present | **could-not-check** — nothing to dereference, doc absent | 2026-09-18 | sonnet-5-verifier |
-| 4 | `grep -q specmem-portability-spike freshness.yaml` | exit 0 | **FAIL — exit 1**, no specmem entry (case-insensitive re-check also confirms absence) | 2026-09-18 | sonnet-5-verifier |
 
 Scope traceability: all 4 rows map 1:1 to Verify rows; no invented scope.
 
@@ -98,12 +107,6 @@ VERIFY: FAIL — held at implemented, matching what #393 already asks (route to 
 
 Runner is not the implementer. Own detached temp worktree off the fetched origin/main (HEAD equals the forge main SHA). Offline envelope observed (`KUBECONFIG=/dev/null`). No PR, no push, no status flip. Execution witness (statusgen verifyrun, non-dry):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | fail exit=1 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | fail exit=2 | sha256:2e6d05164b27 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted` | fail exit=2 | sha256:2b9c659c2dc3 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | fail exit=1 | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
 
 Per-row notes (real output):
 - Row 1: the findings doc is absent on merged main (exit 1, empty output). `git grep -i specmem` over freshness.yaml and docs/research returns nothing (exit 1).
@@ -123,21 +126,9 @@ VERIFY: FAIL — rows 1, 2, 4 fail by exit code; row 3 could-not-check (nothing 
 
 Runner is not the implementer. Own detached temporary worktree at the merged head. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR, no push, no status flip. Every row was executed by hand as authored, then again by the execution witness.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | exit 0, the findings doc exists | PASS, exit 0. The doc is present (177 lines). | 2026-10-02 assay-verifier-app[bot] |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | exit 0, faithfulness verdicts present | PASS, exit 0. The §4 register-mapping table carries the portable and native-only verdicts; §5 and §6 use identical and degraded. | 2026-10-02 assay-verifier-app[bot] |
-| 3 | (dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted | two harnesses' outputs for one query are both quoted and compared | FAIL, expectation unmet. Dereferenced by reading the whole doc: it quotes no returned output from either harness. Its header line says "the live cross-harness run is BLOCKED (see §7)", and its own §8 table marks item 3 "BLOCKED: no live SpecMem server + second harness offline (§7); protocol to discharge in §6 — no fabricated output". The live run itself needs a SpecMem MCP server and a second MCP-capable harness, both outside the offline envelope, so this verifier could not produce the missing record either. | 2026-10-02 assay-verifier-app[bot] |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | exit 0, the empirical file is registered | PASS, exit 0. Entry at freshness.yaml line 51: last-reviewed 2026-08-24, max-age-days 45, upstreams empty. | 2026-10-02 assay-verifier-app[bot] |
 
 Execution witness (statusgen verifyrun v1.0.31, exit 1), 3 of 4 rows pass:
 
-| # | Result | Output |
-|---|--------|--------|
-| 1 | pass exit=0 | sha256:e3b0c44298fc |
-| 2 | pass exit=0 | sha256:e3b0c44298fc |
-| 3 | fail exit=2 | sha256:2b9c659c2dc3 |
-| 4 | pass exit=0 | sha256:e3b0c44298fc |
 
 The witness's exit 2 on row 3 is the shell refusing a prose row as a command. It is not an observation about the doc; the by-hand dereference above is the observation.
 
@@ -165,21 +156,9 @@ VERIFY: FAIL — 3 of 4 rows pass (1, 2, 4); row 3 is unmet because the doc quot
 
 Runner is not the implementer. Own detached temporary worktree at the merged head; HEAD equals the forge main SHA read at run time. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR, no push, no status flip. Admitted by `deskdispatch --check-verifier` (exit 0, run 4b6a2faeeb26, brief sha256 41e578c66c9f). Every row was executed by hand as authored, then again by the execution witness.
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | exit 0, the findings doc exists | PASS, exit 0. The doc is present, 177 lines, sha256 4cd77c28c8ac (unchanged since d73d7c996, #1814). | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | exit 0, faithfulness verdicts present | PASS, exit 0. Case-insensitive line counts per term: identical 8, degraded 5, portable 11, native-only 7. | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | (dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted | two harnesses' outputs for one query are both quoted and compared | FAIL, expectation unmet. Dereferenced by reading the whole doc: no returned output from either harness is quoted. Its header says "the live cross-harness run is BLOCKED (see §7)"; its §8 table marks item 3 BLOCKED ("no live SpecMem server + second harness offline (§7); protocol to discharge in §6 — no fabricated output"). A live SpecMem MCP server plus a second MCP-capable harness is outside the offline envelope, so this verifier could not produce the record either. | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | exit 0, the empirical file is registered | PASS, exit 0. Entry at freshness.yaml line 51: last-reviewed "2026-08-24", max-age-days 45, upstreams empty. | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Execution witness (statusgen verifyrun v1.0.37, exit 1), 3 of 4 rows pass. No row is classed check:ci, so the Darwin network-off sandbox limit did not apply. The witness's exit 2 on row 3 is the shell refusing a prose row as a command, not an observation about the doc; the by-hand dereference above is the observation.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted` | fail exit=2 | sha256:2b9c659c2dc3 | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 63bd67f01a01 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2604 run=4b6a2faeeb267bc4cb84d3197d7cbfc6f0cfef14dad35cd8a4c83d9f92319dd7 source=63bd67f01a01d007d3e63f18977d4265294013ea brief=docs/streams/harness-portability/brief-10-specmem-portable-memory-spike.md model=claude-opus-5-5 tier=any
 
 Findings:
@@ -207,12 +186,6 @@ Runner is not the implementer. Own detached temporary worktree at the merged hea
 
 Grounding, written from the brief before reading any diff: merged main should hold the findings doc. The doc should carry faithfulness verdicts and quote the SAME SpecMem query issued from Claude Code and from a second harness (Codex or jcode), with both returned outputs shown and compared. It should also give a go/no-go read, and freshness.yaml should register the doc.
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | exit 0, the findings doc exists | PASS, exit 0. The doc is present, 177 lines, sha256 4cd77c28c8ac. Discharges Verify row 1. | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | exit 0, faithfulness verdicts present | PASS, exit 0. Case-insensitive line counts per term: identical 8, degraded 5, portable 11, native-only 7. Discharges Verify row 2. | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 3 | (dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted | two harnesses' outputs for one query are both quoted and compared | FAIL, checked by reading the whole doc; the expectation is unmet. The doc quotes no returned output from either harness. Its header line says "the live cross-harness run is BLOCKED (see §7)". Its §8 table marks item 3 BLOCKED: "no live SpecMem server + second harness offline (§7); protocol to discharge in §6 — no fabricated output". Its §6 gives only a protocol to run later. A live SpecMem MCP server plus a second MCP-capable harness is outside this offline envelope, so this verifier could not produce the record either. Discharges Verify row 3. | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | exit 0, the empirical file is registered | PASS, exit 0. Entry at freshness.yaml line 51: last-reviewed "2026-08-24", max-age-days 45, upstreams empty. Discharges Verify row 4. | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
 
 Verification-Attestation: medici-finance/assay#3024 run=20c90d53e8487c4c1ff3cadc678334023f1f465c7fe861efe14f2e23995ccc99 source=a1c0a9c1e8a3bbd4de6f223eabc10ed9a27a1e68 brief=docs/streams/harness-portability/brief-10-specmem-portable-memory-spike.md model=claude-opus-5-5 tier=any
 
@@ -238,12 +211,6 @@ RISK-VALUE: NAMED, NOT DERIVED — max-age-days = 45 @ freshness.yaml:53 — a r
 
 Runner is not the implementer. Own detached temporary worktree at the merged head; HEAD equals the forge main SHA read at run time. Offline envelope observed (`KUBECONFIG=/dev/null`); no third-party tool was downloaded, installed or executed. No PR, no push, no status flip. Admitted by `deskdispatch --check-verifier` (exit 0, run 80898bdcd174, brief sha256 61a1a1e2ef10, tier strong) before any row ran. The execution witness below (statusgen verifyrun v1.0.54, write mode, exit 1) ran on a clean tree at the source sha; its rows and attestation line are exactly as the tool wrote them. No row is classed check:ci, so the network-off sandbox did not apply and every row ran under the witness.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted` | fail exit=2 | sha256:2b9c659c2dc3 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4035 run=80898bdcd174e5cf271006746a833c9915438d143c90d55d046914bcbaef9150 source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/harness-portability/brief-10-specmem-portable-memory-spike.md model=claude-opus-5-5 tier=strong
 
 Row notes (what rests on the witness, and what on a hand read):
@@ -278,12 +245,6 @@ RISK-VALUE: NAMED, NOT DERIVED — max-age-days = 45 @ freshness.yaml:53 — a r
 
 Runner is not the implementer. Own detached temporary worktree at the merged head; HEAD equals the forge main SHA read at run time. Offline envelope observed (`KUBECONFIG=/dev/null`); no third-party tool was downloaded, installed or executed. No PR, no push, no status flip. Admitted by `deskdispatch --check-verifier` (exit 0, run 1ef6248d1c87, brief sha256 789f681b5024, tier strong) before any row ran. The execution witness below (statusgen verifyrun v1.0.66, write mode, exit 1) ran on a clean tree at the source sha; its rows and attestation line are exactly as the tool wrote them. No row is classed check:ci, so the network-off sandbox did not apply and every row ran under the witness.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 9d1e3f5375dc (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 9d1e3f5375dc (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted` | fail exit=2 | sha256:2b9c659c2dc3 | 2026-10-30 | assay-verifier-app[bot] @ 9d1e3f5375dc (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 9d1e3f5375dc (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4934 run=1ef6248d1c8778c8b49ded959b5ebf33c014d78c359969d519135356aa187b85 source=9d1e3f5375dc6d81a3cb7f00d5cd6ce2a5232bb1 brief=docs/streams/harness-portability/brief-10-specmem-portable-memory-spike.md model=claude-opus-5-5 tier=strong
 
 Row notes (what rests on the witness, and what on a hand read):
@@ -309,12 +270,6 @@ Risk-bearing value enumeration (scope: the diff of d73d7c996 for this item, mean
 
 Runner is not the implementer. Own detached temporary worktree at the merged head; HEAD equals the forge main SHA read at run time. Offline envelope observed (`KUBECONFIG=/dev/null`); no third-party tool was downloaded, installed or executed. No PR, no push, no status flip. Admitted by `deskdispatch --check-verifier` (exit 0, run 5c007a375478, brief sha256 4b41e38f6f93, tier strong) before any row ran. The execution witness below (statusgen verifyrun v1.0.67, write mode, exit 1) ran on a clean tree at the source sha; its rows and attestation line are exactly as the tool wrote them. No row is classed check:ci, so the network-off sandbox did not apply and every row ran under the witness.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted` | fail exit=2 | sha256:2b9c659c2dc3 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5069 run=5c007a37547835d25087baa08cb473c49cbf3709f76b14a015fb34d3c1b38962 source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/harness-portability/brief-10-specmem-portable-memory-spike.md model=claude-opus-5-5 tier=strong
 
 Row notes (what rests on the witness, and what on a hand read; all observed 2026-10-30 by this verifier, claude-opus-5-5):
@@ -347,12 +302,6 @@ RISK-VALUE: NAMED, NOT DERIVED — max-age-days = 45 @ freshness.yaml:53 — a r
 
 Runner is not the implementer. Own detached temporary worktree at the merged head. Offline envelope observed (KUBECONFIG=/dev/null); no third-party tool was downloaded, installed or executed. No PR, no push, no status flip. Admitted by deskdispatch --check-verifier (exit 0, run 7aa0d17a8a7d, brief sha256 1741ba7bcb32, tier strong) before any row ran. The execution witness below (statusgen verifyrun v1.0.98, write mode with --fail-first and --delivering-commit d73d7c9966, exit 1) ran on a clean tree at the source sha under the declared verifier Git environment; its rows and attestation line are exactly as the tool wrote them. No row is classed check:ci, so the network-off sandbox and container bracket did not apply. The brief carries no risk-bearing row, so the fail-first base run selected no row (base not-selected on every row).
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `test -f docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 3 | `(dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted` | fail exit=2 | sha256:2b9c659c2dc3 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
 Verification-Attestation: medici-finance/assay#8483 run=7aa0d17a8a7d0e0a397646031888b38df4c48ec2785e25baf51db9bbf5e82a68 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/harness-portability/brief-10-specmem-portable-memory-spike.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main

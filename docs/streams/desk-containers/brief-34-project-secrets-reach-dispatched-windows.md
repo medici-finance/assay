@@ -43,6 +43,140 @@ consumers:
   - "containers/secrets.md: follow-up desk-containers/34 (inventory row and per-surface recipe for project secrets)"
   - "tools/desk/cmd/deskdispatch/: follow-up desk-containers/34 (strip the secret variables from any child that runs an unblessed head)"
   - "plugins/assay/skills/verify-desk/SKILL.md, plugins/assay/skills/pr-review-desk/SKILL.md: follow-up desk-containers/34 (retire the interim Environment-blocked note for rows the channel covers)"
+files:
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/check.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/rolesecret.go
+    - tools/desk/cmd/cellctl/rolesecret_test.go
+    - tools/desk/cmd/deskdispatch/exec.go
+    - containers/secrets.md
+    - docs/cellctl.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - changelog/role-secrets.md
+checks:
+  - id: "1"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretScope$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretScope '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretScope \('}
+    text: Named PASS; worker and verifier get the path variable; reviewer, intake and coordinator do not, and a reviewer launched with a binding refuses.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: worker and verifier get the path variable; reviewer, intake and coordinator do not; a reviewer launched with a binding is refused'
+  - id: "2"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretCheck$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestRoleSecretCheck[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretCheck \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretCheck/group-readable \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretCheck/foreign-owned \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretCheck/symlink \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretCheck/inside-a-git-checkout \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretCheck/dry-run-names-path-only \('}
+    text: Named PASS; group-readable, foreign-owned, symlinked-out and inside-a-worktree files each refuse; the dry run prints no fixture value.
+    unmatched:
+      - What each case asserts is in the test's code; its PASS line shows only that the case ran and passed.
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/deskdispatch/ -run ''^TestRoleSecretUntrustedHead$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestRoleSecretUntrustedHead[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretUntrustedHead \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretUntrustedHead/precheck \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretUntrustedHead/issue/untrusted \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretUntrustedHead/issue/blessing-voided \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretUntrustedHead/issue/trusted \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretUntrustedHead/change/untrusted-author \('}
+    text: Named PASS; an unblessed item and every review-kit child run with no role-secret variable; a trusted worker item keeps it.
+    unmatched:
+      - What each case asserts is in the test's code; its PASS line shows only that the case ran and passed.
+      - 'That a child process runs with no role-secret variable: these cases show an unblessed item or a review-kit dispatch being refused, not a child running without the variable.'
+  - id: "4"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretRevoke$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretRevoke '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretRevoke \('}
+    text: Named PASS; a removed file refuses the next launch; the receipt names role, service and path and contains neither the value nor any hash of it. This proves launch refusal, not revocation at the issuing service.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a removed file refuses the next launch; the receipt names role, service and path and holds neither the value nor any hash of it'
+  - id: "5"
+    class: host
+    tags: [flow]
+    env: host:multi-user
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretLaunchFlow$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretLaunchFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretLaunchFlow \('}
+    text: Named PASS on a POSIX host provisioned with a separate OS identity per role (real file modes and owners); the compiled cellctl checks a scratch cell that declares the host surface with those identities, launches a worker window whose dispatched child sees only the path variable, then refuses the same cell once the fixture file is made group-readable; the fixture contents are printed nowhere.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: with real file modes and owners, the compiled cellctl checks a scratch cell with those identities, launches a worker window whose child sees only the path variable, then refuses the same cell once the fixture file is group-readable; the fixture contents are printed nowhere'
+      - That the host really is provisioned with a separate OS identity per role; a skipped test prints no PASS line, so an unprovisioned host fails rather than passes.
+      - The test does not exist yet in the tree of 30 November, though the brief is marked implemented.
+  - id: "6"
+    class: host
+    env: host
+    run: statusgen --root . --lint --acceptance-forge
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [forge]
+    text: 'exit 0; output contains "LINT: PASS". The flag reads the forge, so this row runs on a host with forge read access, never network-off.'
+  - id: "7"
+    class: host
+    env: tree
+    run: statusgen --consumers --brief desk-containers/34 --delivery e5986551342036dc219d356f94ae272e1f4c7e02 --base 25c7cc362b0f8c726cc787da6dab2c4fc2fb09c2
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n)*\z'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments stay reviewer-owned.'
+    unmatched:
+      - Whether each out-of-scope reason holds, and whether the consumer list is complete (reviewer).
+      - For an entry that names several files the tool judges only the first; the reviewer checks the others.
+  - id: "8"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretReadIsolation$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestRoleSecretReadIsolation[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretReadIsolation \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/surface-unset \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/surface-host \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/surface-unknown \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/acl \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/sibling-host-sibling \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/sibling-shared-volume \('}
+    text: 'Named PASS; a cell that declares no per-role read-isolation surface refuses every role-secret binding; so does each declared-but-false surface: a host surface whose reviewer identity equals a holder''s or the file owner''s, one whose reviewer identity is uid 0, one whose reviewer identity can elevate without a prompt (the identity probe is injected, so the cases run in-tree), one whose coordinator identity equals a holder''s, one whose intake identity equals a holder''s, one whose holder''s checkout has a git common directory the reviewer identity can write, one whose role-to-identity map the reviewer identity can write, one with a directory on a holder''s PATH the reviewer identity can write, one whose holder''s home the reviewer identity can write, one whose secret file carries an access-control list granting another user read, and a container surface with a host-side intake or coordinator window running as the file owner or with a writable mount shared between a reviewer container and a worker container; on a valid container surface, the generated mounts give the secret volume to worker and verifier containers only, and reviewer, intake and coordinator containers have no mount for it.'
+    unmatched:
+      - What each case asserts is in the test's code; its PASS line shows only that the case ran and passed.
+      - 'The host-surface cases the row lists one by one (reviewer identity equal to a holder''s or the file owner''s, uid 0, elevation without a prompt, coordinator or intake on a holder''s identity, writable git directory, identity map, PATH directory or home) have no case of their own: the test shows only that every host surface is refused.'
+      - A host-side intake or coordinator window running as the file owner inside this same cell; the sibling cases cover windows and volumes of another cell.
+      - 'That on a valid container surface only worker and verifier containers get the secret mount: TestRoleSecretScope (row 1) covers that, not this test.'
+  - id: "9"
+    class: host
+    tags: [flow]
+    env: host:multi-user
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretReadDenyFlow$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretReadDenyFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretReadDenyFlow \('}
+    text: 'Named PASS on a POSIX host provisioned with a separate OS identity per role: the compiled cellctl launches the reviewer and worker windows of a scratch cell from that cell''s own identity map; a child of the launched reviewer window fails to open the fixture file by its path with a permission error, and a child of the launched worker window opens it; a second scratch cell whose map puts the reviewer on the worker''s identity is refused at check, before any window starts; a third, whose reviewer identity is given prompt-free elevation on the host, is refused by the real elevation probe; the fixture contents are printed nowhere.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the compiled cellctl launches reviewer and worker windows from the cell''s own identity map; a reviewer child fails to open the fixture file with a permission error and a worker child opens it; a map putting the reviewer on the worker''s identity is refused at check before any window starts; a reviewer with prompt-free elevation is refused by the real probe; the fixture contents are printed nowhere'
+      - That the host really is provisioned with a separate OS identity per role; a skipped test prints no PASS line, so an unprovisioned host fails rather than passes.
+      - The test does not exist yet in the tree of 30 November, though the brief is marked implemented.
 ---
 
 # Brief 34 — Project secrets reach dispatched worker and verifier windows
@@ -231,17 +365,6 @@ Write-path rules approved 2026-11-10, by the driver in their own login: https://
 All tests below are implementation deliverables, not results claimed by this authoring PR.
 Named tests must execute; zero matches or a skip fails independent verification.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretScope$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretScope ' "$o")` | Named PASS; worker and verifier get the path variable; reviewer, intake and coordinator do not, and a reviewer launched with a binding refuses. |
-| 2 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretCheck$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretCheck ' "$o")` | Named PASS; group-readable, foreign-owned, symlinked-out and inside-a-worktree files each refuse; the dry run prints no fixture value. |
-| 3 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/deskdispatch/ -run '^TestRoleSecretUntrustedHead$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretUntrustedHead ' "$o")` | Named PASS; an unblessed item and every review-kit child run with no role-secret variable; a trusted worker item keeps it. |
-| 4 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretRevoke$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretRevoke ' "$o")` | Named PASS; a removed file refuses the next launch; the receipt names role, service and path and contains neither the value nor any hash of it. This proves launch refusal, not revocation at the issuing service. |
-| 5 | check +flow | host:multi-user | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretLaunchFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretLaunchFlow ' "$o")` | Named PASS on a POSIX host provisioned with a separate OS identity per role (real file modes and owners); the compiled cellctl checks a scratch cell that declares the host surface with those identities, launches a worker window whose dispatched child sees only the path variable, then refuses the same cell once the fixture file is made group-readable; the fixture contents are printed nowhere. |
-| 6 | check | host | `statusgen --root . --lint --acceptance-forge` | exit 0; output contains "LINT: PASS". The flag reads the forge, so this row runs on a host with forge read access, never network-off. |
-| 7 | check | tree | `statusgen --consumers --brief desk-containers/34 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments stay reviewer-owned. |
-| 8 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretReadIsolation$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretReadIsolation ' "$o")` | Named PASS; a cell that declares no per-role read-isolation surface refuses every role-secret binding; so does each declared-but-false surface: a host surface whose reviewer identity equals a holder's or the file owner's, one whose reviewer identity is uid 0, one whose reviewer identity can elevate without a prompt (the identity probe is injected, so the cases run in-tree), one whose coordinator identity equals a holder's, one whose intake identity equals a holder's, one whose holder's checkout has a git common directory the reviewer identity can write, one whose role-to-identity map the reviewer identity can write, one with a directory on a holder's PATH the reviewer identity can write, one whose holder's home the reviewer identity can write, one whose secret file carries an access-control list granting another user read, and a container surface with a host-side intake or coordinator window running as the file owner or with a writable mount shared between a reviewer container and a worker container; on a valid container surface, the generated mounts give the secret volume to worker and verifier containers only, and reviewer, intake and coordinator containers have no mount for it. |
-| 9 | check +flow | host:multi-user | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretReadDenyFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretReadDenyFlow ' "$o")` | Named PASS on a POSIX host provisioned with a separate OS identity per role: the compiled cellctl launches the reviewer and worker windows of a scratch cell from that cell's own identity map; a child of the launched reviewer window fails to open the fixture file by its path with a permission error, and a child of the launched worker window opens it; a second scratch cell whose map puts the reviewer on the worker's identity is refused at check, before any window starts; a third, whose reviewer identity is given prompt-free elevation on the host, is refused by the real elevation probe; the fixture contents are printed nowhere. |
 
 ## Threat model / pre-mortem
 
@@ -276,17 +399,6 @@ Risk-bearing values (enumerated over the implementation diff of medici-finance/a
 - RISK-VALUE: DERIVED — receipt directory 0o700 and receipt file 0o600 @ tools/desk/cmd/cellctl/rolesecret.go:458 and :464 — owner-only, matching the cell's own state; the receipt holds paths, not values, so owner-only is sufficient.
 - Ranked last, reversible names with no derivation needed: RoleSecretTargetPrefix = "/run/secrets/role-" @ tools/desk/internal/cellcontainer/config.go:35, the CELL_ROLE_SECRETS and CELL_ROLE_SECRET_SURFACE key names and the role-secrets.receipts file name @ tools/desk/cmd/cellctl/rolesecret.go:32-34.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretScope$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretScope ' "$o")` | Named PASS; worker and verifier get the path variable; reviewer, intake and coordinator do not; a reviewer with a binding refuses | exit 0; printed "--- PASS: TestRoleSecretScope (0.04s)". A supplemental verbose run of the same test (no acceptance credit) also passed; the test asserts that the worker-desk and verify-desk container plans carry the read-only bind and ASSAY_ROLE_SECRET_FAKE_SVC_FILE, that the the-desk and pr-review-desk plans carry neither, and that a binding to pr-review-desk, intake-desk or the-desk refuses parse, check, the launch gate and the worker plan | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 2 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretCheck$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretCheck ' "$o")` | Named PASS; unsafe files refuse; dry run output carries no fixture value | exit 0; printed "--- PASS: TestRoleSecretCheck (0.07s)". The supplemental verbose run listed 13 passing subtests, among them group-readable, world-readable, foreign-owned, symlink, inside-a-git-checkout and dry-run-names-path-only; the test fails if any check output carries the fixture value | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/deskdispatch/ -run '^TestRoleSecretUntrustedHead$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretUntrustedHead ' "$o")` | Named PASS; unblessed item and review-kit children run with no role-secret variable; trusted worker item keeps it | exit 0; printed "--- PASS: TestRoleSecretUntrustedHead (0.01s)". The supplemental verbose run listed 27 passing subtests: in a holding window the review kit, brief and verifier items, untrusted or unblessed issues and untrusted, fork or stranger-commit changes are refused before the claim, while trusted and blessed issues and a roster-linked same-repo change are admitted. As delivered, an unblessed item or a review-kit dispatch from a holding window is refused outright (stricter than stripping), and the variables are stripped from every child deskdispatch starts | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 4 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretRevoke$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretRevoke ' "$o")` | Named PASS; removed file refuses next launch; receipt carries no value or hash | exit 0; printed "--- PASS: TestRoleSecretRevoke (0.03s)". The test asserts exactly one receipt (the worker's) naming cell, role, project, service, path, file mtime and launch time and carrying neither the fixture value nor its sha256 hex, receipt modes 0600 and 0700, and that removing the file makes check report "does not exist" and the next launch refuse | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 5 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretLaunchFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretLaunchFlow ' "$o")` | Named PASS on a host:multi-user POSIX host | FAIL: exit 1, no output. TestRoleSecretLaunchFlow is not defined anywhere at merged main: a supplemental grep for its func under tools/desk exits 1, and a supplemental go test with the same -run selector prints "testing: warning: no tests to run". The brief says zero matches fails independent verification. The implementation PR medici-finance/assay#6190 built the container surface only, under the scope ruling, and did not add this test; the open decision medici-finance/assay#6301 (needs-decision) tracks whether the table is amended or a follow-up brief carries the host surface. This host is also a single-user macOS host, not the host:multi-user environment the row names | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 6 | `statusgen --root . --lint --acceptance-forge` | exit 0; LINT: PASS | could-not-run (environment): exit 1, "LINT: FAIL 3 problem(s)". All 3 PROBLEMs belong to other briefs (desk-tools/37, desktools-v2/65, forge-neutral/54): each acceptance-transition approval could not be corroborated because the verifier envelope sets no forge credential variable for statusgen and the stored forge login is refused where verifier admission is required. No PROBLEM names desk-containers/34. Tracked by medici-finance/assay#4823 | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 7 | `statusgen --consumers --brief desk-containers/34 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0; claims corroborate | could-not-run (pre-merge row): exit 2. On merged main the merge-base of origin/main and HEAD is HEAD itself (77ecaf5f494e), so statusgen printed "--consumers: COULD-NOT-CHECK: assay:assay:desk-containers:34 is not in the diff against 77ecaf5f494edacfe1e19f9824e88fed6c97cbf7, so this run carries no evidence about its claims". The row is defined for the implementation branch before merge; tracked by medici-finance/assay#6099 | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 8 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretReadIsolation$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretReadIsolation ' "$o")` | Named PASS; every false or undeclared read-isolation surface refuses; holders-only mounts on a valid container surface | exit 0; printed "--- PASS: TestRoleSecretReadIsolation (0.17s)". The supplemental verbose run listed 16 passing subtests. Surface unset, host and unknown each refuse every binding; every host-surface case the Expect lists is discharged by that blanket host refusal (the host surface binds nothing under the scope ruling), not by a per-case subtest. Container cases: acl, host-kind, external-launcher and the sibling cases (host sibling, default-kind, external launcher, same-file binding, unreadable config, shared writable volume, mounts the file, unreadable) each refuse. The holders-only mount on a valid container surface is asserted by TestRoleSecretScope (row 1), and same-cell volume sharing is refused by the existing container config validation | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
-| 9 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretReadDenyFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretReadDenyFlow ' "$o")` | Named PASS on a host:multi-user POSIX host | FAIL: exit 1, no output. TestRoleSecretReadDenyFlow is not defined anywhere at merged main: a supplemental grep for its func under tools/desk exits 1, and a supplemental go test with the same -run selector prints "testing: warning: no tests to run". The brief says zero matches fails independent verification. As with row 5, medici-finance/assay#6190 built the container surface only and did not add this test; the open decision medici-finance/assay#6301 tracks it. This host is also not the host:multi-user environment the row names | 2026-11-15 | assay-verifier-app[bot] @ 77ecaf5f494e (model verifier) (on-behalf-of human:ian) |
 
 **VERIFY: FAIL** — rows 5 and 9 fail: their named tests, TestRoleSecretLaunchFlow and TestRoleSecretReadDenyFlow, are not defined at merged main (tracked by medici-finance/assay#6301). Rows 6 and 7 could not run (row 6 environment, tracked by medici-finance/assay#4823; row 7 is a pre-merge row, tracked by medici-finance/assay#6099). Rows 1, 2, 3, 4 and 8 pass. The brief stays implemented.
 

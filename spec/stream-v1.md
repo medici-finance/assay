@@ -14,8 +14,7 @@ This document adds a proposed milestone integration boundary. It is not a replac
 specification for every existing README field. Existing lifecycle, source approval,
 priority, parking, board generation and dispatch semantics remain controlled by
 [`lifecycle-v1.md`](./lifecycle-v1.md) and the current implementation. Discovery at
-Assay main `866a169aecab730e1acdaad7cbe57f9c41af8553` found these stream fields in
-`statusgen/parse.go`: stream, status, priority, track, issues, external, tiering,
+Assay main `866a169aecab730e1acdaad7cbe57f9c41af8553` found these stream fields: stream, status, priority, track, issues, external, tiering,
 max-concurrent, serves, theme, owner, repo, board, traced, spec and mission.
 No milestone field is supported there today. This draft MUST NOT change legacy validation.
 

@@ -357,14 +357,11 @@ comma or closing bracket, or to the end of the value. That text takes one of thr
 
 - a **real name**, when every character is in `[0-9A-Za-z_]`. Real names are compared
   after lowercasing, so `human:Ann` and `human:ann` are the same name. This matches the
-  reference stamp reader, which lowercases each name it parses
-  (`statusgen/decisionruling.go:145`, `:698`);
+  reference stamp reader, which lowercases each name it parses;
 - the **placeholder**, the literal `<name>`. It names nobody (section 7.5) and MUST NOT
   compare equal to anything, including another placeholder;
 - an **unparsed stamp**, anything else (for example `human:ann-smith` or an empty
-  `human:`). It MUST NOT be cut down to a leading run of name characters. The reference
-  stamp pattern (`statusgen/corroborate.go:382`) matches only the leading
-  `[0-9A-Za-z_]` run and would read `human:ann-smith` as `ann`, so an implementation of
+  `human:`). It MUST NOT be cut down to a leading run of name characters. An implementation of
   this gate MUST check that the whole text matched before it uses the name.
 
 Condition 2 is then decided as follows. Only the first two cases are a pass:
@@ -595,6 +592,10 @@ perform it.
 
 ### 6.4.1 Optional `product-intent-v1` extension
 
+**Planned.** Nothing reads this format yet: the open briefs continuing-operations/01,
+continuing-operations/02 and statusgen/25 are to build on it, and the package, fixtures and tests
+that the text names come with them.
+
 The REQUIREMENTS owner optionally carries `product-intent:` in the existing frontmatter.
 The semantic owner is `statusgen/productintent` (`Decode`, `Validate`, `Resolve`,
 `CheckHistory`); the shape is `schemas/product-intent-v1.json`. This extension adds no
@@ -758,10 +759,9 @@ defined — is a hard PROBLEM.
   or a deleted entry. A cross-repo `<alias>:REQ-<slug>` names a register in another repo the
   offline linter cannot read — could-not-check, never dangling.
 
-**What the rollup establishes.** `statusgen --requirements-rollup` walks, per requirement, the
-briefs that cite it, each brief's board status, and each brief's Evidence, and reports a
-three-state verdict (`satisfied` only when at least one backing brief exists and every one is
-`done`; `partial`; `could-not-check`). Like the register itself (§6.4), it reports what was
+**What a summary per requirement establishes.** statusgen no longer prints one. A tool that
+does MUST call a requirement satisfied only when at least one brief cites it and every one
+that does is `done`. Like the register itself (§6.4), such a summary reports what was
 **authored** — the register and the board rows — not what was **measured**: a `done` backing
 brief means the board says the work landed, not that the tool re-ran the acceptance criteria.
 
@@ -945,20 +945,7 @@ takes effect.
 
   A record still in its pull request has not landed, and may carry `rules:` from the start.
   The lint does not compare a record's `rules:` with its landed version, so review is the
-  control for an in-place rule edit before it merges. After it merges, a consumer that
-  holds a brief to a rule (`brief-v1.md` §4.4, `holds rule`) MUST make the section 3.1
-  comparison for that rule: it reads every version of the register on the trunk
-  branch's first-parent line up to the trunk tip, finds the rule's record in each by its
-  `id` (never by file name: a record moved or renamed to another file in the same commit
-  that changes the rule is still compared), and MUST refuse the rule when any
-  version that carries it states it differently (its `id`, `statement`, `supersedes`,
-  `check` or `judged`) from the register commit it resolved against, when the rule was
-  dropped from the record after that commit, or when it was dropped and put back. A
-  history it cannot read in full (a shallow clone, a version holding a record that does
-  not parse or is not a regular file, a version holding the record's `id` in more than
-  one file) is could-not-check, never a pass. The register commit in the witness alone would not
-  catch an edit made after that commit, nor show that the text a delivered brief was
-  judged against is the text the rule landed with; the comparison does both.
+  control for an in-place rule edit before it merges.
 
 ### 7.4 What this register does NOT establish
 
@@ -1177,7 +1164,7 @@ A conforming linter MUST:
     Each flag names the record and the rule, and quotes any id that breaks its grammar, so
     record data never reaches lint output raw.
     A record with no `rules:` MUST NOT be flagged for the absence. The reference
-    implementation implements this in `statusgen/decisionrules.go`, wired into `--lint`
+    implementation implements this in `statusgen/rules/registers.go`, wired into `--lint`
     through the DECISIONS register check.
 
 A conforming consumer of the REQUIREMENTS register that dereferences requirement ids on behalf
@@ -1197,7 +1184,7 @@ control (section 4.5) — either no `control:`, or a `control:` naming a brief t
 not yet `done`. This is RECOMMENDED, not REQUIRED, and it MUST be a NOTICE, never a
 hard error: forcing it over an unclassified legacy backlog would manufacture
 false-positives (section 4.5). The reference implementation implements it
-(`statusgen/findingcontrol.go`, wired into `--lint`).
+(`statusgen/rules/registers.go`, wired into `--lint`).
 
 A conforming linter MUST emit a NOTICE stating that requirement traceability is checked
 (section 6.5) — a key that is parsed but never mentioned cannot be told apart from a key
@@ -1205,4 +1192,4 @@ that is ignored, and the NOTICE is the place a reader learns which of the corpus
 checks are advisory (`orphan-requirement`, `untraced-brief`) and which is gating
 (`dangling-satisfies`). The reference implementation implements the REQUIREMENTS parser,
 the `impact` and lifecycle validation, the requirement-ref grammar and that NOTICE in
-`statusgen/requirements.go`, wired into `--lint`.
+`statusgen/tree/registers.go` and `statusgen/rules/registers.go`, wired into `--lint`.

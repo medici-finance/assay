@@ -29,6 +29,107 @@ exec-tier-why: >-
   single-file test sees.
 version: 1
 id: 4c63c55e-ceac-42ba-a7f8-72e27fde4083
+files:
+    - docs/research/cursor-harness-capabilities.md
+    - plugins/assay/references/cursor.md
+    - plugins/assay/cursor/packaging.md
+    - plugins/assay/cursor/assay.mdc
+    - tools/harnessgen/
+    - plugins/assay/skills/adopt/SKILL.md
+    - docs/how-assay-works.md
+    - freshness.yaml
+    - docs/streams/harness-portability/README.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... >/tmp/hp12r1.out 2>&1; echo $?
+    expect:
+      - {kind: stdout, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: TestCursor*}
+    text: '`0` — includes `TestCursor*` (drift, coverage, binding-skew, parse-error, frontmatter)'
+  - id: "2"
+    class: host
+    run: (cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: committed `.mdc` matches the single resident source (`plugins/assay/resident-rules.md` (planned)) + coverage + binding all clean
+  - id: "3"
+    class: host
+    run: printf '\nX\n' >> "$PWD/plugins/assay/cursor/assay.mdc" && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check >/tmp/hp12r3.out 2>&1; echo $?; (cd tools/harnessgen && GOWORK=off go run . cursor --root ../..)
+    text: |-
+      **Mutation — drift detected**:
+      `1` naming `assay.mdc`; the `.mdc` is untracked so the revert is a regenerate (`harnessgen cursor`), after which `--check` passes again
+  - id: "4"
+    class: host
+    run: 'mkdir -p /tmp/hp12t && cp -r plugins/assay /tmp/hp12t/ && mkdir /tmp/hp12t/assay/skills/probe-skill && printf -- ''---\nname: probe-skill\ndescription: probe\n---\n'' > /tmp/hp12t/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12t/assay >/tmp/hp12r4.out 2>&1; echo $?; rm -rf /tmp/hp12t'
+    expect:
+      - {kind: exit, op: ==, value: "2"}
+    text: |-
+      **Mutation — coverage closed**:
+      output names `probe-skill` — an unaccounted skill is a hard error
+  - id: "5"
+    class: host
+    run: mkdir -p /tmp/hp12b && cp -r plugins/assay /tmp/hp12b/ && sed "s/$(printf '\140')the-desk$(printf '\140')/the-desk/g" plugins/assay/references/cursor.md > /tmp/hp12b/assay/references/cursor.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12b/assay >/tmp/hp12r5.out 2>&1; echo $?; rm -rf /tmp/hp12b
+    text: |-
+      **Mutation — binding consistency**:
+      exit `2` naming `the-desk` — packaging↔binding skew is a build error
+  - id: "6"
+    class: host
+    run: GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Neutrality holds:
+      adopt's Cursor section stays neutral; `cursor.md` resolves every capability + has a cell per skill
+  - id: "7"
+    class: host
+    run: (cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Neighbours unbroken:
+      the `resident` and `codex` verbs still pass beside the new one
+  - id: "8"
+    class: host
+    run: grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Adopt path present:
+      the Cursor install scenario + the generated-rule step both present. (Retarget: the adopter-facing install scenario landed in `docs/adopting-assay.md` — §"Running Assay on Cursor — a second first-class harness" — after `plugins/assay/skills/adopt/SKILL.md` was converted to a thin router; the generated-rule step is the referenced `plugins/assay/cursor/` output, home of the generated `assay.mdc`.)
+  - id: 8a
+    class: host
+    run: grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      **Positive control for row 8**:
+      the probe reports absence for an absent token
+  - id: "9"
+    class: host
+    run: 'grep -qF ''alwaysApply: true'' plugins/assay/cursor/assay.mdc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Generated-rule frontmatter:
+      the generated rule carries the `.cursor/rules` always-apply contract
+  - id: "10"
+    class: host
+    tags: [risk-bearing]
+    run: 'grep -c ''needs: live-install confirmation'' docs/research/cursor-harness-capabilities.md'
+    expect:
+      - {kind: stdout, op: contains, value: ≥ 5}
+    text: |-
+      Live-confirm rows flagged, not asserted:
+      the unrunnable rows are flagged, never greened
+  - id: "11"
+    class: host
+    run: '{ (cd tools/freshness && GOWORK=off go run . --root ../..) 2>&1 || true; } | grep -E -e ''references/cursor.md'' -e ''cursor-harness'' | grep -c ''^FRESH'''
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+    text: |-
+      New entries fresh:
+      both new entries report `FRESH` — the printed count is ≥ 2 (the tool's whole-repo exit is 1 only from pre-existing unrelated stale artifacts, never from these entries, so the row reads the two entries' lines, not that exit)
 ---
 
 # Brief 12 — Cursor: the third harness column
@@ -99,20 +200,6 @@ facts:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... >/tmp/hp12r1.out 2>&1; echo $?` | `0` — includes `TestCursor*` (drift, coverage, binding-skew, parse-error, frontmatter) |
-| 2 | `(cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..); echo $?` | `0` — committed `.mdc` matches the single resident source (`plugins/assay/resident-rules.md` (planned)) + coverage + binding all clean |
-| 3 | **Mutation — drift detected**: `printf '\nX\n' >> "$PWD/plugins/assay/cursor/assay.mdc" && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check >/tmp/hp12r3.out 2>&1; echo $?; (cd tools/harnessgen && GOWORK=off go run . cursor --root ../..)` | `1` naming `assay.mdc`; the `.mdc` is untracked so the revert is a regenerate (`harnessgen cursor`), after which `--check` passes again |
-| 4 | **Mutation — coverage closed**: `mkdir -p /tmp/hp12t && cp -r plugins/assay /tmp/hp12t/ && mkdir /tmp/hp12t/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp12t/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12t/assay >/tmp/hp12r4.out 2>&1; echo $?; rm -rf /tmp/hp12t` | exit `2`, output names `probe-skill` — an unaccounted skill is a hard error |
-| 5 | **Mutation — binding consistency**: `mkdir -p /tmp/hp12b && cp -r plugins/assay /tmp/hp12b/ && sed "s/$(printf '\140')the-desk$(printf '\140')/the-desk/g" plugins/assay/references/cursor.md > /tmp/hp12b/assay/references/cursor.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12b/assay >/tmp/hp12r5.out 2>&1; echo $?; rm -rf /tmp/hp12b` | exit `2` naming `the-desk` — packaging↔binding skew is a build error |
-| 6 | Neutrality holds: `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references; echo $?` | `0` — adopt's Cursor section stays neutral; `cursor.md` resolves every capability + has a cell per skill |
-| 7 | Neighbours unbroken: `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | `0` — the `resident` and `codex` verbs still pass beside the new one |
-| 8 | Adopt path present: `grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md; echo $?` | `0` — the Cursor install scenario + the generated-rule step both present. (Retarget: the adopter-facing install scenario landed in `docs/adopting-assay.md` — §"Running Assay on Cursor — a second first-class harness" — after `plugins/assay/skills/adopt/SKILL.md` was converted to a thin router; the generated-rule step is the referenced `plugins/assay/cursor/` output, home of the generated `assay.mdc`.) |
-| 8a | **Positive control for row 8**: `grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md; echo $?` | `1` — the probe reports absence for an absent token |
-| 9 | Generated-rule frontmatter: `grep -qF 'alwaysApply: true' plugins/assay/cursor/assay.mdc; echo $?` | `0` — the generated rule carries the `.cursor/rules` always-apply contract |
-| 10 | Live-confirm rows flagged, not asserted: `grep -c 'needs: live-install confirmation' docs/research/cursor-harness-capabilities.md` | `≥ 5` — the unrunnable rows are flagged, never greened |
-| 11 | New entries fresh: `{ (cd tools/freshness && GOWORK=off go run . --root ../..) 2>&1 \|\| true; } \| grep -E -e 'references/cursor.md' -e 'cursor-harness' \| grep -c '^FRESH'` | both new entries report `FRESH` — the printed count is ≥ 2 (the tool's whole-repo exit is 1 only from pre-existing unrelated stale artifacts, never from these entries, so the row reads the two entries' lines, not that exit) |
 
 **Row-shape note — 2026-09-28 (#1703).** Rows 5, 9 and 11 were re-spelled so the execution
 witness (`statusgen verifyrun`, which runs the FIRST code span of the Command cell under
@@ -134,40 +221,12 @@ Claude Code binding had no `system-demo` degradation cell, and #1703 adds it.
      (command, exit code, output line(s), date, runner). Mutation rows pasted, not
      summarised. "verified" requires a non-implementer. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `cd tools/harnessgen && go test ./...` | 0 | `ok github.com/medici-finance/assay/tools/harnessgen 0.472s` (incl. `TestCursor*` drift/coverage/binding-skew/parse-error/frontmatter reds) | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 2 | `go run ./tools/harnessgen cursor --check` | 0 | `clean — plugins/assay/cursor/assay.mdc matches the resident source` | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 3 | `/tmp/hg12 cursor --check` after appending a line | 1 | `DRIFT — committed rule plugins/assay/cursor/assay.mdc differs from the resident source`; the `.mdc` is a new (untracked) file so the revert is `go run ./tools/harnessgen cursor` (regenerate), after which `--check` → 0 clean | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 4 | `/tmp/hg12 cursor --check --bundle …` (probe-skill added) | 2 | `could-not-check: coverage rule failed … skill "probe-skill" is on disk but appears in neither the packaged roster nor the excluded list` | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 5 | `/tmp/hg12 cursor --check --bundle …` (the-desk cell stripped) | 2 | `could-not-check: packaging↔binding skew … packaged skill "the-desk" has no degradation cell (\`the-desk\`) in …/cursor.md` | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 6 | `harnesslint bodies … && harnesslint bindings …` | 0 | `checked-clean: bodies` + `checked-clean: bindings` | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 7 | `resident --check && codex --check` | 0 | `resident: clean` + `codex: clean` (both verbs unbroken beside `cursor`) | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 8 | `grep -qi 'cursor' … && grep -qF 'cursor/assay.mdc' …` | 0 | both present (install scenario + generated-rule step) | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 8a | `grep -qF 'cursor/assay-no-such-token' …` | 1 | absent token reports absence (positive control) | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 9 | `grep -qF 'alwaysApply: true' …/assay.mdc` | 0 | frontmatter carries `alwaysApply: true` | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 10 | `grep -c 'needs: live-install confirmation' …/cursor-harness-capabilities.md` | 0 | `9` (≥ 5 — live-only rows flagged, not asserted) | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
-| 11 | `go run ./tools/freshness 2>&1 \| grep -E -e references/cursor.md -e cursor-harness` | (exit ignored) | `FRESH  docs/research/cursor-harness-capabilities.md …` + `FRESH  plugins/assay/references/cursor.md …`; whole-repo `freshness` exits 1 ONLY from pre-existing unrelated stale artifacts, not these entries | 2026-08-26 | assay-worker-app[bot] opus-4.8[1m] |
 
 _Non-Verify sanity: `gofmt -l tools/harnessgen/` empty, `go vet ./tools/harnessgen` clean._
 ### Verify run — 2026-09-11, non-implementer dispatched verifier (opus-4.8[1m]-verifier) — VERDICT: FAIL (held at `implemented`; stale probe, adopter substance present)
 
 Ran the Verify table against public medici-finance/assay merged main `553dc2ae530f00e861a14536af7cc884ab77ccf5` (two-protocol head confirmed), offline in an isolated worktree; the row-3 mutate-then-regenerate cycle restored assay.mdc byte-identical and the worktree was left clean. Non-implementer. tools/harnessgen, tools/harnesslint and tools/freshness are each their own Go module (no repo-root go.mod), so the literal `go run ./tools/…` rows fail go.mod-not-found; the real properties were run module-aware via built binaries (non-blocking command-string note, folded under #870).
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | go test in tools/harnessgen | 0 | ok tools/harnessgen; TestCursor* present (drift, coverage, binding-skew, parse-error, frontmatter) | PASS |
-| 2 | harnessgen cursor --check (module-aware) | 0 | clean — plugins/assay/cursor/assay.mdc matches the resident source | PASS |
-| 3 | append a line to assay.mdc → --check → regenerate → recheck | 1 → 0 | DRIFT naming assay.mdc; regenerate wrote assay.mdc; recheck clean; tree clean | PASS |
-| 4 | built binary + planted undeclared skill | 2 | could-not-check: coverage rule failed — skill "probe-skill" in neither the packaged roster nor the excluded list | PASS |
-| 5 | built binary + stripped a degradation cell | 2 | could-not-check: packaging↔binding skew — packaged skill "the-desk" has no degradation cell in references/cursor.md | PASS |
-| 6 | harnesslint bodies + bindings (module-aware) | 0 | checked-clean: bodies no violations; bindings no violations | PASS |
-| 7 | harnessgen resident --check AND codex --check (module-aware) | 0 | both clean — the neighbour verbs still pass beside cursor | PASS |
-| 8 | grep cursor AND cursor/assay.mdc in plugins/assay/skills/adopt/SKILL.md | 1 | zero `cursor` occurrences, no `cursor/assay.mdc` — the file is a 58-line thin router deferring to docs/adopting-assay.md | FAIL |
-| 8a | positive control — grep an absent token | 1 | absent token reports absence (the probe works; the file simply lacks cursor content) | PASS |
-| 9 | grep alwaysApply: true in plugins/assay/cursor/assay.mdc | 0 | present at assay.mdc line 3; generator writes it in tools/harnessgen | PASS |
-| 10 | count live-install-confirmation flags in docs/research/cursor-harness-capabilities.md | 0 | count 9 (>= 5) — the unrunnable rows are flagged, not asserted | PASS |
-| 11 | freshness for the two new cursor entries (module-aware) | — | FRESH docs/research/cursor-harness-capabilities.md; FRESH plugins/assay/references/cursor.md (whole-repo exit 1 only from an unrelated pre-existing STALE artifact) | PASS |
 
 **Why FAIL — a stale probe, not a Change Failure.** Row 8's specified probe targets `plugins/assay/skills/adopt/SKILL.md` for the Cursor install scenario (this brief's `consumers` frontmatter marks it `fixed-here`, "section 2c"). That file is now a thin router that defers to `docs/adopting-assay.md`, and the adopter-facing Cursor substance DID land — a full "Running Assay on Cursor — a second first-class harness" section in `docs/adopting-assay.md` (referencing `plugins/assay/references/cursor.md`) plus the Cursor column in `docs/how-assay-works.md`. So the deliverable INTENT (an adopter can install Assay on Cursor) is satisfied; only the brief's own probe against the SKILL.md is stale after the adopt-skill was converted to a router. This is distinct from harness-portability/06's row 7, where the AGENTS-assay Codex resident-rules step is genuinely absent adopter-facing (a real content gap, #872). Folded under #870 (re-home Verify-row staleness family) with the retarget fix: point row 8 at `docs/adopting-assay.md` / confirm the router design. Brief stays at `implemented`; re-run row 8 after the retarget (or after a section-2c amendment to adopt/SKILL.md, if that placement is still intended — a spec call).
 
@@ -176,20 +235,6 @@ Ran the Verify table against public medici-finance/assay merged main `553dc2ae53
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline envelope observed (`KUBECONFIG=/dev/null`). No PR opened, no push, no status flip attempted. Second independent verify pass (prior: 2026-09-11).
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/harnessgen && go test ./...` | exit 0 | exit 0, all named TestCursor* subtests pass | 2026-09-18 | sonnet-5-verifier |
-| 2 | `harnessgen cursor --check` | exit 0 | exit 0, clean — matches resident source | 2026-09-18 | sonnet-5-verifier |
-| 3 | mutation: append line, check, regenerate, recheck | 1 then 0 | checked-failed then checked-clean, working tree clean after | 2026-09-18 | sonnet-5-verifier |
-| 4 | mutation: plant undeclared skill | exit 2 naming it | checked-failed (could-not-check) as expected | 2026-09-18 | sonnet-5-verifier |
-| 5 | mutation: strip a degradation cell | exit 2 naming it | checked-failed as expected | 2026-09-18 | sonnet-5-verifier |
-| 6 | `harnesslint bodies` + `bindings` | exit 0 | both checked-clean, 3 non-matrix skips correctly excluded | 2026-09-18 | sonnet-5-verifier |
-| 7 | `harnessgen resident --check` + `codex --check` | exit 0 | both checked-clean | 2026-09-18 | sonnet-5-verifier |
-| 8 | grep Cursor mentions + cursor/assay.mdc reference in adopt/SKILL.md | exit 0 | **FAIL** — zero cursor occurrences in the 58-line file | 2026-09-18 | sonnet-5-verifier |
-| 8a | control: grep an absent token | exit 1 | correctly absent | 2026-09-18 | sonnet-5-verifier |
-| 9 | `grep -qF 'alwaysApply: true' plugins/assay/cursor/assay.mdc` | exit 0 | present at line 3 | 2026-09-18 | sonnet-5-verifier |
-| 10 | live-install-confirmation flag count in cursor-harness-capabilities.md | ≥5 | 9 | 2026-09-18 | sonnet-5-verifier |
-| 11 | freshness tool run, cursor entries | fresh | both entries FRESH, reviewed 2026-08-26, within 45d window | 2026-09-18 | sonnet-5-verifier |
 
 Scope traceability: all rows map 1:1 to Verify rows; no invented scope.
 
@@ -214,11 +259,6 @@ sound (an adopter can install Assay on Cursor). No assertion was weakened: the p
 Fail-first / then-pass evidence, run offline (`KUBECONFIG=/dev/null`) against this worktree
 (module-aware forms per PR #878):
 
-| # | Command | Exit | Note |
-|---|---------|------|------|
-| 8 (stale, pre-fix) | `grep -qi 'cursor' plugins/assay/skills/adopt/SKILL.md && grep -qF 'cursor/assay.mdc' plugins/assay/skills/adopt/SKILL.md` | `1` | FAIL — router file carries neither the install scenario nor the `cursor/assay.mdc` token |
-| 8 (retargeted) | `grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md` | `0` | PASS — install scenario heading + generated `plugins/assay/cursor/` output both present |
-| 8a (retargeted) | `grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md` | `1` | PASS — positive control reports absence for an absent token |
 
 Whole-table re-run this pass (all rows for real; row 3 mutate→regenerate→recheck restored
 `assay.mdc` byte-identical, tree left clean): rows 1,2,6,7 → exit 0; row 3 → 1 then 0; rows 4,5 →
@@ -241,20 +281,6 @@ module-aware command forms already carried in the table. This brief's Verify tab
 `check:ci`-classed rows. Row 3's mutate -> regenerate cycle restored `assay.mdc` byte-identical
 (working tree clean for that file afterward). Runner is the dispatched verifier, not the implementer.
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test -v ./...` | 0, TestCursor* present | PASS — cursor-suite-green; exit 0; --- PASS: TestCursorCheckDetectsDrift ⏎ --- PASS: TestCursorBindingSkewCaught ⏎ --- PASS: TestCursorWriteThenCheckClean ⏎ github.com/medici-finance/assay/tools/harnessgen | 2026-09-23 | claude-opus-4-8-verifier |
-| 2 | `(cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..); echo $?` | 0 clean | PASS — clean; exit 0; harnessgen cursor --check: clean — ../../plugins/assay/cursor/assay.mdc matches the resident source ⏎ 0 | 2026-09-23 | claude-opus-4-8-verifier |
-| 3 | `printf '\nX\n' >> "$PWD/plugins/assay/cursor/assay.mdc" && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check; echo "drift=$?"; (cd tools/harnessgen && GOWORK=off go run . cursor --root ../..); /tmp/hg12 cursor --check; echo "recheck=$?"; git diff --exit-code -- plugins/assay/cursor/assay.mdc >/dev/null && echo "restored=byte-identical"` | 1 naming assay.mdc, then 0 | PASS — drift-then-restore; exit 0; harnessgen cursor --check: DRIFT — committed rule plugins/assay/cursor/assay.mdc differs from the resident source ⏎ drift=1 ⏎ wrote ../../plugins/assay/cursor/assay.mdc ⏎ recheck=0 ⏎ restored=byte-identical | 2026-09-23 | claude-opus-4-8-verifier |
-| 4 | `mkdir -p /tmp/hp12t && cp -r plugins/assay /tmp/hp12t/ && mkdir /tmp/hp12t/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp12t/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12t/assay >/tmp/hp12r4.out 2>&1; echo "exit=$?"; cat /tmp/hp12r4.out; rm -rf /tmp/hp12t /tmp/hp12r4.out` | exit 2, output names probe-skill | PASS — coverage-cnc; exit 0; exit=2 ⏎ could-not-check: coverage rule failed ⏎ skill "probe-skill" is on disk but appears in neither the packaged roster nor the excluded list | 2026-09-23 | claude-opus-4-8-verifier |
-| 5 | mkdir -p /tmp/hp12b && cp -r plugins/assay /tmp/hp12b/ && sed 's/`the-desk`/the-desk/g' plugins/assay/references/cursor.md > /tmp/hp12b/assay/references/cursor.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12b/assay >/tmp/hp12r5.out 2>&1; echo "exit=$?"; cat /tmp/hp12r5.out; rm -rf /tmp/hp12b /tmp/hp12r5.out | exit 2 naming the-desk | PASS — skew-cnc; exit 0; exit=2 ⏎ could-not-check: packaging↔binding skew ⏎ packaged skill "the-desk" has no degradation cell | 2026-09-23 | claude-opus-4-8-verifier |
-| 6 | `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references; echo $?` | 0 | FAIL — bindings-drift; exit 0; checked-clean: bodies — no violations ⏎ plugins/assay/references/claude-code.md: no degradation cell for skill "system-demo" ⏎ checked-failed: bindings — 1 violation(s) | 2026-09-23 | claude-opus-4-8-verifier |
-| 7 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | 0 | PASS — verbs-unbroken; exit 0; harnessgen resident --check: clean — committed artifacts match the source ⏎ harnessgen codex --check: clean — ../../plugins/assay/.codex-plugin/plugin.json matches the metadata source ⏎ 0 | 2026-09-23 | claude-opus-4-8-verifier |
-| 8 | `grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md; echo "both=$?"; grep -ci 'Running Assay on Cursor' docs/adopting-assay.md; grep -cF 'plugins/assay/cursor/' docs/adopting-assay.md` | 0 | PASS — both-present; exit 0; both=0 ⏎ 2 ⏎ 1 | 2026-09-23 | claude-opus-4-8-verifier |
-| 8a | `grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md; echo $?` | 1 | PASS — absent-control; exit 0; 1 | 2026-09-23 | claude-opus-4-8-verifier |
-| 9 | `grep -qF 'alwaysApply: true' plugins/assay/cursor/assay.mdc; echo "exit=$?"; grep -n 'alwaysApply: true' plugins/assay/cursor/assay.mdc` | 0 | PASS — present-line3; exit 0; exit=0 ⏎ 3:alwaysApply: true | 2026-09-23 | claude-opus-4-8-verifier |
-| 10 | `grep -c 'needs: live-install confirmation' docs/research/cursor-harness-capabilities.md` | >= 5 | PASS — flagged-live-rows; exit 0; 9 | 2026-09-23 | claude-opus-4-8-verifier |
-| 11 | `(cd tools/freshness && GOWORK=off go run . --root ../..) 2>&1 \| grep -E -e 'references/cursor.md' -e 'cursor-harness'` | both FRESH | PASS — fresh; exit 0; FRESH  docs/research/cursor-harness-capabilities.md  reviewed 2026-08-26, max-age 45d ⏎ FRESH  plugins/assay/references/cursor.md  reviewed 2026-08-26, max-age 45d | 2026-09-23 | claude-opus-4-8-verifier |
 
 RISK-VALUE: DERIVED — exitClean = 0, exitDrift = 1, exitCouldNotCheck = 2 @ tools/harnessgen/main.go:22-24 — the three-state fail-closed gate the `cursor` verb reuses. Re-derived live this pass: clean=0 (rows 2, 7), drift=1 (row 3), could-not-check=2 (rows 4, 5). The mapping is correct: could-not-check must be a distinct non-zero, non-drift value so a coverage or binding skew hard-errors rather than reading as clean; drift=1 is the recoverable regenerate-and-commit state. Exit 2 is observable only on a built binary (`go run` collapses 2 into 1), which is why rows 4/5 build the binary first.
 RISK-VALUE: DERIVED — alwaysApply = true @ plugins/assay/cursor/assay.mdc:3 — the `.cursor/rules` contract injects the resident rule into every Cursor context only when always-apply is set; `true` is the sole value satisfying the resident-rules always-on posture (the same always-on stance as the Claude payload). Confirmed present (row 9).
@@ -270,20 +296,6 @@ Execution witness written by `statusgen verifyrun` against merged main `cf56ddee
 resolved in this repo). Offline (`KUBECONFIG=/dev/null`), detached worktree cut from
 `origin/main`. Runner is the dispatched verifier, not the implementer.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... >/tmp/hp12r1.out 2>&1; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..); echo $?` | pass exit=0 | sha256:7200bd9208d1 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `printf '\nX\n' >> "$PWD/plugins/assay/cursor/assay.mdc" && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check >/tmp/hp12r3.out 2>&1; echo $?; (cd tools/harnessgen && GOWORK=off go run . cursor --root ../..)` | pass exit=0 | sha256:758dd23267b9 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `mkdir -p /tmp/hp12t && cp -r plugins/assay /tmp/hp12t/ && mkdir /tmp/hp12t/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp12t/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12t/assay >/tmp/hp12r4.out 2>&1; echo $?; rm -rf /tmp/hp12t` | pass exit=0 | sha256:53c234e5e847 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `mkdir -p /tmp/hp12b && cp -r plugins/assay /tmp/hp12b/ && sed 's/` | fail exit=2 | sha256:80dd39947a6e | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references; echo $?` | pass exit=0 | sha256:2bc6944d6f23 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | pass exit=0 | sha256:ef88df36c256 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 8a | `grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `.mdc` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:ff1eb0a71da6 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c 'needs: live-install confirmation' docs/research/cursor-harness-capabilities.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `(cd tools/freshness && GOWORK=off go run . --root ../..) 2>&1 \| grep -E -e 'references/cursor.md' -e 'cursor-harness'` | fail exit=1 | sha256:92094556d061 | 2026-09-27 | assay-verifier-app[bot] @ cf56ddeebc18 (on-behalf-of human:ian) (forge-identity) |
 
 **Reading the witness.** Its Result column is exit-status only, and most rows end in `echo $?`,
 so a witness `pass exit=0` there means only that the shell ran. Each row was also run by hand as
@@ -364,37 +376,9 @@ VERIFY: FAIL — 11/12 rows pass, row 6 fails (the claude-code.md binding has no
 
 Offline (`KUBECONFIG=/dev/null`), detached worktree cut from `origin/main`, clean before and after (row 3's mutate-then-regenerate restored assay.mdc byte-identical; `git status --short` empty afterward). Runner is a dispatched verifier, not the implementer. Every row was run by hand as authored; the `statusgen verifyrun --dry-run` witness is appended below verbatim.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... >/tmp/hp12r1.out 2>&1; echo $?` | 0, includes TestCursor suite | Verify row 1 — printed `0`; captured output `ok github.com/medici-finance/assay/tools/harnessgen 2.669s`. Supplementary run of `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test -v -run 'TestCursor' ./...`: 9 TestCursor-prefixed tests `--- PASS` (drift, coverage, binding-skew, parse-error, frontmatter, missing-source, empty-roster, write-then-check, committed-rule), and a full `-v` run shows 0 `--- SKIP`. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `(cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..); echo $?` | 0 clean | Verify row 2 — `harnessgen cursor --check: clean — ../../plugins/assay/cursor/assay.mdc matches the resident source`; printed `0`. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `printf '\nX\n' >> "$PWD/plugins/assay/cursor/assay.mdc" && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check >/tmp/hp12r3.out 2>&1; echo $?; (cd tools/harnessgen && GOWORK=off go run . cursor --root ../..)` | 1 naming assay.mdc; regenerate restores; recheck passes | Verify row 3 — printed `1`; captured `DRIFT — committed rule plugins/assay/cursor/assay.mdc differs from the resident source`; regenerate printed `wrote ../../plugins/assay/cursor/assay.mdc`; follow-up `(cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..)` exit 0 clean; `git status --short` empty (byte-identical restore). PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `mkdir -p /tmp/hp12t && cp -r plugins/assay /tmp/hp12t/ && mkdir /tmp/hp12t/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp12t/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12t/assay >/tmp/hp12r4.out 2>&1; echo $?; rm -rf /tmp/hp12t` | exit 2 naming probe-skill | Verify row 4 — printed `2`; captured `could-not-check: coverage rule failed` / `skill "probe-skill" is on disk but appears in neither the packaged roster nor the excluded list`. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `mkdir -p /tmp/hp12b && cp -r plugins/assay /tmp/hp12b/ && sed "s/$(printf '\140')the-desk$(printf '\140')/the-desk/g" plugins/assay/references/cursor.md > /tmp/hp12b/assay/references/cursor.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12b/assay >/tmp/hp12r5.out 2>&1; echo $?; rm -rf /tmp/hp12b` | exit 2 naming the-desk | Verify row 5 — printed `2`; captured `could-not-check: packaging↔binding skew` / `packaged skill "the-desk" has no degradation cell`. The re-spelled row now runs whole under the witness (witness hash equals row 4's and row 11's, i.e. the same printed `2`). PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references; echo $?` | 0 | Verify row 6 (last run's FAIL) — `checked-clean: bodies — no violations`; four declared non-matrix references skipped with stated reasons (desk-common, desk-shell, standing-note, tick-contract); `checked-clean: bindings — no violations`; printed `0`. The claude-code.md `system-demo` cell (`\| system-demo \| runs \|`) is now present. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | 0 | Verify row 7 — `harnessgen resident --check: clean — committed artifacts match the source`; `harnessgen codex --check: clean — ../../plugins/assay/.codex-plugin/plugin.json matches the metadata source`; printed `0`. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | `grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md; echo $?` | 0 | Verify row 8 — printed `0`; heading "Running Assay on Cursor — a second first-class harness" at docs/adopting-assay.md line 1648. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8a | `grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md; echo $?` | 1 | Verify row 8a (positive control) — printed `1`. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | `grep -qF 'alwaysApply: true' plugins/assay/cursor/assay.mdc; echo $?` | 0 | Verify row 9 — printed `0`; the literal sits at plugins/assay/cursor/assay.mdc line 3. The re-spelled row now runs under the witness (last run: exit 127 on a prose code span). PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 | `grep -c 'needs: live-install confirmation' docs/research/cursor-harness-capabilities.md` | ≥ 5 | Verify row 10 — printed `9`, exit 0. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 11 | `{ (cd tools/freshness && GOWORK=off go run . --root ../..) 2>&1 \|\| true; } \| grep -E -e 'references/cursor.md' -e 'cursor-harness' \| grep -c '^FRESH'` | count ≥ 2 | Verify row 11 — printed `2`, exit 0. Underlying lines: `FRESH  docs/research/cursor-harness-capabilities.md  reviewed 2026-08-26, max-age 45d` and `FRESH  plugins/assay/references/cursor.md  reviewed 2026-08-26, max-age 45d`. PASS | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **Execution witness** (`statusgen verifyrun --dry-run`, v1.0.29, emitted verbatim; its Result column is exit-status only, and rows ending in `echo $?` always exit 0 — the printed values in the hand table above are what the verdict rests on):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/harnessgen && GOFLAGS=-buildvcs=false go test ./... >/tmp/hp12r1.out 2>&1; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/harnessgen && GOWORK=off go run . cursor --check --root ../..); echo $?` | pass exit=0 | sha256:7200bd9208d1 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 3 | `printf '\nX\n' >> "$PWD/plugins/assay/cursor/assay.mdc" && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check >/tmp/hp12r3.out 2>&1; echo $?; (cd tools/harnessgen && GOWORK=off go run . cursor --root ../..)` | pass exit=0 | sha256:758dd23267b9 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 4 | `mkdir -p /tmp/hp12t && cp -r plugins/assay /tmp/hp12t/ && mkdir /tmp/hp12t/assay/skills/probe-skill && printf -- '---\nname: probe-skill\ndescription: probe\n---\n' > /tmp/hp12t/assay/skills/probe-skill/SKILL.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12t/assay >/tmp/hp12r4.out 2>&1; echo $?; rm -rf /tmp/hp12t` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 5 | `mkdir -p /tmp/hp12b && cp -r plugins/assay /tmp/hp12b/ && sed "s/$(printf '\140')the-desk$(printf '\140')/the-desk/g" plugins/assay/references/cursor.md > /tmp/hp12b/assay/references/cursor.md && GOWORK=off go build -C tools/harnessgen -o /tmp/hg12 . && /tmp/hg12 cursor --check --bundle /tmp/hp12b/assay >/tmp/hp12r5.out 2>&1; echo $?; rm -rf /tmp/hp12b` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 6 | `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills && /tmp/hl870 bindings plugins/assay/references; echo $?` | pass exit=0 | sha256:eb553a881109 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd tools/harnessgen && GOWORK=off go run . resident --check --root ../..) && (cd tools/harnessgen && GOWORK=off go run . codex --check --root ../..); echo $?` | pass exit=0 | sha256:ef88df36c256 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 8a | `grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -qF 'alwaysApply: true' plugins/assay/cursor/assay.mdc; echo $?` | pass exit=0 | sha256:9a271f2a916b | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c 'needs: live-install confirmation' docs/research/cursor-harness-capabilities.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
-| 11 | `{ (cd tools/freshness && GOWORK=off go run . --root ../..) 2>&1 \|\| true; } \| grep -E -e 'references/cursor.md' -e 'cursor-harness' \| grep -c '^FRESH'` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ b7ca79ab798d (on-behalf-of human:ian) (forge-identity) |
 
 **Hash cross-check.** Rows 1, 8 and 9 share `sha256:9a271f2a916b` (printed `0`); rows 4, 5 and 11 share `sha256:53c234e5e847` (printed `2`, the Expect for all three); row 6's hash changed from the 2026-09-27 run's `2bc6944d6f23` (printed `1`) to `eb553a881109` (printed `0`), matching the fix.
 

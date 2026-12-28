@@ -106,6 +106,10 @@ type Marker struct {
 	// InferUmbrellaFromPins, and only on an explicit opt-in. Report does not render
 	// it, so `deskversion`'s output is unchanged.
 	NoUmbrellaLine bool
+	// Err is the composition load error behind MarkerCouldNotDetermine, nil for every
+	// other cause. A caller whose Fetch refuses with its own error type finds it here
+	// with errors.As instead of reading Reason. Report does not render it.
+	Err error
 	// Reason is a one-line human summary, always set.
 	Reason string
 }
@@ -168,6 +172,7 @@ func ReadMarkerFrom(root string, src CompositionSource) Marker {
 		return Marker{
 			State:    MarkerCouldNotDetermine,
 			Umbrella: umbrella,
+			Err:      err,
 			Reason:   "could-not-determine: " + err.Error(),
 		}
 	}

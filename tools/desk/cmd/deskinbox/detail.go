@@ -45,7 +45,7 @@ var fetchDetail = func(repo deskkit.ForgeRepo, number int, observers ...deskkit.
 		// oracle never produced.
 		return issueDetail{Unavailable: true}
 	}
-	return issueDetail{Body: iss.Body, Comments: cs}
+	return issueDetail{Body: iss.Body, Comments: cs, Brief: deskkit.ReadDecisionBrief(f, fr, iss.Body)}
 }
 
 // fetchComments resolves this session's role/token exactly as forge.go's custody minter
@@ -130,7 +130,7 @@ func listIssueComments(token string, repo deskkit.ForgeRepo, number int) ([]comm
 		for _, c := range chunk {
 			out = append(out, comment{Author: ghLogin(c.User.Login), Body: c.Body})
 		}
-		if len(chunk) < 100 {
+		if !deskkit.HasNextPage(resp.Header) && len(chunk) < 100 {
 			break
 		}
 	}

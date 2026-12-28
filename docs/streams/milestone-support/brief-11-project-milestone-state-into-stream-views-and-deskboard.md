@@ -32,6 +32,30 @@ consumers:
   - "docs/streams/README.md: fixed-here (census: docs/streams/milestone-support/11-consumers.md)"
   - "docs/contracts.md: fixed-here (census: docs/streams/milestone-support/11-consumers.md)"
   - "docs/streams/milestone-support/brief-13-trace-and-report-a-selected-milestone-through-canonical-readers.md: follow-up milestone-support/13 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - statusgen/streamview/
+    - statusgen/main.go
+    - statusgen/readmetable.go
+    - tools/desk/cmd/deskboard/
+    - docs/streams/README.md
+    - docs/contracts.md
+    - changelog/milestone-support-11.md
+    - statusgen/testdata/milestone-support/11-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneStreamView$'' ./streamview/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneStreamView '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; versioned projection preserves scope/holds/acceptance distinction and old view compatibility; dropping a mandatory unknown field fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDeskboardMilestones$'' ./cmd/deskboard/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestDeskboardMilestones '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual board displays zero work with acceptance outstanding truthfully, deduplicates aliases and escapes hostile labels; renderer-only done inference fails.
 ---
 
 # Brief 11 — Project milestone state into stream views and deskboard
@@ -92,10 +116,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneStreamView$' ./streamview/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneStreamView ' "$milestone_verify_out")` | exit 0 and named PASS; versioned projection preserves scope/holds/acceptance distinction and old view compatibility; dropping a mandatory unknown field fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskboardMilestones$' ./cmd/deskboard/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestDeskboardMilestones ' "$milestone_verify_out")` | exit 0 and named PASS; actual board displays zero work with acceptance outstanding truthfully, deduplicates aliases and escapes hostile labels; renderer-only done inference fails. |
 
 ## Pre-mortem and dispatch check
 
@@ -111,9 +131,6 @@ Rows 1-2 (check:ci) ran in one closed container bracket. Image: verify-runner v1
 
 Row S1 is supplemental and carries no acceptance credit. It ran the brief's declared mutation manifest in the same image with --network none and the same read-only module cache, against a tracked-file snapshot of this source outside the home.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | python3 -I statusgen/testdata/milestone-support/11-mutate.py, against a snapshot of 2aafcfe485c7 | every manifest plant turns its named test red | exit 0; 21 of 21 manifest cases printed CAUGHT (4 against TestMilestoneStreamView: unknown-coverage-lists-no-unknown, supported-without-acceptance, outstanding-with-work-remaining, unknown-work-carries-count; 5 against TestMilestoneStreamProjection: acceptance-inferred-from-zero-work, unknown-coverage-reported-known, non-opted-in-stream-gets-milestones, v2-offered-to-every-stream, membership-not-generated; 3 against TestMilestoneReadmeRegion: region-written-for-non-opted-in-stream, hand-edit-not-detected, cell-text-not-escaped; 2 against TestMilestoneRegionOverlap: region-overlap-guard-removed, region-begin-inside-briefs-accepted; 7 against TestDeskboardMilestones: renderer-infers-done-from-zero-work, alias-does-not-collapse, alias-row-supplies-state, private-locator-shown, inaccessible-view-rendered, unsupported-contract-skipped, v1-view-read-as-assessed); all five named baselines passed first; no case missed; the snapshot was clean afterwards (no supplemental credit) | 2026-11-21 | assay-verifier-app[bot] verifier agent, model claude-opus-5-5 (on-behalf-of human:ian) |
 
 Risk-bearing values. The brief carries risk metadata, all no, and is not irreversible; its risk-path disposition states the deskboard change is a read-only projection. Enumerated over every non-test Go file in the diff of 2c7bfb0712cb..faa3490b391f (statusgen/streamview/contract.go, statusgen/streamview/bindings.go, statusgen/streamview/milestones.go, statusgen/streammilestones.go, statusgen/readmemilestones.go, statusgen/regen.go, statusgen/main.go, tools/desk/cmd/deskboard/milestones.go, tools/desk/cmd/deskboard/main.go, tools/desk/askassay/probe.go). bindings.go, regen.go, main.go, deskboard main.go and probe.go add only calls, a section name and verb-list entries, with no literal. Literals found: Version2 = "stream-view/v2" (statusgen/streamview/contract.go:33) and SupportedVersions order v2 then v1; the coverage and work states "known"/"unknown" (statusgen/streamview/milestones.go:27-34); the acceptance states accepted, outstanding, not-due, could-not-check (:40-43); the availability states supported, blocked, unknown (:48-50); the hold-kind set (:53); the README region markers (statusgen/readmemilestones.go:32-33); the not-opted-in reason text (statusgen/streammilestones.go:30); maxStreamViewBytes = 4 << 20 (tools/desk/cmd/deskboard/milestones.go:38); withheldLocator = "[withheld]" (:40); the evidence-URL gate Scheme "https" and Host "github.com" (:316); and display truncation widths 40, 80, 120 and 160 in the renderer. No value is irreversible; each is undone by an edit and a release. A wrong one mis-states, refuses or leaks a milestone projection. The state spellings, reason text, truncation widths and the 4 MiB read cap are reversible display or operational bounds ranked last. Ranked top entries:
 
@@ -125,10 +142,6 @@ Risk-bearing values. The brief carries risk metadata, all no, and is not irrever
 
 This brief is gate: model with every risk answer no. The desk owns the row-scoped landing of its stream index row; CI owns verified to done.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneStreamView$' ./streamview/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneStreamView ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-21 | assay-verifier-app[bot] @ 2aafcfe485c7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskboardMilestones$' ./cmd/deskboard/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestDeskboardMilestones ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-21 | assay-verifier-app[bot] @ 2aafcfe485c7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:38e3c6a36a474084ebbaad312458e9ebb4434734eaa3abe7f4d99a511de35e44
 Container-Image: sha256:4e8e3c80a075c552de0966c886784c6020153c27e624f8a1ce988aa3b0590217
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

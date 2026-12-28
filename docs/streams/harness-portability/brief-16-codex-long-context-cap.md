@@ -28,6 +28,107 @@ exec-tier-why: >-
   likely failure is one arm left without the cap while every test for the other arms passes.
 version: 1
 id: 8506492f-80c3-42d6-8c62-2c50d157645e
+files:
+    - tools/cellctl/testdata/cellctl-shell-oracle.sh
+    - tools/cellctl/tests/harness.test.sh
+    - tools/cellctl/tests/scrubbed-cell.test.sh
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/plan.go
+    - tools/desk/cmd/cellctl/set.go
+    - tools/desk/cmd/cellctl/new.go
+    - tools/desk/cmd/cellctl/model.go
+    - docs/cellctl.md
+    - tools/harnessgen/codex.go
+    - tools/harnessgen/codex_test.go
+    - plugins/assay/codex/packaging.md
+    - plugins/assay/codex/config-assay.toml
+    - tools/harnesslint/main.go
+    - tools/harnesslint/lint.go
+    - tools/harnesslint/lint_test.go
+    - tools/harnesslint/testdata/
+    - components/harness-codex/component.yaml
+    - docs/adopting-assay.md
+    - plugins/assay/references/codex.md
+    - plugins/assay/references/standing-note.md
+    - plugins/assay/references/tick-contract.md
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/cmd/deskdispatch/prompt.go
+    - changelog/harness-portability-16-codex-context-cap.md
+checks:
+  - id: "1"
+    class: host
+    tags: [mutation, risk-bearing]
+    run: bash tools/cellctl/tests/harness.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'New asserts pass: live codex argv carries `-c model_auto_compact_token_limit=240000`; `CODEX_COMPACT_LIMIT_worker_desk=200000` in cell.env yields `=200000`; the codex `[dry-run]` line shows `compact=`; the claude-arm argv does NOT contain `model_auto_compact_token_limit`; `set` refuses `CODEX_COMPACT_LIMIT_default=abc` even with `--force`'
+  - id: "2"
+    class: host
+    tags: [neighbour]
+    run: bash tools/cellctl/tests/scrubbed-cell.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a codex scrubbed `[plan] argv` line contains `model_auto_compact_token_limit=`
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go build -o /tmp/hp16-cellctl-go ./cmd/cellctl && CELLCTL=/tmp/hp16-cellctl-go bash ../cellctl/tests/harness.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the Go port passes the same asserts as row 1
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/cellctl/ ./cmd/deskdispatch/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "5"
+    class: host
+    run: cd tools/harnessgen && go test ./... && go build -o /tmp/hp16-hg . && cd ../.. && /tmp/hp16-hg codex --check --root "$PWD" && grep -n 'model_auto_compact_token_limit = 240000' plugins/assay/codex/config-assay.toml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the fragment is current and carries the key
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/harnesslint && go test ./... && go build -o /tmp/hp16-hl . && cd ../.. && /tmp/hp16-hl codex-config plugins/assay && ! /tmp/hp16-hl codex-config tools/harnesslint/testdata/codex-config/missing-key && ! /tmp/hp16-hl codex-config tools/harnesslint/testdata/codex-config/over-threshold
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: green on the real bundle, red (exit 1) on both bad fixtures
+  - id: "7"
+    class: host
+    run: /tmp/hp16-hl bindings plugins/assay/references && /tmp/hp16-hl bodies plugins/assay/skills && ! grep -q model_auto_compact plugins/assay/references/standing-note.md && ! grep -q model_auto_compact plugins/assay/references/tick-contract.md && grep -q model_auto_compact plugins/assay/references/codex.md && grep -q 'Context-budget boundary' plugins/assay/references/standing-note.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: references still neutral, and the key is named only in the Codex binding
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskdispatch/ -run PromptBudget -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output names a test that warns on an oversized fixture (prompt plus a >128 KB brief), one that stays silent under budget, and one that shows the exit code and dispatch plan unchanged when the warning fires
+  - id: "9"
+    class: model
+    tags: [dereference, risk-bearing]
+    env: service:codex-install:ASSAY_TEST_CODEX_MODEL
+    run: m="${ASSAY_TEST_CODEX_MODEL:?name of the model that the installed and signed-in Codex must use}" && o=$(mktemp) && codex exec --json -c model_auto_compact_token_limit=60000 --sandbox read-only -m "$m" "Print every file under plugins/assay/skills in full, one at a time" > "$o" && { n=$(grep -c -i compact "$o"); echo "compaction-lines=$n in $o"; test "$n" -gt 0 || exit 3; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^compaction-lines=[1-9][0-9]* in '}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [network]
+    text: |-
+      Live Codex long-session smoke (needs a Codex install):
+      ≥1 compaction event. Evidence records peak input tokens from the token-count events: below 272000 and near the 60000 test limit (the skills tree is ≈106K tokens, so compaction must fire). If the stream carries no compaction marker, record `BLOCKED`/could-not-check with the file path, never a pass
+    unmatched:
+      - That a counted line is a compaction event of the stream, and not the text of a file that names compaction.
+      - 'The peak of input tokens from the token-count events: below 272000 and near the limit of 60000.'
+  - id: "10"
+    class: ci
+    run: statusgen --lint --root "$PWD" && statusgen --consumers --brief harness-portability/16 --root "$PWD"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM
 ---
 
 # Brief 16 — Codex long-context cap
@@ -60,18 +161,6 @@ single-point-of-failure: the Codex compaction key itself. Behind it: (1) the lau
 7. Add a changelog fragment, `changelog/harness-portability-16-codex-context-cap.md` (planned).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `bash tools/cellctl/tests/harness.test.sh` | exit 0. New asserts pass: live codex argv carries `-c model_auto_compact_token_limit=240000`; `CODEX_COMPACT_LIMIT_worker_desk=200000` in cell.env yields `=200000`; the codex `[dry-run]` line shows `compact=`; the claude-arm argv does NOT contain `model_auto_compact_token_limit`; `set` refuses `CODEX_COMPACT_LIMIT_default=abc` even with `--force` | check +mutation |
-| 2 | `bash tools/cellctl/tests/scrubbed-cell.test.sh` | exit 0; a codex scrubbed `[plan] argv` line contains `model_auto_compact_token_limit=` | check +neighbour |
-| 3 | `cd tools/desk && go build -o /tmp/hp16-cellctl-go ./cmd/cellctl && CELLCTL=/tmp/hp16-cellctl-go bash ../cellctl/tests/harness.test.sh` | exit 0: the Go port passes the same asserts as row 1 | check +flow |
-| 4 | `cd tools/desk && go test ./cmd/cellctl/ ./cmd/deskdispatch/` | exit 0 | check:ci |
-| 5 | `cd tools/harnessgen && go test ./... && go build -o /tmp/hp16-hg . && cd ../.. && /tmp/hp16-hg codex --check --root "$PWD" && grep -n 'model_auto_compact_token_limit = 240000' plugins/assay/codex/config-assay.toml` | exit 0; the fragment is current and carries the key | check |
-| 6 | `cd tools/harnesslint && go test ./... && go build -o /tmp/hp16-hl . && cd ../.. && /tmp/hp16-hl codex-config plugins/assay && ! /tmp/hp16-hl codex-config tools/harnesslint/testdata/codex-config/missing-key && ! /tmp/hp16-hl codex-config tools/harnesslint/testdata/codex-config/over-threshold` | exit 0: green on the real bundle, red (exit 1) on both bad fixtures | check +mutation |
-| 7 | `/tmp/hp16-hl bindings plugins/assay/references && /tmp/hp16-hl bodies plugins/assay/skills && ! grep -q model_auto_compact plugins/assay/references/standing-note.md && ! grep -q model_auto_compact plugins/assay/references/tick-contract.md && grep -q model_auto_compact plugins/assay/references/codex.md && grep -q 'Context-budget boundary' plugins/assay/references/standing-note.md` | exit 0: references still neutral, and the key is named only in the Codex binding | check |
-| 8 | `cd tools/desk && go test ./cmd/deskdispatch/ -run PromptBudget -v` | exit 0; output names a test that warns on an oversized fixture (prompt plus a >128 KB brief), one that stays silent under budget, and one that shows the exit code and dispatch plan unchanged when the warning fires | check +mutation |
-| 9 | Live Codex long-session smoke (needs a Codex install): `codex exec --json -c model_auto_compact_token_limit=60000 --sandbox read-only -m "$CODEX_MODEL" "Print every file under plugins/assay/skills in full, one at a time" > /tmp/hp16-smoke.jsonl; grep -c -i compact /tmp/hp16-smoke.jsonl` | ≥1 compaction event. Evidence records peak input tokens from the token-count events: below 272000 and near the 60000 test limit (the skills tree is ≈106K tokens, so compaction must fire). If the stream carries no compaction marker, record `BLOCKED`/could-not-check with the file path, never a pass | gate:model +dereference |
-| 10 | `statusgen --lint --root "$PWD" && statusgen --consumers --brief harness-portability/16 --root "$PWD"` | exit 0; no PROBLEM | check:ci |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

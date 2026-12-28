@@ -71,6 +71,9 @@ func (s *stub) install(t *testing.T) (home, root string) {
 		return exec.Command("/bin/sh", "-c", "exit 0")
 	}
 	t.Cleanup(func() { execCommand = old })
+	oldOwn := ownProgram
+	ownProgram = func(name string) (string, error) { return name, nil }
+	t.Cleanup(func() { ownProgram = oldOwn })
 	return home, root
 }
 

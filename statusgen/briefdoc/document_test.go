@@ -301,6 +301,14 @@ var lineKeys = []struct{ hidden, later string }{
 // parsed mapping is refused, with or without a later top-level line for that
 // key and with or without a risk mapping; and that ordinary spellings those
 // readers and the parser read alike are not.
+func TestAnIndentedLineOfDashesEndsNothing(t *testing.T) {
+	const page = "---\nrun: |\n  printf x\n  ---\ngate: human\n---\nfiles: [a]\n"
+	front, body, err := Split(page)
+	if err != nil || !strings.HasSuffix(front, "\ngate: human") || body != "files: [a]\n" {
+		t.Errorf("Split: %q %q %v", front, body, err)
+	}
+}
+
 func TestLineReadersAgree(t *testing.T) {
 	const riskNo = "risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\n"
 	for name, shape := range lineShapes {

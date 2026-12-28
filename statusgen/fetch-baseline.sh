@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Provide the baseline statusgen binary that the witness skew tests
-# (witnessv2_skew_test.go, brief statusgen/36 Verify rows 5 and 6) compare
-# against, and export it as SG_OLD_BIN. Two modes, one baseline (v1.0.52):
+# Provide an older statusgen binary and export it as SG_OLD_BIN. No test reads it any more: the
+# workflows still call this, and it goes when they stop. Two modes, one baseline (v1.0.52):
 #
 #   bash statusgen/fetch-baseline.sh [asset] [dest-dir]
 #     Download the release asset (default statusgen-linux-amd64) and verify it
@@ -25,9 +24,6 @@ set -euo pipefail
 readonly repo="medici-finance/assay"
 readonly tag="v1.0.52"
 # The commit v1.0.52 points at (git ls-remote ... 'refs/tags/v1.0.52^{}').
-# The witness skew tests read this line to build the baseline when SG_OLD_BIN
-# is unset; on a re-pin, copy that commit's statusgen go.mod requirements and
-# go.sum into testdata/skewbaseline (TestSkewBaselineModSet checks them).
 readonly tag_commit="2718fc978b7454f0f2aa422e1236fb6ad543e0d2"
 
 export_bin() {

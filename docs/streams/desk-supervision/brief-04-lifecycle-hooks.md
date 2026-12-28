@@ -43,6 +43,95 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md §Boot 'two residues': follow-up desk-supervision/04 (the residue paragraph shrinks to a pointer at the hooks file in the implementation PR, after the hooks are proven)"
 version: 2
 id: 9896223f-e63f-4fe6-a7c9-f7e935a2e884
+files:
+    - tools/desk/internal/deskkit/hooks.go
+    - tools/desk/internal/deskkit/hooks_test.go
+    - tools/desk/cmd/deskwt/main.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/cmd/desksupervise/main.go
+    - tools/desk/hooks.example.yaml
+    - docs/desk-tools/
+holds:
+    - id: Q1
+      ask: May the default setup step leave out the commit identity and the credential helper, which the brief says it sets?
+      why: The shipped `after_create` default sets only `extensions.worktreeConfig`; the commit identity lines are comments (deployment-specific), and no credential helper is set, although the brief's facts and the file's own comment say it sets the credential helper and identity.
+      state: open
+      on-card: true
+    - id: Q2
+      ask: Is it enough that the default after-run step records when a run ended, and not how long it took?
+      why: The shipped `after_run` default records the run's end time, not its duration (the file says so).
+      state: open
+      on-card: true
+    - id: Q3
+      ask: May a run start when no cluster settings file is named, although it can then reach the machine's default cluster instead of staying offline?
+      why: The shipped `before_run` default refuses only when KUBECONFIG names a readable file other than /dev/null. An unset KUBECONFIG passes, and kubectl then falls back to its default config path, so the hook does not enforce the offline envelope in that case.
+      state: open
+      on-card: true
+    - id: Q4
+      ask: The scripts that run before and after an agent's work can still see secrets named like *_KEY, *PASSWORD* or *CREDENTIAL*; only four name patterns are hidden. Do you accept that?
+      why: 'isSecretEnvName shapes = {prefix "GH_"; contains "TOKEN", "SECRET", "PEM"} @ tools/desk/internal/deskkit/hooks.go:304-309 — the set matches the brief''s facts exactly, but nothing derives that these four shapes cover every credential a desk process carries. Names such as `*_KEY` (an API key variable), `*PASSWORD*`, `*CREDENTIAL*`, or a `GIT_CONFIG_*` pair that carries a credential helper pass through to the hook unscrubbed. The scrub is also name-only: hook stdout and stderr go to the audit detail with control characters stripped and no content scrub. Open question for the human: is the four-shape set the intended complete control, or should it widen (or become an allow-list of passed-through names) before sign-off?'
+      state: open
+      on-card: true
+      typed: true
+checks:
+  - id: "1"
+    class: host
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run ''Hook'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e ''^--- PASS: (TestGitHubCustodyMinterHookIsHonored|TestHooksIgnoreItemTreeFile|TestHookTimeoutKills|TestHookEnvScrubsSecrets|TestHookFailureClass|TestHooksAbsentIsNoop|TestHooksMalformedFailsClosed) '' "$o" | sort -u -k3,3 | wc -l)" -eq 7'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHooksIgnoreItemTreeFile -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHooksIgnoreItemTreeFile'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestHooksIgnoreItemTreeFile`'
+  - id: "3"
+    class: host
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookTimeoutKills -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e ''^--- PASS: TestHookTimeoutKills '' "$o" | sort -u -k3,3 | wc -l)" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestHookTimeoutKills`'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookEnvScrubsSecrets -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHookEnvScrubsSecrets'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestHookEnvScrubsSecrets`'
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestBeforeRunFailureAbortsAndReleases -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBeforeRunFailureAbortsAndReleases'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBeforeRunFailureAbortsAndReleases`'
+  - id: "6"
+    class: host
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskwt/ -run ''TestAfterCreateRunsOnceForNewPath|TestBeforeRemoveFailureStillRemoves'' -v -count=1 > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e ''^--- PASS: (TestAfterCreateRunsOnceForNewPath|TestBeforeRemoveFailureStillRemoves) '' "$o" | sort -u -k3,3 | wc -l)" -eq 2'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output contains two `--- PASS:` lines
+  - id: "7"
+    class: host
+    run: test -f tools/desk/hooks.example.yaml && grep -c 'KUBECONFIG' tools/desk/hooks.example.yaml
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: output is `1` or more
+  - id: "8"
+    class: host
+    run: '{ grep -rn -- ''--hooks'' tools/desk/cmd tools/desk/internal/deskkit/hooks.go || [ $? -eq 1 ]; } | wc -l'
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` (no path argument exists — the source rule has no override). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it.'
+  - id: "9"
+    class: host
+    run: statusgen --root . --consumers --brief desk-supervision/04
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
 ---
 
 # Brief 04 — Lifecycle hooks
@@ -106,17 +195,6 @@ facts:
 5. Docs page + README rows.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Hook' -count=1` | exit 0; output contains `ok` |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHooksIgnoreItemTreeFile -v -count=1` | exit 0; output contains `--- PASS: TestHooksIgnoreItemTreeFile` |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookTimeoutKills -v -count=1` | exit 0; output contains `--- PASS: TestHookTimeoutKills` |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookEnvScrubsSecrets -v -count=1` | exit 0; output contains `--- PASS: TestHookEnvScrubsSecrets` |
-| 5 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestBeforeRunFailureAbortsAndReleases -v -count=1` | exit 0; output contains `--- PASS: TestBeforeRunFailureAbortsAndReleases` |
-| 6 | `cd tools/desk && GOWORK=off go test ./cmd/deskwt/ -run 'TestAfterCreateRunsOnceForNewPath\|TestBeforeRemoveFailureStillRemoves' -v -count=1` | exit 0; output contains two `--- PASS:` lines |
-| 7 | `test -f tools/desk/hooks.example.yaml && grep -c 'KUBECONFIG' tools/desk/hooks.example.yaml` | output is `1` or more |
-| 8 | `{ grep -rn -- '--hooks' tools/desk/cmd tools/desk/internal/deskkit/hooks.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` (no path argument exists — the source rule has no override). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. |
-| 9 | `statusgen --root . --consumers --brief desk-supervision/04` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "an untrusted head ships a hooks.yaml and it runs" → rows 2, 8;
 "a hung hook wedges the dispatcher" → row 3; "a hook leaks the App token into a log" →
@@ -138,25 +216,9 @@ network-isolated run applies; every row is decided on its direct result. The thr
 failures are check-definition defects: each row's Expect, read as written, is met (supplementary
 rows below), but the witness cannot derive that verdict from the row as authored.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Hook' -count=1` | pass exit=0 | sha256:8d02dd622e4a | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHooksIgnoreItemTreeFile -v -count=1` | pass exit=0 | sha256:44e03377edf0 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookTimeoutKills -v -count=1` | pass exit=0 | sha256:219953b34d67 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestHookEnvScrubsSecrets -v -count=1` | pass exit=0 | sha256:b31ac4dc3a4a | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestBeforeRunFailureAbortsAndReleases -v -count=1` | pass exit=0 | sha256:b8dcb65f157e | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOWORK=off go test ./cmd/deskwt/ -run 'TestAfterCreateRunsOnceForNewPath\|TestBeforeRemoveFailureStillRemoves' -v -count=1` | pass exit=0 | sha256:762bed05b872 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `test -f tools/desk/hooks.example.yaml && grep -c 'KUBECONFIG' tools/desk/hooks.example.yaml` | fail exit=0 | sha256:7de1555df0c2 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -rn -- '--hooks' tools/desk/cmd tools/desk/internal/deskkit/hooks.go \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers --brief desk-supervision/04` | fail exit=2 | sha256:860e09ac35c0 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
 
 Supplementary hand-run rows for the three witness failures (same tree, same sha):
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---|---|---|---|---|
-| 7 | `test -f tools/desk/hooks.example.yaml && grep -c 'KUBECONFIG' tools/desk/hooks.example.yaml` | output is `1` or more | exit 0; prints `4`. The Expect ("1 or more") is met; the witness reads the Expect as the literal line `1` and fails the row (no output line equals "1"). Check-definition defect, not an implementation one. | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | `grep -rn -- '--hooks' tools/desk/cmd tools/desk/internal/deskkit/hooks.go \| wc -l` | output is `0` | exit 1 under `bash -o pipefail` (the witness shell), exit 0 without it; prints `0` both ways. grep exits 1 on zero matches, which is the passing condition here, and pipefail carries that exit out of the pipeline. The Expect (output `0`, no `--hooks` path argument) is met; the witness infers "exit 0" and fails the row. Check-definition defect. | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | `statusgen --root . --consumers --brief desk-supervision/04` | exit 0; no `DISPROVED` (run on the implementing branch) | On merged main with a clean tree: exit 2, COULD-NOT-CHECK — the brief is not in the diff against the merge base, so the run carries no evidence (the Expect itself says to run on the implementing branch). Re-run on the implementing branch head 1b72110b40cd (second parent of merge 56694aeee, PR #449) with `--base 0b5c75f9368f` (their merge base): exit 0; summary: 4 corroborated, 0 disproved, 2 unchecked (the common-clauses KUBECONFIG clause and the worker-desk skill residue, both unchanged in that diff). No DISPROVED. | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Notes for the human gate (observations, not Verify rows):
 - The shipped `after_create` default sets only `extensions.worktreeConfig`; the commit identity lines are comments (deployment-specific), and no credential helper is set, although the brief's facts and the file's own comment say it sets the credential helper and identity.

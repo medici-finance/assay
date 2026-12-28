@@ -32,6 +32,58 @@ consumers:
   - "loopadmin/runner/conformance/: fixed-here (qualification invokes existing shared cases; any semantic change requires owner-acknowledged amendment)"
   - "public client/service: fixed-here (real-runner qualification traverses the same public clients and handlers from delivery-profiles/05 and /06)"
   - "milestone-support acceptance: out-of-scope (existing acceptance adapter and driver own acceptance; a real-runner test exports evidence without advancing it)"
+files:
+    - tools/desk/internal/cellapi/integration/
+    - tools/desk/testdata/cellapi/deliveryprofiles/
+    - examples/delivery-profiles/
+    - docs/delivery-profiles.md
+    - changelog/delivery-profiles-07.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileReplacement$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileReplacement '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Actual selected real adapter and fake run shared cases; deliberate contract mismatch fails, unavailable real runtime is not skipped.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileRealJourney$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileRealJourney '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Real client/host/supervisor/adapter execute the separately authorized local workload and cleanup; exact actual subject is recorded.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileNoInheritance$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileNoInheritance '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Fake, stale or wrong-environment evidence cannot satisfy real-required qualification; historical fake result remains readable.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief delivery-profiles/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment.
+    unmatched:
+      - Whether each out-of-scope reason holds (reviewer).
+      - 'Entries whose site is prose, not a path, always print UNCHECKED; the reviewer checks them: the selected real adapter and the public client/service.'
+      - The tool prints UNCHECKED for every entry the branch leaves word for word, so the change must reword at least one entry with a path (for example to `fixed-here`), or this fails; a branch that does not touch the brief file gets exit 2.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileRealSecrets$'' ./internal/cellapi/integration/... > "$out" && grep -F -- ''--- PASS: TestProfileRealSecrets '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS. Actual selected real-adapter path: missing credential produces zero launch/provider sends; real-shaped non-secret sentinel planted in harness stderr, provider error, trace and failed-run residue never reaches logs/export/retained artifacts. Plant a no-redaction mutation to prove failure; ambient fallback and host-secret access remain refused.'
+  - id: F2
+    class: model
+    target: 'Does check 5 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: real-shaped non-secret sentinel planted in harness stderr, provider error, trace and failed-run residue never reaches logs/export/retained artifacts. Plant a no-redaction mutation to prove failure; ambient fallback and host-secret access remain refused. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 07 — Qualify a real-runner replacement without inheriting simulated acceptance
@@ -102,13 +154,6 @@ must exercise the production seam and fail under the specified wrong-but-plausib
 mutation. Implement executable mutation recipes under the selected module's testdata,
 record actual commands/digests and restore each mutation before the next check.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileReplacement$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileReplacement ' "$out")` | exit 0 and named PASS. Actual selected real adapter and fake run shared cases; deliberate contract mismatch fails, unavailable real runtime is not skipped. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileRealJourney$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileRealJourney ' "$out")` | exit 0 and named PASS. Real client/host/supervisor/adapter execute the separately authorized local workload and cleanup; exact actual subject is recorded. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileNoInheritance$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileNoInheritance ' "$out")` | exit 0 and named PASS. Fake, stale or wrong-environment evidence cannot satisfy real-required qualification; historical fake result remains readable. |
-| 4 | check:ci +dereference | `statusgen --root . --consumers --brief delivery-profiles/07` | pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment. |
-| 5 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileRealSecrets$' ./internal/cellapi/integration/... > "$out" && grep -F -- '--- PASS: TestProfileRealSecrets ' "$out")` | exit 0 and named PASS. Actual selected real-adapter path: missing credential produces zero launch/provider sends; real-shaped non-secret sentinel planted in harness stderr, provider error, trace and failed-run residue never reaches logs/export/retained artifacts. Plant a no-redaction mutation to prove failure; ambient fallback and host-secret access remain refused. |
 
 ## Pre-mortem
 
