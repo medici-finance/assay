@@ -11,6 +11,7 @@ alternatives:
 accepted:
   - "Ruling A (amends immutable delivery): a brief's acceptance is its delivered Verify table plus the decision-register rules in force at verification. A later register rule supersedes a conflicting delivered Expect clause without an acceptance transition. The verdict records the clause as superseded by the rule, and the row is judged against the rule. Acceptance transitions remain only for changing a brief's own Command or Expect. This retires, for this purpose, the acceptance-transition bullet of docs/streams/decisions/DR-verifyrun-pg-lane.md and its D7."
   - "Ruling B (exceptions): every brief is bound by every register rule in force unless it declares an exception naming the rule. Only the maintainer approves an exception, in their own hand, corroborated like a ruling link. A rule with no machine check yet still binds, and the verifier judges it until a check exists."
+status: approved
 ---
 
 **Status:** approved — by name on #8656

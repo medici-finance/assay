@@ -23,8 +23,7 @@ import (
 // asset: the pin is statusgen's own `.assay-versions` line (the bare `statusgen` line, else this
 // platform's `statusgen-<os>-<arch>` line), never the desk-tools line; and it never asks the
 // pinned install for its `--version`, so outside a checkout that pins statusgen a statusgen
-// hotfix is could-not-check. The ownership check is uid 0 on every invocation, the check:ci
-// network-off helper included, behind the initial-user-namespace gate (sgActiveOwnerFor).
+// hotfix is could-not-check. The ownership check is uid 0 on every invocation, behind the initial-user-namespace gate (sgActiveOwnerFor).
 //
 // A release build outside the overlay directories skips it entirely (no `+hotfix-` stamp, not
 // under the overlay the environment names nor the compiled-in one). ANY binary under either
@@ -341,11 +340,7 @@ func sgWithinDir(p, dir string) bool {
 
 // sgFallbackEnv is the one environment the layer-2 check hands a process: the one this
 // process was started with, with only the fallback variable removed. It reaches exactly one
-// program, the pinned install replacing this process. That install can go on to run a
-// Verify row: when this process is the check:ci network-off helper (netnsHelperArg), the
-// pinned helper execs the row's shell. The environment is then the row's own, which the
-// helper inherited from its sandbox argv, less DESK_HOTFIX_FALLBACK, so it adds nothing to
-// the row (TestRowEnvSingleSource lists it beside the other env-preserving wrappers).
+// program, the pinned install replacing this process.
 func sgFallbackEnv() []string { return sgEnvWithout(os.Environ(), sgHotfixFallbackEnv) }
 
 func sgEnvWithout(env []string, key string) []string {
@@ -382,11 +377,8 @@ const sgProcUIDMap = "/proc/self/uid_map"
 
 // sgActiveOwnerFor is sgActiveOwner over an explicit argv and file reader, so a test drives
 // it without a user namespace. Every invocation checks ownership by uid 0 behind the namespace
-// gate (sgUserNSIdentity), and argv selects nothing: the check:ci network-off helper
-// (netnsHelperArg, started by netnsWrapperArgv under `unshare --net --map-root-user`) is
-// checked exactly like any other invocation. In its user namespace the gate refuses as
-// could-not-check, so a hotfix in the helper runs the pinned fallback with a NOTICE, or exits
-// 6 and networkOffWrapper's probe makes the row could-not-run. No rule read from inside a
+// gate (sgUserNSIdentity), and argv selects nothing. In a user namespace the gate refuses as
+// could-not-check, so a hotfix there runs the pinned fallback with a NOTICE, or exits 6. No rule read from inside a
 // non-initial namespace can stand in for the gate: that namespace's parents are not visible
 // from it, so a caller under a nested mapping could make its own file read as owned by
 // whichever uid such a rule trusts.
@@ -415,7 +407,7 @@ func sgRunHotfixSelfCheck() {
 		Cwd: cwd, Fallback: os.Getenv(sgHotfixFallbackEnv), Now: time.Now(),
 		Platform: runtime.GOOS + "-" + runtime.GOARCH,
 	}
-	sgApplyHotfixVerdict(sgEvaluateHotfix(in), statusgenVersion, os.Stderr, sgExecFallback, exitProcess)
+	sgApplyHotfixVerdict(sgEvaluateHotfix(in), statusgenVersion, os.Stderr, sgExecFallback, os.Exit)
 }
 
 // sgApplyHotfixVerdict acts on the verdict: proceed, exec the pinned fallback with a NOTICE
@@ -444,4 +436,16 @@ func sgExecutablePath() string {
 		return r
 	}
 	return p
+}
+
+// hotfixTagPattern is a bare release tag, `+hotfix-` and twelve hex digits.
+var hotfixTagPattern = regexp.MustCompile(`^(v[0-9]+\.[0-9]+\.[0-9]+)\+hotfix-([0-9a-f]{12})$`)
+
+// hotfixBase returns the pin a hotfix tag is built over; ok=false for any other tag.
+func hotfixBase(tag string) (string, bool) {
+	m := hotfixTagPattern.FindStringSubmatch(tag)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }

@@ -208,6 +208,26 @@ else
   no "A2 acquire never invokes gh or glab even when they are on PATH" "rc=$rc calls=$(cat "$d/cli-called" 2>/dev/null)"
 fi
 
+# A bindir that the script makes is for its owner alone, whatever the umask; one that everybody can
+# write, or that a link leads to, gets nothing.
+d=$(case_dir A3)
+pins "$SG_ASSET $TAG $GOOD" "$d/pins"
+( umask 000; runp "$NOCLI" "$d/r" acquire --pins "$d/pins" --dest "$d/new/bin" --release-home "$HOME_REPO" --base-url "$BASE" ); rc=$?
+if [ "$rc" -eq 0 ] && [ -x "$d/new/bin/statusgen" ] && [ -z "$(find "$d/new" -perm -0002)$(find "$d/new" -perm -0020)" ]; then
+  ok "A3 a bindir the script makes cannot be written by others"
+else
+  no "A3 a bindir the script makes cannot be written by others" "rc=$rc err=$(tr '\n' '|' < "$d/r.err")"
+fi
+mkdir "$d/open"; chmod 0777 "$d/open"; ln -s "$d/open" "$d/link"
+for to in open link; do
+  runp "$NOCLI" "$d/r" acquire --pins "$d/pins" --dest "$d/$to" --release-home "$HOME_REPO" --base-url "$BASE"; rc=$?
+  if [ "$rc" -eq 5 ] && [ -z "$(ls -A "$d/open")" ] && grep -q "chmod go-w" "$d/r.err"; then
+    ok "A4 a bindir everybody can write is refused ($to)"
+  else
+    no "A4 a bindir everybody can write is refused ($to)" "rc=$rc err=$(tr '\n' '|' < "$d/r.err")"
+  fi
+done
+
 # ------------------------------------------------------------------ N negative paths
 # neg <label> <want-rc> <grep-in-stderr> <pins-content|@absent> [extra args...]
 neg() {
@@ -310,7 +330,9 @@ fi
 d=$(case_dir D3)
 # D3: a local install-copy failure part-way leaves --dest exactly as it was — the verified set is
 # staged whole before anything moves into place. Simulated by an `install` that fails on deskpr.
-FAILFARM="$TMP/farm-failinstall"; farm "$FAILFARM" $BASE_TOOLS $SHA_TOOLS; rm -f "$FAILFARM/install"
+# The folder never holds a link to the real one: the stub written below would go through it.
+FAILFARM="$TMP/farm-failinstall"; farm "$FAILFARM" $(printf '%s\n' $BASE_TOOLS | grep -vx install) $SHA_TOOLS
+[ ! -e "$FAILFARM/install" ] && [ ! -L "$FAILFARM/install" ] || { echo "FAIL: $FAILFARM/install is there already"; exit 1; }
 REALINSTALL=$(command -v install)
 printf '#!/bin/sh\nfor a in "$@"; do case "$a" in */deskpr) exit 1 ;; esac; done\nexec %s "$@"\n' "$REALINSTALL" > "$FAILFARM/install"; chmod +x "$FAILFARM/install"
 pins "$DT_ASSET $TAG $DT_SHA" "$d/pins"
@@ -358,13 +380,9 @@ runp "$NOCLI" "$d/r" pin --manifest "$MAN" --pins "$d/pins"; rc=$?
 if [ "$rc" -eq 5 ] && cmp -s "$d/pins" "$d/pins.before"; then ok "P4 a differing real pin line is refused, file untouched"
 else no "P4 a differing real pin line is refused, file untouched" "rc=$rc"; fi
 
-# init_placeholder <file> — the .assay-versions `statusgen init` writes, taken from init's own
-# source (statusgen/init.go, const initAssayVersions) so the fixture cannot drift from it and
-# needs no Go toolchain to produce.
-init_placeholder() {
-  awk '/^const initAssayVersions = `/{on=1; sub(/^const initAssayVersions = `/, ""); print; next}
-       on && /^`$/ {exit} on {print}' "$REPO/statusgen/init.go" > "$1"
-}
+# init_placeholder <file> — the .assay-versions `statusgen init` writes, copied from the template
+# init itself uses, so the fixture cannot drift from it and needs no Go toolchain to produce.
+init_placeholder() { cp "$REPO/statusgen/scaffold/files/versions.tmpl" "$1"; }
 # A manifest carrying every platform init's placeholder names, plus this host's.
 MAN3="$TMP/manifest3.yaml"
 {
@@ -374,21 +392,23 @@ MAN3="$TMP/manifest3.yaml"
     printf '    %s: statusgen-%s %s %064d\n' "$p3" "$p3" "$TAG" 3
   done
   printf '    %s: %s %s %s\n' "$plat" "$SG_ASSET" "$TAG" "$GOOD"
+  printf 'desk-tools:\n  platforms:\n    linux-amd64: desk-tools-linux-amd64.tar.gz %s %064d\n' "$TAG" 4
 } > "$MAN3"
 # The bare `statusgen` line takes the manifest's linux-amd64 digest by name, never this host's.
 if [ "$plat" = linux-amd64 ]; then LSHA=$GOOD; else LSHA=$(printf '%064d' 3); fi
 d=$(case_dir P5)
 init_placeholder "$d/pins"
 if ! grep -q '^statusgen  *REPLACE_WITH_TAG' "$d/pins"; then
-  no "P5 fixture is init's real placeholder" "could not extract initAssayVersions from statusgen/init.go"
+  no "P5 fixture is init's real placeholder" "statusgen/scaffold/files/versions.tmpl holds no placeholder"
 else
   runp "$NOCLI" "$d/r" pin --manifest "$MAN3" --pins "$d/pins"; rc=$?
   ntags=$(awk '$0 !~ /^[[:space:]]*#/ && NF {print $2}' "$d/pins" | sort -u | wc -l | tr -d ' ')
   if [ "$rc" -eq 0 ] && [ "$(grep -v '^[[:space:]]*#' "$d/pins" | grep -c REPLACE_WITH)" = 0 ] \
-     && grep -qx "statusgen $TAG $LSHA" "$d/pins" && grep -qx "$SG_ASSET $TAG $GOOD" "$d/pins" && [ "$ntags" = 1 ]; then
-    ok "P5 init's four-line placeholder is filled whole (every platform line + the bare line from linux-amd64, one tag)"
+     && grep -qx "statusgen $TAG $LSHA" "$d/pins" && grep -qx "$SG_ASSET $TAG $GOOD" "$d/pins" \
+     && grep -qx "desk-tools-linux-amd64.tar.gz $TAG $(printf '%064d' 4)" "$d/pins" && [ "$ntags" = 1 ]; then
+    ok "P5 init's placeholder is filled whole (every platform line, the bare line from linux-amd64 and the desk-tools line, one tag)"
   else
-    no "P5 init's four-line placeholder is filled whole" "rc=$rc tags=$ntags pins=$(grep -v '^#' "$d/pins" | tr '\n' '|') err=$(tr '\n' '|' < "$d/r.err")"
+    no "P5 init's placeholder is filled whole" "rc=$rc tags=$ntags pins=$(grep -v '^#' "$d/pins" | tr '\n' '|') err=$(tr '\n' '|' < "$d/r.err")"
   fi
 fi
 d=$(case_dir P6)
@@ -400,13 +420,25 @@ else
   no "P6 an unfillable placeholder refuses" "rc=$rc err=$(tr '\n' '|' < "$d/r.err")"
 fi
 
+# P6b — the desk-tools line of init's placeholder follows the same rule: a manifest without it refuses.
+d=$(case_dir P6b)
+init_placeholder "$d/pins"; cp "$d/pins" "$d/pins.before"
+grep -v desk-tools "$MAN3" > "$d/manifest.yaml"
+runp "$NOCLI" "$d/r" pin --manifest "$d/manifest.yaml" --pins "$d/pins"; rc=$?
+if [ "$rc" -eq 5 ] && cmp -s "$d/pins" "$d/pins.before" && grep -q 'desk-tools-linux-amd64.tar.gz' "$d/r.err"; then
+  ok "P6b a manifest without the desk-tools line refuses init's placeholder, naming it, file untouched"
+else
+  no "P6b an unfillable desk-tools placeholder refuses" "rc=$rc err=$(tr '\n' '|' < "$d/r.err")"
+fi
+
 # P7 — the bare line is chosen by NAME, whatever --platform is: every platform carries a
 # distinct digest, the pin runs as darwin-arm64, and the bare line must still be the
 # statusgen-linux-amd64 digest (never darwin-arm64's, the platform being pinned).
 MAN7="$TMP/manifest7.yaml"
-D1=$(printf '1%.0s' $(seq 64)); D2=$(printf '2%.0s' $(seq 64)); D6=$(printf '6%.0s' $(seq 64))
+D1=$(printf '1%.0s' $(seq 64)); D2=$(printf '2%.0s' $(seq 64)); D4=$(printf '4%.0s' $(seq 64)); D6=$(printf '6%.0s' $(seq 64))
 printf 'statusgen:\n  release_home: %s\n  tag: %s\n  platforms:\n    darwin-arm64: statusgen-darwin-arm64 %s %s\n    darwin-amd64: statusgen-darwin-amd64 %s %s\n    linux-amd64: statusgen-linux-amd64 %s %s\n' \
   "$HOME_REPO" "$TAG" "$TAG" "$D1" "$TAG" "$D2" "$TAG" "$D6" > "$MAN7"
+printf 'desk-tools:\n  platforms:\n    linux-amd64: desk-tools-linux-amd64.tar.gz %s %s\n' "$TAG" "$D4" >> "$MAN7"
 d=$(case_dir P7)
 init_placeholder "$d/pins"
 runp "$NOCLI" "$d/r" pin --manifest "$MAN7" --pins "$d/pins" --platform darwin-arm64; rc=$?
@@ -435,6 +467,7 @@ fi
 MAN9="$TMP/manifest9.yaml"; UTAG="v9.9.9"
 printf 'statusgen:\n  release_home: %s\n  tag: %s\n  platforms:\n    darwin-arm64: statusgen-darwin-arm64 %s %s\n    darwin-amd64: statusgen-darwin-amd64 %s %s\n    linux-amd64: statusgen-linux-amd64 %s %s\n' \
   "$HOME_REPO" "$UTAG" "$UTAG" "$D1" "$UTAG" "$D2" "$UTAG" "$D6" > "$MAN9"
+printf 'desk-tools:\n  platforms:\n    linux-amd64: desk-tools-linux-amd64.tar.gz %s %s\n' "$UTAG" "$D4" >> "$MAN9"
 first_data() { awk '$0 !~ /^[[:space:]]*(#|$)/ {print; exit}' "$1"; }
 d=$(case_dir P9)
 runp "$NOCLI" "$d/r" pin --manifest "$MAN9" --pins "$d/pins" --platform darwin-arm64; rc=$?

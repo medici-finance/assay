@@ -118,25 +118,154 @@ certified the work, only about whether its declared prerequisites are in force.
 ## A third layer: WHAT evidence must exist before the model lane may release
 
 The eligibility evaluator above answers "may this brief be dispatched at all". The
-**coverage rule** (`statusgen --coverage`, `docs/streams/graph-execution/brief-03-evidence-coverage-rule.md`,
-graph-execution/03) answers a different, later question: once a brief reaches
+**coverage rule** (graph-execution/03; `statusgen verifyclosure --brief <stream>/<NN>` answers it for
+one brief, in place of `--coverage`) answers a different, later question: once a brief reaches
 `verified`, did every claim it is required to make actually resolve `pass`, at the
-revision it is being credited for? Like eligibility it is **deterministic and
-identity-free** — it says nothing about who ran a check (that stays evidenceactor.go's
-advisory attribution) or who is authorised to certify it (the reviewer/verifier
-separation above). It is a THIRD, independent enforcement axis: identity (who may
+text and revision it is being credited for? Like eligibility it is **deterministic**: it decides from
+the brief's records. It is a THIRD, independent enforcement axis: identity (who may
 certify), graph shape (when work may start), and now evidence completeness (whether the
 record a certification rests on actually supports it).
 
-Coverage is the ONE place the model-lane auto-flip (`--auto-flip-model`) RE-CHECKS the
-`verified` stamp it is about to promote to `done` — every other fact that flip consults
-(the README row, the App's approval at the merged head) is taken as given, by design
-(see the flip's own header comment). A brief whose mandatory claims are not ALL
-`released` never reaches the flip's live review fetch at all: coverage is fully offline,
-so it is the cheapest possible refusal, checked first. It never weakens the
-implementer↔reviewer separation or the eligibility gate; it adds a THIRD, independent
-question neither of those two asks: not "who", not "when", but "did what was required
-actually happen, and can this exact revision still stand behind it".
+The job that moves briefs on (`--auto-flip-model`) asks this question again before it moves a brief
+to `done`, together with everything else that state needs; it takes no stamp in a table as given. A
+brief that lacks a passing check stays where it is. The question never weakens the
+implementer↔reviewer separation or the eligibility gate. It adds one that neither of them asks: not
+"who", not "when", but "did what was required actually happen, and does this exact text still stand
+behind it".
+
+A pass counts only when somebody who did not write the work ran the check as it reads now, on landed
+code that holds the work, and when the forge confirms the account behind the record. The board, the
+queue, the sign-off cards, `verifyrun --check`, `brief --check-verified` and `verifyclosure` all use that
+one rule. Without the forge (`--forge`, or `--forge-snapshot <file>`) a recorded pass is "could not
+check". One thing stands in for a pass: a person's sign-off on a `done` brief, which has to be on the
+forge like every approval. `verifyclosure` then accepts the brief and names the checks that did not pass.
+
+A run has to show that the work made a difference. On a brief with a yes among its risk answers, or
+with a check tagged `risk-bearing`, `live`, `mutating` or `end-to-end`, the checks that owe this must
+fail on the code without the work. A question that a model or a person answers cannot be asked of the
+old code, so such a brief also needs one command that failed there. Without one no agent's verdict makes
+it `verified`; a person's approval of the delivery does. A brief with `gate: human` and neither of the
+two may become `verified` without that proof. Its sign-off card then says that no check shows that the
+work made a difference, and nothing that depends on the brief starts before a person has accepted it.
+
+**On GitLab** the read of a commit does not say who made it, and an address in a commit only names who is
+meant. Who ran the checks is proven by a comment of that account, or of a mapped person, on the merge
+request that delivered the work: `approve <brief> run <digest>`. The refusal prints the whole line. The
+roster must bind the addresses of the service accounts in `ASSAY_GITLAB_ROLE_EMAILS`.
+
+**What a person says on the forge.** The newest word of a person decides, and no account of an agent
+outweighs a person's no, however often it repeats its own yes. A yes is read strictly and a no
+generously:
+
+- **A yes** counts on the brief's decision issue and on its sign-off card. On a pull request that
+  delivered the work it counts only for a run (`approve <brief> run <digest>`), for changed checks
+  (`approve <brief> check-change <digest>`) and for `unshown` and `own-brief`, each with its digest. The comment holds nothing but such lines, answers to the
+  questions of a card (`accept Q1 Q2 Q5`, which the card prints complete) and the line
+  `Ruling-Subject:`. The last line that the [desk tools](on-behalf-of.md) add, for whom the account works,
+  is not read in what an app posted; in a comment by a person it spoils the yes, because software wrote it. Any other word beside them may be a condition, so the comment then approves nothing,
+  and an earlier yes to the same thing ends. Send the line alone, in a new comment.
+- **An entry of a register** that says who decided needs that person on the pull request that changes it:
+  a finding that is parked (`parked-by:`), or that is resolved, narrowed or loses its ack
+  (`authorized-by:`), a deploy (`authority:`, `rollback-approver:`) and a drive (`declared-by:`). The person
+  approves the pull request as it stands, or comments `approve <entry> entry <digest>`; the refusal prints
+  the whole line. The digest is that of the file, so a later change to it needs a new yes. The last word
+  of this person counts: a request for changes ends an earlier yes, and a new yes ends the request. Anybody
+  else on the roster stops the entry with a no that names it; their request for changes is about the pull
+  request and not about the entry. What is on main already needs nothing. A comment or a review does not
+  start the check: after the yes somebody runs the red job again, and a no after a green run is seen only
+  when the job runs next.
+- **A no** is every line that names the brief, a run, a change or a question and has a word in it that
+  refuses: `reject`, `hold`, `stop`, `wait`, `not`, `decline`, `withdraw`, `send back` and the like, or
+  `no` at its start or before `to`. What else it says does not matter, so a harmless remark can count as a no; that
+  costs one more yes. On the brief's own decision issue and on its card a line that starts with such a
+  word needs no name. In comments from before December 2026 the word has to start the line, and on an
+  issue the line has to name the brief. A no that
+  does not say to what holds the whole brief. It counts in the same places and on every pull request that
+  delivers the brief, except a no to `lift-hold`, `delivered-by` or `relabel`: which pull requests
+  deliver the brief can depend on those, so say such a no on the issue. A no stands until a person says
+  yes later, and the refusal prints the line that does it.
+- **A later no stops the next move**, whatever it says that it is about: the start of the work, the
+  delivery, `verified`, and `done` after a sign-off. That holds for a no to a run, to changed checks or to
+  a security review too. Before the sign-off, one that names a run or a list of checks by its digest is
+  about that alone.
+- **A linked ruling is read by people.** The `ruling:` of a brief or of a design record links to a comment.
+  statusgen checks the facts: a person who may rule wrote it, from their own account; nobody edited it; it
+  names the brief or the record; and since December 2026 it has the line
+  `Ruling-Subject: <brief>@<revision> card=<digest or none>` with the present revision. Whoever asks for the
+  ruling prints this line, so nobody has to type it. A decision record has no revision, and a brief without
+  `version:` has revision 1. Any words may stand around the decision. The ruling is refused only when the
+  decision itself is a no: the first word that decides, at the start of the comment or behind the name.
+- **A linked ruling has to fit the act.** To withdraw a brief it says so: "withdraw", "drop", "close",
+  "stop", "retire", "cancel", "abandon", "superseded" or "not needed", said of the brief. Such a ruling is no
+  yes to the work, and a yes to the work or a plain no withdraws nothing. `approve <brief> withdraw` always does.
+- **Conditions are a reader's job.** The full text of a linked ruling stands on the sign-off card and in
+  the output of `--decision-gate`, beside the words "read whether this carries a condition". Whoever reviews
+  the change that links it, or signs the work, answers for having read it. A linked question or a "yes, but
+  only if" passes the program.
+- **A link silences no no.** It makes the yes of a comment count for the design, and nothing else. What a
+  linked comment says beside its decision is not taken for a no to work that came after it.
+- **A no stands until a yes** that the program understands: an approval line, or a linked ruling whose
+  decision is a yes or an option. A linked question or any other comment does not end it. The refusal links
+  to the comment with the no. Where only the linked ruling ended it, it is shown beside that ruling.
+- **After a ruling** a no stops the work when its first word that decides refuses, or when it says "changed
+  my mind" or "on second thought". Other words of a person about the brief stop nothing before `verified`,
+  because no program knows what they mean. The move, `--decision-gate` and the card show them:
+  "<person> wrote on this brief after the ruling: <link>".
+
+While one of these places cannot be read, the answer is "could not check".
+
+**A verdict that the verifier signed in an issue** counts by its signature, and not by who put its record
+on the board. The record names the issue. The gate reads it there each time: the verifier's app wrote it,
+its signature fits `ASSAY_VERIFIER_PUBKEY`, nobody edited it, and every answer in it is a pass. The gate then
+builds the record again from the issue and from the checks as they stood at the signed commit, and a
+record that differs does not count. The verdict may leave out the digest of an output, except for a
+check of class `ci`. It names no model, so it cannot verify a brief that has a risk or that a person signs off.
+
+**Whoever wrote a brief does not verify it alone.** They chose its checks too, so before a brief is
+`verified` somebody else has to have run at least one check that counts. The author is the account of the
+commit that brought the page in. A mapped person who did not write the brief can accept the runs as they
+are: `approve <brief> own-brief <digest>`, in the places where a yes to a run counts. The refusal prints
+the line; another run or another revision needs a new one. Where the history names no account for the page,
+or the finished briefs know only one account, nobody can be told apart, and the lint says so in a notice.
+This is asked beside the rule that whoever did the work does not verify it.
+
+**A delivery is on the files of its brief.** A merge can name a brief and do something else. Before a brief
+is `done` without a person's signature, at least one of its deliveries has to change a file that the brief
+names under `files`. If the work ended up elsewhere, somebody corrects the list, or a person signs.
+
+**The page of a delivered brief changes only with a review.** Its fields say what the delivery is judged by:
+the files, the risk, what it depends on, its version, which merge is a part. Before `done`, every change of
+such a field since the first delivery needs the approval of somebody who neither wrote it nor did the work,
+or a person signs afterwards. `title`, `wave`, `effort`, `sources`, `unblocks`, `why`, `gate-why` and
+`exec-tier-why` decide nothing and are free. So is a `version` that goes up: a person's yes and a handoff name
+the version they were given for, and end with it. The checks have a stricter rule of their own.
+
+**What is still open for a person is on the card.** A run can pass and still name something that a person has
+to do. On a brief that a person signs off, such a run counts, and the sign-off counts only on a card that
+names each of these items. A new item makes an earlier yes too old. An item ends when the
+checks that it stopped have passed, or when no check rests on the run that named it any more; that somebody
+closed an issue does not end it.
+
+**Passes from before the conversion to records** are those that the first merge of the conversion
+brought to the default branch. They are read from that commit, not from today's `import.jsonl`. A line
+that came into the file later counts for nothing, and the lint reports it. In a stream that still keeps
+its evidence in tables, a pass is judged by the accounts that wrote its rows, its verdict and its
+outcome record. If one of them did the work, the pass does not count. A result that did not pass can be
+taken off the page only by whoever wrote it, also when the page gets another name; when somebody else does, the pass before it does not count
+again until the check has been run anew, and the lint names the change. That needs the forge too, so
+`brief --check-verified` and `verifyclosure` answer "could not check" for such a stream without it.
+
+**What only the merge of the conversion can approve** stands in its import records, and counts as long as
+nobody touches them afterwards: checks that a second reader compared with the ones from before the work,
+and the accounts that pushed commits which name none. Where the person who merged the conversion also did
+the work, the record must name the reader. A reviewer who wrote neither the work nor a later change of
+its checks must also have approved the conversion before the merge.
+
+**When the forge does not list the merged pull requests**, a merge that git shows under the name of the
+brief is enough to call the work delivered. To call it verified the list is needed in a stream of
+tables, because a pull request that only its description ties to the brief may be the verifier's own.
+
+Known limits of this rule are kept with the maintainers.
 
 ## A fourth layer: HOW MUCH an agent may do, and which gates that adds
 
@@ -171,7 +300,7 @@ no behaviour, and the three layers above remain the whole of what is enforced.
 
 ## What evidence provenance does and does not prove
 
-Evidence provenance (`spec/evidence-provenance-v1.md`, `statusgen/domain/provenance.go`,
+Evidence provenance (`spec/evidence-provenance-v1.md`,
 graph-execution/31) records, for one evidence item, who requested it, whom it represented,
 which provider identity executed it, the principal accountable for it and the principals
 who delegated to that one. Duty independence is then compared on those accountable
@@ -193,18 +322,10 @@ principals. Its limits:
 - **No waiver.** An unsatisfied independent duty is not relaxed here. Any exception is a
   retained human decision recorded by its existing owner.
 
-The contract is pure and not active. Duty evaluation reads provenance only through a
-selection port: it checks every item against the selector's record, refuses a claim that
-differs and holds as could-not-check without a selector. The selector itself must come
-from trusted composition, never from model text. No production selector is installed,
-and a selector that echoes its input protects nothing. Admission (graph-execution/14),
-the publication review bridge (/25) and control exports (/15) are planned consumers.
-Decision [#4800](https://github.com/medici-finance/assay/issues/4800#issuecomment-6481737472)
-selected required corroboration for admission/publication, ratified in
-[DR-evidence-provenance](streams/decisions/DR-evidence-provenance.md). Consumer wiring
-and activation remain separately scoped. Until those consumers are implemented and
-activated, the existing identity checks and human gates remain the whole of what is
-enforced.
+The contract is a text. No code implements it: the reference decoder went with the package it lived in,
+and nothing had used it. What is enforced is what stands above it on this page: who committed a run, who
+delivered the work, and whether the roster knows them. The decision to require more is
+[DR-evidence-provenance](streams/decisions/DR-evidence-provenance.md).
 
 ## Effect recovery boundary
 

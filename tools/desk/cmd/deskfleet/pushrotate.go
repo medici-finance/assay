@@ -445,7 +445,7 @@ func (r *pushRun) preflightVariable() int {
 // --token-name. It asks the forge for active records only and still filters itself, and it
 // reads EVERY page: each rotation leaves a revoked record behind, so the live token can sit
 // past the first page, and a short read would report "zero active" and lead --create into
-// minting a second live credential. The next page is read while a page comes back full. A
+// minting a second live credential. The next page is read while a page comes back full or names another. A
 // list longer than pushListMaxPages pages, or a page that repeats an id already seen (a forge
 // ignoring the page parameter), is could-not-check, never a short answer.
 func (r *pushRun) activeByName() ([]pushTokenRecord, int) {
@@ -487,7 +487,7 @@ func (r *pushRun) activeByName() ([]pushTokenRecord, int) {
 				hits = append(hits, t)
 			}
 		}
-		if len(recs) < pushListPerPage {
+		if !resp.More && len(recs) < pushListPerPage {
 			return hits, exitOK
 		}
 	}

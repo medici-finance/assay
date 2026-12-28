@@ -485,7 +485,8 @@ func (s *Service) gatewayActor() string {
 // are the signed ones — never the request body's — followed by the item (4)
 // fields, so the poll re-verifies the human's signature itself
 // ([contract.VerifyAnswerRecord]) instead of trusting a bot-authored login=.
-func signedDecisionBody(req AnswerRequest, act *SignedAct) string {
+// ruling is the issue's reply pair ([rulingReply]), "" when the issue gates no brief.
+func signedDecisionBody(req AnswerRequest, act *SignedAct, ruling string) string {
 	rec := contract.AnswerRecord{
 		Login:      act.signed.Login,
 		OptionID:   act.signed.OptionID,
@@ -496,7 +497,10 @@ func signedDecisionBody(req AnswerRequest, act *SignedAct) string {
 	if req.OptionsRev != "" {
 		decision += fmt.Sprintf(" (options-rev %s)", domain.ShortRev(req.OptionsRev))
 	}
-	return rec.Marshal(decision) + "\n\n" +
+	if ruling != "" {
+		ruling += "\n\n"
+	}
+	return rec.Marshal(decision) + "\n\n" + ruling +
 		fmt.Sprintf("— signed by %s (ed25519 key `%s`, %s, nonce `%s`); the console gateway relays it — the signature is the human act (gate: human), the gateway only transports it (the service contract)",
 			act.login, act.keyID, act.fingerprint, act.nonce)
 }

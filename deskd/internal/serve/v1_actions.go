@@ -342,8 +342,8 @@ func (n *NamedActions) answer(ctx context.Context, w http.ResponseWriter, r *htt
 		OptionsRev: body.OptionsRev,
 		Text:       body.Text,
 		// A zero time is "the client did not say what it last saw", exactly
-		// as an absent form field was before: the race check is skipped the
-		// same way, so the answer's CONDITION is unchanged by the re-encode.
+		// as an absent form field was before: the Service refuses it on an
+		// issue that gates a brief and skips the race check on any other.
 		LastSeenUpdatedAt: body.LastSeenUpdatedAt,
 	}
 	res, err := n.Service.Answer(ctx, sess, req)

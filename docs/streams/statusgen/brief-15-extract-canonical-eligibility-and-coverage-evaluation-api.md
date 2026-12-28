@@ -25,6 +25,55 @@ consumers:
   - "workflow/bindings: follow-up graph-execution/19"
   - "projection consumers outside this repository: out-of-scope (adopter pins and consumer rollout remain adopter-owned)"
 id: a82664a9-c0a8-456f-b152-66214afff2e1
+files:
+    - statusgen/evaluation/
+    - statusgen/eligibility.go
+    - statusgen/coverage.go
+    - statusgen/nextup.go
+    - statusgen/drivefrontier.go
+    - statusgen/eligibility_test.go
+    - statusgen/coverage_test.go
+    - statusgen/nextup_test.go
+    - statusgen/drivefrontier_test.go
+    - statusgen/testdata/evaluation/
+    - statusgen/evaluation_contract_test.go
+    - docs/contracts.md
+    - tools/desk/internal/arch/
+    - .github/workflows/assay-statusgen.yml
+    - docs/library-first.md
+    - changelog/statusgen-evaluation-library.md
+checks:
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: (cd statusgen && GOWORK=off go test ./gate -run '^(TestUncertainProofHolds|TestPassIsBoundToCheckAndCode|TestUnknownNeverPasses)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./board -run '^(TestReasons)$' -count=1 -v)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUncertainProofHolds \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUnknownNeverPasses \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/unread_issue \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/unknown_alias \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/sibling_not_checked_out \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/dependency_open \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReasons/sibling_done \('}
+    text: 'named PASS; Missing/wrong-revision/stale/unresolved evidence holds, each kind for its own reason and in words; an edge that can''t be read is told apart from one that isn''t met; known no-binding remains distinct: a pass on the delivered code lets the brief go on; treating unknown as satisfied fails'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./evaluation -run '^(TestVerdictsReachNothingOutside)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestVerdictsReachNothingOutside \('}
+    text: named PASS; Transitive process/network/filesystem/credential dependencies refused; planted indirect import fails, pure control passes
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; External module builds and exercises both APIs with GOWORK=off, no relative replace and local proxy only; unsupported API expectation fails.
 ---
 
 # Brief 15 — Extract canonical eligibility and coverage evaluation API
@@ -88,12 +137,6 @@ inventory requires unrelated parser, policy or full-board migration.
 The named tests below are deliverables, not existing evidence. Each must run production code,
 assert independent expected results and retain a fail-first mutation; no skipped/missing test passes.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationLibraryCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationLibraryCLIParity " "$result")` | exit 0; named PASS; Same frozen inputs produce equal CLI/library verdicts and reasons; changing a mapping makes the test fail. |
-| 2 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationUncertainEvidenceHolds$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationUncertainEvidenceHolds " "$result")` | exit 0; named PASS; Missing/wrong-revision/stale/unresolved evidence holds; known no-binding remains distinct; treating unknown as satisfied fails. |
-| 3 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationPureDependencyBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationPureDependencyBoundary " "$result")` | exit 0; named PASS; Transitive process/network/filesystem/credential dependencies refused; planted indirect import fails, pure control passes. |
-| 4 | check:ci +flow +mutation | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")` | exit 0; named PASS; External module builds and exercises both APIs with GOWORK=off, no relative replace and local proxy only; unsupported API expectation fails. |
 
 ## Pre-mortem
 
@@ -106,12 +149,6 @@ workspace (row 4). API ergonomics and L scope remain review judgments.
 <!-- Non-implementer records merged revision, commands, results and retained red controls. -->
 <!-- Non-implementer records merged revision, commands, results and retained red controls. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationLibraryCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationLibraryCLIParity " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationUncertainEvidenceHolds$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationUncertainEvidenceHolds " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationPureDependencyBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationPureDependencyBoundary " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 18d752a4c931 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2663 run=bcd98070405617fdef9d2fa5bdca93f6d74d161132d0211adaa7ab6889f1809c source=18d752a4c9318e27bcfd49fa44f9cfb62923b691 brief=docs/streams/statusgen/brief-15-extract-canonical-eligibility-and-coverage-evaluation-api.md model=gpt-6.1-sol tier=any
 
 
@@ -128,12 +165,6 @@ Verification-Attestation: medici-finance/assay#2934 run=8408ed48b3dfb616de0551a1
 
 A fresh non-implementer verifier ran every Verify command exactly as written. The home was a detached worktree at merged main 946fd67330e5, admitted by `deskdispatch --check-verifier` (rc 0). Host: darwin, go1.27.2, git 2.56.0. The run was offline: GOPROXY=off, GOSUMDB=off, and modules came from the local cache only. The network-off witness sandbox the check:ci class uses for hermetic re-execution does not exist on this host (#2665). These rows ran directly, and CI's network-off re-execution remains the hermetic arm. The delivering change is #2552, followed by #2693. Before the rows, the verifier grounded on that diff. The old evaluators are gone from package main: its eligibility.go and coverage.go are now thin mappers that call `evaluation.EvaluateEligibility` and `evaluation.EvaluateCoverage`. The verifier also ran a separate mutation sweep on a git-archived copy of the statusgen and forgeread modules at the same commit, applying each entry in the shipped evaluation-mutations.json. The baseline passed. The control (eligibility adapter swaps edge type and reason) and all 13 mutations were caught, each by the test its row names: parity ×3, uncertain-evidence ×5, boundary ×3, external-consumer ×2.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationLibraryCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationLibraryCLIParity " "$result")` | pass exit=0 | PASS: Test Evaluation Library CLI Parity (14.80s). Mutations: the control and 3 adapter-mapping mutations fail this test | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationUncertainEvidenceHolds$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationUncertainEvidenceHolds " "$result")` | pass exit=0 | PASS: Test Evaluation Uncertain Evidence Holds (3.94s). Mutations: all 4 unknown-treated-as-satisfied coverage mutations (no witness, wrong revision, unreadable row, brief not found) fail this test | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationPureDependencyBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationPureDependencyBoundary " "$result")` | pass exit=0 | PASS: Test Evaluation Pure Dependency Boundary (0.98s). Mutations: os/exec import, os import and a shallow walker each fail this test | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")` | pass exit=0 | PASS: Test Evaluation External Consumer (4.40s). Mutations: an added Admit API and a tools/desk manifest path each fail this test | 2026-10-14 | assay-verifier-app[bot] @ 946fd67330e5 (on-behalf-of human:ian) (git-config) |
 
 Risk metadata is explicitly all no, the gate is model, and the item is not irreversible. Every literal the diff introduces or moves was enumerated (package constants in the evaluation package). Each one equals its pre-extraction value or is a new label. All are reversible by an edit and a redeploy, and every bound fails safe to a hold.
 
@@ -143,12 +174,6 @@ RISK-VALUE: DERIVED — EvaluatorVersion = "statusgen-evaluation/1" @ statusgen/
 
 **VERIFY: PASS** — 4/4 rows exit 0 with the named PASS. The control and all 13 shipped mutations fail their named test.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationLibraryCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationLibraryCLIParity " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationUncertainEvidenceHolds$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationUncertainEvidenceHolds " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationPureDependencyBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationPureDependencyBoundary " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-15 | assay-verifier-app[bot] @ a39ad90497c1 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3071 run=e33fa83e8492e0e1e3c9ca469ea9de4be6ad80db42eac8e96296e470cdbf4c42 source=a39ad90497c10cdc16413695c3ce9b74c2b098d6 brief=docs/streams/statusgen/brief-15-extract-canonical-eligibility-and-coverage-evaluation-api.md model=claude-opus-5-5 tier=any
 
 ### Non-implementer verifier run — 2026-10-15 claude-opus-5-5 verifier at a39ad90497c1 (4/4 rows PASS by hand, network-off; control and 13/13 shipped mutations caught by the suite)
@@ -159,12 +184,6 @@ Every row then ran by hand, verbatim from the Verify table, under macOS sandbox-
 
 Since the earlier PASS at 946fd67330e5, the evaluation package, its contract and scenario tests, and the fixtures have not changed. The mutation manifest changed only its go.mod anchor (#2944). The command adapter's change is #2998: the coverage adapter now wraps its git port in a per-evaluation memo, which caches failed reads as failed. The rows exercise that adapter path.
 
-| # | Command | Expected | Observed | Date runner |
-|---|---------|----------|----------|-------------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationLibraryCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationLibraryCLIParity " "$result")` | exit 0; named PASS; mapping change fails | exit 0 — "--- PASS: TestEvaluationLibraryCLIParity (9.89s)"; no SKIP lines. Mutations: the control and the 3 parity adapter mutations each fail this test | 2026-10-15 assay-verifier-app[bot] @ a39ad90497c1 |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationUncertainEvidenceHolds$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationUncertainEvidenceHolds " "$result")` | exit 0; named PASS; unknown-as-satisfied fails | exit 0 — "--- PASS: TestEvaluationUncertainEvidenceHolds (3.01s)"; no SKIP lines. Mutations: 4 of the 5 shipped uncertain-evidence mutations fail this test (brief not found, no witness, wrong revision, unreadable row). The fifth (same-repo issue gate read as satisfied) passes this test; it fails rows 1 and 4's tests. See the note below | 2026-10-15 assay-verifier-app[bot] @ a39ad90497c1 |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationPureDependencyBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationPureDependencyBoundary " "$result")` | exit 0; named PASS; planted indirect import fails | exit 0 — "--- PASS: TestEvaluationPureDependencyBoundary (1.16s)"; no SKIP lines. Mutations: the os/exec import, the os import and the shallow walker each fail this test | 2026-10-15 assay-verifier-app[bot] @ a39ad90497c1 |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")` | exit 0; named PASS; unsupported API fails | exit 0 — "--- PASS: TestEvaluationExternalConsumer (3.52s)"; the consumer resolved through a file:// proxy with GOWORK=off inside the network-off sandbox. Mutations: the added Admit API and the manifest path under the internal tool module each fail this test | 2026-10-15 assay-verifier-app[bot] @ a39ad90497c1 |
 
 Mutation sweep. The sweep ran on a git-archived copy of the statusgen and forgeread modules at a39ad90497c1, outside the home and under the same sandbox. It applied every entry in the shipped evaluation-mutations.json, one at a time, with the manifest's five-test command plus -v. The baseline passed 5/5. The control and all 13 mutations turned the suite red (rc 1), and the restored copy passed 5/5 again. Twelve were caught by the test their category names.
 
@@ -183,12 +202,6 @@ RISK-VALUE: DERIVED — EvaluatorVersion = "statusgen-evaluation/1" @ statusgen/
 
 A fresh non-implementer verifier was admitted by `deskdispatch --check-verifier` (rc 0) against merged main 4b15482af5c6c71b9312ca7df0f23b219de3f840. The binding is in the Verification-Attestation line below. The execution witness ran under the driver's 2026-10-19 interim-runner ruling (recorded on the private house tracker). The runner was a local docker container started with `--network none` and the engine's default seccomp profile. statusgen and the desk tools were built from the cloned tree inside it, and `statusgen verifyrun --sandbox container-netns` ran non-dry with GOPROXY=off and GOTOOLCHAIN=local. verifyrun exited 0 and wrote the witness table below.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationLibraryCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationLibraryCLIParity " "$result")` | pass exit=0 sandbox=container-netns | sha256:9aeb5c7332b1 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationUncertainEvidenceHolds$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationUncertainEvidenceHolds " "$result")` | pass exit=0 sandbox=container-netns | sha256:f7199ac1a095 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationPureDependencyBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationPureDependencyBoundary " "$result")` | pass exit=0 sandbox=container-netns | sha256:12dacdaee356 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")` | pass exit=0 sandbox=container-netns | sha256:6a764910a93b | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3490 run=0fb94e6086281a7faabdcaeb2f1de6f012b8dfca6a5931633f45733ec8ddec67 source=4b15482af5c6c71b9312ca7df0f23b219de3f840 brief=docs/streams/statusgen/brief-15-extract-canonical-eligibility-and-coverage-evaluation-api.md model=claude-opus-5-5 tier=strong
 
 The substance is the existing by-hand Evidence block of 2026-10-15 at source a39ad90497c10cdc16413695c3ce9b74c2b098d6. In it all 4 rows passed network-off, and the control and 13/13 shipped mutations were caught by the suite. This pass adds the container execution witness to that substance.
@@ -199,12 +212,6 @@ The substance is the existing by-hand Evidence block of 2026-10-15 at source a39
 
 This is a fresh, complete re-pass at merged main b73d90d774fca8aec8974ef410da63ebcb10eece, so that the item carries a verify-outcome receipt derivable from its current source. The latest prior Evidence on main is the 2026-10-19 network-off execution witness at 4b15482af5c6, landed by medici-finance/assay#3504. A fresh non-implementer verifier was admitted by `deskdispatch --check-verifier` (rc 0); the binding is in the Verification-Attestation line below (medici-finance/assay#3639). The execution witness ran under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). The runner was a local docker container, image assay-verify:go1.27 (id sha256:955fd6c46c93, built from golang:1.27.2-trixie, git 2.47), started with `--network none` and the engine's default seccomp profile. statusgen and the desk tools were built from the cloned tree inside it, and `statusgen verifyrun --sandbox container-netns` ran non-dry with GOPROXY=off and GOTOOLCHAIN=local. verifyrun exited 0 and wrote the witness table below; `statusgen verifyrun --check` reported 4 pass, 0 fail, 0 could-not-run of 4 Verify rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationLibraryCLIParity$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationLibraryCLIParity " "$result")` | pass exit=0 sandbox=container-netns | sha256:454c88790e92 | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationUncertainEvidenceHolds$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationUncertainEvidenceHolds " "$result")` | pass exit=0 sandbox=container-netns | sha256:d7817916fbbc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationPureDependencyBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationPureDependencyBoundary " "$result")` | pass exit=0 sandbox=container-netns | sha256:af371ce4aabe | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestEvaluationExternalConsumer$" ./... > "$result" && grep -F -- "--- PASS: TestEvaluationExternalConsumer " "$result")` | pass exit=0 sandbox=container-netns | sha256:5d1ff0c81ab3 | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#3639 run=7a40c6f497d14c060bd6fbfb510333b8888c76266e547cbe40897162709481de source=b73d90d774fca8aec8974ef410da63ebcb10eece brief=docs/streams/statusgen/brief-15-extract-canonical-eligibility-and-coverage-evaluation-api.md model=claude-opus-5-5 tier=strong
 
 The substance is the existing by-hand Evidence block of 2026-10-15 at source a39ad90497c10cdc16413695c3ce9b74c2b098d6, in which all 4 rows passed network-off and the control and 13/13 shipped mutations were caught by the suite. The evaluation package and its contract test changed after that source (#3355, #3470; EvaluatorVersion is now "statusgen-evaluation/3"), and they have not changed since 4b15482af5c6, so both container witnesses execute every row against the current code.
@@ -215,3 +222,9 @@ The substance is the existing by-hand Evidence block of 2026-10-15 at source a39
 
 Gate: model. This is behavior-preserving offline extraction, not an authority change. Any
 proposal to change evidence acceptance, identity or admission is separate work with its own gate.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The library that offered the judgement to other programs was dropped. The check asked: Library and command give the same answer. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

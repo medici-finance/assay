@@ -11,7 +11,7 @@ This document specifies the three pieces that close that gap, and is deliberatel
 
 - it names the SHAPE an adopter fills in for their own estate, not the estate itself;
 - it adds ONE new typed register (the DEPLOYS register, reference implementation:
-  `statusgen/deploygate.go`) rather than a sixth brief-lifecycle state; and
+  `statusgen/rules/registers.go`) rather than a sixth brief-lifecycle state; and
 - it changes nothing about `docs/distribution.md`'s release story — a RELEASE and a
   DEPLOYMENT are different operations with different rollback questions, and this document
   keeps them distinct rather than quietly merging them (see "Rollback" below).
@@ -82,7 +82,7 @@ A DEPLOY record's transition MUST NOT be considered to have fired until:
 ### The record
 
 A DEPLOY record is the artifact the transition leaves. A deploy that leaves no record did
-not happen for the purposes of an audit pack: `docs/streams/deploys/DEPLOY-<slug>.md`,
+not happen for the purposes of an audit: `docs/streams/deploys/DEPLOY-<slug>.md`,
 
 ```
 ---
@@ -102,7 +102,7 @@ blocked-by: env                  # OPTIONAL — see "Board handling" below
 ```
 
 `brief:` is the same `<stream>/<NN>` shape a brief's own frontmatter uses. The reference
-implementation (`statusgen/deploygate.go`) resolves it against the loaded stream set and
+implementation (`statusgen/rules/registers.go`) resolves it against the loaded stream set and
 enforces precondition 1 as a hard PROBLEM (`--lint` exit non-zero) naming the brief and its
 actual status when the precondition is not met; a reference that resolves to no brief is
 flagged as a dangling reference, never silently ignored.
@@ -185,7 +185,7 @@ check).
 
 **An undrilled runbook reports `could-not-check`, never "ready".** A drill row with an
 empty Evidence cell means nobody has rehearsed that step; the reference implementation
-(`statusgen/deploygate.go`) reports a runbook carrying any such row as an advisory
+(`statusgen/rules/registers.go`) reports a runbook carrying any such row as an advisory
 `could-not-check` NOTICE naming the record and the undrilled count. This is deliberately
 NEITHER a pass (nothing proved the recovery works) NOR a hard `--lint` failure (an
 unrehearsed drill is a gap to close, not itself a defect in the record) — the same
@@ -201,7 +201,7 @@ reuses this SAME marker — `blocked-by: env` on the DEPLOY record itself — ra
 minting a second one; the Awaiting board already knows how to file `blocked-by: env`
 separately and the desk already knows not to re-triage it.
 
-`statusgen`'s handling, reference implementation `statusgen/deploygate.go`:
+`statusgen`'s handling, reference implementation `statusgen/rules/registers.go`:
 
 - The DEPLOYS register (`docs/streams/deploys/`) is a reserved register directory
   (`spec/registers-v1.md` §2.1 shape) — stream discovery skips it, the same way it skips

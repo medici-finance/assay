@@ -277,7 +277,7 @@ func fixtureItem() loopengine.Item {
 		ID:        "fixture/15",
 		BriefPath: "docs/streams/fixture/brief-15-x.md",
 		TargetSHA: "deadbeef",
-		Payload:   map[string]string{"verify_table": "| 1 | `go test ./...` | exit 0 |"},
+		Payload:   map[string]string{recordsKey: "yes", "verify_table": "| 1 | `go test ./...` | exit 0 |"},
 	}
 }
 

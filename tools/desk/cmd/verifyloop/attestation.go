@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
@@ -19,9 +20,23 @@ type verifierRuns struct {
 	runs map[string]verifierRun
 }
 
+// runTier is the tier a run is admitted with. On a stream that keeps records it is the runner's
+// own, because the gate reads it as such; elsewhere it is what the brief asks for.
+func runTier(it loopengine.Item, strength string) (string, error) {
+	strength, need := cmp.Or(strength, "any"), cmp.Or(it.ExecTier, "any")
+	if payloadValue(it, recordsKey) != "yes" {
+		return need, nil
+	}
+	ok, err := deskkit.TierCovers(strength, need)
+	if err == nil && !ok {
+		err = deskkit.Refused(fmt.Sprintf("%s asks for a %s runner and the one for its tier is %q; a run by it would not count", it.ID, need, strength))
+	}
+	return strength, err
+}
+
 // attestRun is injectable at the forge boundary in offline adapter tests. The
 // production default always issues/reads the shared dispatcher-owned record.
-func (v *VerifyLoop) attestRun(it loopengine.Item, home, model string) (deskkit.VerifierReceipt, error) {
+func (v *VerifyLoop) attestRun(it loopengine.Item, home, model, tier string) (deskkit.VerifierReceipt, error) {
 	if v.Attest != nil {
 		receipt, err := v.Attest(it, home, model)
 		return queuedVerifierReceipt(it, receipt, err)
@@ -48,10 +63,6 @@ func (v *VerifyLoop) attestRun(it loopengine.Item, home, model string) (deskkit.
 		}
 		if repo == "" {
 			return deskkit.VerifierReceipt{}, fmt.Errorf("native verifier requires an exact repository in the item")
-		}
-		tier := it.ExecTier
-		if tier == "" {
-			tier = "any"
 		}
 		if err := deskkit.PrepareVerifierAttestation(home, repo, brief, model, tier); err != nil {
 			return deskkit.VerifierReceipt{}, err

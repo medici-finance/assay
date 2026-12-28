@@ -59,13 +59,13 @@
       "name": "treat a corrupt width entry as 'no width set' — a width the desk is relying on would silently revert while every instrument reported the default as deliberate",
       "file": "internal/deskkit/widthstore.go",
       "old": "\t\treturn nil, false, Unverifiable(\"malformed width entry at \"+path+",
-      "new": "\t\treturn nil, false, nil // was: Unverifiable(\"malformed width entry at \"+path+"
+      "new": "\t\treturn nil, false, nil\n\t\treturn nil, false, Unverifiable(\"malformed width entry at \"+path+"
     },
     {
       "name": "snapshot the pool cap instead of re-reading it per pass — the whole point of the knob: a width set between ticks would never reach the loop",
       "file": "internal/loopengine/engine.go",
       "old": "\t\tif len(inflight) >= capThisPass {",
-      "new": "\t\tif len(inflight) >= cfg.PoolSize {"
+      "new": "\t\t_ = capThisPass\n\t\tif len(inflight) >= cfg.PoolSize {"
     },
     {
       "name": "let an unreadable width widen the pool — ignorance about a pool's size would grow it rather than hold it at the configured floor",

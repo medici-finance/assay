@@ -3,7 +3,7 @@
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.
-**Describes reference implementation:** `statusgen instance validate` (graph-execution/09)
+**Describes reference implementation:** `assay-workflow instance validate` (graph-execution/09)
 **Builds on:** [workflow-pattern v1.0-draft](workflow-pattern-v1.md), which this document
 does not change.
 
@@ -264,9 +264,9 @@ A conforming implementation MUST:
    substitution when given the prior document;
 3. implement export and import per §7 and the packet and handoff per §10.
 
-The reference implementation is `statusgen instance validate --file PATH [--root DIR]
+The reference implementation is `assay-workflow instance validate --file PATH [--root DIR]
 [--prior PATH] [--cell CELL] [--json]`, exiting 0 (checked-clean), 1 (checked-failed) or
-2 (could-not-check). Fixtures: `statusgen/testdata/instances/`.
+2 (could-not-check). Fixtures: `workflow/contract/testdata/instances/`.
 
 ## 12. Known limitations
 

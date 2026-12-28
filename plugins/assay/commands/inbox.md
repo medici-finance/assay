@@ -118,6 +118,10 @@ An issue carrying a brief's `<!-- decision-gate: … -->` marker takes a ruling 
 reply" block instead of a letter, and the oracle's `command:` posts those two lines, copied from
 the issue. An issue that prints no usable pair (filed before the line was printed, a pair for
 another brief or outside its fenced block, or a second subject line) says so, names the brief, and gives the desk command that prints the reply; no line is guessed.
+The pair is offered only while the brief, read from the default branch of the issue's repository,
+still declares the version the line names. When the brief has moved to another version, or its
+version could not be read, the Reply shape says not to use the printed reply and `command:` is
+not derivable.
 
 An issue whose body could not be read renders
 `could-not-check: … the item is UNREAD, not empty` and the run exits non-zero (`deskinbox`:

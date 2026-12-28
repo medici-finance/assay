@@ -25,6 +25,55 @@ sources:
   - "docs/streams/quality/spec.md §10 — honest-claims discipline (never a bare observational number; state confounders and stratification)"
 version: 1
 id: 90353ba9-74a3-48bf-918c-ae203a6d5da2
+files:
+    - qualgen/reflex/gateyield.go
+    - qualgen/reflex/ritual.go
+    - qualgen/reflex/stratify.go
+    - qualgen/attribution/
+    - qualgen/metrics/
+    - qualgen/szz/
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./reflex/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./reflex/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: gate-yield, ritual-join, and stratify-guard tests pass
+  - id: 3 (DEREFERENCING)
+    class: host
+    run: cd qualgen && go test ./reflex/ -run TestGateYieldFixture -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture lane with 8 pre-merge catches and 2 escapes (per the planted `review-escape` overlay) yields catch-rate EXACTLY 0.8 and escape-rate EXACTLY 0.2 — specific asserted values, not presence
+  - id: 4 (DEREFERENCING, NEGATIVE-PATH)
+    class: host
+    run: cd qualgen && go test ./reflex/ -run TestRitualNumberRefusedWithoutStratification -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: attempting to emit a cost-per-durable-KLOC number WITHOUT brittleness-band stratification returns an error and produces NO serialized readout — the honest-claims guard bites
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./reflex/ -run TestRitualReadoutCarriesConfounders
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a properly stratified readout serializes WITH a non-empty confounders block attached
+  - id: "6"
+    class: host
+    run: cd qualgen && go test ./reflex/ -run TestReviewEscapeOverlayThreeState
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a defect with no `review-escape` overlay entry is emitted `could-not-join`, never attributed to a lane by guess
+  - id: "7"
+    class: host
+    run: cd qualgen && go test ./reflex/ -run TestNoNewMining
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the join reads only M1/M2/M3 artifact fixtures — no git-history access path is invoked (mining seam is not called)
 ---
 
 # Brief 12 — M4 gate-yield accounting + ritual-effectiveness joins
@@ -91,15 +140,6 @@ facts:
    defect has no overlay entry.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./reflex/` | exit 0 |
-| 2 | `cd qualgen && go test ./reflex/` | exit 0; gate-yield, ritual-join, and stratify-guard tests pass |
-| 3 (DEREFERENCING) | `cd qualgen && go test ./reflex/ -run TestGateYieldFixture -v` | exit 0; a fixture lane with 8 pre-merge catches and 2 escapes (per the planted `review-escape` overlay) yields catch-rate EXACTLY 0.8 and escape-rate EXACTLY 0.2 — specific asserted values, not presence |
-| 4 (DEREFERENCING, NEGATIVE-PATH) | `cd qualgen && go test ./reflex/ -run TestRitualNumberRefusedWithoutStratification -v` | exit 0; attempting to emit a cost-per-durable-KLOC number WITHOUT brittleness-band stratification returns an error and produces NO serialized readout — the honest-claims guard bites |
-| 5 | `cd qualgen && go test ./reflex/ -run TestRitualReadoutCarriesConfounders` | exit 0; a properly stratified readout serializes WITH a non-empty confounders block attached |
-| 6 | `cd qualgen && go test ./reflex/ -run TestReviewEscapeOverlayThreeState` | exit 0; a defect with no `review-escape` overlay entry is emitted `could-not-join`, never attributed to a lane by guess |
-| 7 | `cd qualgen && go test ./reflex/ -run TestNoNewMining` | exit 0; the join reads only M1/M2/M3 artifact fixtures — no git-history access path is invoked (mining seam is not called) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -107,15 +147,6 @@ facts:
 
 Runner: opus-4.8[1m]-verifier (verify-desk dispatch, non-implementer) · Date: 2026-09-02 · public-assay merged HEAD `ecf722d068e0fa3c6273eff68931ba6c1fb96e84` (brief-12 code at `841ca8e`) · offline (`KUBECONFIG=/dev/null`).
 
-| # | Command | Exit | Key observed output |
-|---|---------|------|---------------------|
-| 1 | `cd qualgen && go build ./... && go vet ./reflex/` | 0 | clean build + vet (go1.26.5 darwin/arm64) |
-| 2 | `cd qualgen && go test ./reflex/` | 0 | `ok …/qualgen/reflex` |
-| 3 (dereferencing) | `go test ./reflex/ -run` the `GateYieldFixture` case | 0 | PASS — asserts `Catches==8`, `Escapes==2`, `CatchRate` measured `==0.8`, `EscapeRate==0.2`; a different-lane escape does not pollute; zero/zero lane could-not-measure |
-| 4 (dereferencing, negative) | `go test ./reflex/ -run` the `RitualNumberRefusedWithoutStratification` case | 0 | PASS — asserts `err != nil` AND `b == nil` (no bytes on refusal); error text contains `un-stratified`; explicit `unknown` band refused identically |
-| 5 | `go test ./reflex/ -run` the `RitualReadoutCarriesConfounders` case | 0 | PASS — stratified readout serializes WITH non-empty confounders |
-| 6 | `go test ./reflex/ -run` the `ReviewEscapeOverlayThreeState` case | 0 | PASS — a defect with no overlay entry emits could-not-join, never guessed |
-| 7 | `go test ./reflex/ -run` the `NoNewMining` case | 0 | PASS — join reads only M1/M2/M3 artifact fixtures; no git-history mining seam invoked |
 
 RISK-VALUE: DERIVED — `bandSplitLow`/`bandSplitHigh` = `1.0/3.0`, `2.0/3.0` @ `qualgen/reflex/stratify.go:51-52` — §7.2 requires three strata so a stronger tier's expected concentration on the HIGH band is not collapsed into a neighbour; equal-thirds is the canonical assumption-free split of a bounded percentile into three ordered bands. Reversible bucketing const in a read-only, calendar-gated analysis tool. Other literals (`defaultDeepVerifyThreshold=5`, band label strings) rank last. gate:model, all risk `no`.
 

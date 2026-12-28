@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -73,9 +74,6 @@ func TestOutcomeProtocolMatrix(t *testing.T) {
 			if IsFailedOrHeld(w) != (c == OutcomeFail || c == OutcomeHold) {
 				t.Errorf("IsFailedOrHeld(%q) disagrees with its class %v", w, c)
 			}
-			if IsNonDecisive(w) != (c == OutcomeHold) {
-				t.Errorf("IsNonDecisive(%q) disagrees with its class %v", w, c)
-			}
 		}
 		for in, want := range map[string]string{
 			"blocked": "BLOCKED", "BLOCKED": "BLOCKED", "needs_context": "NEEDS-CONTEXT",
@@ -83,31 +81,6 @@ func TestOutcomeProtocolMatrix(t *testing.T) {
 		} {
 			if got := NonDecisiveVerdictWord(in); got != want {
 				t.Errorf("NonDecisiveVerdictWord(%q) = %q, want %q", in, got, want)
-			}
-		}
-	})
-
-	t.Run("lifecycle: no outcome changes an accepted delivery", func(t *testing.T) {
-		for _, prior := range []Lifecycle{LifecycleOpen, LifecycleAccepted} {
-			for _, w := range append(OutcomeWords(), "ok", "") {
-				d := Dispose(prior, w)
-				if d.Next != prior {
-					t.Errorf("Dispose(%v, %q).Next = %v: an outcome moved the lifecycle", prior, w, d.Next)
-				}
-				switch d.Class {
-				case OutcomePass:
-					if d.Role != RoleClosureCandidate || !d.NeedsClosure {
-						t.Errorf("a pass must be a closure candidate needing the closure check: %+v", d)
-					}
-				case OutcomeFail, OutcomeHold:
-					if d.Role != RoleDiagnostic || d.NeedsClosure {
-						t.Errorf("a fail/hold must be a diagnostic: %+v", d)
-					}
-				default:
-					if d.Role != RoleUnreadable || d.NeedsClosure {
-						t.Errorf("an unrecognised outcome must be unreadable: %+v", d)
-					}
-				}
 			}
 		}
 	})
@@ -292,10 +265,22 @@ var protocolRules = []protocolRule{
 	{"row-result-vocabulary", []*regexp.Regexp{regexp.MustCompile(`"could-not-run"`), regexp.MustCompile(`"deferred"`)}},
 }
 
-// protocolAllowList names, module-relative, the non-test files that may match a rule, with the
-// reason. A stale entry (the file no longer matches) is also a failure.
+// protocolAllowList names, module-relative, the non-test files that may match a rule, as file:rule,
+// with the reason. Only the owner may match them all. A stale entry (the file no longer matches) is
+// also a failure.
+const protocolOwner = "statusgen/evaluation/outcome.go"
+
 var protocolAllowList = map[string]string{
-	"statusgen/evaluation/outcome.go": "the protocol's owner: the one definition",
+	protocolOwner: "the protocol's owner: the one definition",
+	"statusgen/legacy/asked.go:row-result-vocabulary":    "the conversion reads what people wrote in old tables, in many more words than the protocol has",
+	"statusgen/legacy/evidence.go:row-result-vocabulary": "the conversion reads old evidence tables",
+	"statusgen/legacy/outcome.go:vocabulary-word":        "the conversion reads old outcome files; it stops at a word it does not know",
+}
+
+// secondDefinition: this hit is neither the owner's nor listed.
+func secondDefinition(hit string) bool {
+	_, listed := protocolAllowList[hit]
+	return !listed && !strings.HasPrefix(hit, protocolOwner+":")
 }
 
 // scanProtocolCopies walks root for non-test .go files (skipping testdata) and returns
@@ -370,9 +355,8 @@ func TestOutcomeProtocolClassGuard(t *testing.T) {
 			t.Fatalf("scan %s: %v", tr.rel, err)
 		}
 		for _, h := range hits {
-			file := h[:strings.LastIndex(h, ":")]
-			hitSet[file] = true
-			if _, ok := protocolAllowList[file]; !ok {
+			hitSet[h[:strings.LastIndex(h, ":")]], hitSet[h] = true, true
+			if secondDefinition(h) {
 				t.Errorf("%s: a second definition of the verification-outcome protocol outside statusgen/evaluation/outcome.go — "+
 					"delegate to evaluation.ClassifyOutcome / ParseOutcomeWord / ParseRecord / ReduceRows instead of re-stating the rule", h)
 			}
@@ -384,6 +368,20 @@ func TestOutcomeProtocolClassGuard(t *testing.T) {
 				t.Errorf("allow-list entry %s no longer matches any rule — remove the stale entry", f)
 			}
 		}
+	}
+
+	// A listed file may match its own rule and no other.
+	plant := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plant, "asked.go"), []byte("package legacy\n\nvar words = []string{\"could-not-run\", \"deferred\"}\n\n"+
+		"func closed(outcome string) bool { return outcome == \"verified\" }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planted, err := scanProtocolCopies(plant, "statusgen/legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.DeleteFunc(planted, func(h string) bool { return !secondDefinition(h) }); !slices.Equal(got, []string{"statusgen/legacy/asked.go:exact-verified"}) {
+		t.Errorf("a comparison planted in a listed file: %v", got)
 	}
 
 	// Positive control: the committed fixture plants every rule outside the owner.

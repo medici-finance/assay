@@ -35,6 +35,68 @@ sources:
   - "freshness-checked 2026-08-25 @ 657cab1 (origin/main) — the Context `files:` line is parsed by nothing in the lint today, and the classifier is not referenced from the lint tree at all."
 version: 1
 id: 24adc8ab-561a-43d6-a9a2-84646a2693db
+files:
+    - statusgen/
+    - tools/desk/internal/deskkit/riskclassifier.go
+    - tools/desk/internal/deskkit/riskpath.go
+    - topology.yaml
+checks:
+  - id: "1"
+    class: host
+    run: git grep -c 'RiskPathTriggered' -- statusgen/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the classification is not reachable from the lint today. Inverts to a hit at implementation'
+  - id: "2"
+    class: host
+    run: git grep -n 'func RiskPathTriggersFor' -- tools/desk/internal/deskkit/riskpath.go
+    expect:
+      - {kind: stdout, op: contains, value: func RiskPathTriggersFor}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `func RiskPathTriggersFor` — **DEREFERENCE**: the policy-half accessor this brief duplicates really exists on `origin/main`'
+  - id: "3"
+    class: host
+    run: grep -q '^module github.com/medici-finance/assay/statusgen$' statusgen/go.mod
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the lint declares its OWN Go module, separate from the desk tree that holds the classifier, so the duplicate-and-bind design is forced rather than chosen'
+  - id: "4"
+    class: host
+    run: test -f statusgen/testdata/roster_coupling.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the shared-vector coupling precedent this brief copies ships today'
+  - id: "5"
+    class: host
+    run: grep -c 'risk_path_triggers' topology.yaml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a non-zero count — **DEREFERENCE**: the per-repo trigger declarations the duplicated reader must read are really in the topology file'
+  - id: "6"
+    class: host
+    run: go test ./statusgen/ -run 'RiskFilesCrossRead' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the cross-read check''s own tests pass (fails today: no such test)'
+  - id: "7"
+    class: host
+    run: go test ./statusgen/ -run 'TriggerCoupling' -count=1 && go test ./tools/desk/internal/deskkit/ -run 'TriggerCoupling' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: for BOTH — the shared vector binds both copies; a drift in either reader reddens here
+  - id: "8"
+    class: host
+    run: go test ./statusgen/ -run 'CrossReadFiresOnDowngradedGate' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control**: an injected brief with a triggering declared path and four "no" answers makes the check fire, and its honest-"yes" inverse does not'
+  - id: "9"
+    class: host
+    run: go test ./statusgen/ -run 'CrossReadCouldNotCheck' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an absent or unparseable declared-paths line reports could-not-check, never a pass
 ---
 
 # Brief 01 — Cross-read declared paths against the risk classifier
@@ -128,17 +190,6 @@ facts:
    check, not in a separate document (spec §3 D6).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -c 'RiskPathTriggered' -- statusgen/` | exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the classification is not reachable from the lint today. Inverts to a hit at implementation |
-| 2 | `git grep -n 'func RiskPathTriggersFor' -- tools/desk/internal/deskkit/riskpath.go` | exit 0; output contains `func RiskPathTriggersFor` — **DEREFERENCE**: the policy-half accessor this brief duplicates really exists on `origin/main` |
-| 3 | `grep -q '^module github.com/medici-finance/assay/statusgen$' statusgen/go.mod` | exit 0 — **DEREFERENCE**: the lint declares its OWN Go module, separate from the desk tree that holds the classifier, so the duplicate-and-bind design is forced rather than chosen |
-| 4 | `test -f statusgen/testdata/roster_coupling.json` | exit 0 — **DEREFERENCE**: the shared-vector coupling precedent this brief copies ships today |
-| 5 | `grep -c 'risk_path_triggers' topology.yaml` | exit 0; a non-zero count — **DEREFERENCE**: the per-repo trigger declarations the duplicated reader must read are really in the topology file |
-| 6 | `go test ./statusgen/ -run 'RiskFilesCrossRead' -count=1` | exit 0 — the cross-read check's own tests pass (fails today: no such test) |
-| 7 | `go test ./statusgen/ -run 'TriggerCoupling' -count=1 && go test ./tools/desk/internal/deskkit/ -run 'TriggerCoupling' -count=1` | exit 0 for BOTH — the shared vector binds both copies; a drift in either reader reddens here |
-| 8 | `go test ./statusgen/ -run 'CrossReadFiresOnDowngradedGate' -count=1` | exit 0 — **positive control**: an injected brief with a triggering declared path and four "no" answers makes the check fire, and its honest-"yes" inverse does not |
-| 9 | `go test ./statusgen/ -run 'CrossReadCouldNotCheck' -count=1` | exit 0 — an absent or unparseable declared-paths line reports could-not-check, never a pass |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -150,17 +201,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). `statusgen/` and `tools/desk/` are separate modules — rows 6-9 (written as `go test ./statusgen/…`) run module-scoped from inside each module; all matched real tests (confirmed with `-v`, no empty `ok`).
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `git grep -c 'RiskPathTriggered' -- statusgen/` | 0 | hits `statusgen/riskpathtriggers.go`, `statusgen/testdata/risk_trigger_coupling.json` — dereference correctly INVERTED (was exit-1/no-output at authoring; now a hit → classifier reachable from lint) |
-| 2 | `git grep -n 'func RiskPathTriggersFor' -- tools/desk/internal/deskkit/riskpath.go` | 0 | `riskpath.go:138: func RiskPathTriggersFor(repo string) []string` — policy-half accessor exists |
-| 3 | `grep -q '^module github.com/medici-finance/assay/statusgen$' statusgen/go.mod` | 0 | statusgen is its own module |
-| 4 | `test -f statusgen/testdata/roster_coupling.json` | 0 | shared-vector precedent present |
-| 5 | `grep -c 'risk_path_triggers' topology.yaml` | 0 | count = 4 (non-zero) |
-| 6 | `go test ./statusgen/ -run 'RiskFilesCrossRead' -count=1` (module-scoped) | 0 | `TestRiskFilesCrossReadOrdinaryBriefQuiet` PASS |
-| 7 | `go test -run 'TriggerCoupling'` in statusgen/ and tools/desk/internal/deskkit/ | 0 / 0 | both PASS (`TestTriggerCoupling`, `TestTriggerCouplingVectorHasRefusals` in statusgen; `TestTriggerCoupling` in deskkit) |
-| 8 | `go test ./statusgen/ -run 'CrossReadFiresOnDowngradedGate' -count=1` | 0 | PASS (positive control fires; honest-yes inverse quiet) |
-| 9 | `go test ./statusgen/ -run 'CrossReadCouldNotCheck' -count=1` | 0 | PASS (absent/unparseable line → could-not-check, not pass) |
 
 `RISK-VALUE: DERIVED` — the base trigger set `{"secrets/", ".github/workflows/", "k8s/*/rbac.yaml"}` at `statusgen/riskpathtriggers.go:55` is byte-identical to, and drift-bound to, the canonical `baseRiskPathTriggers` at `tools/desk/internal/deskkit/riskpath.go:68` via the refusal-bearing coupling vector `statusgen/testdata/risk_trigger_coupling.json` (read by `TriggerCoupling` tests in BOTH modules, so a drift reddens both — `TestTriggerCouplingVectorHasRefusals` confirms the vector carries refusal cases). Policy-half-only consumption proven by `TestRiskFilesCrossReadOrdinaryBriefQuiet` (an ordinary brief stays quiet).
 

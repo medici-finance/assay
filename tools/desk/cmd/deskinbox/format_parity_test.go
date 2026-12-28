@@ -96,6 +96,7 @@ type jqDetail struct {
 	Comments          []jqComment      `json:"comments,omitempty"`
 	DetailUnavailable bool             `json:"detailUnavailable,omitempty"`
 	Author            *jqCommentAuthor `json:"author,omitempty"`
+	BriefFile         string           `json:"briefFile,omitempty"`
 }
 
 // jqRenderedOut is the subset of the oracle's per-item output object this test compares —

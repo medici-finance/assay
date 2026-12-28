@@ -1,0 +1,101 @@
+package tree
+
+import (
+	"strings"
+	"testing"
+)
+
+// What a delivery brought can go again in many ways, and stay in many.
+func TestSinceLanding(t *testing.T) {
+	const page = "docs/streams/a/brief-01.md"
+	old, work := "one\ntwo\nthree\n", "one\nTWO\nthree\nfour\n"
+	for name, c := range map[string]struct {
+		after func(r repo, landing string)
+		gone  bool
+		rev   int
+	}{
+		"nothing after it":  {func(repo, string) {}, false, 1},
+		"other work":        {func(r repo, _ string) { r.write("z", "z"); r.commit("more") }, false, 1},
+		"work on top of it": {func(r repo, _ string) { r.write("x", work+"five\n"); r.commit("more") }, false, 1},
+		"reverted":          {func(r repo, h string) { r.git("revert", "--no-edit", h) }, true, 1},
+		"reverted, and other lines changed": {func(r repo, h string) {
+			r.write("x", old+"other\n")
+			r.commit("back again\n\nThis reverts commit " + h + ".")
+		}, true, 1},
+		"another change reverted": {func(r repo, h string) {
+			r.write("z", "z")
+			r.commit("back\n\nThis reverts commit " + strings.Repeat("a", 40) + ".")
+		}, false, 1},
+		"the forge's own words":             {func(r repo, _ string) { r.write("z", "z"); r.commit("Revert \"work\" (#9)\n\nReverts o/n#5") }, true, 1},
+		"another repository's pull request": {func(r repo, _ string) { r.write("z", "z"); r.commit("Revert \"work\" (#9)\n\nReverts o/other#5") }, false, 1},
+		"taken back without a word":         {func(r repo, _ string) { r.write("x", old); r.git("rm", "-q", "new"); r.commit("tidy") }, true, 1},
+		"taken back, and done anew": {func(r repo, _ string) {
+			r.write("x", old)
+			r.git("rm", "-q", "new")
+			r.commit("tidy")
+			r.write("x", work)
+			r.write("new", "new\n")
+			r.commit("again")
+		}, true, 1},
+		"in two steps": {func(r repo, _ string) {
+			r.write("x", old)
+			r.commit("tidy")
+			r.git("rm", "-q", "new")
+			r.commit("tidy more")
+		}, true, 1},
+		"below other changes":                {func(r repo, _ string) { r.write("x", "zero\n"+old); r.git("rm", "-q", "new"); r.commit("tidy") }, true, 1},
+		"a part of it only":                  {func(r repo, _ string) { r.write("x", old); r.commit("tidy") }, false, 1},
+		"every file of it moved away":        {func(r repo, _ string) { r.git("mv", "x", "y"); r.git("mv", "new", "newer"); r.commit("move") }, true, 1},
+		"its fragment went with the release": {func(r repo, _ string) { r.git("rm", "-q", "changelog/x.md"); r.commit("release") }, false, 1},
+		"on a branch that landed": {func(r repo, h string) {
+			r.git("checkout", "-q", "-b", "side")
+			r.git("revert", "--no-edit", h)
+			r.git("checkout", "-q", "main")
+			r.write("z", "z")
+			r.commit("meanwhile")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge pull request #8 from o/side", "side")
+		}, true, 1},
+		"the brief asks for more": {func(r repo, _ string) { r.write(page, briefText("a/01", "version: 2\n")); r.commit("more") }, false, 1},
+	} {
+		r := newRepo(t)
+		r.git("remote", "add", "origin", "https://github.com/o/n.git")
+		r.stream("a", "| 01 | [T](brief-01.md) | 1 | M | todo | | |")
+		r.write(page, briefText("a/01", ""))
+		r.write("x", old)
+		r.commit("start")
+		r.write("x", work)
+		r.write("new", "new\n")
+		r.write("changelog/x.md", "x\n")
+		r.stream("a", "| 01 | [T](brief-01.md) | 1 | M | in-progress | | |")
+		h := r.commit("work (#5)\n\nBrief: a/01")
+		c.after(r, h)
+		tr := r.load(Options{})
+		got, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.ByHash[h])
+		if err != nil || (got.Undone != "") != c.gone || got.Revision != c.rev {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	r := newRepo(t) // the page came after the work, and nothing but pages of the board landed
+	r.stream("a", "| 01 | [T](brief-01.md) | 1 | M | todo | | |")
+	r.commit("start")
+	r.write("docs/streams/a/notes.md", "note\n")
+	h := r.commit("work")
+	r.write(page, briefText("a/01", "version: 3\n"))
+	r.commit("the page")
+	tr := r.load(Options{})
+	if got, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.ByHash[h]); err != nil || got != (Since{}) {
+		t.Errorf("a page that came later: %+v %v", got, err)
+	}
+	r.git("rm", "-q", "docs/streams/a/notes.md")
+	r.commit("away")
+	tr = r.load(Options{})
+	if got, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.ByHash[h]); err != nil || got.Undone == "" {
+		t.Errorf("the only file of it went: %+v %v", got, err)
+	}
+	if _, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.Commits[len(tr.Git.Commits)-1]); err == nil {
+		t.Error("nothing is known from before the first commit")
+	}
+	if _, err := (&Tree{}).SinceLanding(nil, nil); err == nil {
+		t.Error("a tree that was not read tells nothing")
+	}
+}

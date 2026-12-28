@@ -77,7 +77,7 @@ class PollTests(unittest.TestCase):
             tmp = Path(directory)
             workflows = tmp / ".github/workflows"
             workflows.mkdir(parents=True)
-            for name in names:
+            for name in names | {"verify-gate-open.yml"}:
                 shutil.copyfile(ROOT / ".github/workflows" / name, workflows / name)
             result = subprocess.run(["git", "apply", str(patch)], cwd=tmp,
                                     text=True, capture_output=True, timeout=10)
@@ -97,16 +97,18 @@ class PollTests(unittest.TestCase):
                     self.assertIn("    environment: board-writer\n", job, path.name)
                     count += 1
         self.assertEqual(count, 7)
-        # The seventh key holder is statusgen's hourly reconcile job (derived-board/04).
+        # One key holder is statusgen's scheduled reconcile job (derived-board/04).
         # Pin what makes it acceptable: schedule-only, this repository only, the
-        # board-writer environment, and an App token narrowed to contents and
-        # pull-requests write and nothing else.
+        # board-writer environment, and an App token narrowed to contents write. The
+        # version before the switch also opened a pull request.
         statusgen = (workflows / "assay-statusgen.yml").read_text()
         reconcile = re.split(r"^  [\w-]+:\n", statusgen.split("\n  reconcile:\n", 1)[1], maxsplit=1, flags=re.M)[0]
-        self.assertTrue(reconcile.startswith("    environment: board-writer\n"), reconcile[:200])
-        self.assertIn("    if: ${{ github.event_name == 'schedule' && github.repository == 'medici-finance/assay' }}\n", reconcile)
+        switched = "statusgen\" reconcile --apply --signed " in reconcile
+        self.assertIn("    environment: board-writer\n", reconcile)
+        due = " && needs.due.outputs.run == 'true'" if switched else ""
+        self.assertIn("    if: ${{ github.event_name == 'schedule' && github.repository == 'medici-finance/assay'" + due + " }}\n", reconcile)
         self.assertEqual(sorted(re.findall(r"^\s+permission-[\w-]+: \w+$", reconcile, re.M)),
-                         ["          permission-contents: write", "          permission-pull-requests: write"])
+                         ["          permission-contents: write"] + ([] if switched else ["          permission-pull-requests: write"]))
         poll = (workflows / "evidence-automerge.yml").read_text()
         # These fixtures project the existing board-writer migration, not an
         # unrelated pending workflow proposal. Staged proposals are tested below.
@@ -126,7 +128,7 @@ class PollTests(unittest.TestCase):
     def test_proposed_activation_preserves_all_security_pins(self):
         with tempfile.TemporaryDirectory() as directory:
             workflows = Path(directory)
-            for name in ("assay-statusgen.yml", "assay-qualgen.yml", "verify-gate-close.yml", "release.yml", "evidence-automerge.yml"):
+            for name in ("assay-statusgen.yml", "assay-qualgen.yml", "verify-gate-open.yml", "verify-gate-close.yml", "release.yml", "evidence-automerge.yml"):
                 shutil.copyfile(ROOT / ".github/workflows" / name, workflows / name)
             shutil.copyfile(WORKFLOW, workflows / "evidence-automerge.yml")
             self.assert_projected_workflows(workflows, WORKFLOW.read_text())
@@ -143,7 +145,7 @@ class PollTests(unittest.TestCase):
             path.write_text(original)
 
     def test_environment_and_parity_pins_reject_mutations(self):
-        names = ("assay-statusgen.yml", "assay-qualgen.yml", "verify-gate-close.yml",
+        names = ("assay-statusgen.yml", "assay-qualgen.yml", "verify-gate-open.yml", "verify-gate-close.yml",
                  "release.yml", "evidence-automerge.yml")
         # Each mutation names the region of the file holding the pinned control
         # ("" = whole file). The pinned text must occur exactly once in that

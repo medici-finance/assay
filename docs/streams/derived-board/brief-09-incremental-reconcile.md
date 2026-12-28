@@ -33,6 +33,101 @@ consumers:
   - "statusgen/claimdecay.go: out-of-scope (claim decay reads branch-scoped pull-request state on its own, one query per 100 live branches, landed separately; it never reads the ledger)"
   - "ci/staged-workflows/assay-statusgen.yml (regen_all passes --ledger; weekly --verify-ledger job): follow-up derived-board/09 (this brief; the edit lands in the staged copy, which a maintainer promotes because App tokens lack workflow scope)"
   - "adopter regen workflows (pass --ledger, commit the ledger, add the scheduled --verify-ledger run): out-of-scope (named in the release note of the version that carries this brief; applied per repo through upgrade-assay)"
+files:
+    - statusgen/ghfetch.go
+    - statusgen/reconcile.go
+    - statusgen/regen.go
+    - statusgen/witnessledger.go
+    - statusgen/reconcileincremental_test.go
+    - ci/staged-workflows/assay-statusgen.yml
+    - statusgen/reconcilejob_test.go
+    - statusgen/reconcilejobledger_test.go
+    - changelog/derived-board-09-incremental-reconcile.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestReconcileIncremental'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileIncremental([^C]|$)'}
+    text: 'on a recorded-response fixture of 2,500 closed PRs in the ledger (lists recorded, plus some `"not-fetched"`), 3 open and 2 updated since the watermark: no `state=all` page beyond the delta stop, no file-list read for a ledger PR with a recorded list, exactly one read for each `"not-fetched"` record the fold needs and none for the rest, and JSON equal to the full read''s'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: which reads are made on the fixture, and the same JSON as the full read'
+  - id: "2"
+    class: ci
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestReconcileIncrementalCost'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileIncrementalCost'}
+    text: '`forgeCost.requests` stays the same when the fixture''s closed history grows from 500 to 5,000 PRs (squash and merge-commit records mixed, none in `reread`) with open and delta fixed'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the same number of requests for 500 and for 5,000 closed pull requests'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestReconcileLedgerFallback'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileLedgerFallback'}
+    text: a missing, malformed or unusable ledger produces the NOTICE and the full read's exact JSON. Forcing the incremental path on an unusable ledger fails. Under `--verify-ledger` the same unusable ledgers (missing, malformed, shallow clone, `--ledger-writer` absent or empty, and a qualifying writer commit that is on `HEAD` but not on `refs/remotes/origin/main` because that ref is unresolvable, is an older commit, or is a stale local `main`) exit non-zero naming the reason and never print a match; a mutation that falls back to the full read under `--verify-ledger` and exits 0 fails that case, and a mutation that resolves the default branch from `HEAD` instead of `refs/remotes/origin/main` fails the off-ref case
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the NOTICE, the JSON of the full read, and the refusal under `--verify-ledger`. The faults are asked by check F2'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestReconcileLedgerMaxAge'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileLedgerMaxAge'}
+    text: a ledger whose git-witnessed full read is more than 7 days old produces the full read's exact JSON and a re-recorded ledger with a trailer-carrying message. A record in `reread` is fetched from the forge, and its recorded fields are not used. Removing the age check fails
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: a full read after 7 days, and a record in `reread` read from the forge. The fault is asked by check F2'
+  - id: "5"
+    class: ci
+    tags: [neighbour]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestReconcileWatermarkEdit'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileWatermarkEdit'}
+    text: a merged PR whose body gains a `Brief:` trailer after recording (its `updated_at` moves past the watermark) is re-read and changes the derived cell. A delta PR whose trailer was removed, or that was reopened, loses its ledger record on re-record
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the edited, the untrailered and the reopened pull request'
+  - id: "6"
+    class: ci
+    run: (cd statusgen && GOWORK=off go test ./gate -run '^TestReconcileReadsAListThatIsCutOff$' -count=1 -v) && cd tools/desk && GOWORK=off go test ./internal/deskkit -run '^(TestListChangesGitHubWalksPagesToTheEnd|TestListChangesGitHub_ReportsIncompleteAtCeiling)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReconcileReadsAListThatIsCutOff \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestListChangesGitHubWalksPagesToTheEnd \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestListChangesGitHub_ReportsIncompleteAtCeiling \('}
+    text: 'named PASS; a list of pull requests that was cut off is never taken for a complete one: what it names is recorded, and a brief it does not name is unknown and not "no delivery". The walk itself reads all pages, and one that stops at its bound says that it is incomplete. It guards behaviour that is already there'
+  - id: "7"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: cd statusgen && go build -o "${TMPDIR:-/tmp}/sg" . && cd .. && S=$(mktemp -d "${TMPDIR:-/tmp}/wl.XXXXXX") && W="319272446+assay-board-writer[bot]@users.noreply.github.com" && git clone -q --no-local . "$S/r" && mkdir -p "$S/r/.statusgen" && "${TMPDIR:-/tmp}/sg" reconcile --backfill --root "$S/r" --repo medici-finance/assay --record-ledger "$S/r/.statusgen/witness-ledger.jsonl" --commit-message-file "$S/msg" --ledger-writer "$W" && git -C "$S/r" add .statusgen/witness-ledger.jsonl && GIT_COMMITTER_NAME=assay-board-writer GIT_COMMITTER_EMAIL="$W" git -C "$S/r" -c user.name=assay-board-writer -c user.email="$W" commit -q -F "$S/msg" && git -C "$S/r" update-ref refs/remotes/origin/main HEAD && "${TMPDIR:-/tmp}/sg" reconcile --verify-ledger "$S/r/.statusgen/witness-ledger.jsonl" --ledger-writer "$W" --backfill --root "$S/r" --repo medici-finance/assay
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a live read of this repository, run in a scratch full-depth clone where the recorded ledger is committed under the writer identity with the `Ledger-Full-Read: yes` trailer from the same run, and the clone''s `refs/remotes/origin/main` is then pointed at that commit, so the writer commit sits on the ref brief 08 Task 4 reads whatever the source checkout is (a clone of a detached or CI checkout otherwise carries the source''s local `main`, stale or absent, as `origin/main`). The ledger is usable and derived from; the ledger-derived and full-read results agree, and no fallback NOTICE is printed (a fallback here is a failure; GITHUB_TOKEN set). Mutation, re-run by hand: omit the `update-ref` and the same command exits non-zero naming an unusable ledger, because the writer commit is then off `refs/remotes/origin/main` (the hermetic form of this case is in row 3)'
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && o=$(mktemp) && go test ./... -count=1 -timeout 300s -v -run ''TestReconcileJobVerifyLedger'' > "$o" 2>&1; rc=$?; grep -E ''^ *--- (PASS|FAIL|SKIP): |^(ok|FAIL|panic:)'' "$o"; rm -f "$o"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconcileJobVerifyLedger'}
+    text: 'job-text test against the staged YAML, in the style of `TestReconcileJob*`: (a) the "Commit STATUS.md if it changed" step''s `regen_all` passes `--ledger` and still sources `pushcred.sh`, preflights before the commit and before the retry, and pushes with `pushcred_push`; (b) a weekly cron exists beside the hourly `17 * * * *`; the weekly job''s `if:` names `github.event.schedule` with that cron, holds exactly `contents`, `pull-requests`, `issues` read, references no App token, checks out `fetch-depth: 0`, and runs `reconcile --verify-ledger` with a non-empty `--ledger-writer` and no `|| true`; (c) the hourly `reconcile` job''s `if:` excludes the weekly cron; (d) executing the weekly job''s run text against a stub `statusgen` that exits 1 fails the job, and exit 0 passes it. Mutations: drop `--ledger` from `regen_all`; drop the weekly job''s `github.event.schedule` test; drop its `--ledger-writer`; give the weekly job the App token; swallow the exit code. Each fails its case'
+    unmatched:
+      - 'Only the test''s own assertions show this, the matcher sees the test name: the points (a) to (d). The faults are asked by check F2'
+  - id: "9"
+    class: host
+    run: statusgen --root . --consumers --brief derived-board/09
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
+  - id: F2
+    class: model
+    target: 'Do checks 3, 4, 7 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: Forcing the incremental path on an unusable ledger fails. Under `--verify-ledger` the same unusable ledgers (missing, malformed, shallow clone, `--ledger-writer` absent or empty, and a qualifying writer commit that is on `HEAD` but not on `refs/remotes/origin/main` because that ref is unresolvable, is an older commit, or is a stale local `main`) exit non-zero naming the reason and never print a match; a mutation that falls back to the full read under `--verify-ledger` and exits 0 fails that case, and a mutation that resolves the default branch from `HEAD` instead of `refs/remotes/origin/main` fails the off-ref case. Check 4: Removing the age check fails. Check 7: Mutation, re-run by hand: omit the `update-ref` and the same command exits non-zero naming an unusable ledger, because the writer commit is then off `refs/remotes/origin/main` (the hermetic form of this case is in row 3). Check 8: Mutations: drop `--ledger` from `regen_all`; drop the weekly job''s `github.event.schedule` test; drop its `--ledger-writer`; give the weekly job the App token; swallow the exit code. Each fails its case. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 09 — incremental reconcile
@@ -85,17 +180,6 @@ single-point-of-failure: the watermark, together with the ledger's forge-only fi
 8. Changelog fragment, including the workflow change adopters make.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `go test -count=1 -run TestReconcileIncremental ./statusgen/...` | exit 0 — on a recorded-response fixture of 2,500 closed PRs in the ledger (lists recorded, plus some `"not-fetched"`), 3 open and 2 updated since the watermark: no `state=all` page beyond the delta stop, no file-list read for a ledger PR with a recorded list, exactly one read for each `"not-fetched"` record the fold needs and none for the rest, and JSON equal to the full read's | check:ci +flow |
-| 2 | `go test -count=1 -run TestReconcileIncrementalCost ./statusgen/...` | exit 0 — `forgeCost.requests` stays the same when the fixture's closed history grows from 500 to 5,000 PRs (squash and merge-commit records mixed, none in `reread`) with open and delta fixed | check:ci |
-| 3 | `go test -count=1 -run TestReconcileLedgerFallback ./statusgen/...` | exit 0 — a missing, malformed or unusable ledger produces the NOTICE and the full read's exact JSON. Forcing the incremental path on an unusable ledger fails. Under `--verify-ledger` the same unusable ledgers (missing, malformed, shallow clone, `--ledger-writer` absent or empty, and a qualifying writer commit that is on `HEAD` but not on `refs/remotes/origin/main` because that ref is unresolvable, is an older commit, or is a stale local `main`) exit non-zero naming the reason and never print a match; a mutation that falls back to the full read under `--verify-ledger` and exits 0 fails that case, and a mutation that resolves the default branch from `HEAD` instead of `refs/remotes/origin/main` fails the off-ref case | check:ci +mutation |
-| 4 | `go test -count=1 -run TestReconcileLedgerMaxAge ./statusgen/...` | exit 0 — a ledger whose git-witnessed full read is more than 7 days old produces the full read's exact JSON and a re-recorded ledger with a trailer-carrying message. A record in `reread` is fetched from the forge, and its recorded fields are not used. Removing the age check fails | check:ci +mutation |
-| 5 | `go test -count=1 -run TestReconcileWatermarkEdit ./statusgen/...` | exit 0 — a merged PR whose body gains a `Brief:` trailer after recording (its `updated_at` moves past the watermark) is re-read and changes the derived cell. A delta PR whose trailer was removed, or that was reopened, loses its ledger record on re-record | check:ci +neighbour |
-| 6 | `go test -count=1 -run TestFetchAllPullsNoSilentCap ./statusgen/...` | exit 0 — a walk that hits the bound returns lookedAt=false with a reason, never a short list as complete (already on the default branch via #3013; the row guards it against regression) | check:ci |
-| 7 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/sg" . && cd .. && S=$(mktemp -d "${TMPDIR:-/tmp}/wl.XXXXXX") && W="319272446+assay-board-writer[bot]@users.noreply.github.com" && git clone -q --no-local . "$S/r" && mkdir -p "$S/r/.statusgen" && "${TMPDIR:-/tmp}/sg" reconcile --backfill --root "$S/r" --repo medici-finance/assay --record-ledger "$S/r/.statusgen/witness-ledger.jsonl" --commit-message-file "$S/msg" --ledger-writer "$W" && git -C "$S/r" add .statusgen/witness-ledger.jsonl && GIT_COMMITTER_NAME=assay-board-writer GIT_COMMITTER_EMAIL="$W" git -C "$S/r" -c user.name=assay-board-writer -c user.email="$W" commit -q -F "$S/msg" && git -C "$S/r" update-ref refs/remotes/origin/main HEAD && "${TMPDIR:-/tmp}/sg" reconcile --verify-ledger "$S/r/.statusgen/witness-ledger.jsonl" --ledger-writer "$W" --backfill --root "$S/r" --repo medici-finance/assay` | exit 0 — a live read of this repository, run in a scratch full-depth clone where the recorded ledger is committed under the writer identity with the `Ledger-Full-Read: yes` trailer from the same run, and the clone's `refs/remotes/origin/main` is then pointed at that commit, so the writer commit sits on the ref brief 08 Task 4 reads whatever the source checkout is (a clone of a detached or CI checkout otherwise carries the source's local `main`, stale or absent, as `origin/main`). The ledger is usable and derived from; the ledger-derived and full-read results agree, and no fallback NOTICE is printed (a fallback here is a failure; GITHUB_TOKEN set). Mutation, re-run by hand: omit the `update-ref` and the same command exits non-zero naming an unusable ledger, because the writer commit is then off `refs/remotes/origin/main` (the hermetic form of this case is in row 3) | check +dereference |
-| 8 | `go test -count=1 -timeout 300s -run TestReconcileJobVerifyLedger ./statusgen/...` | exit 0 — job-text test against the staged YAML, in the style of `TestReconcileJob*`: (a) the "Commit STATUS.md if it changed" step's `regen_all` passes `--ledger` and still sources `pushcred.sh`, preflights before the commit and before the retry, and pushes with `pushcred_push`; (b) a weekly cron exists beside the hourly `17 * * * *`; the weekly job's `if:` names `github.event.schedule` with that cron, holds exactly `contents`, `pull-requests`, `issues` read, references no App token, checks out `fetch-depth: 0`, and runs `reconcile --verify-ledger` with a non-empty `--ledger-writer` and no `|| true`; (c) the hourly `reconcile` job's `if:` excludes the weekly cron; (d) executing the weekly job's run text against a stub `statusgen` that exits 1 fails the job, and exit 0 passes it. Mutations: drop `--ledger` from `regen_all`; drop the weekly job's `github.event.schedule` test; drop its `--ledger-writer`; give the weekly job the App token; swallow the exit code. Each fails its case | check:ci +mutation |
-| 9 | `statusgen --root . --consumers --brief derived-board/09` | exit 0 (routing claims corroborated against the diff) | check |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

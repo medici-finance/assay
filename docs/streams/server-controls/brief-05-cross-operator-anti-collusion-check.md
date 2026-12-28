@@ -55,6 +55,49 @@ consumers:
   - "the protect-main ruleset required-status-checks list (repo settings, id 20301257): out-of-scope (adding the check's context to the ruleset is a repo-admin act, human-performed once the workflow exists)"
 version: 1
 id: 5c1d9e4a-8f27-4b03-9a6e-2d7f0c3b1e58
+files:
+    - docs/streams/server-controls/cross-operator-check.md
+    - docs/streams/server-controls/README.md
+    - changelog/server-controls-05-cross-operator-check.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: gh api repos/medici-finance/assay/rulesets/20301257 --jq '.rules[]|select(.type=="pull_request").parameters|{c:.required_approving_review_count,lp:.require_last_push_approval,ux:.require_extra_approval_for_unattributed_changes}'
+    expect:
+      - {kind: stdout, op: contains, value: 'c:1, lp:true, ux:true'}
+    needs: [forge]
+    text: dereferences the spec's premise that author≠approver is already enforced and the residual is the finer case, against live state (if lp were false the spec's scoping would be wrong and this row fails)
+  - id: "2"
+    class: host
+    run: test -f docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'independent.*approver' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'cross-operator' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'pull_request_review' docs/streams/server-controls/cross-operator-check.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the residual (both halves) and the check trigger are specified
+  - id: "3"
+    class: host
+    run: grep -Eiq 'negative[- ]path' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'fixture' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'positive control' docs/streams/server-controls/cross-operator-check.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the inherited negative-path obligation (colluding-pair fixture reddens) and its positive control are carried into the reference check's Verify design
+  - id: "4"
+    class: host
+    run: f=docs/streams/server-controls/cross-operator-check.md; grep -Eiq -e 'out-of-scope' -e 'repo-admin' $f && grep -Eiq -e 'follow-on' -e 'follow-up' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the workflow file, the approver-set file, and the ruleset edit are routed as human/admin follow-ups, not applied here
+  - id: "5"
+    class: host
+    run: f=docs/streams/server-controls/cross-operator-check.md; grep -Eiq -e 'mandatory' $f && grep -Eiq 'custod' $f && grep -Eiq -e 'platform-attested' -e 'attested actor' $f && ! grep -Eiq -e 'if the operator wants' -e 'optional independent-approver' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the independent-approver set is stated as MANDATORY (not optional) and custodied, the rule binds to platform-attested actors rather than self-declared commit fields, and the old optional-set phrasing is gone
+  - id: "6"
+    class: host
+    run: grep -Eiq -e 'CODEOWNERS' -e 'separate ruleset' -e 'out-of-repo' docs/streams/server-controls/cross-operator-check.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a concrete self-protection mitigation is named for the check's own source and the approver-set file, not left to read as independent by default
 ---
 
 # Brief 05 — Reference cross-operator / independent-approver check
@@ -184,14 +227,6 @@ Default if no answer: none — blocks until answered; the residual stays open an
 
 Classes: `check`, `+dereference`.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check +dereference | `gh api repos/medici-finance/assay/rulesets/20301257 --jq '.rules[]\|select(.type=="pull_request").parameters\|{c:.required_approving_review_count,lp:.require_last_push_approval,ux:.require_extra_approval_for_unattributed_changes}'` | `c:1, lp:true, ux:true` — dereferences the spec's premise that author≠approver is already enforced and the residual is the finer case, against live state (if lp were false the spec's scoping would be wrong and this row fails) |
-| 2 | check | `test -f docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'independent.*approver' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'cross-operator' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'pull_request_review' docs/streams/server-controls/cross-operator-check.md` | exit 0 — the residual (both halves) and the check trigger are specified |
-| 3 | check | `grep -Eiq 'negative[- ]path' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'fixture' docs/streams/server-controls/cross-operator-check.md && grep -Eiq 'positive control' docs/streams/server-controls/cross-operator-check.md` | exit 0 — the inherited negative-path obligation (colluding-pair fixture reddens) and its positive control are carried into the reference check's Verify design |
-| 4 | check | `f=docs/streams/server-controls/cross-operator-check.md; grep -Eiq -e 'out-of-scope' -e 'repo-admin' $f && grep -Eiq -e 'follow-on' -e 'follow-up' $f` | exit 0 — the workflow file, the approver-set file, and the ruleset edit are routed as human/admin follow-ups, not applied here |
-| 5 | check | `f=docs/streams/server-controls/cross-operator-check.md; grep -Eiq -e 'mandatory' $f && grep -Eiq 'custod' $f && grep -Eiq -e 'platform-attested' -e 'attested actor' $f && ! grep -Eiq -e 'if the operator wants' -e 'optional independent-approver' $f` | exit 0 — the independent-approver set is stated as MANDATORY (not optional) and custodied, the rule binds to platform-attested actors rather than self-declared commit fields, and the old optional-set phrasing is gone |
-| 6 | check | `grep -Eiq -e 'CODEOWNERS' -e 'separate ruleset' -e 'out-of-repo' docs/streams/server-controls/cross-operator-check.md` | exit 0 — a concrete self-protection mitigation is named for the check's own source and the approver-set file, not left to read as independent by default |
 
 ## Pre-mortem → detection map
 

@@ -22,8 +22,8 @@ func TestCheckoutOriginContext(t *testing.T) {
 		{"ssh", "git@github.com:example/project.git", "ssh://github.com/example/project.git"},
 		{"foreign", "https://gitlab.example/example/project.git", "https://gitlab.example/example/project.git"},
 		{"credentials", "https://fixture-user:" + "fixture-password" + "@github.com/example/project.git?fixture-secret=yes#fixture-secret", "https://github.com/example/project.git"},
-		{"ssh-query", "ssh://git@github.com/example/project.git?fixture-secret=yes#fixture-secret", "ssh://github.com/example/project.git"},
-		{"scp-query", "git@github.com:example/project.git?fixture-secret=yes#fixture-secret", "ssh://github.com/example/project.git"},
+		{"ssh-query", "ssh://git@github.com/example/project.git?fixture-secret=yes#fixture-secret", ""},
+		{"scp-query", "git@github.com:example/project.git?fixture-secret=yes#fixture-secret", ""},
 		{"missing", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -34,6 +34,34 @@ consumers:
   - "plugins/assay/skills/verify-desk/SKILL.md: follow-up verification-handoff/02 (this delivery; existing owner or planned extension)"
   - "statusgen/testdata/verification-handoff/02-mutations.json: follow-up verification-handoff/02 (this delivery; existing owner or planned extension)"
   - "changelog/verification-handoff-02.md: follow-up verification-handoff/02 (this delivery; existing owner or planned extension)"
+files:
+    - tools/desk/cmd/verifyloop/durable.go
+    - tools/desk/cmd/verifyloop/repair.go
+    - tools/desk/cmd/verifyloop/land.go
+    - tools/desk/cmd/deskevidence/
+    - tools/desk/cmd/deskfile/
+    - tools/desk/internal/deskkit/repairobligation.go
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - statusgen/testdata/verification-handoff/02-mutations.json
+    - changelog/verification-handoff-02.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, risk-bearing]
+    run: '(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestHandoffProducerRecovery$'' ./cmd/verifyloop > "$handoff_out" && grep -q -- ''--- PASS: TestHandoffProducerRecovery '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; FAIL and BLOCKED/unlandable Land branches each persist through the configured live adapter; FileBug, repair-sink or outcome-write failure leaves an incomplete handoff and retains recovery links; lost create acknowledgement reconciles one case; inactive/default mode reports non-durable truthfully; distinct row/case/root remains distinct; treating print as assignment fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestHandoffPartialLanding$'' ./cmd/deskevidence > "$handoff_out" && grep -q -- ''--- PASS: TestHandoffPartialLanding '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; issue-success/outcome-failure and cleanup interruption retain issue/run recovery links, no invented outcome, and retry joins the same case; deleting custody early or declaring complete before both writes fails.
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: treating print as assignment fails. Check 2: deleting custody early or declaring complete before both writes fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 02 — Persist verifier blockers without losing the handoff
@@ -131,10 +159,6 @@ DoD: deliver the production behavior, regression and fault-injection coverage na
 
 These named tests and mutation manifests are FUTURE DELIVERABLES, not authoring-time evidence. Each exercises the actual entrypoint/adapter, with the wrong-but-plausible mutation named in Expect. Implement executable mutation commands in the declared manifest and record fail-first/red/green observations. The named PASS assertion prevents an absent test selector from passing.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffProducerRecovery$' ./cmd/verifyloop > "$handoff_out" && grep -q -- '--- PASS: TestHandoffProducerRecovery ' "$handoff_out")` | exit 0 and named PASS; FAIL and BLOCKED/unlandable Land branches each persist through the configured live adapter; FileBug, repair-sink or outcome-write failure leaves an incomplete handoff and retains recovery links; lost create acknowledgement reconciles one case; inactive/default mode reports non-durable truthfully; distinct row/case/root remains distinct; treating print as assignment fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffPartialLanding$' ./cmd/deskevidence > "$handoff_out" && grep -q -- '--- PASS: TestHandoffPartialLanding ' "$handoff_out")` | exit 0 and named PASS; issue-success/outcome-failure and cleanup interruption retain issue/run recovery links, no invented outcome, and retry joins the same case; deleting custody early or declaring complete before both writes fails. |
 
 ## Evidence
 

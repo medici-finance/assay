@@ -8,7 +8,7 @@ import (
 )
 
 // expect.go — judge a probed command against the row's own Expect cell, the way the
-// statusgen witness does (statusgen/verifyrun.go parseExpect / verdict). statusgen is a
+// statusgen witness does. statusgen is a
 // separate module, so the reader is mirrored here and held to the same vectors in
 // expect_test.go. Before #1953 the probe read any non-zero exit as a changed result, so a row
 // whose Expect IS `exit 1` was refused as behaviour-changed while it still passed.

@@ -36,6 +36,223 @@ consumers:
   - "docs/streams/forge-neutral/brief-01-forge-resolution-contract.md: out-of-scope (statusgen mirrors the resolution ORDER but does not import deskkit; keeping the two in step is a documented contract, not a shared package)"
 version: 1
 id: 844ca024-936c-4a53-9561-217e40f9fe59
+files:
+    - statusgen/init.go
+    - statusgen/autoflip.go
+    - statusgen/claimdecay.go
+    - docs/adopting-assay.md
+    - docs/streams/forge-neutral/gitlab-ci-half.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go build ./... && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; mkdir "$HOME"; W=.github/workflows/assay-statusgen.yml; L=.gitlab-ci.yml; i() { r="$d/$1"; git init -q "$r" && git -C "$r" remote add origin "$2" && "$d/statusgen" init --root "$r" > "$d/out" 2>&1; echo "$1: exit $?, $(grep -c ''^  created  '' "$d/out") created"; }; files() { (cd "$r" && find . -name .git -prune -o -type f -print | sed ''s/^\.\///'' | LC_ALL=C sort); }; has() { for f in "$W" "$L"; do if test -e "$r/$f"; then echo "$f is there"; else echo "no $f"; fi; done; }; i app https://gitlab.com/acme/app.git; has; i own https://gitlab.example/acme/app.git; has'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "app: exit 0, 10 created\nno .github/workflows/assay-statusgen.yml\n.gitlab-ci.yml is there\nown: exit 0, 10 created\nno .github/workflows/assay-statusgen.yml\n.gitlab-ci.yml is there"}
+    text: initialising a root whose configured forge is GitLab writes `.gitlab-ci.yml` and does NOT write `.github/workflows/assay-statusgen.yml`
+  - id: "3"
+    class: ci
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; mkdir "$HOME"; W=.github/workflows/assay-statusgen.yml; L=.gitlab-ci.yml; i() { r="$d/$1"; git init -q "$r" && git -C "$r" remote add origin "$2" && "$d/statusgen" init --root "$r" > "$d/out" 2>&1; echo "$1: exit $?, $(grep -c ''^  created  '' "$d/out") created"; }; files() { (cd "$r" && find . -name .git -prune -o -type f -print | sed ''s/^\.\///'' | LC_ALL=C sort); }; has() { for f in "$W" "$L"; do if test -e "$r/$f"; then echo "$f is there"; else echo "no $f"; fi; done; }; i app https://github.com/acme/app.git; has; files'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "app: exit 0, 10 created\n.github/workflows/assay-statusgen.yml is there\nno .gitlab-ci.yml\n.assay-versions\n.github/workflows/assay-statusgen.yml\nAGENTS.md\nCLAUDE.md\ndocs/streams/README.md\ndocs/streams/RETRO.md\ndocs/streams/app/README.md\ndocs/streams/app/brief-01-first-brief.md\ndocs/streams/findings/F-first-example.md\ndocs/streams/intake/I-first-example.md"}
+    text: the GitHub path writes exactly the ten paths it writes today — a regression here would break every existing adopter
+  - id: "4"
+    class: ci
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; mkdir "$HOME"; W=.github/workflows/assay-statusgen.yml; L=.gitlab-ci.yml; i() { r="$d/$1"; git init -q "$r" && git -C "$r" remote add origin "$2" && "$d/statusgen" init --root "$r" > "$d/out" 2>&1; echo "$1: exit $?, $(grep -c ''^  created  '' "$d/out") created"; }; files() { (cd "$r" && find . -name .git -prune -o -type f -print | sed ''s/^\.\///'' | LC_ALL=C sort); }; has() { for f in "$W" "$L"; do if test -e "$r/$f"; then echo "$f is there"; else echo "no $f"; fi; done; }; i app https://git.example.com/acme/app.git; has; files; grep -c ''NO CI half was written'' "$d/out"; grep -c "remote''s host is git\.example\.com" "$d/out"; grep -c -e ''--forge github|gitlab'' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "app: exit 0, 9 created\nno .github/workflows/assay-statusgen.yml\nno .gitlab-ci.yml\n.assay-versions\nAGENTS.md\nCLAUDE.md\ndocs/streams/README.md\ndocs/streams/RETRO.md\ndocs/streams/app/README.md\ndocs/streams/app/brief-01-first-brief.md\ndocs/streams/findings/F-first-example.md\ndocs/streams/intake/I-first-example.md\n1\n1\n1"}
+    text: 'negative path**: with no configured forge and an unrecognisable remote, NO CI file is written and the output says why; the test fails if the GitHub workflow appears by default'
+  - id: "5"
+    class: ci
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; mkdir "$HOME"; W=.github/workflows/assay-statusgen.yml; L=.gitlab-ci.yml; i() { r="$d/$1"; git init -q "$r" && git -C "$r" remote add origin "$2" && "$d/statusgen" init --root "$r" > "$d/out" 2>&1; echo "$1: exit $?, $(grep -c ''^  created  '' "$d/out") created"; }; files() { (cd "$r" && find . -name .git -prune -o -type f -print | sed ''s/^\.\///'' | LC_ALL=C sort); }; has() { for f in "$W" "$L"; do if test -e "$r/$f"; then echo "$f is there"; else echo "no $f"; fi; done; }; for u in github gitlab; do i $u https://$u.com/acme/app.git; has; for f in "$W" "$L"; do echo "next steps name $f: $(sed -n ''/Next:$/,$p'' "$d/out" | grep -cF -- "$f")"; done; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?s)^github: exit 0, 10 created\n.*?next steps name \.github/workflows/assay-statusgen\.yml: [1-9][0-9]*\nnext steps name \.gitlab-ci\.yml: 0\ngitlab: exit 0, 10 created\n.*?next steps name \.github/workflows/assay-statusgen\.yml: 0\nnext steps name \.gitlab-ci\.yml: [1-9][0-9]*\n?$'}
+    text: the closing text names the file actually created, asserted for both forges
+  - id: "6"
+    class: ci
+    run: |-
+      (cd tools/desk && GOWORK=off go test ./internal/deskkit -run '^TestForgeGitlabVerdictNoteState$' -count=1 -v && GOWORK=off go test ./internal/deskkit -run '^TestForgeGitlabGolden$/^reviews_at_head_approvals_(not_)?pinned$' -count=1 -v && cd internal/deskkit/testdata/forge_gitlab_golden && for n in not_pinned pinned; do jq -r --arg n "$n" '.result[] | select(.State == "APPROVED") | "approval \($n): commit \(.CommitID)"' reviews_at_head_approvals_$n.golden.json; done) || exit 1
+      d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && cd statusgen || exit 1
+      cat > "$d/x.go" <<'EOF'
+      package cli
+
+      import (
+      	"strings"
+      	"testing"
+
+      	"github.com/medici-finance/assay/statusgen/fact"
+      	"github.com/medici-finance/assay/statusgen/tree"
+      )
+
+      func TestReviewAtTheMergedCommit(t *testing.T) {
+      	for forge, by := range map[string]fact.Actor{"github": {Login: "judge[bot]", UID: 13, Kind: "app"}, "gitlab": {Login: "judge", UID: 13, Kind: "app"}} {
+      		t.Run(forge, func(t *testing.T) {
+      			r, _ := deliveredRepo(t)
+      			r.passed()
+      			r.git("config", "remote.origin.url", "https://"+forge+".com/acme/app.git")
+      			t.Setenv("ASSAY_TRUSTED_BOT_SLUGS", "reviewer="+forge+":judge:13,verifier=checker:22,worker=worker:11")
+      			at := r.git("rev-parse", "HEAD~2")
+      			flip := func(commit string, by fact.Actor) (int, string) {
+      				f := r.merged(at)
+      				f.PRs[7].HeadSHA = at
+      				f.PRs[7].Reviews = tree.Read(tree.Review{Author: by, State: "APPROVED", Commit: commit, At: clock})
+      				code, out, errs := r.run("--auto-flip-model", "--check", "--forge-snapshot", r.snapshot(f))
+      				return code, out + errs
+      			}
+      			if _, out := flip("", by); !strings.Contains(out, "alpha/01 FLIPPED implemented→verified") {
+      				t.Fatal(out)
+      			}
+      			r.commit(checker, "verified")
+      			for name, c := range map[string]struct {
+      				commit string
+      				by     fact.Actor
+      			}{
+      				"of no commit":              {"", by},
+      				"of an earlier commit":      {r.git("rev-parse", at+"^"), by},
+      				"by an account of its name": {at, fact.Actor{Login: by.Login, UID: 99, Kind: by.Kind}},
+      			} {
+      				code, out := flip(c.commit, c.by)
+      				if code != Unchecked || !strings.Contains(out, "alpha/01 REFUSED (stays verified)") || r.git("status", "--porcelain") != "" {
+      					t.Errorf("an approval %s: exit %d\n%s", name, code, out)
+      				}
+      			}
+      			if code, out := flip(at, by); code != Yes || !strings.Contains(out, "alpha/01 FLIPPED verified→done") {
+      				t.Errorf("an approval of the merged commit: exit %d\n%s", code, out)
+      			}
+      		})
+      	}
+      }
+      EOF
+      f="$PWD/cli/review_at_the_merged_commit_test.go"; test ! -e "$f" && printf '{"Replace":{"%s":"%s/x.go"}}' "$f" "$d" > "$d/o" && GOWORK=off go test -overlay "$d/o" ./cli -run '^TestReviewAtTheMergedCommit$/^gitlab$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestForgeGitlabVerdictNoteState \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestForgeGitlabGolden/reviews_at_head_approvals_pinned \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestForgeGitlabGolden/reviews_at_head_approvals_not_pinned \('}
+      - {kind: stdout, op: regex, value: '(?m)^approval not_pinned: commit $'}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReviewAtTheMergedCommit/gitlab \('}
+    text: a GitLab approval by the accepted reviewer WITH a head-pinned note flips the row, and the same approval WITHOUT the head pin does not
+  - id: "7"
+    class: ci
+    run: |-
+      d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && cd statusgen || exit 1
+      cat > "$d/x.go" <<'EOF'
+      package cli
+
+      import (
+      	"strings"
+      	"testing"
+
+      	"github.com/medici-finance/assay/statusgen/fact"
+      	"github.com/medici-finance/assay/statusgen/tree"
+      )
+
+      func TestReviewAtTheMergedCommit(t *testing.T) {
+      	for forge, by := range map[string]fact.Actor{"github": {Login: "judge[bot]", UID: 13, Kind: "app"}, "gitlab": {Login: "judge", UID: 13, Kind: "app"}} {
+      		t.Run(forge, func(t *testing.T) {
+      			r, _ := deliveredRepo(t)
+      			r.passed()
+      			r.git("config", "remote.origin.url", "https://"+forge+".com/acme/app.git")
+      			t.Setenv("ASSAY_TRUSTED_BOT_SLUGS", "reviewer="+forge+":judge:13,verifier=checker:22,worker=worker:11")
+      			at := r.git("rev-parse", "HEAD~2")
+      			flip := func(commit string, by fact.Actor) (int, string) {
+      				f := r.merged(at)
+      				f.PRs[7].HeadSHA = at
+      				f.PRs[7].Reviews = tree.Read(tree.Review{Author: by, State: "APPROVED", Commit: commit, At: clock})
+      				code, out, errs := r.run("--auto-flip-model", "--check", "--forge-snapshot", r.snapshot(f))
+      				return code, out + errs
+      			}
+      			if _, out := flip("", by); !strings.Contains(out, "alpha/01 FLIPPED implemented→verified") {
+      				t.Fatal(out)
+      			}
+      			r.commit(checker, "verified")
+      			for name, c := range map[string]struct {
+      				commit string
+      				by     fact.Actor
+      			}{
+      				"of no commit":              {"", by},
+      				"of an earlier commit":      {r.git("rev-parse", at+"^"), by},
+      				"by an account of its name": {at, fact.Actor{Login: by.Login, UID: 99, Kind: by.Kind}},
+      			} {
+      				code, out := flip(c.commit, c.by)
+      				if code != Unchecked || !strings.Contains(out, "alpha/01 REFUSED (stays verified)") || r.git("status", "--porcelain") != "" {
+      					t.Errorf("an approval %s: exit %d\n%s", name, code, out)
+      				}
+      			}
+      			if code, out := flip(at, by); code != Yes || !strings.Contains(out, "alpha/01 FLIPPED verified→done") {
+      				t.Errorf("an approval of the merged commit: exit %d\n%s", code, out)
+      			}
+      		})
+      	}
+      }
+      EOF
+      f="$PWD/cli/review_at_the_merged_commit_test.go"; test ! -e "$f" && printf '{"Replace":{"%s":"%s/x.go"}}' "$f" "$d" > "$d/o" && GOWORK=off go test -overlay "$d/o" ./cli -run '^TestReviewAtTheMergedCommit$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReviewAtTheMergedCommit/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReviewAtTheMergedCommit/gitlab \('}
+    text: 'negative path**: on BOTH forges, a review that cannot be corroborated at head leaves the row at `verified` and fails the run loudly. Without this row the brief could ship an auto-flip that advances everything and still pass row 6'
+  - id: "8"
+    class: ci
+    run: |-
+      d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && cd statusgen || exit 1
+      cat > "$d/x.go" <<'EOF'
+      package tree
+
+      import "testing"
+
+      func TestReviewerOfTheRoster(t *testing.T) {
+      	for entry, login := range map[string]string{"gitlab:example-reviewer-sa:42": "example-reviewer-sa", "github:example-reviewer-app:42": "example-reviewer-app[bot]"} {
+      		c, bad := parseConfig(map[string]string{"ASSAY_BLESS_LOGIN": "ada:1", "ASSAY_TRUSTED_LOGINS": "ada:1", "ASSAY_TRUSTED_BOT_SLUGS": "reviewer=" + entry})
+      		if got := c.Bots["reviewer"]; bad != nil || got.Login != login || got.UID != 42 || c.OnGitLab(got) != (entry[:6] == "gitlab") {
+      			t.Errorf("%s: %+v, on GitLab %v, %v", entry, got, c.OnGitLab(got), bad)
+      		}
+      	}
+      }
+      EOF
+      f="$PWD/tree/reviewer_of_the_roster_test.go"; test ! -e "$f" && printf '{"Replace":{"%s":"%s/x.go"}}' "$f" "$d" > "$d/o" && GOWORK=off go test -overlay "$d/o" ./tree -run '^TestReviewerOfTheRoster$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReviewerOfTheRoster \('}
+    text: the reviewer identity comes from the forge-qualified roster entry — the test fails if a literal `[bot]` suffix is still appended
+  - id: "9"
+    class: host
+    run: cd statusgen && go test ./... -run TestClaimDecayThreeStates -count=1 -v
+    waits: statusgen no longer asks the forge which claims are over, so the three messages this check compares are gone.
+    text: 'negative path**: ran / failed-this-run / not-applicable-on-this-forge produce three distinct messages; the test fails if any two are identical or if not-applicable reuses the "authenticate and regenerate" wording'
+  - id: "10"
+    class: ci
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; mkdir "$HOME"; W=.github/workflows/assay-statusgen.yml; L=.gitlab-ci.yml; i() { r="$d/$1"; git init -q "$r" && git -C "$r" remote add origin "$2" && "$d/statusgen" init --root "$r" > "$d/out" 2>&1; echo "$1: exit $?, $(grep -c ''^  created  '' "$d/out") created"; }; files() { (cd "$r" && find . -name .git -prune -o -type f -print | sed ''s/^\.\///'' | LC_ALL=C sort); }; has() { for f in "$W" "$L"; do if test -e "$r/$f"; then echo "$f is there"; else echo "no $f"; fi; done; }; i app https://gitlab.com/acme/app.git; test -s "$r/$L" || exit 1; job() { yq -r "explode(.) | $1" "$r/$L"; }; echo "lint job runs on: $(job ''."statusgen-lint".rules[].if'')"; echo "it lints: $(job ''."statusgen-lint".script | flatten | .[]'' | grep -c ''^statusgen --lint'')"; echo "board job runs on: $(job ''."statusgen-regen".rules[] | select(has("when") | not) | .if'')"; job ''."statusgen-regen".script | flatten | .[]'' > "$d/s"; for w in ''^statusgen --root \.$'' ''^ *git commit -m .*\[skip-status-regen\]'' ''^ *if ! pushcred_push "\$board_remote" "HEAD:\$\{CI_DEFAULT_BRANCH\}"'' ''^ *pushcred_push\(\) \{''; do echo "board job, $w: $(grep -cE -- "$w" "$d/s")"; done; echo "other jobs: $(job ''keys | .[]'' | grep -vE ''^(\.|stages$|statusgen-(lint|regen)$)'' | wc -l | tr -d '' '')"; echo "writers: $(grep -c ''git config user\.email'' "$r/$L")"; echo "never after its own push: $(job ''."statusgen-regen".rules[] | select(.when == "never") | .if'')"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "app: exit 0, 10 created\nlint job runs on: $CI_PIPELINE_SOURCE == \"merge_request_event\"\nit lints: 1\nboard job runs on: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == \"push\"\nboard job, ^statusgen --root \\.$: 1\nboard job, ^ *git commit -m .*\\[skip-status-regen\\]: 1\nboard job, ^ *if ! pushcred_push \"\\$board_remote\" \"HEAD:\\$\\{CI_DEFAULT_BRANCH\\}\": 1\nboard job, ^ *pushcred_push\\(\\) \\{: 1\nother jobs: 0\nwriters: 1\nnever after its own push: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_MESSAGE =~ /\\[skip-status-regen\\]/"}
+    text: the generated `.gitlab-ci.yml` carries both a lint job on a change and a board-regeneration job on the default branch, committing from one writer identity
+  - id: "11"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+  - id: "12"
+    class: host
+    run: grep -c 'gitlab' docs/adopting-assay.md
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+    text: ≥ 2 — the runbook's self-description reflects what actually became forge-neutral
+  - id: "13"
+    class: host
+    run: statusgen --root . --consumers --brief forge-neutral/08
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
 ---
 
 # Brief 08 — statusgen forge-aware
@@ -128,21 +345,6 @@ facts:
    worse than the original.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd statusgen && go build ./... && go test ./... -count=1` | exit 0 |
-| 2 | `cd statusgen && go test ./... -run TestInitScaffoldsGitLabCIHalf -count=1 -v` | exit 0; initialising a root whose configured forge is GitLab writes `.gitlab-ci.yml` and does NOT write `.github/workflows/assay-statusgen.yml` |
-| 3 | `cd statusgen && go test ./... -run TestInitScaffoldsGitHubCIHalfUnchanged -count=1 -v` | exit 0; the GitHub path writes exactly the ten paths it writes today — a regression here would break every existing adopter |
-| 4 | `cd statusgen && go test ./... -run TestInitUnresolvedForgeWritesNoCIHalf -count=1 -v` | **negative path**: with no configured forge and an unrecognisable remote, NO CI file is written and the output says why; the test fails if the GitHub workflow appears by default |
-| 5 | `cd statusgen && go test ./... -run TestInitNextStepsNamesWrittenFile -count=1 -v` | exit 0; the closing text names the file actually created, asserted for both forges |
-| 6 | `cd statusgen && go test ./... -run TestAutoFlipGitLabCorroboration -count=1 -v` | exit 0; a GitLab approval by the accepted reviewer WITH a head-pinned note flips the row, and the same approval WITHOUT the head pin does not |
-| 7 | `cd statusgen && go test ./... -run TestAutoFlipUncorroboratedStaysVerified -count=1 -v` | **negative path**: on BOTH forges, a review that cannot be corroborated at head leaves the row at `verified` and fails the run loudly. Without this row the brief could ship an auto-flip that advances everything and still pass row 6 |
-| 8 | `cd statusgen && go test ./... -run TestAutoFlipReviewerLoginFromRoster -count=1 -v` | exit 0; the reviewer identity comes from the forge-qualified roster entry — the test fails if a literal `[bot]` suffix is still appended |
-| 9 | `cd statusgen && go test ./... -run TestClaimDecayThreeStates -count=1 -v` | **negative path**: ran / failed-this-run / not-applicable-on-this-forge produce three distinct messages; the test fails if any two are identical or if not-applicable reuses the "authenticate and regenerate" wording |
-| 10 | `cd statusgen && go test ./... -run TestInitGitLabPipelineIsTwoHalves -count=1 -v` | exit 0; the generated `.gitlab-ci.yml` carries both a lint job on a change and a board-regeneration job on the default branch, committing from one writer identity |
-| 11 | `statusgen --root . --lint` | `LINT: PASS`, exit 0 |
-| 12 | `grep -c 'gitlab' docs/adopting-assay.md` | ≥ 2 — the runbook's self-description reflects what actually became forge-neutral |
-| 13 | `statusgen --root . --consumers --brief forge-neutral/08` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
 
 ## Pre-mortem → detection map
 
@@ -169,21 +371,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off origin/main, `KUBECONFIG=/dev/null`. Confirmed this brief's fix commit is a single-parent (squash-merged) ancestor of origin/main.
 
-| # | Command | Expect | Observed | Date / Runner |
-|---|---------|--------|----------|---------------|
-| 1 | build + test the statusgen package | exit 0 | exit 0, ok | 2026-09-12 sonnet-5-verifier |
-| 2 | GitLab CI-half scaffold test | exit 0 | PASS | 2026-09-12 sonnet-5-verifier |
-| 3 | GitHub CI-half unchanged test | exit 0 | PASS | 2026-09-12 sonnet-5-verifier |
-| 4 | negative control: unresolved forge writes no CI half | exit 0, no default-to-GitHub | PASS | 2026-09-12 sonnet-5-verifier |
-| 5 | next-steps names the written file | exit 0 | PASS | 2026-09-12 sonnet-5-verifier |
-| 6 | GitLab auto-flip corroboration test | exit 0 | PASS | 2026-09-12 sonnet-5-verifier |
-| 7 | negative control: uncorroborated stays verified | exit 0 | PASS | 2026-09-12 sonnet-5-verifier |
-| 8 | reviewer login sourced from roster, no literal bot suffix | exit 0 | PASS | 2026-09-12 sonnet-5-verifier |
-| 9 | negative control: claim decay three distinct states | exit 0, 3 distinct messages | PASS | 2026-09-12 sonnet-5-verifier |
-| 10 | GitLab pipeline is two halves test | exit 0 | PASS | 2026-09-12 sonnet-5-verifier |
-| 11 | statusgen --root . --lint | LINT: PASS, exit 0 | LINT: PASS, exit 0, no PROBLEM lines | 2026-09-12 sonnet-5-verifier |
-| 12 | grep 'gitlab' in the adopting doc | >=2 | 8 | 2026-09-12 sonnet-5-verifier |
-| 13 | statusgen --consumers --brief forge-neutral/08 | exit 0 | **Could not corroborate as specified — a genuine, pre-existing, repo-wide tool defect, not a fn/08 defect.** Traced root cause in statusgen/consumers.go and brieffile.go: --brief matches by exact string equality against the frontmatter's brief: field, but EVERY real brief file in this repo carries the fully-qualified assay:assay:<stream>:<NN> form while --brief's own help text and test fixtures use the plain <stream>/<NN> form — the two never match for any real brief, confirmed by re-running against the brief's actual pre-merge base (not just a no-diff worktree) with an identical result. This is the exact same root cause as #954 in this repo (opened on a different brief's row 9) — attached this diagnosis there rather than filing a duplicate | 2026-09-12 sonnet-5-verifier |
 
 `RISK-VALUE: N/A` — enumeration over the full diff (init.go, autoflip.go, claimdecay.go, forge.go, main.go) found no literal risk-bearing value; the change is routing/control-flow (which CI template to write, which read path/identity to corroborate against) plus one cosmetic template-placeholder string constant, not risk-bearing. The operative act is a corroboration-routing decision governed by an already-derived rule (forge-neutral/02), not a new constant.
 
@@ -192,21 +379,6 @@ Runner ≠ implementer. Own temp worktree off origin/main, `KUBECONFIG=/dev/null
 
 Runner ≠ implementer. Own detached temp worktree off origin/main, fast-forwarded from a 4-commits-stale branch (pure fast-forward, no local content lost). Offline envelope observed (`KUBECONFIG=/dev/null`). No PR opened, no push, no status flip attempted.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd statusgen && go build ./... && go test ./... -count=1` | exit 0 | exit 0, ok (28.562s) | 2026-09-18 | sonnet-5-verifier |
-| 2 | `TestInitScaffoldsGitLabCIHalf` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 3 | `TestInitScaffoldsGitHubCIHalfUnchanged` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 4 | `TestInitUnresolvedForgeWritesNoCIHalf` (negative path) | exit 0 | PASS, no default-to-GitHub | 2026-09-18 | sonnet-5-verifier |
-| 5 | `TestInitNextStepsNamesWrittenFile` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 6 | `TestAutoFlipGitLabCorroboration` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 7 | `TestAutoFlipUncorroboratedStaysVerified` (negative path) | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 8 | `TestAutoFlipReviewerLoginFromRoster` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 9 | `TestClaimDecayThreeStates` (negative path) | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 10 | `TestInitGitLabPipelineIsTwoHalves` | exit 0 | PASS | 2026-09-18 | sonnet-5-verifier |
-| 11 | `statusgen --root . --lint` | exit 0, LINT: PASS | exit 0, LINT: PASS (pre-existing NOTICEs only, unrelated) | 2026-09-18 | sonnet-5-verifier |
-| 12 | `grep -c 'gitlab' docs/adopting-assay.md` | ≥2 | 10 | 2026-09-18 | sonnet-5-verifier |
-| 13 | `statusgen --root . --consumers --brief forge-neutral/08` | exit 0 | **could-not-check** — the brief's authoring PR and implementation PR never share one diff (structural tool limitation), already tracked at medici-finance/assay#1281 (raised for forge-neutral/15). Probed two plausible --base values to confirm this is not evidence against the brief's content: one gives a false-clean (frontmatter predates that commit), the other gives 4 CORROBORATED + 1 accurate UNCHECKED + 1 false DISPROVED traced to unrelated intervening commits touching the same file for other reasons. forge-neutral/08 is a second confirmed instance of #1281, not a new defect | 2026-09-18 | sonnet-5-verifier |
 
 Scope traceability: all 13 rows map 1:1 to Verify rows; no invented scope.
 

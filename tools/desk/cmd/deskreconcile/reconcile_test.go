@@ -73,8 +73,8 @@ func TestDryRun_ReconcilesButNeverCommitsOrOpensAPR(t *testing.T) {
 		"git fetch origin",
 		"git worktree add --detach " + wt + " refs/remotes/origin/main",
 		"git checkout -B board/reconcile",
-		"statusgen reconcile --backfill --apply --root . --json",
-		"git status --porcelain",
+		"statusgen reconcile --apply --root . --json",
+		"git status --porcelain --untracked-files=all",
 		"git worktree remove --force " + wt,
 	} {
 		if !strings.Contains(joined, want) {

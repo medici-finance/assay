@@ -85,6 +85,16 @@ func (g gatedForge) WriteFile(repo deskkit.ForgeRepo, in deskkit.WriteFileInput)
 	return g.Forge.WriteFile(repo, in)
 }
 
+// readsOf is the forge inside guardBase's wrapper, for a function that only reads. The tree
+// listing (GitHub) and the descendant read (GitLab) are served by the backend alone, and deskkit
+// cannot see through a type of this package: they read as not served on the draft route.
+func readsOf(fg deskkit.Forge) deskkit.Forge {
+	if g, ok := fg.(gatedForge); ok {
+		return g.Forge
+	}
+	return fg
+}
+
 // refusePinnedDraft stops a verified outcome on the draft route: its closure is pinned to the
 // head of the branch that holds its Evidence, and a side branch cut now is not that branch.
 func (a *auditCtx) refusePinnedDraft(landedHead string) error {
@@ -147,7 +157,7 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 	var res *deskkit.WriteFileResult
 	if !resumed {
 		var werr error
-		if res, werr = fg.WriteFile(fr, in); werr != nil {
+		if res, werr = landWrite(fg, fr, in); werr != nil {
 			return werr
 		}
 		if res.DefaultBranchNotWritable {

@@ -1,0 +1,27 @@
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: {name: verify-premerge}
+value: 400
+preemptionPolicy: Never
+description: Verify runs a pull request is waiting for.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: {name: verify-postmerge}
+value: 300
+preemptionPolicy: Never
+description: Verify runs after a merge.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: {name: verify-drift}
+value: 200
+preemptionPolicy: Never
+description: Repeat verify runs on main.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: {name: verify-backfill}
+value: 100
+preemptionPolicy: Never
+description: Verify runs for work delivered before the controller.

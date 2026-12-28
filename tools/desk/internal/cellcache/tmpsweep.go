@@ -34,13 +34,17 @@ func (p Policy) consumerDirs() []string {
 // only because a live consumer record predates it, with the record that holds
 // it: a standing window holds every work directory created after it enrolled,
 // whoever created it, so the bound is the oldest live record's lifetime and
-// the report says so. Reason is set when the sweep could not run or refused a
-// directory: it is could-not-check for what it names, never a clean result.
+// the report says so. HeldCount and HeldBytes total them: the recorded report
+// keeps only the first few of each list (see Report.bounded). Reason is set
+// when the sweep could not run or refused a directory: it is could-not-check for
+// what it names, never a clean result.
 type TmpSweep struct {
 	Removed      []string `json:"removed,omitempty"`
 	RemovedBytes int64    `json:"removed_bytes"`
 	Kept         int      `json:"kept"`
 	Held         []string `json:"held,omitempty"`
+	HeldCount    int      `json:"held_count"`
+	HeldBytes    int64    `json:"held_bytes"`
 	Reason       string   `json:"reason,omitempty"`
 	Other        TmpOther `json:"other"`
 }
@@ -155,6 +159,8 @@ func (m *manager) sweepTmp(now time.Time, dry bool) *TmpSweep {
 				res.Other.HeldBytes += size
 				continue
 			}
+			res.HeldCount++
+			res.HeldBytes += size
 			res.Held = append(res.Held, fmt.Sprintf("%s: past the %s build trim age, but last changed after active record %s enrolled; kept until it is released", name, m.p.BuildAge(), holder))
 			continue
 		}

@@ -146,6 +146,10 @@ func run(stdin io.Reader) (Verdict, error) {
 		}
 	}
 
+	if v, refused := strongModelsRefusal(in, bash.Command, classified); refused {
+		return v, nil
+	}
+
 	projectDir := os.Getenv("CLAUDE_PROJECT_DIR")
 	if projectDir == "" {
 		projectDir = in.Cwd

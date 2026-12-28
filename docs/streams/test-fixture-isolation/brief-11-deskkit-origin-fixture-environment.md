@@ -24,6 +24,31 @@ sources:
   - "freshness-checked 2026-11-17 @ d7a10023e92ace806ab6d11e670025aa4c6b800a (origin/main)"
 consumers:
   - "tools/test-fixture-environment.sh: follow-up test-fixture-isolation/04 (joined full-suite caller)"
+files:
+    - tools/desk/internal/deskkit/originslug_test.go
+    - tools/desk/internal/deskkit/worksource_ext_test.go
+    - tools/desk/internal/deskkit/worksource_test.go
+    - tools/desk/internal/deskkit/fixture_siblings_env_test.go
+    - changelog/deskkit-fixture-environment.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: full package executes
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run ''^TestDeskkitFixtureParentEnvironment$'' ./internal/deskkit) > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskkitFixtureParentEnvironment'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: real origin consumers isolated, decoy/victims protected, intentional refusal preserved
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go vet ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 11 — Deskkit origin fixture environment
@@ -60,11 +85,6 @@ design-fit:
 
 Run from repository root with prepared offline Go dependencies and synthetic/local fixtures.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-|1|check:ci|`cd tools/desk && GOWORK=off go test -count=1 ./internal/deskkit`|exit 0; full package executes|
-|2|check:ci +mutation|`o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestDeskkitFixtureParentEnvironment$' ./internal/deskkit) > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskkitFixtureParentEnvironment' "$o"`|exit 0; real origin consumers isolated, decoy/victims protected, intentional refusal preserved|
-|3|check:ci|`cd tools/desk && GOWORK=off go vet ./internal/deskkit`|exit 0|
 
 ## Evidence
 
