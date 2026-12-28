@@ -15,7 +15,7 @@ import (
 // useOrders gives the tool these standing orders; stops says why they could not be read.
 func useOrders(t *testing.T, stops []string, os ...format.Order) {
 	t.Helper()
-	list := &orders.List{Stops: stops}
+	list := &orders.List{Stops: stops, Roots: []deskkit.RootConfig{{Repo: "example-org/app"}}}
 	for _, o := range os {
 		o.Name, o.Why = o.Kind, "The repair comes first."
 		list.Orders = append(list.Orders, orders.Order{Order: o, Repo: "example-org/orders", Waits: "the repair"})
@@ -54,6 +54,13 @@ func TestPlanFollowsTheOrders(t *testing.T) {
 	third, second := strings.Index(s, "=== DISPATCH alpha/03"), strings.Index(s, "=== DISPATCH alpha/02")
 	if third < 0 || second < third || !strings.Contains(s, "=== DISPATCH resume:pr-8") || !strings.Contains(s, "| Sweep the porch.") {
 		t.Errorf("the order of work or the job is missing:\n%s", s)
+	}
+	resumed := OrphanPR{Repo: repo, Number: 8, ID: openResumeID(8)}
+	for n, capped := range map[int]string{3: "fresh capped at 1 by reservation; order:example-org/orders:docs/orders/limit.yaml", 1: "fresh capped at 0 by", 99: "fresh capped at 6 by reservation)"} {
+		useOrders(t, nil, format.Order{Kind: format.Limit, AtOnce: n, For: format.Words{workerDesk}})
+		if s := plan(resumed); !strings.Contains(s, capped) {
+			t.Errorf("limit %d:\n%s", n, s)
+		}
 	}
 	useOrders(t, []string{"the forge is down"})
 	if s := plan(); strings.Contains(s, "=== DISPATCH") || !strings.Contains(s, "ORDERS UNREAD") {

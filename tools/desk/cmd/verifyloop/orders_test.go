@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	format "github.com/medici-finance/assay/statusgen/orders"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // useOrders gives the tool these standing orders; stops says why they could not be read.
 func useOrders(t *testing.T, stops []string, os ...format.Order) {
 	t.Helper()
-	list := &orders.List{Stops: stops}
+	list := &orders.List{Stops: stops, Roots: []deskkit.RootConfig{{Repo: "example-org/app"}}}
 	for _, o := range os {
 		o.Name, o.Why = o.Kind, "The repair comes first."
 		list.Orders = append(list.Orders, orders.Order{Order: o, Repo: "example-org/orders", Waits: "the repair"})
