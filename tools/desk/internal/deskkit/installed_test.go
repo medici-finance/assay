@@ -5,6 +5,7 @@ package deskkit
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,7 +52,11 @@ func TestInstalledHelperLookup(t *testing.T) {
 		t.Fatal("non-basename accepted")
 	}
 	git, err := SystemGit()
-	if err != nil || git != "/usr/bin/git" {
+	if gate := userNSIdentity(readProcFile, runtime.GOOS); gate != nil {
+		if err == nil || git != "" {
+			t.Fatalf("system Git %q accepted where no owner can be told: %v", git, gate)
+		}
+	} else if err != nil || git != "/usr/bin/git" {
 		t.Fatalf("system Git: %q %v", git, err)
 	}
 	env := DeskChildEnv([]string{"PATH=.", "ENV=test", "DESK_LOOP=worker-desk"})

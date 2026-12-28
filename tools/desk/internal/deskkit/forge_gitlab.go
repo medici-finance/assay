@@ -4098,8 +4098,10 @@ func parseGitLabNoteID(id string) (ForgeRepo, int, int64, error) {
 //
 // Comment.Minimized is false for every GitLab note, and that is EXACT rather than a default:
 // GitLab has no minimise/hide-comment feature, so on a GitLab instance no comment is hidden.
+//
+// A thread that goes on past gitlabMaxNotePage is could-not-check, as in ListCommentsTyped.
 func (g *GitLabForge) ListComments(repo ForgeRepo, number int) ([]Comment, error) {
-	return g.listNotes(repo, number, TargetChange, false)
+	return g.listNotes(repo, number, TargetChange, true)
 }
 
 // ListCommentsTyped reads the notes of the object of the STATED kind. GitLab keeps issue
@@ -4132,9 +4134,9 @@ func (g *GitLabForge) ListCommentsTyped(repo ForgeRepo, number int, kind TargetK
 // into an MR coordinate), so handing one back for an issue note would route a later edit at
 // the wrong endpoint. The numeric DatabaseID is still reported, so the note is identifiable.
 //
-// complete selects what the page cap means. true (the typed read): a thread still advertising
-// a next page at the cap is could-not-check. false (ListComments, IssueContentEvents): the walk
-// stops at the cap and returns what it read, as those callers document.
+// complete selects what the page cap means. true (ListComments and the typed read): a thread
+// still advertising a next page at the cap is could-not-check. false (IssueContentEvents): the
+// walk stops at the cap and returns what it read, as that caller documents.
 func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, complete bool) ([]Comment, error) {
 	cl, err := g.client()
 	if err != nil {
