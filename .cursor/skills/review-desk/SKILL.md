@@ -567,6 +567,21 @@ as the planner and acts on its rows.
     unchanged. Because the log is one of the PR's own files, the board shows it as RE-REVIEW;
   - **`MERGEABLE`, clear at the current head**: flip.
 
+  **A batch of run records is ONE review.** A PR from `verify-desk/batch-<window>` adds one file per
+  run under `docs/streams/<stream>/records/`, in one commit. Its body names for each the path, the
+  brief, the verdict and the attestation. In one pass, check that the changed files and the listed
+  paths are the same set, each added and none edited or removed; then hold each record against its
+  line and its brief as for a single run. Give one verdict per lane for the whole PR, with one line
+  per entry. It carries no `Brief:` trailer, so it needs the security lane like any App PR without one.
+  - **A finding on one entry blocks the PR:** CHANGES_REQUESTED that names `<stream>/<NN>` and asks
+    the verify desk to drop it (`deskevidence batch … --drop`). Say that the other entries hold, if
+    they do. Never approve around it, and never edit the branch.
+  - **After the drop** the head is new, so re-review the delta only: that one file is gone, its entry
+    is gone from the body, and the other files are unchanged since the head you read. Approve only
+    if your lane's review at that head says of each entry that stays that it holds; read any other
+    entry now.
+  - A run that is ADDED to a batch you have reviewed is a finding, whoever pushed it.
+
   A `CONFLICTING` Evidence PR whose latest verdict is clear, or has been answered by a push, belongs
   to the verify desk, which merges main into it, even while a finding formally stands. Do not
   re-review it while it is `CONFLICTING`: its head is about to move. A re-review already under way
