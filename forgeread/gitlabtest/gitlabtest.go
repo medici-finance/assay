@@ -102,6 +102,8 @@ type Server struct {
 	// ResetOnPush: approvals end with a push. Unset, the project's setting answers 404, as it does
 	// without a paid plan.
 	ResetOnPush bool
+	// Labels are the labels of the project.
+	Labels []string
 	// Lookups counts the reads of each account's record.
 	Lookups map[int64]int
 	// Unknown are the requests that nothing here answers, except a project, issue or merge request
@@ -248,7 +250,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v4")
 	if r.Method != http.MethodGet {
-		s.lost(w, r)
+		s.write(w, r, me, strings.TrimPrefix(path, "/projects/"+s.Project))
 		return
 	}
 	if rest, ok := strings.CutPrefix(path, "/user"); ok {
@@ -263,6 +265,64 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.project(w, r, rest)
+}
+
+// write is what the desk tools write on an issue: a new one, a comment, labels, and that it is closed.
+// GitLab drops the line break at the end of a text.
+func (s *Server) write(w http.ResponseWriter, r *http.Request, me int64, path string) {
+	var in struct {
+		Title, Description, Body, Name string
+		StateEvent                     string `json:"state_event"`
+		AddLabels                      string `json:"add_labels"`
+		RemoveLabels                   string `json:"remove_labels"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	now := time.Now()
+	m := item.FindStringSubmatch(path)
+	if r.Method == http.MethodPost && path == "/labels" {
+		s.Labels = append(s.Labels, in.Name)
+		w.WriteHeader(http.StatusCreated)
+		send(w, obj{"id": len(s.Labels), "name": in.Name, "color": "#000000", "description": ""})
+		return
+	} else if m == nil || m[1] != "issues" {
+		s.lost(w, r)
+		return
+	}
+	n, _ := strconv.Atoi(m[2])
+	i := s.Issues[n]
+	switch {
+	case r.Method == http.MethodPost && m[2] == "":
+		for n = 1; s.Issues[n] != nil; n++ {
+		}
+		i = &Issue{IID: n, Author: me, Title: in.Title, Body: strings.TrimSuffix(in.Description, "\n"), State: "opened", Created: now, Updated: now}
+		s.Issues[n] = i
+		w.WriteHeader(http.StatusCreated)
+		send(w, s.issue(i))
+	case i == nil:
+		fail(w, http.StatusNotFound, "404 Not found")
+	case r.Method == http.MethodPost && m[3] == "notes":
+		i.Notes = append(i.Notes, Note{ID: int64(1000*n + len(i.Notes) + 1), Author: me, Body: strings.TrimSuffix(in.Body, "\n"), Created: now, Updated: now})
+		w.WriteHeader(http.StatusCreated)
+		send(w, s.note(i.Notes[len(i.Notes)-1], "Issue", i))
+	case r.Method == http.MethodPut && m[3] == "" && in.Title == "" && in.Description == "":
+		for _, l := range strings.FieldsFunc(in.RemoveLabels, func(c rune) bool { return c == ',' }) {
+			i.Labels = slices.DeleteFunc(i.Labels, func(have string) bool { return have == l })
+			i.Marks = append(i.Marks, Event{User: me, What: "remove", Label: l, Created: now})
+		}
+		for _, l := range strings.FieldsFunc(in.AddLabels, func(c rune) bool { return c == ',' }) {
+			i.Labels = append(i.Labels, l)
+			i.Marks = append(i.Marks, Event{User: me, What: "add", Label: l, Created: now})
+		}
+		if in.StateEvent == "close" {
+			i.State, i.Closed, i.ClosedBy = "closed", now, me
+			i.States = append(i.States, Event{User: me, What: "closed", Created: now})
+			i.Notes = append(i.Notes, Note{ID: int64(1000*n + len(i.Notes) + 1), Author: me, Body: "closed", System: true, Created: now, Updated: now})
+		}
+		i.Updated = now
+		send(w, s.issue(i))
+	default:
+		s.lost(w, r)
+	}
 }
 
 func (s *Server) lost(w http.ResponseWriter, r *http.Request) {
@@ -364,6 +424,12 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request, rest string) {
 	case rest == "":
 		send(w, obj{"id": projectID, "name": "app", "path_with_namespace": s.Project, "default_branch": s.DefaultBranch, "visibility": "private",
 			"web_url": s.URL + "/" + s.Project, "merge_method": "merge"})
+	case rest == "/labels":
+		var out []any
+		for i, name := range s.Labels {
+			out = append(out, obj{"id": i + 1, "name": name, "color": "#000000", "description": ""})
+		}
+		page(w, r, out)
 	case rest == "/approvals" && s.ResetOnPush:
 		send(w, obj{"reset_approvals_on_push": true, "approvals_before_merge": 0})
 	case rest == "/approvals":

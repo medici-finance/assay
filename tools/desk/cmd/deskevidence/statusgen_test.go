@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"slices"
 	"strings"
 	"testing"
 
@@ -135,6 +136,9 @@ func TestFlipApprovalKeepsRole(t *testing.T) {
 
 // regression: #4823
 func TestApprovalForgeCustody(t *testing.T) {
+	old := resolveAuditTool
+	t.Cleanup(func() { resolveAuditTool = old })
+	resolveAuditTool = func(string) (string, error) { return os.DevNull, nil }
 	for forge, ok := range map[deskkit.ForgeKind]bool{deskkit.ForgeGitLab: true, "": false} {
 		options := fixtureAuditOptions(true, "fixture-foreign", forge)
 		for _, kind := range []closureAudit{auditLint, auditBrief, auditClosure, auditFlip, auditVerdict, auditDecision} {
@@ -162,6 +166,11 @@ func TestAuditResolverRefusal(t *testing.T) {
 	}
 	t.Setenv("PATH", "test")
 	t.Setenv("UNRELATED_VAR", "test")
+	const server = "GITLAB_API_BASE=https://gitlab.example.com/api/v4" // deskread asks the server that deskevidence asks
+	t.Setenv("GITLAB_API_BASE", strings.TrimPrefix(server, "GITLAB_API_BASE="))
+	if !slices.Contains(auditEnvironment(), server) {
+		t.Error("the child does not learn which GitLab to ask")
+	}
 	for _, kv := range auditEnvironment() {
 		if kv == "PATH=test" || strings.HasPrefix(kv, "UNRELATED_VAR=") {
 			t.Errorf("unexpected child setting %s", kv)
