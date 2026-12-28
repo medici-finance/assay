@@ -127,6 +127,12 @@ if [ -n "$gitlab" ]; then
 elif [ -z "$test" ] && [ -n "${FORGE_APP_KEY_FILE:-}" ]; then ask FORGE_APP_KEY "GitHub App key"
 elif ! has FORGE_APP_KEY; then ask FORGE_TOKEN "Forge token"; fi
 ask MODEL_KEY "Model API key"
+# The fake forge takes "<token>-<account>" as the credential of that account.
+if [ -n "$test" ] && ! has REVIEWER_FORGE_TOKEN; then
+  if [ -f "$tmp/new/FORGE_TOKEN" ]; then token=$(cat "$tmp/new/FORGE_TOKEN")
+  else token=$(k -n fleet get secret fleet-secrets -o go-template='{{.data.FORGE_TOKEN | base64decode}}'); fi
+  printf %s "$token-reviewer-app" >"$tmp/new/REVIEWER_FORGE_TOKEN"
+fi
 [ -n "$test" ] || ! grep -q "^REVIEWER=." "$tmp/settings.env" ||
   if [ -n "$gitlab" ]; then ask REVIEWER_FORGE_TOKEN "GitLab access token of the reviewer"
   else ask REVIEWER_FORGE_APP_KEY "GitHub App key of the reviewer"; fi
