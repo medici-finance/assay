@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "cell-api/09",
+  "at": "2026-12-28T04:03:11Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "4",
+        "hash": "44a147c13bcfa42d06da830cb05513769ddf5080",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a880899dbcf9034edac75a29b3370383e8a187f22ef24886e07dabe0a3464b25",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "cc5726865f0e2df60e386e5f299ea5840aea963c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:bde5a72368887c6722d5e817a89d1b782c18f60e57e9b461e170ddbe3009505a",
+        "sandbox": "none"
+      },
+      {
+        "id": "F2",
+        "hash": "f1b832715eb1aa940c9ed4262c688b5ebc9d8cf8",
+        "result": "pass",
+        "answer": {
+          "asked": "ab7bcebc32d4e81088c26273dcfeea817139aa23",
+          "path": "tools/release/images_test.py",
+          "lines": "1624-1772",
+          "reason": "All four faults, each alone, fail and pass once removed. 1: no deskd in images.py NAMES, images_test.py:1640 fails, KeyError 'deskd'. 2: lenient default, :1739 nine-image and ten-image and :1766, 'ValueError not raised'. 5: check.py without LEGACY_NAMES, recorded_images() raises Invalid 'not a valid release-images-v1 record'; one more name in contract NAMES, candidate_images() raises Invalid 'candidate record is not actual release-images-v1'; check 5 exits 1 both times."
+        }
+      }
+    ],
+    "started": "2026-12-28T04:02:37Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
