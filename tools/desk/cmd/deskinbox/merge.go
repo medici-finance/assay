@@ -128,6 +128,7 @@ type mergePull struct {
 
 	repo     string
 	marks    []string // why it is risky
+	single   bool     // it is only taken by its own number
 	byPerson bool     // approved, but not by the review desk
 	waits    string   // why it is not ready
 	number   int      // its place in the list
@@ -293,8 +294,8 @@ func (m *merger) orderNames(p *mergePull) (names []string, vague bool) {
 	var homes []string // of the held briefs
 	for _, o := range m.held.Orders {
 		for _, item := range o.Items {
-			if repo, _, brief := strings.Cut(item, ":"); brief && o.Kind == standing.Hold && !o.Ended {
-				homes = append(homes, repo)
+			if x, _ := standing.ItemOf(item); x.Brief != "" && o.Kind == standing.Hold && !o.Ended {
+				homes = append(homes, x.Repo)
 			}
 		}
 	}
@@ -315,9 +316,11 @@ func (m *merger) orderNames(p *mergePull) (names []string, vague bool) {
 		default:
 			continue
 		}
+		key := strings.ToLower(stream) + "/" + nn
+		ok = ok && len(orders.Items(p.repo, key)) > 0 // a name that no order could have is not readable either
 		vague = vague || !ok && len(homes) > 0
 		for _, repo := range in {
-			names = append(names, orders.Items(repo, stream+"/"+nn)...)
+			names = append(names, orders.Items(repo, key)...)
 		}
 	}
 	return names, vague
@@ -650,12 +653,17 @@ func (m *merger) mark(r mergeRepo, p *mergePull) {
 			p.marks = append(p.marks, why)
 		}
 	}
+	alone := func(why string) {
+		add(why)
+		p.single = true
+	}
 	if p.byPerson {
-		add("is approved by a person, not by the review desk")
+		alone("is approved by a person, not by the review desk")
 	}
 	globs, known := p.surfaces(r)
 	if !known && p.kind() != "Evidence" {
 		add("comes from a repository that does not say what it protects")
+		p.single = p.single || r.Surfaces.IsTruncated
 	}
 	for _, f := range p.Files.Nodes {
 		switch {
@@ -671,7 +679,7 @@ func (m *merger) mark(r mergeRepo, p *mergePull) {
 		}
 	}
 	if !p.filesWhole() {
-		add("moves files, or changes more than could be read")
+		alone("moves files, or changes more than could be read")
 	}
 	for _, l := range p.labels() {
 		switch l = strings.ToLower(strings.TrimSpace(l)); l {
@@ -693,7 +701,7 @@ func (m *merger) mark(r mergeRepo, p *mergePull) {
 		return
 	}
 	if risk := m.briefRisk(p); risk.Unverifiable {
-		add("belongs to a brief that could not be read")
+		alone("belongs to a brief that could not be read")
 	} else if risk.RiskClassed {
 		add("belongs to a brief with a risk mark")
 	}
@@ -707,7 +715,7 @@ func (m *merger) mark(r mergeRepo, p *mergePull) {
 		}
 		brief, err := m.object(p.repo, p.HeadRefOid+":"+f.Path)
 		if risk, _, known := deskkit.RiskFromBriefContent(brief.Text); err != nil || !known {
-			add("adds a brief that could not be read")
+			alone("adds a brief that could not be read")
 		} else if risk {
 			add("adds a brief with a risk mark")
 		}
@@ -915,17 +923,10 @@ func (p *mergePull) sentence(most int) string {
 	return foreign(p.Title, most)
 }
 
-// list prints all repositories and returns what can be merged, in the printed order. blind: something
-// could not be read.
-func (m *merger) list(repos []string) (ready []*mergePull, blind bool) {
-	m.readOrders()
-	ready, waiting, drafts, unread := m.collect(repos)
-	for _, why := range m.held.Stops {
-		unread = append(unread, "Nothing is offered while a standing order could be missing: "+foreign(why, 400)+".")
-	}
+// rows prints pulls with their numbers and marks, by repository and kind.
+func (m *merger) rows(pulls []*mergePull) {
 	repo, kind := "", ""
-	for i, p := range ready {
-		p.number = i + 1
+	for _, p := range pulls {
 		if p.repo != repo {
 			repo, kind = p.repo, ""
 			m.say("\n%s\n", repo)
@@ -944,6 +945,20 @@ func (m *merger) list(repos []string) (ready []*mergePull, blind bool) {
 			m.say("                 ! %s\n", strings.Join(p.marks, "; "))
 		}
 	}
+}
+
+// list prints all repositories and returns what can be merged, in the printed order. blind: something
+// could not be read.
+func (m *merger) list(repos []string) (ready []*mergePull, blind bool) {
+	m.readOrders()
+	ready, waiting, drafts, unread := m.collect(repos)
+	for _, why := range m.held.Stops {
+		unread = append(unread, "Nothing is offered while a standing order could be missing: "+foreign(why, 400)+".")
+	}
+	for i, p := range ready {
+		p.number = i + 1
+	}
+	m.rows(ready)
 	if len(ready) == 0 {
 		m.say("Nothing is ready to merge.\n")
 	}
@@ -970,7 +985,7 @@ func (m *merger) list(repos []string) (ready []*mergePull, blind bool) {
 }
 
 // choose reads an answer such as "all except 3 7" or "1 4 6-9 12". A marked one is only taken by its own
-// number.
+// number or by "everything", which leaves out those with single.
 func choose(ready []*mergePull, answer string) ([]*mergePull, error) {
 	taken, out := map[int]bool{}, false
 	for _, word := range strings.Fields(strings.ReplaceAll(strings.ToLower(answer), ",", " ")) {
@@ -980,12 +995,12 @@ func choose(ready []*mergePull, answer string) ([]*mergePull, error) {
 		case "except":
 			out = true
 			continue
-		case "all":
+		case "all", "everything":
 			if out {
-				return nil, errors.New("`all` comes before `except`")
+				return nil, fmt.Errorf("`%s` comes before `except`", word)
 			}
 			for _, p := range ready {
-				if len(p.marks) == 0 {
+				if len(p.marks) == 0 || word == "everything" && !p.single {
 					taken[p.number] = true
 				}
 			}
@@ -1037,7 +1052,7 @@ func (m *merger) mergeOne(p *mergePull) (string, error) {
 			continue
 		}
 		if why != "" {
-			return "it is now " + why, nil
+			return "it is not ready any more: " + why, nil
 		}
 		m.mark(r, now)
 		for _, mark := range now.marks {
@@ -1088,10 +1103,13 @@ func (m *merger) run(repos []string) int {
 		return code
 	}
 	m.say("%s", "\nWhich ones? `all`, `all except 3 7`, or numbers such as `1 4 6-9`.\n"+
-		"One marked with ! is only merged if you type its own number, for example\n`all 12 except 3`.\n")
+		"`all` leaves out what is marked with !. Type its own number as well, for example\n"+
+		"`all 12 except 3`, or say `everything` or `everything except 3 7`. What only a\n"+
+		"person approved, or could not be read in full, always needs its own number.\n")
 	var chosen []*mergePull
+	var answer string
 	for {
-		answer := m.question("Enter alone merges nothing: ")
+		answer = m.question("Enter alone merges nothing: ")
 		if answer == "" {
 			m.say("Nothing merged.\n")
 			return code
@@ -1104,16 +1122,34 @@ func (m *merger) run(repos []string) int {
 		}
 		m.say("Not understood: %v.\n", err)
 	}
-	marked := 0
-	var names []string
-	for _, p := range chosen {
-		names = append(names, p.name())
-		if len(p.marks) > 0 {
-			marked++
+	var names, single []string
+	var marked []*mergePull
+	for _, p := range ready {
+		switch chosen := slices.Contains(chosen, p); {
+		case chosen:
+			names = append(names, p.name())
+			if len(p.marks) > 0 {
+				marked = append(marked, p)
+			}
+		case p.single:
+			single = append(single, strconv.Itoa(p.number))
 		}
 	}
 	m.say("%s\n", strings.Join(names, ", "))
-	if a := strings.ToLower(m.question(fmt.Sprintf("Merge %d of %d, %d of them marked with !? [y/N] ", len(chosen), len(ready), marked))); a != "y" && a != "yes" {
+	text := fmt.Sprintf("Merge %d of %d, %d of them marked with !? [y/N] ", len(chosen), len(ready), len(marked))
+	yes := []string{"y", "yes"}
+	if strings.Contains(strings.ToLower(answer), "everything") {
+		if len(single) > 0 {
+			m.say("Not among them, because each needs its own number: %s\n", strings.Join(single, " "))
+		}
+		if len(marked) > 0 {
+			m.say("\nMarked with !, and among them:\n")
+			m.rows(marked)
+		}
+		text = fmt.Sprintf("Type %d to merge these %d of %d, %d of them marked with !: ", len(chosen), len(chosen), len(ready), len(marked))
+		yes = []string{strconv.Itoa(len(chosen))}
+	}
+	if !slices.Contains(yes, strings.ToLower(m.question(text))) {
 		m.say("Nothing merged.\n")
 		return code
 	}
@@ -1213,7 +1249,8 @@ func newMergeCommand(out, stderr io.Writer) *cobra.Command {
 		Long: "For the driver, in his own terminal and with his own `gh` login. Shows the pull requests that the\n" +
 			"review desk released at their current commit, that are green and free of conflicts, and that no order\n" +
 			"holds; names what the others wait for; asks which ones to merge, asks once more, and merges them one\n" +
-			"by one. Each is read again right before; one that changed is left out. Without repositories it takes\n" +
+			"by one. The answer `all` leaves out the risky ones, and `everything` names them again and takes them,\n" +
+			"too. Each is read again right before; one that changed is left out. Without repositories it takes\n" +
 			"those of the roster. If the input or output is no terminal, it only lists.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, repos []string) error {

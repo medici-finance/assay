@@ -2416,6 +2416,9 @@ deskinbox merge owner/repo ...  # only these of them
 - Answer with `all`, `all except 3 7`, or numbers such as `1 4 6-9`. Enter alone merges nothing.
 - A risky one is marked with `!` and the reason. `all` and ranges never take it: type its own
   number, for example `all 12 except 3`.
+- `everything`, also `everything except 3 7`, takes the marked ones, too, names each of them again with
+  its reason, and goes on only if you type how many it merges. One that only a person approved, or that
+  could not be read in full, still needs its own number.
 - In the list is only what the reviewer App has approved at its current commit, has passed its
   security review where one is needed, has no open request for changes, has only finished and green
   checks, has no conflict, and is not held by an order. A request for changes at the current commit
@@ -2448,8 +2451,7 @@ deskinbox merge owner/repo ...  # only these of them
   input or output is not a terminal, it only lists.
 
 It exits 0 when everything chosen was merged, or nothing was chosen; 5 when some were left out or
-the run was refused; and 6 when it stopped, or a repository, a pull request or the orders could not be
-read.
+the run was refused; and 6 when it stopped, or something for the list could not be read.
 
 ## Delivering human inbox changes
 

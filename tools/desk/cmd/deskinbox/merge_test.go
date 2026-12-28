@@ -547,11 +547,14 @@ func TestMergeChoice(t *testing.T) {
 	for n := 1; n <= 9; n++ {
 		ready = append(ready, &mergePull{Number: 100 + n, number: n})
 	}
+	ready = append(ready, &mergePull{Number: 110, number: 10, marks: []string{"unread"}, single: true})
 	ready[4].marks = []string{"risky"}
 	for typed, want := range map[string]string{
 		"all": "1 2 3 4 6 7 8 9", "all except 3 7": "1 2 4 6 8 9", "ALL except 3, 7 and 8": "1 2 4 6 9", "all 5 except 1": "2 3 4 5 6 7 8 9",
 		"1 4 6-9": "1 4 6 7 8 9", "1-4 except 2-3": "1 4", "5": "5", "all except 4-6": "1 2 3 7 8 9", "except 3": "", "1 except 1": "",
-		"4-6": "error", "10": "error", "0": "error", "x": "error", "all except all": "error", "7-6": "error", "-1": "error", "alle": "error", "1-99": "error",
+		"4-6": "error", "11": "error", "0": "error", "x": "error", "all except all": "error", "7-6": "error", "-1": "error", "alle": "error", "1-99": "error",
+		"everything": "1 2 3 4 5 6 7 8 9", "Everything except 3 7": "1 2 4 5 6 8 9", "everything 10 except 1-8": "9 10", "9-10": "error",
+		"everything except everything": "error", "everythings": "error",
 	} {
 		chosen, err := choose(ready, typed)
 		var got []string
@@ -585,6 +588,52 @@ func TestMergeNeedsHisWord(t *testing.T) {
 	}
 }
 
+func TestMergeEverything(t *testing.T) {
+	workflow := obj{"title": "Change the checks", "files": nodes(file(".github/workflows/a.yml", "MODIFIED")), "reviews": nodes(approval, secured)}
+	pulls := []obj{
+		good(1), good(2, workflow),
+		good(3, obj{"reviews": nodes(review(human("ben", 2003), "APPROVED", head1, "", "2026-01-03T00:00:00Z"))}),
+		good(4, obj{"files": nodes(file("app/b.go", "RENAMED")), "reviews": nodes(approval, secured)}),
+		good(5, obj{"files": nodes(file("docs/streams/a/brief-03-x.md", "ADDED")), "reviews": nodes(approval, secured)}),
+		good(6, obj{"body": "Brief: thing/01", "reviews": nodes(approval, secured)}),
+		good(7, workflow, obj{"files": more(file(".github/workflows/a.yml", "MODIFIED"))}),
+	}
+	// A count that does not fit, or the answer that is enough for the others, merges nothing.
+	for _, typed := range []string{"", "\n", "y\n", "yes\n", "everything\n", "1\n", "3\n", "2"} {
+		f, run := mergeWorld(t, pulls...)
+		if _, out := run("everything\n" + typed); len(f.merges) != 0 || !strings.Contains(out, "Nothing merged.") {
+			t.Errorf("%q: %v\n%s", typed, f.merges, out)
+		}
+	}
+	f, run := mergeWorld(t, pulls...)
+	_, out := run("everything\n2\n")
+	if len(f.merges) != 2 || !strings.HasPrefix(f.merges[0], "example-org/inner#1 ") || !strings.HasPrefix(f.merges[1], "example-org/inner#2 ") {
+		t.Fatalf("%v\n%s", f.merges, out)
+	}
+	_, second, _ := strings.Cut(out, "Enter alone merges nothing: ")
+	second, _, _ = strings.Cut(second, "Type 2 to merge these 2 of 7, 1 of them marked with !: ")
+	for _, want := range []string{"example-org/inner#1, example-org/inner#2\n", "its own number: 1 3 4 5 7\n", "#2      Change the checks\n", " ! changes workflows\n"} {
+		if !strings.Contains(second, want) {
+			t.Errorf("want %q before the second question\n%s", want, out)
+		}
+	}
+	if strings.Contains(second, "Change 1") {
+		t.Errorf("one without a mark is named twice\n%s", out)
+	}
+	f, run = mergeWorld(t, pulls...)
+	if _, out = run("everything 3 except 2\n2\n"); len(f.merges) != 2 || !strings.HasPrefix(f.merges[0], "example-org/inner#3 ") || !strings.Contains(out, "its own number: 1 4 5 7\n") {
+		t.Errorf("%v\n%s", f.merges, out)
+	}
+	// A list of places that was cut off is not read in full; one that is not there is.
+	for cut, n := range map[bool]int{true: 0, false: 1} {
+		f, run = mergeWorld(t, good(1, obj{"reviews": nodes(approval, secured)}))
+		f.repo["example-org/inner"] = obj{"surfaces": obj{"text": map[bool]string{true: "gates/**\n", false: ""}[cut], "isTruncated": cut}}
+		if _, out = run("everything\n1\n"); len(f.merges) != n || !strings.Contains(out, "does not say what it protects") {
+			t.Errorf("cut %v: %v\n%s", cut, f.merges, out)
+		}
+	}
+}
+
 func TestMergeOnlyListsWithoutATerminal(t *testing.T) {
 	f, _ := mergeWorld(t, good(1))
 	var out bytes.Buffer
@@ -602,10 +651,10 @@ func TestMergeLeavesOutWhatChanged(t *testing.T) {
 		"new commit": {obj{"headRefOid": head2}, "it changed after the list was made"},
 		"new commit, approved as well": {obj{"headRefOid": head2, "reviews": nodes(review(app("example-reviewer"), "APPROVED", head2, "", "2026-01-03T00:00:00Z")),
 			"commits": obj{"nodes": []obj{{"commit": obj{"oid": head2, "committedDate": "2026-01-02T00:00:00Z", "statusCheckRollup": obj{"contexts": obj{"totalCount": 1, "nodes": []obj{ran("build", "COMPLETED", "SUCCESS")}}}}}}}}, "it changed after the list was made"},
-		"back to draft":   {obj{"isDraft": true}, "it is now " + whyDraft},
-		"check runs anew": {obj{"commits": checks(1, ran("build", "QUEUED", ""))}, "it is now with checks still running"},
-		"rule stops it":   {obj{"mergeStateStatus": "BLOCKED"}, "it is now stopped by a rule of the repository"},
-		"never settles":   {obj{"mergeable": "UNKNOWN"}, "it is now " + whyUnsettled},
+		"back to draft":   {obj{"isDraft": true}, "it is not ready any more: " + whyDraft},
+		"check runs anew": {obj{"commits": checks(1, ran("build", "QUEUED", ""))}, "it is not ready any more: with checks still running"},
+		"rule stops it":   {obj{"mergeStateStatus": "BLOCKED"}, "it is not ready any more: stopped by a rule of the repository"},
+		"never settles":   {obj{"mergeable": "UNKNOWN"}, "it is not ready any more: " + whyUnsettled},
 		"new mark":        {obj{"labels": nodes(obj{"name": "risk:high"})}, "it has a new mark: has the label risk:high"},
 		"unreadable":      {obj{"broken": true}, "it could not be read again"},
 	} {
@@ -823,6 +872,10 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		"same name in another repository": {named("example-org/open:a/01"), body("Brief: a/01"), ""},
 		"unreadable brief":                {named("example-org/inner:a/02"), body("Issue: #5\nBrief: the first of a"), vague},
 		"unreadable brief elsewhere":      {named("example-org/inner:a/02"), body("Issue: #5\nCross-repo-brief: a/01"), vague},
+		"its brief in capitals":           {named("example-org/inner:a/01"), body("Brief: A/01"), held},
+		"a number that no order can have": {named("example-org/inner:a/*"), body("Brief: a/1"), vague},
+		"the same elsewhere":              {named("example-org/open:a/*"), body("Cross-repo-brief: x:a/1"), vague},
+		"an issue with a zero in front":   {named("example-org/inner#5"), body("Issue: #05"), held},
 		"it only writes the brief":        {named("example-org/inner:a/01"), body("Authors: a/01"), ""},
 		"held from another repository":    {hold, func(*fakeGitHub) {}, held},
 		"ended":                           {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = issue("closed", obj{}) }, ""},
@@ -899,11 +952,13 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		})
 	}
 	// Which brief it is does not matter while no order holds a brief.
-	any, start := mergeWorld(t, good(1))
-	ordered(t, any, named("example-org/inner#2"))
-	body("Issue: #5\nBrief: the first of a")(any)
-	if _, out := start("\n"); !strings.Contains(out, "#1 ") || !strings.Contains(out, "! belongs to a brief that could not be read") {
-		t.Error(out)
+	for _, item := range []string{"example-org/inner#2", "example-org/inner:release"} {
+		f, run := mergeWorld(t, good(1))
+		ordered(t, f, named(item))
+		body("Issue: #5\nBrief: the first of a")(f)
+		if _, out := run("\n"); !strings.Contains(out, "#1 ") || !strings.Contains(out, "! belongs to a brief that could not be read") {
+			t.Error(item, out)
+		}
 	}
 	// An order that comes while he merges holds the rest.
 	f, run := mergeWorld(t, good(1), good(2))
@@ -912,7 +967,7 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}}
 		return 200, `{"merged":true}`
 	}
-	if _, out := run("all\ny\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: it is now "+blind) {
+	if _, out := run("all\ny\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: it is not ready any more: "+blind) {
 		t.Errorf("%v\n%s", f.merges, out)
 	}
 }
@@ -927,6 +982,11 @@ func TestMergeIsForTheDriver(t *testing.T) {
 	processes = func() string { return "" }
 	for _, key := range agentSigns {
 		t.Setenv(key, "")
+	}
+	for _, key := range []string{"DESK_LOOP", "DESK_SESSION", "AI_AGENT", "CLAUDE_CODE_SESSION_ID", "GITHUB_ACTIONS"} {
+		if !slices.Contains(agentSigns, key) {
+			t.Errorf("%s is no sign of an agent", key)
+		}
 	}
 	if token, err := admitDriver(); err != nil || token != "his-login" {
 		t.Fatal(token, err)
