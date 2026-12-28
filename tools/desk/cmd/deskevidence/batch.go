@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +43,7 @@ never written again: run the same manifest in the next window, and what landed i
 The roster key ASSAY_EVIDENCE_BATCH sets <window>/<cap>; without it, ` + batchDefault + `.
 
 --drop takes one entry out of a batch that is still a draft; the other files stay as they are.
+On GitLab it is refused: close the change instead.
 
 Exit: 0 at least one entry landed, or all of them had · 5 every entry refused · 6 none landed and
 one could not be checked. Other codes as for deskevidence.`
@@ -75,8 +78,12 @@ func cmdBatch(args []string, ac *auditCtx) error {
 	if err != nil || fs.NArg() > 0 || (*manifest == "") == (*drop == "") || (*drop == "") != (*branch == "") {
 		return deskkit.Refused(batchUsage)
 	}
-	if _, err := mintTokenFn(repoSlug); err != nil {
+	cred, err := mintTokenFn(repoSlug)
+	if err != nil {
 		return err
+	}
+	if *drop != "" && cred.Resolution.Kind == deskkit.ForgeGitLab {
+		return deskkit.Refused("refused: --drop needs a removal that is pinned to the head, which GitLab does not offer; close the change; a run whose home still stands can land in the next window, any other is made again")
 	}
 	fg, fr, err := forgeForFn(owner, name)
 	if err != nil {
@@ -177,6 +184,7 @@ func landBatch(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, owner, name str
 			runs = append(runs, l)
 		}
 	}
+	newestLast(runs)
 	runs = judgeTogether(runs, func(l *runLanding, err error) {
 		fail(l.target, &deskkit.DeskError{Code: deskkit.ExitCodeOf(err), Msg: "it passes alone, but not together with the entries before it", Err: err})
 	})
@@ -261,8 +269,8 @@ func openRecords(fg deskkit.Forge, fr deskkit.ForgeRepo) (func(*runLanding) int,
 	}
 	heads, files := map[string]int{}, map[string]int{}
 	for _, c := range list.Changes {
-		if c.CrossRepo == deskkit.CrossRepoFork {
-			continue
+		if c.CrossRepo == deskkit.CrossRepoFork || !deskkit.SameActor(c.Author.Login, deskkit.RoleAppLoginOrEmpty("verifier")) {
+			continue // only the verifier lands runs, and "already landed" releases a home
 		}
 		heads[c.HeadRef] = c.Number
 		if !strings.HasPrefix(c.HeadRef, batchPrefix) {
@@ -294,6 +302,18 @@ func prepareEntry(e batchEntry, repoSlug, owner, name string, ac *auditCtx) (l *
 	}
 	l, err = prepareRunRecord(e.RunRecord, repoSlug, owner, name, batchBase, e.Root, own)
 	return l, firstOf(own.file, e.RunRecord), err
+}
+
+// newestLast puts the runs in the order of their homes. They are judged together in the home of the
+// last one, and an older home takes the commit that a newer run names for one that has not landed.
+func newestLast(runs []*runLanding) {
+	at := map[*runLanding]int64{}
+	for _, l := range runs {
+		if out, err := gitOut(l.root, "log", "-1", "--format=%ct", "HEAD"); err == nil {
+			at[l], _ = strconv.ParseInt(out, 10, 64)
+		}
+	}
+	slices.SortStableFunc(runs, func(a, b *runLanding) int { return cmp.Compare(at[a], at[b]) })
 }
 
 // judgeTogether judges the runs as the one commit they become. If that fails they are added one
@@ -376,6 +396,10 @@ func dropFromBatch(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, brief, bran
 	head, err := fg.GetCommit(fr, pr.HeadSHA)
 	if err != nil {
 		return err
+	}
+	// The new head repeats what this one says, so only the verifier may have made it.
+	if _, err := checkWriteAttribution(fg, fr, &deskkit.WriteFileResult{CommitSHA: deskkit.CommitSHA(pr.HeadSHA)}); err != nil {
+		return deskkit.Unverifiable(fmt.Sprintf("the head of change #%d is not known to be a commit of the verifier; close it; a run whose home still stands can land in the next window, any other is made again", pr.Number), err)
 	}
 	var blocks []string // of the entries that stay
 	for _, p := range strings.Split(head.Message, "\n\n") {

@@ -7275,7 +7275,8 @@ a JSON list of `{"run_record": "<absolute file>", "root": "<verifier home>"}`. E
 check of `--run-record`, then all are judged together; one that is refused, cannot be checked or has to
 wait is printed with its reason and left out. The commit and the change carry the
 `Verification-Attestation` of every entry. A branch or change that is already there is never written
-again. `--drop <stream>/<NN> --branch <branch>` takes one entry out while the change is a draft.
+again. `--drop <stream>/<NN> --branch <branch>` takes one entry out while the change is a draft
+and its head is a commit of the verifier. GitLab cannot pin such a removal to the head, so there it is refused.
 The roster key `ASSAY_EVIDENCE_BATCH` (`~/.config/assay/roster.env`, file only) sets
 `<window>/<most entries>`; unset is `15m/10`, and a malformed value refuses the batch.
 

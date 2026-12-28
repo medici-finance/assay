@@ -577,7 +577,9 @@ as the planner and acts on its rows.
     the verify desk to drop it (`deskevidence batch … --drop`). Say that the other entries hold, if
     they do. Never approve around it, and never edit the branch.
   - **After the drop** the head is new, so re-review the delta only: that one file is gone, its entry
-    is gone from the body, and the other files are unchanged since the head you read. Then approve.
+    is gone from the body, and the other files are unchanged since the head you read. Approve only
+    if your lane's review at that head says of each entry that stays that it holds; read any other
+    entry now.
   - A run that is ADDED to a batch you have reviewed is a finding, whoever pushed it.
 
   A `CONFLICTING` Evidence PR whose latest verdict is clear, or has been answered by a push, belongs

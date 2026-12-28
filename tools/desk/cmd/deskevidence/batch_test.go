@@ -27,6 +27,7 @@ type batchFake struct {
 	refRead func() // runs at each RefExists
 	pr      *deskkit.PullRequest
 	message string // of the change's head commit
+	headBy  string // who made it, when that is not the verifier
 	held    map[int][]string
 	edits   []deskkit.EditChangeInput
 	order   []string
@@ -68,6 +69,9 @@ func (f *batchFake) GetCommit(r deskkit.ForgeRepo, sha string) (*deskkit.RepoCom
 	c, err := f.fakeForge.GetCommit(r, sha)
 	if c != nil {
 		c.Message = f.message
+		if f.pr != nil && sha == f.pr.HeadSHA && f.headBy != "" {
+			c.AuthorLogin = f.headBy
+		}
 	}
 	return c, err
 }
@@ -298,6 +302,18 @@ func TestBatchSingleAtomicCommit(t *testing.T) {
 	r.land(deskkit.ExitUnverifiable)
 	r.nothing()
 	r.says("not confirmed as landed", "the branch moved")
+
+	r = newRound(t, "14", "15")
+	onGitLab()
+	r.land(deskkit.ExitOK)
+	r.landed(r.targets...)
+}
+
+// onGitLab makes the credential one for GitLab, until the next round.
+func onGitLab() {
+	mintTokenFn = func(string) (deskkit.RoleCredential, error) {
+		return deskkit.RoleCredential{Resolution: deskkit.ForgeResolution{Kind: deskkit.ForgeGitLab}}, nil
+	}
 }
 
 func TestBatchCombinedGate(t *testing.T) {
@@ -322,6 +338,24 @@ func TestBatchCombinedGate(t *testing.T) {
 	if gated != 2 {
 		t.Errorf("the decision gate judged the final set %d times, want in preparation and in the write window", gated)
 	}
+}
+
+// The home of the last run judges all of them, so it is the newest, in whatever order they are listed.
+func TestBatchIsJudgedInTheNewestHome(t *testing.T) {
+	r := newRound(t, "14", "15", "16")
+	for i, day := range []string{"03", "01", "02"} {
+		t.Setenv("GIT_COMMITTER_DATE", "2026-09-"+day+"T00:00:00Z")
+		crossLandGit(t, r.entries[i].Root, "init", "-q")
+		crossLandGit(t, r.entries[i].Root, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-q", "--allow-empty", "-m", "x")
+	}
+	r.lint = func(target string, with []string) []string {
+		if len(with) > 0 && target != r.targets[0] {
+			return []string{"PROBLEM: the run passed on code that has not landed"}
+		}
+		return nil
+	}
+	r.land(deskkit.ExitOK)
+	r.landed(r.targets[1], r.targets[2], r.targets[0])
 }
 
 // The write window asks the gate again, about the whole set.
@@ -437,6 +471,8 @@ func TestBatchDropEntry(t *testing.T) {
 		"out of draft":      {change: func(r *round) { r.f.pr.Draft = false }, want: deskkit.ExitRefused},
 		"someone else's":    {change: func(r *round) { r.f.pr.Author.Login = "app-worker[bot]" }, want: deskkit.ExitRefused},
 		"the last entry":    {change: func(r *round) { r.f.held[31] = r.targets[1:2] }, want: deskkit.ExitRefused},
+		"someone's push":    {change: func(r *round) { r.f.headBy = "app-worker[bot]" }, want: deskkit.ExitUnverifiable},
+		"on GitLab":         {change: func(*round) { onGitLab() }, want: deskkit.ExitRefused},
 		"unnamed companion": {change: func(r *round) { r.f.message = "Merge main" }, want: deskkit.ExitUnverifiable},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -549,12 +585,14 @@ func TestBatchKnowsWhatLanded(t *testing.T) {
 	}
 	r.f.setFile(r.targets[0], raw(0))
 	r.f.held[31] = r.targets[1:2]
+	verifier := deskkit.Account{Login: deskkit.RoleAppLoginOrEmpty("verifier")}
 	open := []deskkit.ChangeRef{
-		{Number: 31, State: "OPEN", HeadRef: "verify-desk/batch-20260907T0145Z"},
-		{Number: 32, State: "OPEN", HeadRef: sideBranchFor(r.targets[2], []byte(raw(2)))},
-		{Number: 33, State: "OPEN", HeadRef: "verify-desk/batch-20260907T0130Z", CrossRepo: deskkit.CrossRepoFork},
+		{Number: 31, State: "OPEN", HeadRef: "verify-desk/batch-20260907T0145Z", Author: verifier},
+		{Number: 32, State: "OPEN", HeadRef: sideBranchFor(r.targets[2], []byte(raw(2))), Author: verifier},
+		{Number: 33, State: "OPEN", HeadRef: "verify-desk/batch-20260907T0130Z", CrossRepo: deskkit.CrossRepoFork, Author: verifier},
+		{Number: 34, State: "OPEN", HeadRef: "verify-desk/batch-20260907T0115Z", Author: deskkit.Account{Login: "app-worker[bot]"}},
 	}
-	r.f.held[33] = r.targets[3:4]
+	r.f.held[33], r.f.held[34] = r.targets[3:4], r.targets[3:4]
 	scriptChanges(r.f.fakeForge, false, open...)
 	r.land(deskkit.ExitOK)
 	r.landed(r.targets[3])

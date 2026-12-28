@@ -1054,7 +1054,8 @@ small file. So on a stream that keeps records (`references/records.md`), land th
 6. When a review names a bad entry, take it out with
    `deskevidence batch <owner/repo> --drop <stream>/<NN> --branch <the batch's branch>`, say so on the
    PR, and handle that run as refused. The others stay and wait for a review of the new head. If it
-   is the last entry, close the PR.
+   is the last entry, or the tool refuses the drop (it always does on GitLab), close the PR. A run whose
+   home still stands lands in the next window; any other is made again.
 
 A status flip, and a landing on a stream without records, is never part of a batch: one brief, one PR.
 
