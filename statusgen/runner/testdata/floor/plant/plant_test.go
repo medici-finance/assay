@@ -2,6 +2,7 @@
 package plant
 
 import (
+	"fmt"
 	"os"
 	"testing"
 )
@@ -17,6 +18,18 @@ func TestFails(t *testing.T) { t.Fatal("got 1, want 2") }
 func TestRefusedAndFails(t *testing.T) {
 	t.Error(words)
 	t.Error("got 1, want 2")
+}
+
+func TestRefusedPrintsAndFails(t *testing.T) {
+	t.Error(words)
+	fmt.Println("some output")
+	t.Error("got 1, want 2")
+}
+
+func TestRefusedAndCleanupFails(t *testing.T) {
+	t.Cleanup(func() { t.Error("got 1, want 2") })
+	t.Cleanup(func() { fmt.Println("some output") })
+	t.Fatal(words)
 }
 
 func TestPanics(t *testing.T) {

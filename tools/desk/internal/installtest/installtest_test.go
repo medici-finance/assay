@@ -199,7 +199,7 @@ func TestOnlyTestsAssignTheHooks(t *testing.T) {
 // No shipped file but this package's reaches into deskkit or gitmaintenance by name.
 func TestOnlyThisPackageLinksByName(t *testing.T) {
 	err := filepath.WalkDir("../..", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || filepath.Base(filepath.Dir(p)) == "installtest" {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || filepath.Dir(p) == filepath.Join("..", "..", "internal", "installtest") {
 			return err
 		}
 		body, err := os.ReadFile(p)
