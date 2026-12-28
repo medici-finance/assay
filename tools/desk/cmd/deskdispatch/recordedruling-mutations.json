@@ -90,6 +90,18 @@
       "file": "cmd/deskdispatch/recordedruling.go",
       "old": "\"--ruling-record\", r.record, \"--ruling-brief\", r.brief)",
       "new": "\"--ruling-record\", r.record)"
+    },
+    {
+      "name": "PLANTED SECOND INSTANCE (#9820's class) — statusgen is given the brief's path again, a form it does not accept, which a stand-in statusgen would hide; TestRecordedRulingReal/own-ruling must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "\t\t\tr.brief, why = rulingBriefID(path)",
+      "new": "\t\t\t_, why = rulingBriefID(path)\n\t\t\trel, _ := filepath.Rel(repoRoot, path)\n\t\t\tr.brief = filepath.ToSlash(rel)"
+    },
+    {
+      "name": "a brief that shares its number with another passes on the other's ruling; TestRecordedRulingReal/shared-number must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "ok && other == id {",
+      "new": "ok && other == id && false {"
     }
   ]
 }

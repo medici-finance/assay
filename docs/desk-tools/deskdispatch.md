@@ -309,9 +309,12 @@ STEPS, in order. Each prints one line; the first red one stops the dispatch and 
                       `**Ruling (<YYYY-MM-DD>): option <N>.**` line linking one record
                       under docs/streams/decisions/ (by path in the brief's own
                       checkout, never by URL). Then the gate runs `statusgen --corroborate
-                      --ruling-record <record> --ruling-brief <brief>` INSTEAD of the
-                      script: exit 0 passes ("ruling recorded"), exit 1 refuses, anything
-                      else is a could-not-check (exit 6). The record must carry a ruling:
+                      --ruling-record <record> --ruling-brief <stream>/<NN>` INSTEAD of
+                      the script, with the id that the brief's folder and file
+                      name give: exit 0 passes ("ruling recorded"), exit 1 refuses,
+                      anything else is a could-not-check (exit 6). A refusal here
+                      also removes the worktree this run made, a verifier's too
+                      (#9820). The record must carry a ruling:
                       link to the human's ruling comment (spec/registers-v1.md §7.5) —
                       outside a PR nothing else can corroborate it — and that ruling must
                       be one on THIS brief: the comment's decision issue carries the
@@ -321,8 +324,10 @@ STEPS, in order. Each prints one line; the first red one stops the dispatch and 
                       line names is not compared with what the human chose. A Ruling
                       line that links a record but is malformed (shape, date, missing
                       record, two records, two rulings) refuses pre-claim, naming the
-                      line; statusgen absent from PATH is a pre-claim exit 6. A Ruling
-                      line that links no record leaves the script path unchanged (#2079).
+                      line; so does one in a brief that has no such id, or whose id another
+                      file of its stream has too (#9820); statusgen absent from PATH
+                      is a pre-claim exit 6. A Ruling line that links no record leaves
+                      the script path unchanged (#2079).
   5 model-stamp       computes and validates the dispatcher's attestation labels
                       and applies them when --pr is known: a --kit review dispatch
                       writes dispatched-model:<slug> + dispatched-tier:<tier> (the

@@ -23,7 +23,7 @@ import (
 // decision section now carries a link, so an item whose human HAD ruled could not be dispatched
 // at all. The recorded ruling is now a second way through the gate: the linked record must exist
 // in the brief's own checkout and its ruling must CORROBORATE, AS A RULING ON THIS BRIEF, through
-// `statusgen --corroborate --ruling-record <record> --ruling-brief <brief>` — the forge check
+// `statusgen --corroborate --ruling-record <record> --ruling-brief <stream>/<NN>` — the forge check
 // (registers-v1 §7.5) the PR lane applies to every decision record (an unedited, non-bot comment
 // by a mapped human, naming the record), plus the decision-gate hold's binding to the brief: the
 // comment's decision issue must carry THIS brief's decision-gate marker and the comment must name
@@ -65,7 +65,7 @@ type recordedRuling struct {
 	lineNo   int    // 1-based line number in the brief
 	line     string // the line as written, trimmed
 	repoRoot string // the checkout the brief and the record live in
-	brief    string // the brief's path relative to repoRoot — what the ruling must rule on
+	brief    string // the brief's id, <stream>/<NN> — what the ruling must rule on (rulingBriefID)
 	record   string // the record's repo-relative path, docs/streams/decisions/<name>.md
 }
 
@@ -159,9 +159,9 @@ func readRecordedRuling(root, brief, shown string) (*recordedRuling, error) {
 		}
 		if why == "" {
 			r.repoRoot, r.record = repoRoot, records[0]
-			if rel, rerr := filepath.Rel(repoRoot, path); rerr == nil {
-				r.brief = filepath.ToSlash(rel)
-			}
+			r.brief, why = rulingBriefID(path)
+		}
+		if why == "" {
 			full := filepath.Join(repoRoot, filepath.FromSlash(r.record))
 			if fi, serr := os.Stat(full); serr != nil || !fi.Mode().IsRegular() {
 				why = fmt.Sprintf("the decision record it links, %s, does not exist in %s", r.record, repoRoot)
@@ -192,6 +192,31 @@ func readRecordedRuling(root, brief, shown string) (*recordedRuling, error) {
 		"step %s: the brief records more than one ruling (%s) — which one stands cannot be read from it. "+
 			"Keep one `**Ruling (<date>): option <N>.**` line. Nothing was claimed.",
 		stepDecisionGate, strings.Join(ws, "; ")))
+}
+
+// rulingBriefID is the id under which statusgen finds the brief at path, or why there is none.
+// statusgen takes no path (#9820). It gives a brief its id by its place, the folder of its stream
+// and the number in its file name, so the id is read from there and never from the frontmatter,
+// which can claim another brief's id. The id must lead back to this very file: where two files
+// share a number, statusgen judges one of them, and the other must not pass on its ruling.
+func rulingBriefID(path string) (id, why string) {
+	_, id, ok := streamBriefID(path)
+	if !ok {
+		return "", "the brief has no id to check the ruling for: it is not at docs/streams/<stream>/brief-<NN>-<slug>.md"
+	}
+	es, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return "", fmt.Sprintf("the other briefs of its stream cannot be read, so whether %s is this brief alone is not known: %v", id, err)
+	}
+	for _, e := range es {
+		if e.Name() == filepath.Base(path) {
+			continue
+		}
+		if _, other, ok := streamBriefID(filepath.Join(filepath.Dir(path), e.Name())); ok && other == id {
+			return "", fmt.Sprintf("%s is also the id of %s, so a ruling on one would pass for the other", id, e.Name())
+		}
+	}
+	return id, ""
 }
 
 // fenceOpen returns the fence run (``` or ~~~, three or more) a trimmed line opens with, or "".
