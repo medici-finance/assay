@@ -20,10 +20,12 @@ const (
 
 // git runs one git command in the checkout and returns its trimmed output, or an error with the end of it. Hooks and other programs an
 // agent may have put in the repository's configuration are switched off.
+// Without a limit git starts a thread for each processor of the node, and each needs memory of its own.
 func (w *worker) git(ctx context.Context, env []string, args ...string) (string, error) {
 	argv := append([]string{"git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
 		"-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
-		"-c", "fetch.unpackLimit=1"}, args...)
+		"-c", "fetch.unpackLimit=1",
+		"-c", "pack.threads=4"}, args...)
 	res, err := w.procs.run(ctx, command{dir: w.repo, env: append(w.childEnv(), env...), argv: argv, timeout: 10 * time.Minute})
 	if err != nil {
 		return "", err

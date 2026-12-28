@@ -342,7 +342,8 @@ func (c *Controller) built(ctx context.Context) error {
 
 // repair handles a failed check of work that is on main already. The job itself becomes the repair: it is built from today's
 // main with the failure in hand, and lands only if all its original checks pass. That happens once, since it is then no longer a
-// job that was built elsewhere. If nothing failed but some checks could not run, there is nothing to repair and the owner is asked.
+// job that was built elsewhere. If nothing failed but some checks could not run,
+// there is nothing to repair and the owner is asked; also when a check found no such program, because then the others may have failed for the same lack.
 func (c *Controller) repair(ctx context.Context, job int64, sha string) error {
 	why, err := c.failedRows(ctx, job, sha)
 	if err != nil {
@@ -353,7 +354,7 @@ func (c *Controller) repair(ctx context.Context, job int64, sha string) error {
 			return err
 		}
 		var failed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM evidence WHERE job_id=$1 AND commit_sha=$2 AND kind='check' AND NOT pass AND NOT unknown AND exit_code NOT IN (-1,126,127))`, job, sha).Scan(&failed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM evidence WHERE job_id=$1 AND commit_sha=$2 AND kind='check' AND NOT pass AND exit_code=127) AND EXISTS (SELECT 1 FROM evidence WHERE job_id=$1 AND commit_sha=$2 AND kind='check' AND NOT pass AND NOT unknown AND exit_code NOT IN (-1,126,127))`, job, sha).Scan(&failed); err != nil {
 			return err
 		}
 		if !failed {

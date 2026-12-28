@@ -15,7 +15,7 @@ const stateSQL = `SELECT json_build_object(
  'counts', (SELECT coalesce(json_object_agg(state,n),'{}') FROM (SELECT state, count(*) n FROM jobs GROUP BY 1) x),
  'live', (SELECT coalesce(json_agg(json_build_object('attempt',a.id,'job',a.job_id,'key',j.key,'title',j.title,'kind',a.kind,'pod',a.pod,'started_at',a.started_at,'running',a.running_at IS NOT NULL,'seen_s',extract(epoch FROM now()-a.seen_at)::int) ORDER BY a.id),'[]')
           FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.live),
- 'jobs', (SELECT coalesce(json_agg(x ORDER BY x.updated_at DESC),'[]') FROM (SELECT id,key,title,state,reason,gate,data_class,tries,max_tries,losses,pr,head_sha,approved_sha,landed_sha,created_at,updated_at,done_at FROM jobs ORDER BY updated_at DESC LIMIT 1000) x),
+ 'jobs', (SELECT coalesce(json_agg(x ORDER BY x.updated_at DESC),'[]') FROM (SELECT id,key,title,state,reason,gate,built,CASE WHEN built AND state='ready' THEN coalesce((SELECT k.verdict FROM candidates k WHERE k.job_id=jobs.id AND k.verdict<>'stale' ORDER BY k.id DESC LIMIT 1),'') ELSE '' END AS verdict,data_class,tries,max_tries,losses,pr,head_sha,approved_sha,landed_sha,created_at,updated_at,done_at FROM jobs ORDER BY updated_at DESC LIMIT 1000) x),
  'weeks', (SELECT coalesce(json_agg(x ORDER BY x.week),'[]') FROM (SELECT date_trunc('week',done_at)::date AS week, data_class, count(*) AS done, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=jobs.id AND a.outcome='wrong')) AS first_time FROM jobs WHERE state='done' AND done_at>now()-interval '26 weeks' GROUP BY 1,2) x),
  'writes_last_hour', (SELECT count(*) FROM writes WHERE at>now()-interval '1 hour'),
  'writes_waiting', (SELECT count(*) FROM effects WHERE state='wanted' AND (kind<>'approve_pr' OR $1)),
@@ -24,11 +24,12 @@ const stateSQL = `SELECT json_build_object(
  'usd_total', (SELECT coalesce(sum(usd),0) FROM usage),
  'worker_losses', (SELECT count(*) FROM attempts WHERE outcome='lost'),
  'forge', json_build_object('kind',$2::text,'page',$3::text,'note',$4::text),
+ 'repo', $7::text,
  'plan', json_build_object('on',$5::boolean,'note',$6::text),
  'stop', (SELECT json_build_object('at',max(at)) FROM events WHERE kind='stop'))::text`
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
-	return s.sql(w, r, stateSQL, s.C.Reviewer != nil, s.C.Cfg.Site.Kind, s.C.Cfg.Site.Page(), s.C.AccountNote(), s.Cfg.Login != "", s.PlanNote())
+	return s.sql(w, r, stateSQL, s.C.Reviewer != nil, s.C.Cfg.Site.Kind, s.C.Cfg.Site.Page(), s.C.AccountNote(), s.Cfg.Login != "", s.PlanNote(), s.C.Cfg.Repo)
 }
 
 func (s *Server) job(w http.ResponseWriter, r *http.Request) error {

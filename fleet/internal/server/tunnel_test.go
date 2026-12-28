@@ -111,6 +111,21 @@ func TestTunnelIsCut(t *testing.T) {
 	}
 }
 
+// A stop that comes while Anthropic is still being dialled leaves no tunnel open.
+func TestTunnelIsNotOpenedAfterAStop(t *testing.T) {
+	for name, end := range map[string]string{"stop": `UPDATE control SET stopped=true`, "replaced": `UPDATE attempts SET live=false, ended_at=now(), outcome='lost'`} {
+		f, _ := subscribed(t, 1, "build")
+		dial := f.s.Cfg.Dial
+		f.s.Cfg.Dial = func(ctx context.Context, n, addr string) (net.Conn, error) {
+			f.exec(end)
+			return dial(ctx, n, addr)
+		}
+		if _, _, code := f.connect(f.c.ModelToken(1), loginHost); code != 410 {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+}
+
 // The login goes to builds and reviews. A check never sees it, and cannot use the tunnel.
 func TestLoginIsForThoseThatNeedIt(t *testing.T) {
 	for _, kind := range []string{"build", "review", "check"} {

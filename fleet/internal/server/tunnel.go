@@ -70,6 +70,14 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = out.Close() }()
+	// Dialling can take seconds, and a stop may have come meanwhile.
+	if a, err = s.who(ctx, id); err == nil && (!a.live || a.stopped || s.C.Halted()) {
+		err = control.ErrGone
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	in, buf, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		s.Log.Warn("tunnel", "err", err)

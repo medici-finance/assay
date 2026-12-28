@@ -146,6 +146,12 @@ func (w *worker) checkpoints(ctx context.Context) {
 		}
 		var data []byte
 		if err == nil {
+			var leak bool
+			if leak, err = w.holdsLogin(ctx, commit); leak {
+				err = errors.New("the work holds the login of the fleet's subscription; it was not sent on")
+			}
+		}
+		if err == nil {
 			data, err = w.bundle(ctx, commit)
 		}
 		if err == nil {

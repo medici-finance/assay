@@ -117,7 +117,8 @@ const OUTCOME = {ok: 'Finished', wrong: 'Sent it back', lost: 'Lost, then replac
 const WRITE = {push: 'Push the branch', open_pr: 'Open the pull request', land: 'Merge to main', close_pr: 'Close the pull request', claim: 'Claim the brief', unclaim: 'Give the claim back', approve_pr: 'Approve the reviewed commit'};
 const TARGET = 30;
 
-const stageOf = (j, control) => j.state === 'ready' && j.approved_sha !== j.head_sha && !(control.merge_mode === 'auto' && j.gate === 'model') ? 'approval' : j.state;
+// Work that is on main already is asked about only when its checks have passed there.
+const stageOf = (j, control) => j.built && j.state === 'ready' && j.verdict !== 'pass' ? 'ready' : j.state === 'ready' && j.approved_sha !== j.head_sha && !(control.merge_mode === 'auto' && j.gate === 'model') ? 'approval' : j.state;
 const short = sha => (sha || '').slice(0, 7);
 const isReal = j => j.data_class === 'real';
 
@@ -280,6 +281,7 @@ function draw() {
   const st = state;
   st.stages = st.stages || st.jobs.map(j => stageOf(j, st.control));
   const note = [st.forge && st.forge.note, st.plan && st.plan.note].filter(Boolean).join(' ');
+  put($('repo'), st.repo || ''); show($('repo'), !!st.repo);
   put($('accounts'), note); show($('accounts'), !!note);
   drawStop(st); drawWorkers(st); drawPipe(st); drawNeeds(st); drawWeeks(st); drawNumbers(st); drawJobs(st); drawSettings(st); drawDetail();
 }
@@ -467,6 +469,7 @@ async function act(name, a) {
   if (source.live) await poll(); else draw();
 }
 function whyNeeds(j, stage, st) {
+  if (stage === 'approval' && j.built) return 'This work is on main already, and its checks passed there. Closing it marks the job as finished. Nothing is merged.';
   if (stage === 'approval') return 'Its review passed.' + (j.reason ? ' ' + j.reason : '') + (st.control.merge_mode === 'auto' ? ' It is marked as needing a person, so it does not merge by itself.' : '');
   if (stage === 'failed') return 'Gave up after ' + plural(j.tries, 'try').replace('trys', 'tries') + '. ' + (j.reason || '');
   return j.reason || 'Held, with no reason given.';
@@ -493,7 +496,7 @@ function buttons() {
     const fresh = Date.now() - changedHead.get(j.id).at < 2000; // do not let a new commit slip under a finger already on its way down
     if (fresh) yes.disabled = true;
     yes.dataset.head = j.head_sha;
-    put(yes, busy.get(j.id) === 'approve' ? 'Approving…' : fresh ? 'New commit: read again' : 'Approve ' + short(j.head_sha));
+    put(yes, busy.get(j.id) === 'approve' ? (j.built ? 'Closing…' : 'Approving…') : fresh ? 'New commit: read again' : j.built ? 'Close as finished' : 'Approve merging ' + short(j.head_sha));
     put(note, said.get(j.id) || ''); show(note, said.has(j.id));
   };
   return e;
@@ -510,7 +513,7 @@ function drawNeeds(st) {
   put($('needs-count'), total ? plural(total, 'job') : '');
   attr($('needs'), 'data-some', total ? '' : null);
   const link = $('needs-link'); put(link, total + ' waiting for you'); show(link, total > 0);
-  put($('needs-why'), (total ? '' : 'Nothing is waiting for you. ') + (list.some(x => x.stage === 'approval') ? 'Once you approve a job, its checks run, and it merges only if they pass. If they pass but prove too little, you are asked once more. ' : '') + (total && !source.live ? 'The buttons are off: this is a recording, so there is nothing to act on. ' : '') + (missing ? plural(missing, 'older job') + ' held or given up on ' + (missing === 1 ? 'is' : 'are') + ' not listed here. “fleet status” on the command line shows the counts.' : ''));
+  put($('needs-why'), (total ? '' : 'Nothing is waiting for you. ') + (list.some(x => x.stage === 'approval' && !x.j.built) ? 'Once you approve a job, its checks run, and it merges only if they pass. If they pass but prove too little, you are asked once more. ' : '') + (total && !source.live ? 'The buttons are off: this is a recording, so there is nothing to act on. ' : '') + (missing ? plural(missing, 'older job') + ' held or given up on ' + (missing === 1 ? 'is' : 'are') + ' not listed here. “fleet status” on the command line shows the counts.' : ''));
   show($('needs-why'), !!$('needs-why').textContent);
   keyed($('needs-list'), list.slice(0, needsShown), x => x.j.id, x => {
     const e = h('li', {}, h('div', {class: 'need-text'},
@@ -521,7 +524,7 @@ function drawNeeds(st) {
     const [kind, title, why, sha] = e.firstChild.children;
     put(kind, STAGE[stage] + ' · ' + j.key + ' · ' + ago(j.updated_at, st.now) + (tagFor(j) ? ' · ' + tagFor(j) : ''));
     put(title, j.title || j.key); put(why, whyNeeds(j, stage, st));
-    put(sha, j.head_sha ? 'Commit ' + j.head_sha + (j.pr ? ' · pull request ' + j.pr : '') : 'No commit yet: it starts building when you let it go on.');
+    put(sha, j.head_sha ? (j.built ? 'Checked on commit ' : 'Commit ')  + j.head_sha + (j.pr ? ' · pull request ' + j.pr : '') : 'No commit yet: it starts building when you let it go on.');
     e.acts.update(j, stage);
   });
   const more = $('needs-more'), rest = list.length - needsShown;

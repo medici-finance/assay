@@ -150,17 +150,31 @@ func TestClaudeCodeFails(t *testing.T) {
 
 // Work with the login in it is not sent on: it would be pushed for others to read.
 func TestTheLoginIsNotCommitted(t *testing.T) {
-	for file, wrong := range map[string]bool{"notes.txt": true, "a.tmp": false} { // the second is ignored by git
+	for do, wrong := range map[string]bool{
+		`printf 'x\0%s' "$CLAUDE_CODE_OAUTH_TOKEN" >notes.txt`:                   true,
+		`printf 'x\0%s' "$CLAUDE_CODE_OAUTH_TOKEN" >a.tmp`:                       false, // ignored by git
+		`echo x >"a$CLAUDE_CODE_OAUTH_TOKEN.txt"`:                                true,
+		`mkdir "$CLAUDE_CODE_OAUTH_TOKEN"; echo x >"$CLAUDE_CODE_OAUTH_TOKEN/b"`: true,
+		`ln -s "/tmp/$CLAUDE_CODE_OAUTH_TOKEN" l`:                                true,
+		`git config color.ui always; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`:         true,
+		`echo '* -diff' >.gitattributes; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`:     true,
+	} {
 		c := newController(t, "build")
 		w := inside(t, c)
+		w.cfg.Checkpoint = 50 * time.Millisecond
 		c.left = 5
-		standIn(t, w, `echo hi >new.txt; printf 'x\0%s' "$CLAUDE_CODE_OAUTH_TOKEN" >`+file+"\n"+good)
+		standIn(t, w, do+"; echo hi >new.txt; sleep 0.5\n"+good)
 		if err := w.checkout(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		r, err := w.build(t.Context())
 		if err != nil || (r.Outcome == "wrong") != wrong || wrong && (len(r.Bundle) != 0 || strings.Contains(r.Detail, login)) {
-			t.Errorf("%s: %+v %v", file, r, err)
+			t.Errorf("%s: %+v %v", do, r, err)
 		}
+		c.mu.Lock()
+		if (len(c.checkpoints) == 0) != wrong {
+			t.Errorf("%s: %d checkpoints were sent", do, len(c.checkpoints))
+		}
+		c.mu.Unlock()
 	}
 }

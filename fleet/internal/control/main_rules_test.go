@@ -38,11 +38,12 @@ func TestWorkOnMainIsCheckedOnTodaysMain(t *testing.T) {
 // another commit or a review said does not count, and the builder is told what failed.
 func TestWhenWorkOnMainIsRepaired(t *testing.T) {
 	r, c := trainRig(t)
-	r.queue(t, c, "unknown", "broken")
+	r.queue(t, c, "unknown", "broken", "no tool")
 	r.sql(t, `UPDATE jobs SET state='ready', built=true, head_sha='h', approved_sha='h', approved_by='kim'`)
 	for id, rows := range map[string]string{
 		"unknown": `($1,$2,'m','check','1','cmd',1,false,true,'no answer'), ($1,$2,'m','check','2','cmd',127,false,false,'no such'), ($1,$2,'m','check','3','cmd',126,false,false,'may not'), ($1,$2,'m','check','4','cmd',-1,false,false,'cut off'),
 			($1,$2,'l','check','8','cmd',1,false,false,'before'), ($1,$2,'m','review','review','',1,false,false,'said'), ($1,$2,'m','check','5','cmd',0,true,false,'fine')`,
+		"no tool": `($1,$2,'m','check','1','cmd',127,false,false,'no such'), ($1,$2,'m','check','2','cmd',1,false,false,'bad')`,
 		"broken": `($1,$2,'m','check','7','seven',1,false,false,'bad seven'), ($1,$2,'m','check','6','six',2,false,false,'bad six'), ($1,$2,'m','check','5','cmd',0,true,false,'fine'),
 			($1,$2,'l','check','8','cmd',1,false,false,'before'), ($1,$2,'m','review','review','',1,false,false,'said')`,
 	} {
@@ -50,8 +51,10 @@ func TestWhenWorkOnMainIsRepaired(t *testing.T) {
 	}
 	ok(t, c.repair(context.Background(), 1, "m"))
 	ok(t, c.repair(context.Background(), 2, "m"))
+	ok(t, c.repair(context.Background(), 3, "m"))
 	const job = `SELECT concat_ws(' ',state,built::text,head_sha,approved_sha,approved_by,feedback) FROM jobs WHERE key=$1`
 	r.expect(t, "nothing failed", "held true h h kim ", job, "unknown")
+	r.expect(t, "one failed, another found no such program", "held true h h kim ", job, "no tool")
 	r.expect(t, "two failed", "queued false    This work is on main already, but these checks fail there. Repair what is wrong; do not do the work again.\n"+
 		"\ncheck 7: seven\nexit 1\nbad seven\n\ncheck 6: six\nexit 2\nbad six\n", job, "broken")
 }

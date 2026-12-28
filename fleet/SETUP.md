@@ -112,6 +112,14 @@ fleet/deploy/build.sh --worker-go --modules .
 for i in fleet fleet-worker-go; do docker tag ${i}:dev REGISTRY/${i}:trial1 && docker push REGISTRY/${i}:trial1; done
 ```
 
+A check whose program is not in the image fails with `command not found`, and says nothing about the work. If you have an image with the tools already, put
+the fleet on top of it with `--tools IMAGE` in place of `--worker-go --modules .`, and push `fleet-worker-tools`. For assay or a copy of it that is the image each
+release makes, which has `statusgen`, Go, Node and PostgreSQL:
+
+```sh
+fleet/deploy/build.sh --tools ghcr.io/medici-finance/verify-runner:v1.0.109
+```
+
 **GitHub's registry.** There `REGISTRY` is `ghcr.io/OWNER`, in small letters. Your login needs the right to write packages:
 
 ```sh
@@ -160,6 +168,9 @@ fleet/deploy/install.sh --context CLUSTER \
 
 For a server of your own, `FORGE_URL` is its address. Put `FORGE_CA_FILE=authority.pem` in front if the server's certificate needs it. A server below a path is given with it, as in
 `https://example.com/gitlab`, and a project inside several groups as `GROUP/SUBGROUP/PROJECT`.
+
+Go builds take as much memory as the node has processors. For a repository with Go code, and with Claude Code in the worker, add
+`--set WORKER_MEMORY_LIMIT=6Gi --set WORKER_CPU_LIMIT=4`; the default of 2 GiB is for small jobs. A worker that used too much shows `OOMKilled`.
 
 Delete the `.pem` and `.token` files afterwards. After this, nothing runs yet: no model budget is set and no brief is taken in.
 

@@ -171,19 +171,20 @@ func (a *claudeAgent) report(ctx context.Context, u api.Usage) error {
 	})
 }
 
-// holdsLogin says whether the finished work contains the subscription's login, which would then be pushed for others to read.
+// holdsLogin says whether what the work adds contains the subscription's login, which would then be sent on for others to read: in a file,
+// in its name or in the target of a link. A diff shows all three.
 func (w *worker) holdsLogin(ctx context.Context, commit string) (bool, error) {
 	if w.spec.Login == "" {
 		return false, nil
 	}
-	env := append(w.childEnv(), "GIT_CONFIG_NOSYSTEM=1")
-	res, err := w.procs.run(ctx, command{dir: w.repo, env: env, stdin: strings.NewReader(w.spec.Login + "\n"),
-		argv: []string{"git", "grep", "-q", "-a", "-F", "-f", "-", commit}})
+	const look = `git diff -a --no-color --no-ext-diff --no-textconv --no-renames "$1" "$2" | grep -c -a -F -f <(printf '%s\n' "$LOGIN") >/dev/null; s=("${PIPESTATUS[@]}"); [ "${s[0]}" = 0 ] || exit 2; exit "${s[1]}"`
+	env := append(w.childEnv(), "GIT_CONFIG_NOSYSTEM=1", "LOGIN="+w.spec.Login)
+	res, err := w.procs.run(ctx, command{dir: w.repo, env: env, argv: []string{"bash", "-c", look, "bash", w.spec.Base, commit}})
 	if err != nil {
 		return false, err
 	}
 	if res.exit > 1 {
-		return false, fmt.Errorf("git grep: exit %d: %s", res.exit, tail(redact.String(string(res.output)), 300))
+		return false, fmt.Errorf("looking for the login: exit %d: %s", res.exit, tail(redact.String(string(res.output)), 300))
 	}
 	return res.exit == 0, nil
 }
