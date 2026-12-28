@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/27",
+  "at": "2026-12-28T08:51:15Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "4ef114902121cc9e53fe876de2e5d4cd90f0abf1",
+        "result": "fail",
+        "answer": {
+          "asked": "3117e8a7328dc240d7b3e1c6926c18dc091cabdc",
+          "path": "tools/desk/internal/deskkit/verifyoutcomejoin.go",
+          "lines": "259-270",
+          "reason": "validPRRepo refuses a second slash, and prRepoPartRe (line 27) more than 100 characters a part, so a prs entry group/sub/project is refused (line 242); canonicalRepoFromURL uses the same rule. A failed or blocked record must carry prs, or an empty list with no-pr-delivery, untrue for a brief that a change delivered. verify-wake-v1.md does not state the limit: line 56 says only {repo, number, merge_sha}."
+        }
+      },
+      {
+        "id": "Q2",
+        "hash": "311bf8e68a5918fc78c8718f80f586d4ffc0eb75",
+        "result": "fail",
+        "answer": {
+          "asked": "e80a1899baf7bcf3fad27ae24f4e0a0052cac745",
+          "path": "deskcore/hiderefs/hiderefs.go",
+          "lines": "22-27",
+          "reason": "Covered: prs and dispatch_ref (redactOutcomeRecord, row 5); repo, blocker_ref, attempts[].cause_ref, repo-source keys of inputs and other values (HideOutcomeReferences, row 1). Not covered: refRe needs #N, !N, @sha or a URL, so recheck_reason `fixed in example-org/closed last week` stays as written; so do a bare group/sub/project and other member names. The outbound scan refuses only names that the roster marks private."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:51:15Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
