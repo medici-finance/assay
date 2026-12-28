@@ -7,8 +7,8 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"strconv"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
