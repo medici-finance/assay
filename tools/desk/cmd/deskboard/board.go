@@ -420,7 +420,7 @@ func renderPopulationLine(w io.Writer, p *prPopulation) {
 	if p == nil || p.Complete {
 		return
 	}
-	fmt.Fprintf(w, "POPULATION TRUNCATED: %s has more open PRs than the %d that one read takes — rows and every "+
+	_, _ = fmt.Fprintf(w, "POPULATION TRUNCATED: %s has more open PRs than the %d that one read takes — rows and every "+
 		"count below are a FLOOR, not a total (medici-finance/assay#6041)\n",
 		strings.Join(p.TruncatedRepos, ", "), p.Cap)
 }

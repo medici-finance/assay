@@ -334,7 +334,7 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 					repo, curN, cfg.limit)
 			case readOK && forgeCapped:
 				degraded = true
-				fmt.Fprintf(out, "MONITOR-DEGRADED: %s seed returned %d, the most that one read takes, and there are more — results TRUNCATED, no baseline established; no setting raises this (medici-finance/assay#6041)\n",
+				_, _ = fmt.Fprintf(out, "MONITOR-DEGRADED: %s seed returned %d, the most that one read takes, and there are more — results TRUNCATED, no baseline established; no setting raises this (medici-finance/assay#6041)\n",
 					repo, curN)
 			case readOK:
 				if err := writeState(cfg.stateDir, repo, lines); err != nil {
@@ -373,7 +373,7 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 			continue
 		case forgeCapped:
 			degraded = true
-			fmt.Fprintf(out, "MONITOR-DEGRADED: %s returned %d, the most that one read takes, and there are more — results TRUNCATED, treating as could-not-check; keeping its previous %d PR(s); no setting raises this (medici-finance/assay#6041)\n",
+			_, _ = fmt.Fprintf(out, "MONITOR-DEGRADED: %s returned %d, the most that one read takes, and there are more — results TRUNCATED, treating as could-not-check; keeping its previous %d PR(s); no setting raises this (medici-finance/assay#6041)\n",
 				repo, curN, prevN)
 			continue
 		}
@@ -392,7 +392,7 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 		}
 		if snap.unread != "" {
 			degraded = true
-			fmt.Fprintf(out, "MONITOR-DEGRADED: %s reviews, checks and merge state of %s — keeping what was known of them; pushes, new and closed PRs are reported\n",
+			_, _ = fmt.Fprintf(out, "MONITOR-DEGRADED: %s reviews, checks and merge state of %s — keeping what was known of them; pushes, new and closed PRs are reported\n",
 				repo, snap.unread)
 		}
 	}

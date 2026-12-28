@@ -303,7 +303,7 @@ func renderUnchecked(w io.Writer, sub string, dr deltaResult) {
 				kept++
 			}
 		}
-		fmt.Fprintf(w, "%s: could-not-check %s — not all of its open PRs were read; %d earlier row(s) not seen now are kept, not reported as removed\n", sub, repo, kept)
+		_, _ = fmt.Fprintf(w, "%s: could-not-check %s — not all of its open PRs were read; %d earlier row(s) not seen now are kept, not reported as removed\n", sub, repo, kept)
 	}
 }
 

@@ -373,7 +373,7 @@ func (f *forgeFake) answered(w http.ResponseWriter, asked string) bool {
 		if code := f.fault(asked); code != 0 {
 			w.WriteHeader(code)
 			if code == http.StatusOK {
-				fmt.Fprint(w, `{"errors":[{"type":"RATE_LIMITED","message":"You have exceeded a secondary rate limit"}]}`)
+				_, _ = fmt.Fprint(w, `{"errors":[{"type":"RATE_LIMITED","message":"You have exceeded a secondary rate limit"}]}`)
 			}
 			return true
 		}
