@@ -70,6 +70,7 @@ func TestTheFloorHidesNoOtherFailure(t *testing.T) {
 		"the same behind an open line":            here + "plant TestPrintsAPassAndSkipsBehindAnOpenLine",
 		"the same in one line":                    here + "plant TestSkipsBehindAPass",
 		"one that prints a PASS and ends all":     here + "plant TestPrintsAPassAndEndsAll",
+		"a test that passes behind an open line":  here + "plant TestPassesBehindAnOpenLine",
 		"a refused test with a failed cleanup":    here + "plant TestRefusedAndCleanupFails",
 		"a panic":                                 here + "plant TestPanics",
 		"an exit":                                 here + "plant TestExits",

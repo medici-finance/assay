@@ -1,10 +1,13 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 )
@@ -342,6 +345,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"-v, a part of one that has a result":             {"=== RUN   TestE\n--- PASS: TestE (0.00s)\n" + behind("=== RUN   TestE/x\n    --- PASS: TestE/x (0.00s)\n"), fact.Fail},
 		"-v, a test starts and does not end":              {behind("=== RUN   TestQ\n"), fact.Fail},
 		"-v, it starts again":                             {behind("=== RUN   TestA\n"), fact.Fail},
+		"it goes on with a test that never started":       {strings.Replace(verbose, "RUN  ", "NAME ", 1) + end, fact.Fail},
 		"-v, it goes on with no test":                     {behind("=== NAME  TestQ\n=== NAME  TestA\n"), fact.Fail},
 		"-v, it goes on with one that is over":            {"=== RUN   TestE\n--- PASS: TestE (0.00s)\n" + behind("=== CONT  TestE\n=== NAME  TestA\n"), fact.Fail},
 		"-v, a whole test and then an error":              {between("=== RUN   TestQ\n--- PASS: TestQ (0.00s)\n"), fact.Fail},
@@ -354,6 +358,8 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"-v, a whole part of no test":                     {behind("=== RUN   TestQ/x\n    --- PASS: TestQ/x (0.00s)\n"), fact.Fail},
 		"-v, a test beside it says more":                  {"=== RUN   TestE\n=== PAUSE TestE\n=== RUN   TestA\n=== PAUSE TestA\n=== CONT  TestA\n    a_test.go:9: chown /x: invalid argument\n=== CONT  TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\n--- FAIL: TestA (0.00s)\n" + end, fact.Fail},
 		"-v, a test before it is left out":                {"=== RUN   TestE\n    e_test.go:3: not on this machine\n--- SKIP: TestE (0.00s)\n" + verbose + end, fact.Unknown},
+		"-v, a test behind it says more":                  {verbose + "=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\n" + end, fact.Unknown},
+		"-v, the same behind a package":                   {"=== RUN   TestF\n--- PASS: TestF (0.00s)\nPASS\nok  \texample.org/m/b\t0.1s\n=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\n" + verbose + end, fact.Unknown},
 		"-v, a part is refused":                           {"=== RUN   TestC\n=== RUN   TestC/a\n    c_test.go:9: chown /x: invalid argument\n=== RUN   TestC/b\n--- FAIL: TestC (0.00s)\n    --- FAIL: TestC/a (0.00s)\n    --- PASS: TestC/b (0.00s)\n" + end, fact.Unknown},
 		"an error and then the words, twice":              {strings.Replace(bwrap, "\n    ", "\n    a_test.go:7: got 1, want 2\n    ", 1) + "    a_test.go:9: bwrap: setting up uid map: Read-only file system\n" + end, fact.Fail},
 
@@ -422,6 +428,66 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 	}
 }
 
+// The output comes from the tests that are judged, and nothing limits the runner that reads it. So eight times the
+// output may not take 64 times the work. The bound of 24 is far from both. A busy machine can only make a run look
+// slower, so the best of three runs counts, and a bad result is measured again.
+func TestALongOutputIsReadInLine(t *testing.T) {
+	const words = "a_test.go:9: chown /x: invalid argument\n"
+	many := func(n int, format string) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, format, i)
+		}
+		return b.String()
+	}
+	for name, output := range map[string]func(n int) string{
+		"parts that run, and then messages": func(n int) string {
+			return "=== RUN   TestA\n" + many(n, "=== RUN   TestA/%d\n") + many(n, "    a_test.go:%d: chown /x: invalid argument\n")
+		},
+		"the same without the words": func(n int) string {
+			return "=== RUN   TestA\n" + many(n, "=== RUN   TestA/%d\n") + many(n, "    a_test.go:%d: fine\n")
+		},
+		"parts that each say something": func(n int) string {
+			return "=== RUN   TestA\n" + many(n, "=== RUN   TestA/%d\n    a_test.go:9: fine\n") + "--- FAIL: TestA (0.00s)\n" + many(n, "    --- PASS: TestA/%d (0.00s)\n") + "FAIL\nFAIL\tm/a\t0.1s\nFAIL\n"
+		},
+		"messages of a test that passed, and then packages": func(n int) string {
+			return "--- PASS: TestB (0.00s)\n" + many(4*n, "    b_test.go:%d: fine\n") + "PASS\nok  \tm/b\t0.1s\n" + many(n, "--- FAIL: TestA (0.00s)\n    "+words+"FAIL\nFAIL\tm/%d\t0.1s\n") + "FAIL\n"
+		},
+		"packages of refused tests with -v": func(n int) string {
+			return many(n, "=== RUN   TestA\n    "+words+"--- FAIL: TestA (0.00s)\nFAIL\nFAIL\tm/%d\t0.1s\n") + "FAIL\n"
+		},
+	} {
+		c := one("1", "ci", "go test ./...")
+		cost := func(n int) (took time.Duration, bytes uint64) {
+			e := evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(output(n))}}
+			for i := range 3 {
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				start := time.Now()
+				decide(c, e, true, nil, false)
+				d := time.Since(start)
+				runtime.ReadMemStats(&after)
+				if b := after.TotalAlloc - before.TotalAlloc; i == 0 {
+					took, bytes = d, b
+				} else {
+					took, bytes = min(took, d), min(bytes, b)
+				}
+			}
+			return took, bytes
+		}
+		for try := 1; ; try++ {
+			took, bytes := cost(500)
+			took8, bytes8 := cost(4000)
+			if took8 <= 24*took && bytes8 <= 24*bytes {
+				break
+			} else if try == 3 {
+				t.Errorf("%s: %v and %d bytes, and for eight times the output %v and %d bytes", name, took, bytes, took8, bytes8)
+				break
+			}
+		}
+	}
+}
+
 // Only a command whose refused tests are the last thing that ran can be excused by them.
 func TestOnlyAPlainCommandIsExcused(t *testing.T) {
 	const out = "--- FAIL: TestA (0.01s)\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\nFAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
@@ -483,6 +549,9 @@ func TestARefusedTestExplainsOnlyItsOwnLines(t *testing.T) {
 	const out = "--- PASS: TestE (0.00s)\n--- FAIL: TestA (0.01s)\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\n" +
 		"--- FAIL: TestC (0.02s)\n    --- FAIL: TestC/one (0.01s)\n        c_test.go:9: chown /tmp/x: invalid argument\nFAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
 	x := func(kind, op, value string) fact.Expect { return fact.Expect{Kind: kind, Op: op, Value: value} }
+	if got := decide(one("1", "ci", "go test ./..."), evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(out)}}, true, nil, false); !strings.Contains(got.why, "bwrap: ") {
+		t.Error("the reason is not the one of the first message")
+	}
 	for name, c := range map[string]struct {
 		want   fact.Result
 		expect []fact.Expect

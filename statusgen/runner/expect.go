@@ -443,7 +443,12 @@ func refused(c fact.Check, e evidence) string {
 // messages. So from the first such test on a printed line is accepted only if go test could have written it at that
 // place, and a message without the words counts against each test that was running, whoever it seems to belong to.
 // belongs tells the tests that the words explain: one that failed, and a part that one of them did not get to. The
-// output does not tell t.Log from t.Error, so any message without the words counts as an error.
+// output does not tell t.Log from t.Error, so any message without the words counts as an error. One order that a test
+// can print still hides an error: its own result, the end of its package and the start of another test before the
+// error, and the result of that one and its own start behind it.
+//
+// The tests that are judged write the output, up to maxOutput, and no limit of theirs holds here. So the time and
+// the memory have to grow in line with it: nothing looks again at every message or at every test.
 func refusedAll(out []byte) (words string, belongs func(string) bool) {
 	type test struct {
 		done          bool // it has a result
@@ -451,21 +456,38 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 		said          bool // it had a message
 	}
 	type message struct {
-		words string
-		of    []string
+		of, words string
 	}
 	tests, now, in := map[string]*test{}, "", 0 // in: how far the messages of now are indented
-	var messages []*message
-	var open *message              // the last one, if it can go on
+	var open *message                           // the last one, if it can go on
+	var fresh []string                          // the tests that started behind the last message without the words
+	// those that such a message counts against. A test can print the end of a package, so it stays behind one.
+	against := map[string]bool{}
+	first := ""                    // the first words
 	verbose := false               // from the first test that says when it starts to the end
 	ended := ""                    // PASS or FAIL, if the tests said it themselves, which they do not after a crash
 	tail := ""                     // the last line
 	explained := map[string]bool{} // true: it had the words itself
+	closed := func() {
+		if open != nil && open.words == "" {
+			against[open.of] = true
+			for _, name := range fresh {
+				if !tests[name].done {
+					against[name] = true
+				}
+			}
+			fresh = fresh[:0]
+		} else if open != nil {
+			first = cmp.Or(first, open.words)
+		}
+		open = nil
+	}
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, "\r\n")
 		before := tail
 		tail = line
 		if goEndRe.MatchString(line) {
+			closed()
 			failed := slices.DeleteFunc(slices.Sorted(maps.Keys(tests)), func(name string) bool { return !tests[name].failed })
 			running := slices.ContainsFunc(slices.Collect(maps.Values(tests)), func(t *test) bool { return !t.done })
 			if pass := !strings.HasPrefix(line, "FAIL"); pass && (len(failed) > 0 || len(tests) > 0 && ended != "PASS") || running {
@@ -474,24 +496,19 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 				if len(failed) == 0 || ended != "FAIL" {
 					return "", nil
 				}
-				for _, m := range messages {
-					if m.words == "" && slices.ContainsFunc(m.of, func(name string) bool { return tests[name] != nil && tests[name].failed }) {
-						return "", nil
-					}
-					words = cmp.Or(words, m.words)
-				}
+				words = first
 				for _, name := range failed {
 					if i := strings.LastIndex(name, "/"); i > 0 && tests[name[:i]] != nil {
 						tests[name[:i]].inner = true
 					}
 				}
 				for _, name := range failed {
-					if explained[name] = tests[name].said; !tests[name].said && !tests[name].inner {
+					if explained[name] = tests[name].said; against[name] || !tests[name].said && !tests[name].inner {
 						return "", nil
 					}
 				}
 			}
-			tests, now, ended = map[string]*test{}, "", "" // messages stays: a test could have printed that end
+			tests, now, fresh, ended = map[string]*test{}, "", fresh[:0], ""
 			continue
 		}
 		if ended != "" {
@@ -501,6 +518,7 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			continue
 		}
 		if m := goTurnRe.FindStringSubmatch(line); m != nil {
+			closed()
 			turn, blanks, result, name := m[1], m[3], m[4], m[2]+m[5]
 			whole, _, part := strings.Cut(name, "/")
 			t, outer := tests[name], tests[whole]
@@ -513,9 +531,9 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			}
 			if t == nil || t.done {
 				t = &test{}
-				tests[name] = t
+				tests[name], fresh = t, append(fresh, name)
 			}
-			now, in, open, verbose = name, len(blanks)+4, nil, verbose || result == ""
+			now, in, verbose = name, len(blanks)+4, verbose || result == ""
 			t.done, t.failed = result != "", result == "FAIL"
 			continue
 		}
@@ -540,13 +558,8 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			}
 			continue
 		case said != "":
-			t.said, open = true, &message{of: []string{now}}
-			for name, other := range tests {
-				if !other.done {
-					open.of = append(open.of, name)
-				}
-			}
-			messages = append(messages, open)
+			closed()
+			t.said, open = true, &message{of: now}
 		case open == nil || indent < in+4:
 			return "", nil
 		}

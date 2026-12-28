@@ -55,6 +55,10 @@ func TestPrintsAPassAndSkipsBehindAnOpenLine(t *testing.T) {
 	t.SkipNow()
 }
 
+func TestPassesBehindAnOpenLine(*testing.T) {
+	fmt.Print("state: ")
+}
+
 func TestSkipsBehindAPass(t *testing.T) {
 	fmt.Print("--- PASS: TestSkipsBehindAPass (0.00s)")
 	t.SkipNow()
