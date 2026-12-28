@@ -1,0 +1,135 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/30",
+  "at": "2026-12-28T08:22:21Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "dd2ae1ad167a608913546b98deee66cd55df5126",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "2",
+        "hash": "974799d83dd8d842bdc988cee489b55890d609f7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "3",
+        "hash": "d49cf63aed798504af09a543cf0d6b097a3268a8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "4",
+        "hash": "8962574509500b07e89eb3f63bcc2a5ee7c5568e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "70bbfa8da8995880fe554c7f270f5d6868480568",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "6",
+        "hash": "727701e9aef0c2b6ac19b77826f7e6181c5e2f38",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "6c3d2cf5519c4993f3abb417da5df6fdb6f7f1aa",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "8",
+        "hash": "9746b1bd5b90884b9bbcb0dbf4fcafef8774d6ca",
+        "result": "unknown",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "9",
+        "hash": "81e045b2eec3670b3e3579cb5df37063e3056758",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:81ffdb632e8a8045adc94d7a007cfc7c5fa0eb69b10571abe60ed2d131a58af2",
+        "sandbox": "none"
+      },
+      {
+        "id": "11",
+        "hash": "7d98a96f0afed23680f0f96ee761d5b7d53ffeba",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "12",
+        "hash": "bdabfaff361ae39b51642faece34c454c2bc2ca7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "13",
+        "hash": "2271b52ca5d565787e8ae2f8b2a8315b27bc95a1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "14",
+        "hash": "a71c74b0c3dc3731563ed55e5d68519ea98ed97d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T08:09:56Z",
+    "verdict": "unknown",
+    "blocker": {
+      "kind": "environment",
+      "ref": "8: timed out"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
