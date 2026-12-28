@@ -393,7 +393,7 @@ func (m *merger) get(out any, path string, args ...any) error {
 	return err
 }
 
-// These four are orders.Forge, with the driver's own login.
+// These five are orders.Forge, with the driver's own login.
 
 func (m *merger) GetPullRequest(repo deskkit.ForgeRepo, number int) (*deskkit.PullRequest, error) {
 	var got struct {
@@ -404,11 +404,12 @@ func (m *merger) GetPullRequest(repo deskkit.ForgeRepo, number int) (*deskkit.Pu
 			Login string
 			ID    int64
 		} `json:"merged_by"`
+		Base struct{ Ref string }
 	}
 	if err := m.get(&got, "/repos/%s/pulls/%d", repo.Slug(), number); err != nil || got.Number != number {
 		return nil, cmp.Or(err, errors.New("GitHub gave no usable answer"))
 	}
-	p := &deskkit.PullRequest{Number: number, Merged: got.Merged, MergeCommitSHA: got.MergeCommitSHA}
+	p := &deskkit.PullRequest{Number: number, Merged: got.Merged, MergeCommitSHA: got.MergeCommitSHA, BaseRef: got.Base.Ref}
 	if got.MergedBy != nil {
 		p.MergedBy = &deskkit.Account{Login: got.MergedBy.Login, ID: got.MergedBy.ID}
 	}
@@ -425,6 +426,14 @@ func (m *merger) GetIssueTyped(repo deskkit.ForgeRepo, number int, _ deskkit.Tar
 		return nil, cmp.Or(err, errors.New("GitHub names no such issue"))
 	}
 	return &deskkit.Issue{Number: number, State: got.State}, nil
+}
+
+func (m *merger) RepoDefaultBranch(repo deskkit.ForgeRepo) (string, error) {
+	var got struct {
+		Branch string `json:"default_branch"`
+	}
+	err := m.get(&got, "/repos/%s", repo.Slug())
+	return got.Branch, err
 }
 
 func (m *merger) ListCommitChanges(repo deskkit.ForgeRepo, sha string) (numbers []int, err error) {

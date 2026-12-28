@@ -780,7 +780,8 @@ func ordered(t *testing.T, f *fakeGitHub, order string) {
 	t.Setenv("DESK_ROOTS", "example-org/open="+root)
 	f.rest["/repos/example-org/open/commits"] = []obj{{"sha": sha}}
 	f.rest["/repos/example-org/open/commits/"+sha+"/pulls"] = []obj{{"number": 50}}
-	f.rest["/repos/example-org/open/pulls/50"] = obj{"number": 50, "merged": true, "merge_commit_sha": sha, "merged_by": obj{"login": "ada", "id": 2001}}
+	f.rest["/repos/example-org/open/pulls/50"] = obj{"number": 50, "merged": true, "merge_commit_sha": sha, "base": obj{"ref": "main"}, "merged_by": obj{"login": "ada", "id": 2001}}
+	f.rest["/repos/example-org/open"] = obj{"default_branch": "main"}
 }
 
 func TestMergeFollowsStandingOrders(t *testing.T) {
@@ -825,7 +826,14 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		"a pull request is no issue": {hold, func(f *fakeGitHub) {
 			f.rest["/repos/example-org/open/issues/60"] = issue("closed", obj{"pull_request": obj{}})
 		}, held},
-		"end unread":          {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = 500 }, held},
+		"end unread":       {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = 500 }, held},
+		"ended by a merge": {strings.Replace(hold, "closed: \"example-org/open#60", "merged: \"example-org/open#50", 1), func(*fakeGitHub) {}, ""},
+		"merged into another branch": {strings.Replace(hold, "closed: \"example-org/open#60", "merged: \"example-org/open#61", 1), func(f *fakeGitHub) {
+			f.rest["/repos/example-org/open/pulls/61"] = obj{"number": 61, "merged": true, "base": obj{"ref": "side"}}
+		}, held},
+		"default branch unread": {strings.Replace(hold, "closed: \"example-org/open#60", "merged: \"example-org/open#50", 1), func(f *fakeGitHub) {
+			f.rest["/repos/example-org/open"] = 500
+		}, held},
 		"another one":         {strings.Replace(hold, "inner#1", "inner#2", 1), func(*fakeGitHub) {}, ""},
 		"no order":            {"kind: nonsense\n", func(*fakeGitHub) {}, blind},
 		"no clone":            {hold, nil, blind},
@@ -842,6 +850,20 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 			t.Setenv("DESK_ROOTS", os.Getenv("DESK_ROOTS")+",example-org/inner="+root)
 			f.rest["/repos/example-org/inner/commits"] = []obj{{"sha": head1}}
 		}, blind},
+		"taken away by somebody else": {hold, func(f *fakeGitHub) {
+			root := strings.TrimPrefix(os.Getenv("DESK_ROOTS"), "example-org/open=")
+			var sha string
+			for _, args := range [][]string{{"rm", "-qr", "docs/orders"}, {"commit", "-q", "-m", "gone"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}, {"rev-parse", "HEAD"}} {
+				out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput()
+				if err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+				sha = strings.TrimSpace(string(out))
+			}
+			f.rest["/repos/example-org/open/commits"] = []obj{{"sha": sha}}
+			f.rest["/repos/example-org/open/commits/"+sha+"/pulls"] = []obj{{"number": 51}}
+			f.rest["/repos/example-org/open/pulls/51"] = obj{"number": 51, "merged": true, "merge_commit_sha": sha, "base": obj{"ref": "main"}, "merged_by": obj{"login": "ben", "id": 2003}}
+		}, held},
 		"folder lost in a merge": {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{} }, blind},
 		"too many for a commit": {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) {
 			for path := range f.rest {
