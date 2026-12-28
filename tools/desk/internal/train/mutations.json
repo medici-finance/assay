@@ -125,7 +125,7 @@
       "name": "holds that cannot be read do not matter",
       "file": "cmd/desktrain/hold.go",
       "old": "\treturn \"\", fmt.Errorf(\"the standing orders could not be read (%w): %s%s\", err, &out, &errs)",
-      "new": "\treturn \"\", nil"
+      "new": "\t_ = fmt.Sprint(err)\n\treturn \"\", nil"
     },
     {
       "name": "a dry run starts a release",
