@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "graph-execution/28",
+  "at": "2026-12-28T09:03:45Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "80e3f632aee47bbf019fe219d316d2c15a70da30",
+        "result": "pass",
+        "answer": {
+          "asked": "f8f0ce7195ac7883f709c327e54d0e180735b2b9",
+          "path": "statusgen/domain/assessment.go",
+          "lines": "26-124",
+          "reason": "Each clause of each refusal was switched off alone in a copy of 09b206ccb8: 38 of 38 in assessment.go and records.go, and 89 of 89 in operation.go and provenance.go, made a test fail; clean before and after. Tests: TestTheIdentityOfWork, TestAssessmentIsOfThisSubject, TestGenerationNeedsBoth, TestSubjectWithoutARevision, TestProvenanceShapes, TestCandidateObjectsOfOneFormat. Not covered: rules only in verification-domain-v1.json, which no Go code reads as a whole."
+        }
+      }
+    ],
+    "started": "2026-12-28T09:03:45Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
