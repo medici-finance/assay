@@ -108,9 +108,9 @@ completion, so slow passes do not overlap and missed intervals do not build a qu
 A saved next-due time survives supervisor restart. Downtime coalesces into one pass.
 
 State is stored under `<cell>/run/cadence/<role>/checkpoint.json`. A zero agent exit
-is insufficient: the last output line must satisfy the existing `desktick` grammar
-and name this role. Codex's final-message output file supplies that evidence; progress
-logs do not. Missing, invalid or wrong-role summaries and execution errors are
+is insufficient: the last output line must satisfy the tick summary-line grammar
+(`plugins/assay/references/tick-contract.md`) and name this role. Codex's final-message
+output file supplies that evidence; progress logs do not. Missing, invalid or wrong-role summaries and execution errors are
 `could-not-check`, never `noop`. `status` distinguishes the current role owner from
 its last reported outcome and shows the last supervisor heartbeat and next due time.
 The heartbeat proves the supervisor is responding, not that a queue sweep succeeded.

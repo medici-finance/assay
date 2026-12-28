@@ -20,18 +20,14 @@ package tick
 //	refused          swept == 0, acted == 0
 //	could-not-check  swept == -        (the sweep did not complete: its count is unknown)
 //
-// The published regexp is kept as ONE string, so `regexp` prints exactly what `validate` applies.
-// While the script is kept as the oracle, grammar_test.go pins that this string equals the one the
-// script prints.
+// The published regexp is ONE string: Grammar is what Validate applies, and grammar_test.go pins that
+// it equals the string the script prints.
 
 import (
 	"fmt"
 	"regexp"
 	"strings"
 )
-
-// grammarVersion is the grammar's own version (the script's VERSION).
-const Version = "1"
 
 // roles and outcomes are the closed sets, in the reference's order.
 var (
@@ -47,7 +43,7 @@ const count = `([0-9]+|-)`
 
 // Grammar is the published extended regular expression — byte-identical to `tick-summary.sh
 // regexp`. It is valid as both POSIX ERE and RE2, so the same text a shell consumer greps with is
-// the text this verb compiles.
+// the text this package compiles.
 var Grammar = "^tick role=(" + strings.Join(roles, "|") + ") outcome=(" + strings.Join(outcomes, "|") +
 	") swept=" + count + " acted=" + count + " filed=" + count + " duration=[0-9]+$"
 
@@ -123,7 +119,7 @@ func Validate(line string) error {
 	return nil
 }
 
-// errEmptyInput is `check` over no input at all: no summary line, so the pass did not complete.
+// ErrEmptyInput is Check over no input at all: no summary line, so the pass did not complete.
 var ErrEmptyInput = &ValidationError{Reason: "empty input — no summary line, so the pass did not complete"}
 
 // Check validates the LAST non-blank line of a pass's output. Anything printed after the summary

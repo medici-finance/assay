@@ -50,7 +50,7 @@ consumers:
   - "plugins/assay/skills/{pr-review-desk,intake-desk,inbox,ask-decision}/SKILL.md + references/tick-contract.md (drop the script fallback wording): follow-up windows-port/14 (this brief)"
   - "docs/adopting-assay.md § Windows adopters: follow-up windows-port/14 (this brief)"
   - "tools/desk/cmd/scanloop/monitor.go parity mode (removed with the oracle): follow-up windows-port/14 (this brief)"
-version: 2
+version: 3
 id: ea048fcd-b19e-466e-bbb5-7c768c57770d
 files:
     - ci/staged-workflows/windows-ci-leg.yml
@@ -94,11 +94,11 @@ checks:
       A run without bash is proved only by row 7, operator-run on a native Windows host.
   - id: "3"
     class: host
-    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/deskmonitor ./cmd/desktick ./cmd/deskinbox ./cmd/deskpushguard ./cmd/deskboot
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/deskmonitor ./cmd/deskinbox ./cmd/deskpushguard ./cmd/deskboot
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: |-
-      **The five verbs still build for Windows** (a Linux cross-compile; no native run is CI-proven since #4106):
+      **The four verbs still build for Windows** (a Linux cross-compile; no native run is CI-proven since #4106):
       A build does not show any verb runs on native Windows.
   - id: "4"
     class: host
@@ -161,8 +161,9 @@ checks:
 ## Context
 files: ci/staged-workflows/windows-ci-leg.yml (staged copy; the human promotes the hunk), .github/workflows/windows-ci-leg.yml (human-landed), plugins/assay/scripts/{inbound-monitor,pr-monitor,tick-summary,assay-inbox}.sh (deleted), the four skill bodies + references/tick-contract.md, tools/desk/cmd/scanloop/monitor.go, docs/adopting-assay.md, changelog/windows-port-14-leg.md
 facts:
-- new job `desk-role-paths` on `windows-latest`, PowerShell steps only, PATH scrubbed of Git-Bash (`$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Git' }) -join ';'`) and asserted (`Get-Command bash` must FAIL); then: `deskmonitor inbound --once --repos medici-finance/assay` (read-only, public repo, no token), `deskmonitor pr --once …`, `desktick regexp`, `deskinbox flow medici-finance/assay`, `deskpushguard hook-install --dry-run`; each step's exit code and a one-line stdout hash uploaded as the job summary
+- new job `desk-role-paths` on `windows-latest`, PowerShell steps only, PATH scrubbed of Git-Bash (`$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Git' }) -join ';'`) and asserted (`Get-Command bash` must FAIL); then: `deskmonitor inbound --once --repos medici-finance/assay` (read-only, public repo, no token), `deskmonitor pr --once …`, `deskinbox flow medici-finance/assay`, `deskpushguard hook-install --dry-run`; each step's exit code and a one-line stdout hash uploaded as the job summary
 - attribution: one step per verb, `continue-on-error: false`, no shared step — a red names the verb
+- `tick-summary.sh` has no native verb: the unused `desktick` command was deleted; the Go grammar is `tools/desk/internal/tick`, called by `cellctl` cadence. Retiring the script needs a native caller first
 - retirement rule: a script is deleted in this brief ONLY if (a) its verb's step is green on the leg at the head of this PR and (b) the parity test in 11/13 was green at that head; otherwise the script stays and the reason is recorded in the PR body
 - landing: the workflow hunk goes to `ci/staged-workflows/` in this PR; the human promotes it (the `## Human decision` the executor authors at pickup frames staged-copy vs direct)
 single-point-of-failure: the ONE control is the PATH-scrub assertion (without it a green leg could have used bash). Independent layer: 11/13's parity tests on a bash-less Go test run (`-tags nobash` or a runner without bash) — a different runner, different signal.
