@@ -694,6 +694,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `check-hides-new` | A check a change adds can fail. | fatal |
 | `check-inputs` | A brief that declares its inputs names all that its checks read. | fatal |
 | `check-linux-new` | No check that a change adds or closes a brief on needs Linux where it may run elsewhere. | fatal |
+| `check-neighbour-new` | Every check that a change adds or closes a brief on names the repositories it reads beside this one. | fatal |
 | `check-schema` | The runner can tell where a check runs and what decides it. | fatal |
 | `check-script` | A check's script is there and can run. | fatal |
 | `closed-without-record` | Closed work says what closed it. | fatal |
