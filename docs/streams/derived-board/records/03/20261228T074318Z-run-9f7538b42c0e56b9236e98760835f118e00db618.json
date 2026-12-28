@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "derived-board/03",
+  "at": "2026-12-28T07:43:18Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "601b4b59703afe61d41c3c6fd350325eb1bdc2b9",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "2b133c810dc82c0b252487f6054f597112f7c703",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c341aec9a2ed3ab66959ccf297c7b4943da8c609afa26a7b4c84baed7100cb14",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q2",
+        "hash": "925a79b90bb69e4227029f609b1dfb4277fc4f36",
+        "result": "fail",
+        "answer": {
+          "asked": "e65e0319fdc3f7db4042644ced6e098f7666727a",
+          "path": "docs/streams/derived-board/spec.md",
+          "lines": "19-27",
+          "reason": "Half there. The queue now reads the key (statusgen/board/queue.go:144, fixtures board_test.go:131) and STATUS.md lists such a brief as blocked by the environment, but in a trial its status stayed todo in the README table and in `statusgen brief`, though line 25 asks for blocked. Nor does this spec state how a partial merge counts: only spec/lifecycle-v1.md:444-447 does."
+        }
+      }
+    ],
+    "started": "2026-12-28T07:42:29Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
