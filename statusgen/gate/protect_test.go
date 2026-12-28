@@ -439,6 +439,9 @@ func TestReviewMustBeIndependentAndCurrent(t *testing.T) {
 			w.review(b, reviewer)
 			pr.HeadSHA = "pushed-later"
 		}},
+		"of no named commit": {"review-stale", func(w *world, b *tree.Brief, pr *tree.PR) {
+			pr.Reviews.Add(tree.Review{Author: reviewer, State: "APPROVED"})
+		}},
 		"then changes requested": {"changes-requested", func(w *world, b *tree.Brief, pr *tree.PR) {
 			w.review(b, reviewer)
 			pr.Reviews.Add(tree.Review{Author: reviewer, State: "CHANGES_REQUESTED", Commit: pr.HeadSHA})
@@ -489,6 +492,21 @@ func TestWhoMayReviewTheDelivery(t *testing.T) {
 		w.review(b, c.by)
 		if v := Decide(w.Tree, b.ID, fact.Done); (v.Result == fact.Pass) != c.counts || !c.counts && !has(v.Reasons, "needs-review") {
 			t.Errorf("%s: %s %v", name, v.Result, v.Reasons)
+		}
+	}
+}
+
+// An approval that names no commit takes nothing from the one before it, and does not lift a no.
+func TestAnApprovalWithoutItsCommit(t *testing.T) {
+	for before, code := range map[string]string{"APPROVED": "", "CHANGES_REQUESTED": "review-stale", "DISMISSED": "review-stale"} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		pr := w.Forge.PRs[w.deliver(b, builder).PR]
+		w.pass(b)
+		pr.Reviews.Add(tree.Review{Author: ada, State: before, Commit: pr.HeadSHA})
+		pr.Reviews.Add(tree.Review{Author: ada, State: "APPROVED"})
+		if v := Decide(w.Tree, b.ID, fact.Done); (v.Result == fact.Pass) != (code == "") || code != "" && !has(v.Reasons, code) {
+			t.Errorf("after %s: %s %v", before, v.Result, v.Reasons)
 		}
 	}
 }
