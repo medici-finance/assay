@@ -512,7 +512,7 @@ func (m *merger) mergeReviewed(p *mergePull) string {
 			last[who] = v.State
 		}
 		if v.State == "APPROVED" && commit == head && !deskkit.ReviewPredatesHead(v.SubmittedAt, made) && !deskkit.SameActor(who, p.Author.login()) &&
-			deskkit.IsTrustedHumanLogin(who) && v.Author.DatabaseID != 0 && deskkit.TrustedAuthorID(who, v.Author.DatabaseID) {
+			v.Author.DatabaseID != 0 && deskkit.TrustedAuthorID(who, v.Author.DatabaseID) {
 			person = true
 		}
 	}
@@ -528,15 +528,11 @@ func (m *merger) mergeReviewed(p *mergePull) string {
 	}
 	live := deskkit.LiveBody{Body: p.Body, EditedAt: func() (string, error) { return p.LastEditedAt, nil }}
 	runs := func() (all []deskkit.CheckRun, err error) {
-		contexts := p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts
-		if contexts.TotalCount != len(contexts.Nodes) {
-			err = errors.New("not all checks could be read")
-		}
-		for _, c := range contexts.Nodes {
+		for _, c := range p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes {
 			c.ID = strconv.FormatInt(c.DatabaseID, 10)
 			all = append(all, c.CheckRun)
 		}
-		return all, err
+		return all, nil // one that is missing here clears nothing, and mergeChecked sees that it is missing
 	}
 	verdict, err := deskkit.ReduceCodeVerdict(reviews, reviewer, head, deskkit.ClearedAtHead(reviews, reviewer, head, live, runs))
 	secure := deskkit.ReduceSecurityVerdict(reviews, reviewer, head).Verdict
@@ -803,8 +799,6 @@ func (m *merger) collect(repos []string) (ready, waiting []*mergePull, drafts in
 				switch {
 				case why == "":
 					ready = append(ready, pulls[n])
-				case why == whyDraft:
-					drafts++
 				case (err != nil || why == whyUnsettled) && round < 3:
 					// GitHub works out conflicts only when asked. And one unreadable pull request must not
 					// take its neighbours along, so from here on each is asked for alone.

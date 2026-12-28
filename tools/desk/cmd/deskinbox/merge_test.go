@@ -372,6 +372,8 @@ func TestMergeFollowsTheReviewDesk(t *testing.T) {
 		"only a person":                        {"", []obj{person}, "", byPerson},
 		"the desk earlier, a person now":       {"", []obj{review(app("example-reviewer"), "APPROVED", head2, "", late), person}, "", byPerson},
 		"a person and the security review":     {"", []obj{secured, person}, "", byPerson},
+		"a person, for an earlier commit":      {"", []obj{review(human("ben", 2003), "APPROVED", head2, "", late)}, "not approved at the current commit", ""},
+		"a person, before the commit":          {"", []obj{review(human("ben", 2003), "APPROVED", head1, "", "2026-01-01T00:00:00Z")}, "not approved at the current commit", ""},
 		"both":                                 {"", []obj{approval, person}, "", unmarked},
 		"a person, against the desk":           {"", []obj{desk("CHANGES_REQUESTED", "", early), person}, asked, ""},
 		"a person, after a taken back request": {"", []obj{desk("DISMISSED", "", early), person}, "", byPerson},
@@ -730,7 +732,7 @@ func TestMergeLinesDoNotWrap(t *testing.T) {
 				t.Errorf("width %d: %d columns: %q", width, used, line)
 			}
 		}
-		if !strings.Contains(more, "example-org/inner#1") || !strings.Contains(out+more, "| ") {
+		if !regexp.MustCompile(`(?m)^  ! +1  #1 .*\.\.\.$`).MatchString(more) || !strings.Contains(more, "example-org/inner#1") || !strings.Contains(out+more, "| ") {
 			t.Error(more)
 		}
 	}
@@ -809,6 +811,7 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		"its brief":                       {named("example-org/inner:a/01"), body("Brief: a/01"), held},
 		"its stream":                      {named("example-org/inner:a/*"), body("Brief: a/01"), held},
 		"its brief by colons":             {named("example-org/inner:a/01"), body("Brief: x:inner:a:01"), held},
+		"its brief by colons elsewhere":   {named("example-org/open:a/01"), body("Brief: x:open:a:01"), held},
 		"its issue":                       {named("example-org/inner#5"), body("Issue: #5"), held},
 		"the issue it closes elsewhere":   {named("example-org/open#5"), body("Fixes: example-org/open#5"), held},
 		"an issue outside the roster":     {named("example-org/other#5"), body("Fixes: example-org/other#5"), held},
@@ -894,6 +897,13 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 				t.Errorf("exit %d\n%s", code, out)
 			}
 		})
+	}
+	// Which brief it is does not matter while no order holds a brief.
+	any, start := mergeWorld(t, good(1))
+	ordered(t, any, named("example-org/inner#2"))
+	body("Issue: #5\nBrief: the first of a")(any)
+	if _, out := start("\n"); !strings.Contains(out, "#1 ") || !strings.Contains(out, "! belongs to a brief that could not be read") {
+		t.Error(out)
 	}
 	// An order that comes while he merges holds the rest.
 	f, run := mergeWorld(t, good(1), good(2))
