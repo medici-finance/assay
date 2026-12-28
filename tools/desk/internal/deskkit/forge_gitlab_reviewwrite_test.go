@@ -17,6 +17,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/forgeread/gitlabtest"
 )
 
 // glStatefulServer is a fake GitLab instance that PERSISTS the effects of the review write —
@@ -93,7 +96,7 @@ func (s *glStatefulServer) handler(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal([]byte(body), &in)
 		id := 1000 + len(s.notes)
 		s.notes = append(s.notes, map[string]any{
-			"id": id, "body": in.Body, "system": false, "created_at": glNoteTime,
+			"id": id, "body": in.Body, "system": false, "created_at": glNoteTime, "updated_at": glNoteTime,
 			"author": map[string]any{"id": 42, "username": "reviewer-bot"},
 		})
 		w.WriteHeader(http.StatusCreated)
@@ -420,5 +423,32 @@ func TestForgeGitlabApprove401Classification(t *testing.T) {
 			}
 			t.Logf("%s → %v", tc.name, err)
 		})
+	}
+}
+
+// TestForgeGitlabEditedVerdict: a verdict on GitLab is the text of a note. One that approves counts
+// only as it was posted, and one that rejects counts whatever became of it.
+func TestForgeGitlabEditedVerdict(t *testing.T) {
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, c := range map[string]struct {
+		body    string
+		updated time.Time
+		want    string
+	}{
+		"approves":               {"Verdict: approve", at, "APPROVED"},
+		"approves, edited":       {"Verdict: approve", at.Add(time.Millisecond), "COMMENTED"},
+		"approves, nobody knows": {"Verdict: approve", time.Time{}, "COMMENTED"},
+		"rejects, edited":        {"Verdict: request-changes", at.Add(time.Hour), "CHANGES_REQUESTED"},
+		"security fail, edited":  {"Security-Review: fail", at.Add(time.Hour), "CHANGES_REQUESTED"},
+	} {
+		s := gitlabtest.New(t, glRepo.Slug())
+		s.Tokens["glpat-placeholder"] = 1
+		s.Users = []gitlabtest.User{{ID: 1, Username: "reviewer", Bot: true}}
+		s.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, State: "opened", Author: 1, Notes: []gitlabtest.Note{{ID: 5, Author: 1, Body: c.body, Created: at, Updated: c.updated}}},
+			SHA: strings.Repeat("a", 40), HeadSince: at.Add(-time.Hour)}
+		got, err := (&GitLabForge{Token: "glpat-placeholder", BaseURL: s.API()}).ReviewsAtHead(glRepo, 7)
+		if err != nil || len(got) != 1 || got[0].State != c.want || got[0].CommitID != strings.Repeat("a", 40) {
+			t.Errorf("%s: %+v, %v; want %s", name, got, err, c.want)
+		}
 	}
 }

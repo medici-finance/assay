@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	gitlab "gitlab.com/gitlab-org/api/client-go"
@@ -92,6 +93,9 @@ type GitLabForge struct {
 	emailLogin map[string]string
 	// typed keeps the same for typedAccount, which knows more kinds of address.
 	typed map[string]Account
+	// kinds keeps what gitlabTypeCache learned about an account id for the life of this value, so a
+	// read of many items asks about each author once. Copies of this value share it.
+	kinds *gitlabKinds
 	// sleep, when non-nil, overrides the wait between the bounded CreateDraftChange retries
 	// (issue #1415). It exists ONLY so a test can drive the retry path without real elapsed
 	// time; production leaves it nil and gitlabSleep falls back to time.Sleep. It is not a
@@ -167,6 +171,9 @@ func (g *GitLabForge) client() (*gitlab.Client, error) {
 	cl, err := gitlab.NewClient(g.Token, opts...)
 	if err != nil {
 		return nil, Unverifiable("cannot build GitLab API client", err)
+	}
+	if g.kinds == nil {
+		g.kinds = &gitlabKinds{}
 	}
 	g.cl = cl
 	return cl, nil
@@ -306,6 +313,22 @@ func gitlabTime(t *time.Time) string {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+// gitlabNoteTime renders a note's timestamp as precisely as GitLab gave it. A note that was edited
+// within the second it was posted in must not read as unedited, and whether it was edited is only
+// told by created_at and updated_at being unequal.
+func gitlabNoteTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// gitlabNoteStands: GitLab gave both times of the note, and they are the same, so it says what its
+// author posted. A time that is missing is not known, never "unedited".
+func gitlabNoteStands(n *gitlab.Note) bool {
+	return n.CreatedAt != nil && n.UpdatedAt != nil && n.UpdatedAt.Equal(*n.CreatedAt)
 }
 
 // gitlabMergeableState maps GitLab's `detailed_merge_status` to the three-value
@@ -586,7 +609,7 @@ func (g *GitLabForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 		}
 	}
 	if mr.Author != nil {
-		out.Author = gitlabAccount(mr.Author.ID, mr.Author.Username)
+		out.Author = newGitlabTypeCache(g, cl).resolve(gitlabAccount(mr.Author.ID, mr.Author.Username))
 	}
 	if mr.UpdatedAt != nil {
 		out.UpdatedAt = mr.UpdatedAt.UTC().Format(time.RFC3339)
@@ -1632,6 +1655,7 @@ func gitlabUnwrapGraphQLErr(err error) error {
 //     an approval; request-changes has no native GitLab object at all), so unless the read
 //     reduces the note to a State the reviewer-approved gate can see, the write and the read
 //     disagree on the object and a real verdict is invisible.
+//     A note that approves does so only as it was posted: once edited, it is COMMENTED.
 //
 // System notes are excluded from the returned verdicts (they are GitLab's own timeline
 // entries, not a reviewer's) but ARE read: the "approved this merge request" system note is
@@ -1808,8 +1832,12 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 		// re-dispatched a reviewer onto an already-rejected change (#1124). The note's LANE
 		// is still read from its body markers by the consumers that need it, so a security
 		// verdict reported with this State does not speak in the correctness lane.
+		//
+		// On GitLab the text IS the approval, and more accounts than its author can change a
+		// text. An approval counts only as it was posted; after an edit, or when GitLab does
+		// not say whether there was one, the note is a comment. A rejection counts either way.
 		state := "COMMENTED"
-		if s := VerdictNoteState(n.Body); s != "" {
+		if s := VerdictNoteState(n.Body); s != "" && (s != "APPROVED" || gitlabNoteStands(n)) {
 			state = s
 		}
 		r := Review{
@@ -2427,12 +2455,24 @@ func (g *GitLabForge) IssueReactions(repo ForgeRepo, number int) ([]Reaction, er
 // nothing. A lookup failure is deliberately NOT propagated as an error — one unreadable
 // actor must not blank the whole reaction list, which would hide the awards that DID
 // resolve.
+//
+// It decodes the answer itself, because in the library's type an answer WITHOUT the bot flag
+// reads as `false`: an instance that leaves the flag out has not said that this is a person.
+// The account that GitLab gives the work of deleted ones to is nobody in particular.
 func (g *GitLabForge) gitlabActorType(cl *gitlab.Client, id int64) string {
-	u, _, err := cl.Users.GetUser(id, gitlab.GetUsersOptions{})
-	if err != nil || u == nil {
+	req, err := cl.NewRequest(http.MethodGet, fmt.Sprintf("users/%d", id), nil, nil)
+	if err != nil {
 		return ""
 	}
-	if u.Bot {
+	var u struct {
+		ID       int64  `json:"id"`
+		Username string `json:"username"`
+		Bot      *bool  `json:"bot"`
+	}
+	if _, err := cl.Do(req, &u); err != nil || u.ID != id || u.Bot == nil || u.Username == "" || u.Username == gitlabDeletedAccount {
+		return ""
+	}
+	if *u.Bot {
 		return "Bot"
 	}
 	return "User"
@@ -4073,7 +4113,7 @@ func parseGitLabNoteID(id string) (ForgeRepo, int, int64, error) {
 // Comment.Minimized is false for every GitLab note, and that is EXACT rather than a default:
 // GitLab has no minimise/hide-comment feature, so on a GitLab instance no comment is hidden.
 func (g *GitLabForge) ListComments(repo ForgeRepo, number int) ([]Comment, error) {
-	return g.listNotes(repo, number, TargetChange, false)
+	return g.withAuthorTypes(g.listNotes(repo, number, TargetChange, false))
 }
 
 // ListCommentsTyped reads the notes of the object of the STATED kind. GitLab keeps issue
@@ -4094,7 +4134,25 @@ func (g *GitLabForge) ListCommentsTyped(repo ForgeRepo, number int, kind TargetK
 		return nil, Refused(fmt.Sprintf("refused: ListCommentsTyped: unknown target kind %q for %s#%d",
 			string(kind), repo.Slug(), number))
 	}
-	return g.listNotes(repo, number, kind, true)
+	return g.withAuthorTypes(g.listNotes(repo, number, kind, true))
+}
+
+// withAuthorTypes says of each author whether that is a person or a bot, asked once per author. A
+// note names its author and does not say it, and who may decide by a comment depends on it. Where the
+// users API does not answer, Type stays EMPTY, which every consumer reads as could-not-check.
+func (g *GitLabForge) withAuthorTypes(notes []Comment, err error) ([]Comment, error) {
+	if err != nil {
+		return nil, err
+	}
+	cl, err := g.client()
+	if err != nil {
+		return nil, err
+	}
+	types := newGitlabTypeCache(g, cl)
+	for i := range notes {
+		notes[i].Author = types.resolve(notes[i].Author)
+	}
+	return notes, nil
 }
 
 // listNotes is the shared paginating body. The only thing the kind changes is WHICH notes
@@ -4154,15 +4212,16 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 			}
 			c := Comment{
 				DatabaseID: n.ID,
-				Author:     gitlabAccount(n.Author.ID, n.Author.Username),
+				Author:     gitlabAccount(n.Author.ID, n.Author.Username), // withAuthorTypes adds the Type
 				Body:       n.Body,
 				Minimized:  false,
-				CreatedAt:  gitlabTime(n.CreatedAt),
+				CreatedAt:  gitlabNoteTime(n.CreatedAt),
 				// The note's own updated_at; a note reporting none stays EMPTY
 				// (could-not-check), never CreatedAt (forge-neutral brief 33 Task 2.8).
-				UpdatedAt: gitlabTime(n.UpdatedAt),
+				UpdatedAt: gitlabNoteTime(n.UpdatedAt),
 				// An internal note is readable only by project members of Reporter rank and up.
-				Internal: n.Internal,
+				// `confidential` is the name that older instances give the same flag.
+				Internal: n.Internal || n.Confidential,
 			}
 			if kind == TargetChange {
 				c.ID = gitlabNoteID(repo, number, n.ID)
@@ -5102,7 +5161,7 @@ func (g *glGQLNoteable) UnmarshalJSON(raw []byte) error {
 // gitlabTypeCache resolves Account.Type from the users API once per distinct account id within
 // ONE call (forge-neutral brief 33 Task 2.6), the way IssueReactions does. An account with no id is
 // not looked up; an id the users API cannot resolve keeps Type EMPTY — could-not-check, never
-// "User".
+// "User". What did resolve is kept for later calls too; what did not is asked again by the next.
 type gitlabTypeCache struct {
 	g  *GitLabForge
 	cl *gitlab.Client
@@ -5113,6 +5172,9 @@ func newGitlabTypeCache(g *GitLabForge, cl *gitlab.Client) *gitlabTypeCache {
 	return &gitlabTypeCache{g: g, cl: cl, m: map[int64]string{}}
 }
 
+// gitlabKinds is the answers of one instance, shared by the calls on one backend value.
+type gitlabKinds struct{ m sync.Map }
+
 // resolve returns a with its Type filled where the users API answered.
 func (c *gitlabTypeCache) resolve(a Account) Account {
 	if a.ID == 0 {
@@ -5120,19 +5182,25 @@ func (c *gitlabTypeCache) resolve(a Account) Account {
 	}
 	t, seen := c.m[a.ID]
 	if !seen {
-		t = c.g.gitlabActorType(c.cl, a.ID)
+		if known, ok := c.kept().Load(a.ID); ok {
+			t = known.(string)
+		} else if t = c.g.gitlabActorType(c.cl, a.ID); t != "" {
+			c.kept().Store(a.ID, t)
+		}
 		c.m[a.ID] = t
 	}
 	a.Type = t
 	return a
 }
 
+func (c *gitlabTypeCache) kept() *sync.Map { return &c.g.kinds.m }
+
 // ListIssues is op 55 (forge-neutral brief 33) on GitLab: GET /projects/:id/issues — an issues-only
 // endpoint (merge requests have their own), so the ceiling is spent on issues — with
 // state=opened|closed|all and the one label as the URL-encoded `labels` parameter, newest
 // first, under gitlabMaxIssuePage pages of gitlabPerPage. GitLab's `opened` is normalised to
 // `open`. The ceiling reached with a next page still advertised is Incomplete. Author Type is
-// not resolved here (Task 2.6 does not name this read), so it stays EMPTY — could-not-check.
+// resolved per distinct author, EMPTY where the users API does not answer — could-not-check.
 func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
@@ -5149,6 +5217,7 @@ func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 		opt.Labels = &gitlab.LabelOptions{in.Label}
 	}
 	out := &IssueList{Issues: []IssueSummary{}, PageCap: gitlabMaxIssuePage}
+	types := newGitlabTypeCache(g, cl)
 	var read listRead
 	for page := 1; page <= gitlabMaxIssuePage; page++ {
 		opt.ListOptions = gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
@@ -5170,7 +5239,7 @@ func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 				ClosedAt:  gitlabTime(iss.ClosedAt),
 			}
 			if iss.Author != nil {
-				s.Author = gitlabAccount(iss.Author.ID, iss.Author.Username)
+				s.Author = types.resolve(gitlabAccount(iss.Author.ID, iss.Author.Username))
 			}
 			out.Issues = append(out.Issues, s)
 		}

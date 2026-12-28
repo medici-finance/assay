@@ -225,6 +225,21 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 			c.Edited = true
 			w.approval(b, c, scopeDelivery)
 		}},
+		"an internal comment": {"comment-internal", func(w *world, b *tree.Brief) {
+			c := w.say(b, ada, "approve x/1 delivery")
+			c.Internal = true
+			w.approval(b, c, scopeDelivery)
+		}},
+		"an internal no after the yes": {"approval-refused", func(w *world, b *tree.Brief) {
+			w.approval(b, w.say(b, ada, "approve x/1 delivery"), scopeDelivery)
+			w.say(b, ada, "reject x/1").Internal = true
+		}},
+		"an internal yes after a no": {"approval-refused", func(w *world, b *tree.Brief) {
+			w.say(b, ada, "reject x/1")
+			c := w.say(b, ada, "approve x/1 delivery")
+			c.Internal = true
+			w.approval(b, c, scopeDelivery)
+		}},
 		"a comment for another brief": {"no-decision", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, ada, "approve x/11 delivery"), scopeDelivery)
 		}},

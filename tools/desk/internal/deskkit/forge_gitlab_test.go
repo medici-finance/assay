@@ -951,14 +951,14 @@ func glCases() []glCase {
 				}}
 				s.notes = []map[string]any{
 					{"id": 1, "body": "approved this merge request", "system": true,
-						"created_at": "2026-08-30T11:00:00Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:00Z", "updated_at": "2026-08-30T11:00:00Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 					{"id": 2, "body": "Verdict: APPROVE", "system": false,
-						"created_at": "2026-08-30T11:00:01Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:01Z", "updated_at": "2026-08-30T11:00:01Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 					{"id": 3, "body": "stale comment from before this head", "system": false,
-						"created_at": "2026-08-30T09:00:00Z",
-						"author":     map[string]any{"id": 7, "username": "human"}},
+						"created_at": "2026-08-30T09:00:00Z", "updated_at": "2026-08-30T09:00:00Z",
+						"author": map[string]any{"id": 7, "username": "human"}},
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ReviewsAtHead(glRepo, 7) },
@@ -1005,8 +1005,8 @@ func glCases() []glCase {
 				}}
 				s.notes = []map[string]any{
 					{"id": 2, "body": "Verdict: APPROVE", "system": false,
-						"created_at": "2026-08-30T11:00:01Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:01Z", "updated_at": "2026-08-30T11:00:01Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ReviewsAtHead(glRepo, 7) },
@@ -1033,8 +1033,8 @@ func glCases() []glCase {
 				}}
 				s.notes = []map[string]any{
 					{"id": 2, "body": "Verdict: APPROVE", "system": false,
-						"created_at": "2026-08-30T11:00:01Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:01Z", "updated_at": "2026-08-30T11:00:01Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ReviewsAtHead(glRepo, 7) },

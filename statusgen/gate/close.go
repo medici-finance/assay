@@ -74,7 +74,7 @@ func (s *subject) closed() (*proven, []Reason) {
 			continue
 		}
 		edited := c.Edited
-		c.Edited = false
+		c.Edited, c.Internal = false, false
 		if _, no := s.author(&c, false); no == nil {
 			said := "a comment there came after the close or is by another person who may decide"
 			if c.Author.UID == last.By.UID && !c.At.After(last.At) {

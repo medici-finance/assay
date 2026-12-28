@@ -394,6 +394,8 @@ type Comment struct {
 	Edited bool
 	// EditedAt is the last edit; zero when there was none, or when the forge did not say when.
 	EditedAt time.Time
+	// Internal: the forge shows it to members of the project only. GitLab has such comments.
+	Internal bool `json:",omitempty"`
 }
 
 // Config is who is trusted with what.

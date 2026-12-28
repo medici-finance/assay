@@ -545,6 +545,7 @@ func TestConvertedCheckChange(t *testing.T) {
 		"by an app":         {"not-human", func(w *world, b *tree.Brief, c *tree.Comment) { c.Author = reviewer }},
 		"by a stranger":     {"not-mapped", func(w *world, b *tree.Brief, c *tree.Comment) { c.Author = mallory }},
 		"edited":            {"comment-edited", func(w *world, b *tree.Brief, c *tree.Comment) { c.Edited = true }},
+		"for members only":  {"comment-internal", func(w *world, b *tree.Brief, c *tree.Comment) { c.Internal = true }},
 		"of another row":    {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body = form(b, b.Events[1].Commit, "2,11") }},
 		"of another commit": {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body = form(b, hash(1), "1") }},
 		"with a line twice": {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body += "\nrows=1" }},

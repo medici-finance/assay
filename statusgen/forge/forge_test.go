@@ -41,7 +41,8 @@ var answers = map[string]string{
 	"comments--issue": `{"schema":1,"items":[{"repo":"acme/app","number":7,"comments":[
 		{"authorLogin":"ada","authorId":1,"authorType":"User","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-02T00:00:00Z","body":"approve x/1","databaseId":70},
 		{"authorLogin":"ada","authorId":1,"createdAt":"2026-11-02T00:00:00Z","body":"x","databaseId":71},
-		{"authorLogin":"b[bot]","authorId":10,"authorType":"User","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-03T00:00:00Z","body":"x","databaseId":72}]}]}`,
+		{"authorLogin":"b[bot]","authorId":10,"authorType":"User","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-03T00:00:00Z","body":"x","databaseId":72},
+		{"authorLogin":"ada","authorId":1,"authorType":"User","createdAt":"2026-11-02T00:00:00.123Z","updatedAt":"2026-11-02T00:00:00.124Z","body":"x","databaseId":73,"internal":true}]}]}`,
 	"change":           `{"schema":1,"items":[{"repo":"acme/app","number":9,"change":{"state":"closed","headSha":"h9","mergeCommitSha":"m9","mergedAt":"2026-11-02T00:00:00Z","body":"Brief: x/1","author":{"login":"b[bot]","id":10,"type":"Bot"}}}]}`,
 	"comments--change": `{"schema":1,"items":[{"repo":"acme/app","number":9,"comments":[]}]}`,
 	"reviews": `{"schema":1,"items":[{"repo":"acme/app","number":9,"reviews":[
@@ -135,8 +136,8 @@ func TestAnAccountHasANumberAndAName(t *testing.T) {
 		who     map[string][]int64
 		failed  []string
 	}{
-		"both":    {a, map[string][]int64{"issue": {1}, "change": {10}, "comment": {1, 1, 10}, "review": {12, 12}, "label": {1}}, nil},
-		"neither": {gone, map[string][]int64{"issue": {0}, "change": {0}, "comment": {0, 0, 0}, "review": {0, 0}, "label": {0}}, nil},
+		"both":    {a, map[string][]int64{"issue": {1}, "change": {10}, "comment": {1, 1, 10, 1}, "review": {12, 12}, "label": {1}}, nil},
+		"neither": {gone, map[string][]int64{"issue": {0}, "change": {0}, "comment": {0, 0, 0, 0}, "review": {0, 0}, "label": {0}}, nil},
 		"no name": {half, map[string][]int64{"issue": {0}, "change": {0}}, []string{"comments issue 7", "label-events issue 7", "reviews change 9"}},
 	} {
 		if who, failed := read(c.answers); !reflect.DeepEqual(who, c.who) || !slices.Equal(failed, c.failed) {
@@ -259,7 +260,7 @@ func TestLoadReadsEachKindOnce(t *testing.T) {
 		}
 	}
 	i := f.Issues[7]
-	if i == nil || i.Title != "" || i.Body != "marker" || len(ids(i.Comments, func(c tree.Comment) int64 { return c.ID })) != 3 {
+	if i == nil || i.Title != "" || i.Body != "marker" || len(ids(i.Comments, func(c tree.Comment) int64 { return c.ID })) != 4 {
 		t.Fatalf("issue %+v", i)
 	}
 	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
@@ -267,6 +268,7 @@ func TestLoadReadsEachKindOnce(t *testing.T) {
 		{ID: 70, Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Body: "approve x/1", At: at},
 		{ID: 71, Author: fact.Actor{Login: "ada", UID: 1, Kind: "unknown"}, Body: "x", At: at, Edited: true},
 		{ID: 72, Author: fact.Actor{Login: "b[bot]", UID: 10, Kind: "app"}, Body: "x", At: at, Edited: true, EditedAt: at.AddDate(0, 0, 1)},
+		{ID: 73, Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Body: "x", At: at.Add(123 * time.Millisecond), Edited: true, EditedAt: at.Add(124 * time.Millisecond), Internal: true},
 	}
 	if !reflect.DeepEqual(i.Comments, tree.Read(want...)) {
 		t.Errorf("comments %+v", i.Comments)

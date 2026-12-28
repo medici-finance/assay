@@ -534,6 +534,7 @@ type item struct {
 		UpdatedAt   string `json:"updatedAt"`
 		Body        string `json:"body"`
 		DatabaseID  int64  `json:"databaseId"`
+		Internal    bool   `json:"internal"`
 	} `json:"comments"`
 	Issue *struct {
 		State  string   `json:"state"`
@@ -766,7 +767,7 @@ func comments(it item) (out tree.List[tree.Comment], err error) {
 		at, err1 := time.Parse(time.RFC3339, c.CreatedAt)
 		up, err2 := time.Parse(time.RFC3339, c.UpdatedAt)
 		m := tree.Comment{ID: c.DatabaseID, Author: who.actor(),
-			Body: c.Body, At: at, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
+			Body: c.Body, At: at, Internal: c.Internal, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
 		if m.Edited && err2 == nil {
 			m.EditedAt = up
 		}
