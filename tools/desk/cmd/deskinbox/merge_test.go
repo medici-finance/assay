@@ -601,7 +601,7 @@ func TestMergeEverything(t *testing.T) {
 	// A count that does not fit, or the answer that is enough for the others, merges nothing.
 	for _, typed := range []string{"", "\n", "y\n", "yes\n", "everything\n", "1\n", "3\n", "2"} {
 		f, run := mergeWorld(t, pulls...)
-		if _, out := run("everything\n" + typed); len(f.merges) != 0 || !strings.Contains(out, "Nothing merged.") {
+		if _, out := run("Everything\n" + typed); len(f.merges) != 0 || !strings.Contains(out, "Nothing merged.") {
 			t.Errorf("%q: %v\n%s", typed, f.merges, out)
 		}
 	}
@@ -622,6 +622,15 @@ func TestMergeEverything(t *testing.T) {
 	}
 	f, run = mergeWorld(t, pulls...)
 	if _, out = run("everything 3 except 2\n2\n"); len(f.merges) != 2 || !strings.HasPrefix(f.merges[0], "example-org/inner#3 ") || !strings.Contains(out, "its own number: 1 4 5 7\n") {
+		t.Errorf("%v\n%s", f.merges, out)
+	}
+	f, run = mergeWorld(t, good(1), good(2))
+	f.repo["example-org/inner"] = obj{"surfaces": nil}
+	f.put = func(int) (int, string) {
+		f.repo["example-org/inner"] = obj{"surfaces": obj{"text": "gates/**", "isTruncated": true}}
+		return 200, `{"merged":true}`
+	}
+	if _, out = run("everything\n2\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: less of it could be read") {
 		t.Errorf("%v\n%s", f.merges, out)
 	}
 	// A list of places that was cut off is not read in full; one that is not there is.

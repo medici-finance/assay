@@ -1055,6 +1055,9 @@ func (m *merger) mergeOne(p *mergePull) (string, error) {
 			return "it is not ready any more: " + why, nil
 		}
 		m.mark(r, now)
+		if now.single && !p.single {
+			return "less of it could be read than for the list", nil
+		}
 		for _, mark := range now.marks {
 			if !slices.Contains(p.marks, mark) {
 				return "it has a new mark: " + mark, nil
