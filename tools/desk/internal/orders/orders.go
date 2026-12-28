@@ -163,8 +163,13 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 	}
 	tip := h.String()
 	if l.Strict {
-		if changed, err := l.current(repo, r.Repo, tip); err != nil || !changed {
+		if changed, err := l.current(repo, r.Repo, tip); err != nil {
 			return nil, err
+		} else if !changed {
+			if _, none := repo.TreeishID(tip, orders.Dir); none == nil {
+				return nil, errors.New("the forge names no commit that changed " + orders.Dir)
+			}
+			return nil, nil
 		}
 	}
 	var out []Order
@@ -232,7 +237,7 @@ func (l *loader) changes(repo *gitcore.Repo, name, tip string, visit func(rev st
 		c.Message = ""
 		passed[c.Hash] = c
 		for c, ok := passed[next]; ok; c, ok = passed[next] {
-			if l.seen[never(next)] {
+			if c.PathID == "" && l.seen[never(next)] { // a line about a commit that has the folder is false
 				next = ""
 				break
 			}
