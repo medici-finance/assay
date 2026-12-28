@@ -73,8 +73,19 @@ def record(brief="01", stream="example", digit="0", kind="run", ext="json"):
     return "docs/streams/" + stream + "/records/" + brief + "/20261012T000000Z-" + kind + "-" + digit * 40 + "." + ext
 
 
+# The Apps of three roles, as this project names them and as another operator could.
+def roster(prefix="assay-", **changes):
+    entries = dict({"verifier": prefix + "verifier-app:11", "reviewer": prefix + "reviewer-app:12", "release": prefix + "release-app:13",
+                    "board-writer": prefix + "board-writer:14"}, **changes)
+    return ",".join(role + "=" + app for role, app in entries.items() if app)
+
+
+def app(role="verifier", prefix="assay-", **changes):
+    return dict({"login": prefix + role + "-app[bot]", "id": {"verifier": 11, "reviewer": 12, "release": 13}[role], "type": "Bot"}, **changes)
+
+
 def pr(**changes):
-    data = {"number": 1, "node_id": "PR_example", "user": {"login": "assay-verifier-app[bot]"},
+    data = {"number": 1, "node_id": "PR_example", "user": app(),
             "draft": False, "state": "open", "base": {"ref": "main"}}
     data.update(changes)
     return data
@@ -134,8 +145,9 @@ class PollTests(unittest.TestCase):
         # These fixtures project the existing board-writer migration, not an
         # unrelated pending workflow proposal. Staged proposals are tested below.
         self.assertEqual(poll, expected_poll or (ROOT / ".github/workflows/evidence-automerge.yml").read_text())
+        # The staged lane takes the App of the role from the roster; the live one still names it itself.
         self.assertEqual(re.findall(r"^\s+EVIDENCE_AUTHOR: (.+)$", poll, re.M),
-                         ["assay-verifier-app[bot]", "assay-verifier-app[bot]"])
+                         ["${{ matrix.author }}"] if own else ["assay-verifier-app[bot]", "assay-verifier-app[bot]"])
         self.assertIn("permissions:\n  contents: read\n  pull-requests: read\n", poll.split("\njobs:\n", 1)[0])
         enable = poll.split("\n  enable:\n", 1)[1]
         self.assertIn("    needs: discover\n", enable)
@@ -157,7 +169,7 @@ class PollTests(unittest.TestCase):
             # pinned author and main-only gates, not merely the parity check.
             path = workflows / "evidence-automerge.yml"
             original = path.read_text()
-            for before, after in (("EVIDENCE_AUTHOR: assay-verifier-app[bot]", "EVIDENCE_AUTHOR: another-author"),
+            for before, after in (("EVIDENCE_AUTHOR: ${{ matrix.author }}", "EVIDENCE_AUTHOR: another-author"),
                                   ("github.ref == 'refs/heads/main' &&", "github.ref != 'refs/heads/main' &&")):
                 changed = original.replace(before, after)
                 path.write_text(changed)
@@ -209,7 +221,7 @@ class PollTests(unittest.TestCase):
                     with self.assertRaises(AssertionError):
                         self.assert_projected_workflows(workflows)
 
-    def run_step(self, name, enabled="evidence", **changes):
+    def run_step(self, name, enabled="evidence", apps=roster(), **changes):
         fixture = {"pages": [[pr()]], "current": pr(), "files": ["docs/streams/example/brief-01.md"]}
         fixture.update(changes)
         with tempfile.TemporaryDirectory() as directory:
@@ -221,10 +233,10 @@ class PollTests(unittest.TestCase):
             env = dict(os.environ, PATH=str(tmp) + os.pathsep + os.environ["PATH"],
                        API_FIXTURE=str(tmp / "fixture.json"), API_LOG=str(tmp / "calls.jsonl"),
                        GH_TOKEN="offline-stub", REPO="example/project", PR="1", PR_NODE_ID="PR_example",
-                       EVIDENCE_AUTHOR="assay-verifier-app[bot]", VERSIONS_AUTHOR="assay-release-app[bot]",
+                       EVIDENCE_AUTHOR="assay-verifier-app[bot]", ASSAY_TRUSTED_BOT_SLUGS=apps,
                        ENABLED=enabled, RUNNER_TEMP=str(tmp), GITHUB_OUTPUT=str(tmp / "output"),
                        GITHUB_STEP_SUMMARY=str(tmp / "summary"))
-            result = subprocess.run(["bash", "-e", str(tmp / "step.sh")], env=env,
+            result = subprocess.run(["bash", "-e", str(tmp / "step.sh")], env=env, cwd=ROOT,
                                     text=True, capture_output=True, timeout=10)
             outputs = {}
             if (tmp / "output").exists():
@@ -240,11 +252,11 @@ class PollTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(out["eligible"], "true")
         self.assertEqual(json.loads(out["matrix"])["include"], [
-            {"number": 1, "node_id": "PR_example", "category": "evidence"},
-            {"number": 2, "node_id": "PR_second", "category": "evidence"}])
+            {"number": 1, "node_id": "PR_example", "category": "evidence", "author": "assay-verifier-app[bot]"},
+            {"number": 2, "node_id": "PR_second", "category": "evidence", "author": "assay-verifier-app[bot]"}])
 
     def test_discovery_takes_only_the_enabled_kinds(self):
-        both = [[pr(), pr(number=2, node_id="PR_pins", user={"login": "assay-release-app[bot]"})]]
+        both = [[pr(), pr(number=2, node_id="PR_pins", user=app("release"))]]
         for enabled, want in ANSWERS.items():
             with self.subTest(enabled=enabled):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
@@ -268,6 +280,22 @@ class PollTests(unittest.TestCase):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", pages=pages)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(out, {"matrix": '{"include":[]}', "eligible": "false"})
+
+    def test_discovery_takes_the_apps_of_the_roster(self):
+        name = "Find ready PRs of the enabled kinds on main"
+        for user in (app(id=15), app(type="User"), app(login="x-app[bot]"), app("reviewer"), None):
+            with self.subTest(user=user):
+                result, out = self.run_step(name, pages=[[pr(user=user)]])
+                self.assertEqual((result.returncode, out["eligible"]), (0, "false"))
+        result, out = self.run_step(name, apps=roster("acme-"), pages=[[pr(), pr(number=2, node_id="PR_theirs", user=app(prefix="acme-"))]])
+        self.assertEqual([(c["number"], c["author"]) for c in json.loads(out["matrix"])["include"]], [(2, "acme-verifier-app[bot]")])
+        for role in ("verifier", "reviewer", "release"):
+            result, out = self.run_step(name, apps=roster(**{role: ""}))
+            self.assertEqual((result.returncode, out), (1, {}))
+            self.assertIn("ASSAY_TRUSTED_BOT_SLUGS names no App for the role " + role + "; nothing merges", result.stdout)
+        # Without an answer there is nothing to look for, so nothing to complain about either.
+        result, out = self.run_step(name, enabled="", apps="")
+        self.assertEqual((result.returncode, out["eligible"]), (0, "false"))
 
     def test_discovery_failures_never_emit_eligible_output(self):
         cases = [{"list_failure": True}, {"pages": {}}, {"pages": [[None]]},
@@ -320,7 +348,7 @@ class CleanMergeTests(unittest.TestCase):
         self.impl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.impl)
         self.head = "a" * 40
-        self.metadata = {"node_id": "PR_example", "user": {"login": "assay-verifier-app[bot]", "type": "Bot"},
+        self.metadata = {"node_id": "PR_example", "user": app(),
                          "head": {"sha": self.head, "ref": "evidence/example", "repo": {"full_name": "example/project"}},
                          "state": "open", "draft": False, "base": {"ref": "main"}, "body": "", "labels": [], "changed_files": 1}
         self.view = {"id": "PR_example", "headRefOid": self.head, "state": "OPEN", "isDraft": False,
@@ -343,11 +371,17 @@ class CleanMergeTests(unittest.TestCase):
         self.rules = [[{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}],
                       [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "leak-sweep"}, {"context": "test"}]}}]]
         self.pr_number = "1"
+        lane = patch.dict(os.environ, ASSAY_TRUSTED_BOT_SLUGS=roster(), MERGING_APP="assay-release-app")
+        lane.start()
+        self.addCleanup(lane.stop)
 
     def review(self, body, state, stamp="2026-10-12T00:00:00Z"):
         self.review_counter += 1
-        return {"id": self.review_counter, "commit_id": self.head, "user": {"login": "assay-reviewer-app[bot]", "type": "Bot"},
+        return {"id": self.review_counter, "commit_id": self.head, "user": app("reviewer"),
                 "submitted_at": stamp, "body": body, "state": state}
+
+    def reviewed(self, reviews, head, *rest):
+        return self.impl.reviewed(reviews, head, app("reviewer"), *rest)
 
     def call(self, args, body=None):
         self.calls.append((args, body))
@@ -451,8 +485,7 @@ class CleanMergeTests(unittest.TestCase):
                 self.assertEqual(self.run_merge(), 0)
                 self.assertEqual(self.writes(), [])
                 obj[key] = old
-        for key, value in (("user", {"login": "other", "type": "Bot"}),
-                           ("user", {"login": "assay-verifier-app[bot]", "type": "User"}),
+        for key, value in (("user", app(login="other[bot]")), ("user", app(type="User")), ("user", app(id=15)), ("user", None),
                            ("base", {"ref": "other"}),
                            ("head", {"sha": self.head, "repo": {"full_name": "other/project"}})):
             with self.subTest(key=key, value=value):
@@ -585,7 +618,7 @@ class CleanMergeTests(unittest.TestCase):
         ]
         for reviews in cases:
             with self.subTest(reviews=reviews):
-                self.assertFalse(self.impl.reviewed(reviews, self.head))
+                self.assertFalse(self.reviewed(reviews, self.head))
 
     def test_completion_preserves_canonical_line_boundaries(self):
         for separator in ("\v", "\f", "\r", "\x85", "\u2028", "\u2029"):
@@ -656,13 +689,13 @@ class CleanMergeTests(unittest.TestCase):
         base = self.reviews[0]
         hold = self.review("Undeclared-desk-decision: pending", "COMMENTED", "2026-10-12T01:00:00Z")
         security = self.review("Security-Review: pass", "COMMENTED", "2026-10-12T02:00:00Z")
-        self.assertFalse(self.impl.reviewed(base + [hold, security], self.head))
+        self.assertFalse(self.reviewed(base + [hold, security], self.head))
         note = self.review("Follow-up", "COMMENTED", "2026-10-12T03:00:00Z")
-        self.assertFalse(self.impl.reviewed(base + [hold, security, note], self.head))
+        self.assertFalse(self.reviewed(base + [hold, security, note], self.head))
         clearance = self.review("Verdict: approve", "APPROVED", "2026-10-12T04:00:00Z")
-        self.assertTrue(self.impl.reviewed(base + [hold, security, note, clearance], self.head))
+        self.assertTrue(self.reviewed(base + [hold, security, note, clearance], self.head))
         rejected = self.review("Verdict: request-changes", "CHANGES_REQUESTED", "2026-10-12T03:00:00Z")
-        self.assertFalse(self.impl.reviewed(base + [rejected, clearance], self.head))
+        self.assertFalse(self.reviewed(base + [rejected, clearance], self.head))
 
     def test_completion_reconciles_check_provenance_and_pagination(self):
         response = self.check_response()
@@ -680,19 +713,19 @@ class CleanMergeTests(unittest.TestCase):
 
     def test_completion_requires_consistent_declaration_metadata(self):
         block = "## Desk-decided\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n   alternative: other\n   cost: small\n"
-        self.assertTrue(self.impl.reviewed(self.reviews[0], self.head, block, ["desk-decided"]))
-        self.assertFalse(self.impl.reviewed(self.reviews[0], self.head, block, []))
-        self.assertFalse(self.impl.reviewed(self.reviews[0], self.head, "", ["desk-decided"]))
-        self.assertFalse(self.impl.reviewed(self.reviews[0], self.head, block.replace("   cost: small", ""), ["desk-decided"]))
+        self.assertTrue(self.reviewed(self.reviews[0], self.head, block, ["desk-decided"]))
+        self.assertFalse(self.reviewed(self.reviews[0], self.head, block, []))
+        self.assertFalse(self.reviewed(self.reviews[0], self.head, "", ["desk-decided"]))
+        self.assertFalse(self.reviewed(self.reviews[0], self.head, block.replace("   cost: small", ""), ["desk-decided"]))
 
     def test_completion_requires_distinct_review_artifact_ids(self):
         reviews = [dict(r) for r in self.reviews[0]]
         reviews[1]["id"] = reviews[0]["id"]
         with self.assertRaises(ValueError):
-            self.impl.reviewed(reviews, self.head)
+            self.reviewed(reviews, self.head)
         reviews[1].pop("id")
         with self.assertRaises(ValueError):
-            self.impl.reviewed(reviews, self.head)
+            self.reviewed(reviews, self.head)
 
     def test_completion_rechecks_readiness_before_the_write(self):
         for event in ("review", "check", "head", "declaration"):
@@ -890,7 +923,7 @@ class CleanMergeTests(unittest.TestCase):
     def run_kind(self, kind, answers=(0, 0), **env):
         """Runs one kind; answers are the exit codes of the comparison with the release."""
         if kind == "versions":
-            self.metadata["user"]["login"] = "assay-release-app[bot]"
+            self.metadata["user"] = app("release")
             self.metadata["head"]["ref"] = env.pop("branch", "release-train/pins")
         with tempfile.TemporaryDirectory() as directory:
             tool, log = Path(directory) / "desktrain", Path(directory) / "log"
@@ -930,7 +963,7 @@ class CleanMergeTests(unittest.TestCase):
         self.assertEqual(self.run_kind("versions", branch="other"), 0)
         self.assertEqual(self.writes(), [])
         self.setUp()
-        self.metadata["user"]["login"] = "assay-release-app[bot]"
+        self.metadata["user"] = app("release")
         self.assertEqual(self.run_kind("evidence"), 0)
         self.assertEqual(self.writes(), [])
         self.setUp()
@@ -947,9 +980,9 @@ class CleanMergeTests(unittest.TestCase):
                 self.assertEqual(self.run_kind("versions"), 0)
                 self.assertEqual(self.writes(), [])
                 self.assertIn("checks are incomplete" if change == "FAILURE" else "a required check is missing", self.log)
-        # main without rules: the workflow names the checks, and naming none is no answer.
+        # main requires no check: the workflow names them, and naming none is no answer.
         self.setUp()
-        self.rules = [[]]
+        self.rules.pop()
         self.assertEqual(self.run_kind("versions"), 1)
         self.assertEqual(self.writes(), [])
         self.assertEqual(self.run_kind("versions", REQUIRED_CHECKS="test, lint"), 0)
@@ -984,7 +1017,7 @@ class CleanMergeTests(unittest.TestCase):
                         [self.review("Security-Review: fail", "CHANGES_REQUESTED"), approve, self.review("Security-Review: pass", "COMMENTED", later)],
                         [security, approve, self.review("Security-Review: fail\nUndeclared-desk-decision: one", "COMMENTED", later),
                          self.review("Security-Review: pass", "COMMENTED", "2026-10-12T02:00:00Z")]):
-            self.assertTrue(self.impl.reviewed(reviews, self.head))
+            self.assertTrue(self.reviewed(reviews, self.head))
 
     def test_the_correctness_review_and_its_declarations(self):
         security, approve = self.reviews[0]
@@ -999,14 +1032,14 @@ class CleanMergeTests(unittest.TestCase):
                         [security, approve, hold, old],
                         [security, self.review("Verdict: approve\nUndeclared-desk-decision:", "APPROVED")]):
             with self.subTest(reviews=reviews):
-                self.assertFalse(self.impl.reviewed(reviews, self.head))
+                self.assertFalse(self.reviewed(reviews, self.head))
         for word in ("none", "None found.", "none - looked at all of it", "none\u00a0"):
-            self.assertTrue(self.impl.reviewed([security, self.review("Verdict: approve\nUndeclared-desk-decision: " + word, "APPROVED")], self.head))
+            self.assertTrue(self.reviewed([security, self.review("Verdict: approve\nUndeclared-desk-decision: " + word, "APPROVED")], self.head))
         for change in ({"body": None}, {"submitted_at": None}, {"id": 0}, {"id": True}, {"submitted_at": "yesterday"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                self.impl.reviewed([security, dict(approve, **change)], self.head)
+                self.reviewed([security, dict(approve, **change)], self.head)
         with self.assertRaises(ValueError):
-            self.impl.reviewed([security, approve, "a review"], self.head)
+            self.reviewed([security, approve, "a review"], self.head)
 
     def test_the_declaration_section_is_read_to_its_end_and_no_further(self):
         block = "## Desk-decided\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n   alternative: other\n   cost: small\n"
@@ -1191,23 +1224,23 @@ class CleanMergeTests(unittest.TestCase):
         merge = text.split("      - name: Merge the reviewed pull request\n", 1)[1]
         env = merge.split("        env:\n", 1)[1].split("        run: |\n", 1)[0]
         self.assertEqual(sorted(line.strip() for line in env.splitlines()), [
-            "ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}", "CATEGORY: ${{ matrix.category }}", "DESKTRAIN_TOKEN: ${{ github.token }}",
-            "GH_TOKEN: ${{ steps.app-token.outputs.token }}", "ORDERS_TOKEN: ${{ github.token }}", "PR: ${{ matrix.number }}",
+            "ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}", "ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}", "CATEGORY: ${{ matrix.category }}", "DESKTRAIN_TOKEN: ${{ github.token }}",
+            "GH_TOKEN: ${{ steps.app-token.outputs.token }}", "MERGING_APP: ${{ steps.app-token.outputs.app-slug }}", "ORDERS_TOKEN: ${{ github.token }}", "PR: ${{ matrix.number }}",
             "PR_NODE_ID: ${{ matrix.node_id }}", "REPO: ${{ github.repository }}"])
         for part in text.split("      - name: ")[1:]:
             if part.startswith("Merge the reviewed pull request\n"):
                 self.assertIn("\n        if: steps.app-token.outputs.token != ''\n", part)
         # Every action is pinned to a commit, and the checkout leaves no credential behind.
         used = re.findall(r"^ +(?:- )?uses: (\S+)", text, re.M)
-        self.assertEqual(len(used), 2)
+        self.assertEqual(len(used), 3)
         for action in used:
             self.assertRegex(action, r"@[0-9a-f]{40}$")
-        self.assertEqual(re.findall(r"persist-credentials: (\w+)", text), ["false"])
+        self.assertEqual(re.findall(r"persist-credentials: (\w+)", text), ["false"] * 2)
+        self.assertEqual(re.findall(r"^          ref: (.+)$", text, re.M), ["${{ github.sha }}"] * 2)
 
     def test_the_programs_are_built_and_handed_on(self):
         text = WORKFLOW.read_text()
         self.assertIn("          fetch-depth: 0\n", text)
-        self.assertEqual(re.findall(r"^          VERSIONS_AUTHOR: (.+)$", text, re.M), ["assay-release-app[bot]"])
         for name, folder, want in (("Build the comparison with the signed release", "cmd/desktrain", "DESKTRAIN={}/desktrain\n"),
                                    ("Build the reader of the orders, once main has it", "internal/orders/check", "ORDERS_CHECK={}/orders-check\n"),
                                    ("Build the reader of the orders, once main has it", None, "")):
@@ -1223,17 +1256,82 @@ class CleanMergeTests(unittest.TestCase):
                 self.assertEqual((tmp / "log").exists(), folder is not None)
 
     def test_only_the_release_app_merges(self):
-        name = "Check that it is the release App's token"
-        text = WORKFLOW.read_text()
-        self.assertLess(text.index("id: app-token\n"), text.index("- name: " + name))
-        self.assertLess(text.index("- name: " + name), text.index("- name: Merge the reviewed pull request"))
-        part = text.split("- name: " + name + "\n", 1)[1].split("- name: ", 1)[0]
-        self.assertIn("if: steps.app-token.outputs.token != ''\n", part)
-        self.assertIn("SLUG: ${{ steps.app-token.outputs.app-slug }}\n", part)
-        for slug, code in (("assay-release-app", 0), ("assay-board-writer", 1), ("", 1)):
-            with self.subTest(slug=slug):
-                result = subprocess.run(["bash", "-e", "-c", step(name)], env=dict(os.environ, SLUG=slug), text=True, capture_output=True, timeout=10)
-                self.assertEqual(result.returncode, code)
+        for slug in ("assay-board-writer", "assay-verifier-app", ""):
+            with self.subTest(slug=slug), patch.dict(os.environ, MERGING_APP=slug):
+                self.held(1, "another App than ASSAY_TRUSTED_BOT_SLUGS gives the role release")
+                self.assertEqual(self.calls, [])
+        with patch.dict(os.environ):
+            del os.environ["MERGING_APP"]
+            self.held(1, "another App")
+
+    def test_whose_apps_are_missing_or_shared_is_said_and_nothing_merges(self):
+        for role in ("verifier", "reviewer", "release"):
+            other = {"verifier": "board-writer", "reviewer": "verifier", "release": "reviewer"}[role]
+            theirs = dict(entry.split("=") for entry in roster().split(","))[other]
+            slug, number = theirs.split(":")
+            missing, shared = "names no App for the role " + role + ";", "another role too"
+            for apps, says in ((roster(**{role: ""}), missing), ("", role), ("nonsense", role), 
+                               (roster(**{role: ""}) + ",x-app:9", missing),
+                               (roster() + "," + role + "=x-app:9", "names more than one App for the role " + role + ";"),
+                               (roster() + "," + role.upper() + "=x-app:9", "names more than one App for the role " + role + ";"),
+                               (roster(**{role: theirs}), shared), (roster(**{role: slug + ":9"}), shared),
+                               (roster(**{role: "x-app:" + number}), shared), (roster(worker="assay-" + role + "-app:9"), shared),
+                               *((roster(**{role: value}), "does not give the App of the role " + role) for value in (
+                                   "x-app", "x-app:", "x-app:0", "x-app:-1", "x-app:01", "x-app:1:2", "x-app:\u0661", "x-app:abc", ":9", "gitlab:x:9", "x_app:9", "x-app[bot]:9"))):
+                with self.subTest(role=role, apps=apps), patch.dict(os.environ, ASSAY_TRUSTED_BOT_SLUGS=apps):
+                    self.held(1, says)
+                    self.assertEqual(self.calls, [], "it asked GitHub before it knew whose the Apps are")
+        with patch.dict(os.environ):
+            del os.environ["ASSAY_TRUSTED_BOT_SLUGS"]
+            self.held(1, "release, reviewer, verifier")
+
+    def test_a_complete_roster_changes_nothing_here(self):
+        self.assertEqual({role: a["login"] for role, a in self.impl.lane_apps("evidence").items()},
+                         {role: "assay-" + role + "-app[bot]" for role in ("verifier", "reviewer", "release")})
+        # Version pull requests are the release App's own; the verifier has no part in them.
+        with patch.dict(os.environ, ASSAY_TRUSTED_BOT_SLUGS=roster(verifier="")):
+            self.assertEqual(self.run_kind("versions"), 0)
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_other_operators_apps(self):
+        theirs = {role: app(role, "acme-") for role in ("verifier", "reviewer", "release")}
+        with patch.dict(os.environ, ASSAY_TRUSTED_BOT_SLUGS=roster("acme-"), MERGING_APP="acme-release-app"):
+            self.held(0, "candidate state changed")
+            self.metadata["user"] = theirs["verifier"]
+            self.held(0, "review lanes")
+            for review in self.reviews[0]:
+                review["user"] = theirs["reviewer"]
+            self.rules[1][0]["parameters"]["required_status_checks"] = [{"context": "test"}]
+            self.view["statusCheckRollup"].pop(0)
+            self.assertEqual(self.run_merge(), 0)
+            self.assertEqual(len(self.writes()), 1)
+
+    def test_the_verdicts_are_the_reviewers_own(self):
+        for lane in (0, 1):
+            for user in (app("verifier"), app("release"), app("reviewer", id=15), app("reviewer", login="x-app[bot]"), app("reviewer", type="User"), None):
+                with self.subTest(lane=lane, user=user):
+                    self.setUp()
+                    self.reviews[0][lane]["user"] = user
+                    self.held(says="review lanes")
+
+    def test_main_has_to_ask_for_an_approval_and_for_a_check(self):
+        approval, checks = self.rules
+        for name, rules, says in (("nothing", [[]], "requires an approval"), ("no approval", [checks], "requires an approval"),
+                                  ("an approval of nobody", [[{"type": "pull_request", "parameters": {"required_approving_review_count": 0}}], checks], "requires an approval"),
+                                  ("no check", [approval], "requires no check"),
+                                  ("an empty list of checks", [approval, [{"type": "required_status_checks", "parameters": {"required_status_checks": []}}]], "requires no check")):
+            # What a workflow names in place of main's own checks counts for version pull requests alone.
+            for named in ("", "test"):
+                with self.subTest(name=name, named=named), patch.dict(os.environ, REQUIRED_CHECKS=named):
+                    self.rules = rules
+                    self.held(1, says)
+
+    def test_leak_sweep_is_asked_for_where_main_requires_it(self):
+        self.view["statusCheckRollup"].pop(0)
+        self.held(says="checks are incomplete")
+        self.rules[1][0]["parameters"]["required_status_checks"].pop(0)
+        self.assertEqual(self.run_merge(), 0)
+        self.assertEqual(len(self.writes()), 1)
 
     def test_clean_merge_wiring(self):
         text = WORKFLOW.read_text()
@@ -1261,7 +1359,7 @@ class CleanMergeTests(unittest.TestCase):
             with self.subTest(head_changed=head_changed), tempfile.TemporaryDirectory() as directory:
                 tmp = Path(directory)
                 fixture = {"metadata": self.metadata, "view": self.view, "files": self.files,
-                           "reviews": self.reviews, "checks": self.check_response(), "head_changed": head_changed}
+                           "reviews": self.reviews, "checks": self.check_response(), "rules": self.rules, "head_changed": head_changed}
                 (tmp / "fixture").write_text(json.dumps(fixture))
                 (tmp / "step").write_text(step("Merge the reviewed pull request"))
                 (tmp / "gh").write_text(r'''#!/usr/bin/env python3
@@ -1281,6 +1379,8 @@ if args[:2] == ["api", "--method"]:
     print(json.dumps({"merged": True, "sha": "c" * 40}))
 elif args == ["api", "repos/example/project/actions/variables/AUTOMERGE_CATEGORIES"]:
     print(json.dumps({"value": "evidence"}))
+elif args[-1].endswith("/rules/branches/main?per_page=100"):
+    print(json.dumps(data["rules"]))
 elif args == ["api", "repos/example/project/git/trees/" + "a" * 40 + ":docs/streams/example/records/01"]:
     print(json.dumps({"truncated": False, "tree": [{"path": data["files"][0][0]["filename"].rpartition("/")[2], "mode": "100644"}]}))
 elif args[-1].endswith("/contents/docs?ref=main"):
@@ -1308,6 +1408,80 @@ else:
                                         text=True, capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 1 if head_changed else 0, result.stdout + result.stderr)
                 self.assertEqual(json.loads((tmp / "attempt").read_text())["sha"], self.head)
+
+
+class OtherRepositoriesTests(unittest.TestCase):
+    """The workflow that other operators copy."""
+    FILE = ROOT / "tools/evidence-automerge/workflow-for-your-repository.yml"
+    PAGE = ROOT / "docs/what-merges-without-you.md"
+
+    def test_it_is_the_staged_lane_without_what_only_this_project_has(self):
+        text, staged = self.FILE.read_text(), WORKFLOW.read_text()
+        for same in (r"(?s)\non:\n.*?\n\n", r"(?s)\nconcurrency:\n.*?\n\n", r"(?s)\npermissions:\n.*?\n\n", r"(?m)^ +permission-[\w-]+: \w+$",
+                     r"\n    environment: .*", r"\n    runs-on: .*", r"\n      max-parallel: .*", r"\w+-?\w+: \$\{\{ secrets\.\w+ \}\}"):
+            self.assertEqual(re.findall(same, text), re.findall(same, staged), same)
+            self.assertTrue(re.findall(same, text), same)
+        self.assertEqual(set(re.findall(r"uses: (\S+)", text)), set(re.findall(r"uses: (\S+)", staged)))
+        for job in ("discover", "merge"):
+            self.assertIn("\n  " + job + ":\n", text)
+        self.assertEqual(text.count("    if: github.ref == 'refs/heads/main'"), 2)
+        find, merge = text.split("\n  merge:\n")
+        self.assertNotIn("secrets.", find)
+        self.assertIn("          SERVED: evidence\n", find)
+        env = merge.split("      - name: Merge the reviewed pull request\n")[1].split("        env:\n")[1].split("        run: |\n")[0]
+        whole = staged.split("      - name: Merge the reviewed pull request\n")[1].split("        env:\n")[1].split("        run: |\n")[0]
+        def lines(block):
+            return {line.strip() for line in block.splitlines()}
+        self.assertEqual({line.split(":")[0] for line in lines(whole) - lines(env)}, {"ASSAY_BLESS_LOGIN", "ORDERS_TOKEN", "DESKTRAIN_TOKEN"})
+        self.assertEqual(lines(env) - lines(whole), set())
+
+    def test_the_helper_comes_from_one_fixed_commit(self):
+        text = self.FILE.read_text()
+        self.assertEqual(re.findall(r"^  HELPER: (.+)$", text, re.M), ["PUT-THE-COMMIT-HERE"])
+        self.assertEqual(re.findall(r"^          (repository|ref|path|persist-credentials): (.+)$", text, re.M),
+                         [("repository", "medici-finance/assay"), ("ref", "${{ env.HELPER }}"), ("path", "assay"), ("persist-credentials", "false")] * 2)
+        checks = re.findall(r"      - name: Check that it is that commit\n        run: \|\n          (.+)\n", text)
+        self.assertEqual(len(checks), 2)
+        for part in text.split("      - name: Fetch the helper\n")[1:]:
+            self.assertRegex(part, r"^.*\n(?:          .*\n|        with:\n)+\n      - name: Check that it is that commit\n")
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                return subprocess.run(["git", "-C", directory + "/assay", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                                      check=True, text=True, capture_output=True).stdout.strip()
+            os.mkdir(directory + "/assay")
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "one")
+            head = git("rev-parse", "HEAD")
+            for check in checks:
+                for helper, code in ((head, 0), (head[:12], 1), ("main", 1), ("PUT-THE-COMMIT-HERE", 1), ("", 1)):
+                    result = subprocess.run(["bash", "-e", "-c", check], env=dict(os.environ, HELPER=helper), cwd=directory, text=True, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, code, helper)
+
+    def test_it_looks_for_evidence_alone(self):
+        with patch.dict(globals(), WORKFLOW=self.FILE), tempfile.TemporaryDirectory() as directory:
+            script = step("Find ready pull requests")
+            os.symlink(ROOT, directory + "/assay")
+            stub = Path(directory, "gh")
+            stub.write_text(STUB)
+            stub.chmod(0o700)
+            Path(directory, "fixture").write_text(json.dumps({"pages": [[pr(user=app(prefix="acme-")), pr(number=2, user=app("release", "acme-"))]]}))
+            env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], API_FIXTURE=directory + "/fixture", API_LOG=directory + "/log",
+                       REPO="example/project", ENABLED="evidence,versions", SERVED="evidence", ASSAY_TRUSTED_BOT_SLUGS=roster("acme-"),
+                       GITHUB_OUTPUT=directory + "/output", GITHUB_STEP_SUMMARY=directory + "/summary")
+            result = subprocess.run(["bash", "-e", "-c", script], env=env, cwd=directory, text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(re.findall(r'"number":(\d+)', Path(directory, "output").read_text()), ["1"])
+
+    def test_the_page_shows_which_roles_are_missing(self):
+        """The command of the page, run with jq over what GitHub would answer."""
+        asked = re.search(r"--jq '(\.value as [^']+)'", self.PAGE.read_text()).group(1)
+        def shown(value):
+            result = subprocess.run(["jq", "-r", asked], input=json.dumps({"value": value}), text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.splitlines()
+        self.assertEqual(shown(roster()), ["verifier: there", "reviewer: there", "release: there"])
+        self.assertEqual(shown("board-writer=x:1; Reviewer=y:2\nx-release=z:3"), ["verifier: MISSING", "reviewer: there", "release: MISSING"])
+        self.assertEqual(shown(""), ["verifier: MISSING", "reviewer: MISSING", "release: MISSING"])
 
 
 if __name__ == "__main__":

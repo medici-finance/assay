@@ -146,8 +146,8 @@ for case in json.load(sys.stdin)["declarations"]:
 sys.path.insert(0,sys.argv[1])
 import merge_clean as m
 for case in json.load(sys.stdin)["timelines"]:
- reviews=[{"id":i+1,"user":{"login":r["Login"],"type":"Bot"},"state":r["State"],"commit_id":r["CommitID"],"body":r["Body"],"submitted_at":"2026-10-12T00:00:00Z"} for i,r in enumerate(case["reviews"])]
- assert m.reviewed(reviews,case["head"])==case["clear"],case
+ reviews=[{"id":i+1,"user":{"login":r["Login"],"id":12,"type":"Bot"},"state":r["State"],"commit_id":r["CommitID"],"body":r["Body"],"submitted_at":"2026-10-12T00:00:00Z"} for i,r in enumerate(case["reviews"])]
+ assert m.reviewed(reviews,case["head"],{"login":"assay-reviewer-app[bot]","id":12})==case["clear"],case
 `
 	for _, script := range []string{program, declarationProgram, timelineProgram} {
 		ctx, cancel := context.WithTimeout(context.Background(), shellBudget)
