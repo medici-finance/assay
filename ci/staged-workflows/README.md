@@ -37,17 +37,15 @@ reviewable artifact, not a run.
   and push. This optional standalone workflow is **staged, not live**; promotion
   would add a separate check for changes under those workflow directories or
   `tools/evidence-automerge/`.
-- `evidence-automerge.yml` — the Evidence-PR auto-merge lane. Unlike the other files here
-  this one is **already live**: it was promoted, and the copy in this directory is kept
-  as the reviewable edit surface, because no App may push a `.github/workflows/*`
-  file. The board-writer Environment/poll migration is included in the live
-  file. This copy includes protected completion for already-clean Evidence PRs
-  and is identical to the live workflow; see `tools/evidence-automerge/README.md`.
-  Every change to that lane
-  therefore lands here first, and a maintainer re-promotes it by copying the file over the
-  live one (`cp ci/staged-workflows/evidence-automerge.yml .github/workflows/evidence-automerge.yml`)
-  in a separate maintainer-credentialled commit. Until that copy lands, the merged change
-  is inert: the running workflow is still the old file.
+- `evidence-automerge.yml` — merges reviewed Evidence pull requests and, once switched on,
+  the release App's version pull requests. An older version is **live**. The staged copy
+  replaces it: the release App merges instead of the workflow's own token, which `main`'s
+  list of who can push keeps out; it also runs on every push to `main`; it merges one at a
+  time, retries once, and no longer arms GitHub's auto-merge. **Pending promotion**
+  (`declared-changes.json` mode `pending`), and only after the steps under "Activation" in
+  `tools/evidence-automerge/README.md`. Then
+  `cp ci/staged-workflows/evidence-automerge.yml .github/workflows/evidence-automerge.yml`
+  in a maintainer's commit.
 - `truth-suite.yml` — the standing truth suite (`docs/test-policy.md` § "Standing truth
   suite"): the test corpus plus the release mutation gate, on a nightly schedule and on manual
   dispatch, reporting three-state. **Already live** — promoted to
@@ -179,7 +177,9 @@ reviewable artifact, not a run.
   recursion guard). This job's own GITHUB_TOKEN stays read-only. **Prerequisite (repo-admin
   act):** a release-cutter GitHub App (contents:write; no workflows/actions/administration
   write) with its key wired as the Actions secrets `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`
-  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). Promote it:
+  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). **Not with the
+  key of the App that merges Evidence:** `evidence-automerge.yml` uses the same two names, and there
+  they may exist only in the Environment `release-app`. Promote it:
   ```
   git mv ci/staged-workflows/release-on-merge.yml .github/workflows/release-on-merge.yml
   git commit -m "ci: activate release-on-merge.yml"
