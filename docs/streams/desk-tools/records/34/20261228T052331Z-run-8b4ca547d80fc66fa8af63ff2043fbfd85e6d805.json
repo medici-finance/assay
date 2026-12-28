@@ -1,0 +1,82 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/34",
+  "at": "2026-12-28T05:23:31Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "3",
+        "hash": "e695bbf328b5f02936ad226183f5f1ed132938c5",
+        "result": "fail",
+        "exit": 2,
+        "output": "sha256:dbafea80b97b7208d3b550811450e20c489d9e3b26aa37cc6eff1a22a68776a9",
+        "sandbox": "none"
+      },
+      {
+        "id": "4",
+        "hash": "1412b32643166e14fa6c585f7c2051a9d14d468c",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:75b94b828f57f727c9e8b8f3d32f38f6f1e943cc813a0047781765f09e288cab",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "f5f9284c97b74d1949b19100039647895510e5ee",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fee23691fd58af718528e032e71963efb46cda8740c4afc3608314e2494a0fde",
+        "sandbox": "none"
+      },
+      {
+        "id": "6",
+        "hash": "6a68e6926a67ba8766f787fe35d75e2ed1757ad8",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs a forge login, which is here and was not granted: add --grant forge"
+        }
+      },
+      {
+        "id": "7",
+        "hash": "093948e6f1c0883a141a75ccbdcd537a3cbe50aa",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs a forge login, which is here and was not granted: add --grant forge"
+        }
+      },
+      {
+        "id": "Q1",
+        "hash": "c1af36265c943fddb52e236c8f4c04b249355941",
+        "result": "unknown",
+        "answer": {
+          "asked": "b56d38fd3a24f5a4bc20ea5c559cd3517fb6f2b3",
+          "path": "scripts/tests/go-analysis.py",
+          "lines": "617-634",
+          "reason": "No pull request with a planted fault per pinned analyzer in two modules was found. Real new findings did turn go-lint red (CI run 51697247816: one new staticcheck finding, scan complete, gate fail; run 51704455084: 25 new errcheck findings), but in the red runs read none was from govet or nolintlint, and this harness test asserts no govet finding."
+        }
+      }
+    ],
+    "started": "2026-12-28T05:15:48Z",
+    "verdict": "fail",
+    "blocker": {
+      "kind": "environment",
+      "ref": "6: needs a forge login, which is here and was not granted: add --grant forge"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
