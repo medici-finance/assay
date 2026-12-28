@@ -7392,6 +7392,18 @@ only a real change refuses, never relax the check. Inherited `GIT_*` variables a
 admission read. Out of scope: config that changes how a Verify row presents or matches
 content (diff drivers, pagers, aliases, grep settings) and refs other than `HEAD`, which
 the refresh flow moves by design.
+
+**Several runs in one change.** `deskevidence batch <owner/repo> --manifest <file>` lands the run
+records of a round in one commit and one draft change on `verify-desk/batch-<window>`. The manifest is
+a JSON list of `{"run_record": "<absolute file>", "root": "<verifier home>"}`. Each entry passes every
+check of `--run-record`, then all are judged together; one that is refused, cannot be checked or has to
+wait is printed with its reason and left out. The commit and the change carry the
+`Verification-Attestation` of every entry. A branch or change that is already there is never written
+again. `--drop <stream>/<NN> --branch <branch>` takes one entry out while the change is a draft
+and its head is a commit of the verifier. GitLab cannot pin such a removal to the head, so there it is refused.
+The roster key `ASSAY_EVIDENCE_BATCH` (`~/.config/assay/roster.env`, file only) sets
+`<window>/<most entries>`; unset is `15m/10`, and a malformed value refuses the batch.
+
 Write logs, binaries and other
 outputs outside the admitted source worktree; additional files (including ignored files)
 refuse admission at execution and Evidence landing. Keep the worktree detached; changing

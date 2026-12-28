@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,15 +13,33 @@ import (
 // extra stub replies ahead of the happy path. It returns the stub, the home and stderr.
 func gateRefusal(t *testing.T, extra ...reply) (*stub, string, string) {
 	t.Helper()
-	s := &stub{}
-	_, root := s.install(t)
+	return gateRefusalOf(t, nil, extra...)
+}
+
+// verifierFlags dispatch a verifier; its decision gate comes before its attestation.
+var verifierFlags = []string{"--kit", "verifier", "--repo", allowedRepo, "--model", "gpt-6-astra", "--tier", "strong"}
+
+// installVerifiable installs s with a root from which verifierFlags dispatch.
+func installVerifiable(t *testing.T, s *stub) string {
+	t.Helper()
+	deskHome, root := s.install(t)
 	plantScripts(t, root)
+	pinFixtureForge(t, deskHome, allowedRepo)
+	listStrong(t, deskHome, "gpt-6-astra")
+	return root
+}
+
+// gateRefusalOf is gateRefusal with more flags on the command line.
+func gateRefusalOf(t *testing.T, flags []string, extra ...reply) (*stub, string, string) {
+	t.Helper()
+	s := &stub{}
+	root := installVerifiable(t, s)
 	home := filepath.Join(t.TempDir(), "home")
 	s.replies = append(extra, happyReplies(home)...)
 	s.replies = append(s.replies,
 		reply{match: "decision-issue.sh ensure", stderr: "refused: no decision surface", code: deskkit.ExitRefused})
-	rc, stderr := runCapturingStderr(t, []string{"item-1", "--root", root, "--gate-human", "--brief", "spec.md",
-		"--prompt-file", filepath.Join(t.TempDir(), "p.md")})
+	rc, stderr := runCapturingStderr(t, append([]string{"item-1", "--root", root, "--gate-human", "--brief", "spec.md",
+		"--prompt-file", filepath.Join(t.TempDir(), "p.md")}, flags...))
 	if rc == deskkit.ExitOK {
 		t.Fatal("a failed decision gate must fail the dispatch")
 	}
@@ -69,5 +88,35 @@ func TestAbortReportsRemoveRefusal(t *testing.T) {
 		if strings.Contains(strings.Join(c, " "), "--force") {
 			t.Fatalf("a forced call ran: %v", c)
 		}
+	}
+}
+
+// A verifier's new home goes too when the gate refuses. No attestation names it yet, and left
+// behind it stopped the next try with "target already exists".
+// regression: #9820
+func TestAbortRemovesVerifierHome(t *testing.T) {
+	s, home, stderr := gateRefusalOf(t, verifierFlags)
+	if !s.ran("deskwt remove "+home) || !strings.Contains(stderr, "its worktree "+home+" was removed") {
+		t.Fatalf("the refused verifier dispatch left its home %s behind:\n%s", home, stderr)
+	}
+}
+
+// From the attestation on a record may name the verifier's home, so an abort keeps it.
+// regression: #9820
+func TestAbortKeepsAttestedHome(t *testing.T) {
+	s := &stub{}
+	root := installVerifiable(t, s)
+	attestVerifierDispatchFn = func(dispatchOpts, string, string) (string, error) { // s.install restores it
+		return "", errors.New("the record was opened and not closed")
+	}
+	home := filepath.Join(t.TempDir(), "home")
+	s.replies = happyReplies(home)
+	rc, stderr := runCapturingStderr(t, append([]string{"item-1", "--root", root, "--brief", "spec.md",
+		"--prompt-file", filepath.Join(t.TempDir(), "p.md")}, verifierFlags...))
+	if rc != deskkit.ExitUnverifiable || !strings.Contains(stderr, "retained worktree "+home) {
+		t.Fatalf("rc = %d, want %d naming the retained home:\n%s", rc, deskkit.ExitUnverifiable, stderr)
+	}
+	if s.ran("deskwt remove") {
+		t.Fatalf("a home that an attestation may name was removed: %v", s.calls)
 	}
 }
