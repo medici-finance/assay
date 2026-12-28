@@ -149,7 +149,7 @@ func TestWhatIntakeTakesForDone(t *testing.T) {
 	if got := r.takes(t, c); got != "s/01 done, s/02 done, s/03 done, s/04 queued, s/06 queued, s/09 done" { // what somebody else landed is no landing of the fleet: 07 is held, neither done nor built again
 		t.Error(got)
 	}
-	r.expect(t, "the note", "2 submitted, 0 changed, 0 cancelled. Not submitted: 2 wait for other briefs, 2 need the owner or are held by the old tools.", `SELECT intake_note FROM control`)
+	r.expect(t, "the note", "2 submitted, 0 changed, 0 cancelled. Not submitted: 2 wait for other briefs, 2 need the owner or are held by the old tools (\"fleet briefs import\" says which and why).", `SELECT intake_note FROM control`)
 	r.expect(t, "recorded, not built", "true", `SELECT (landed_sha<>'')::text FROM jobs WHERE key='s/03'`)
 }
 
@@ -196,7 +196,7 @@ func TestOpenPullRequestHoldsItsBrief(t *testing.T) {
 	if got := r.takes(t, c); got != "s/02 queued, s/04 ready, s/05 done, s/06 queued" { // known ones are not taken in twice
 		t.Error(got)
 	}
-	r.expect(t, "the note", "0 submitted, 0 changed, 0 cancelled. Not submitted: 0 wait for other briefs, 1 need the owner or are held by the old tools.", `SELECT intake_note FROM control`)
+	r.expect(t, "the note", "0 submitted, 0 changed, 0 cancelled. Not submitted: 0 wait for other briefs, 1 need the owner or are held by the old tools (\"fleet briefs import\" says which and why).", `SELECT intake_note FROM control`)
 }
 
 // Until a worker has had it, a job follows every part of its brief, and starts anew with it: no approval and no candidate stays.
@@ -389,7 +389,7 @@ func TestUnreadableBriefStopsOnlyItself(t *testing.T) {
 	if note := r.text(t, `SELECT intake_note FROM control`); !strings.Contains(note, " 5 cannot be read, and only these are held for it: s/01: docs/streams/s/brief-01-x.md cannot be read: yaml") {
 		t.Error(note)
 	}
-	if note := r.text(t, `SELECT intake_note FROM control`); !strings.Contains(note, " Left out, because their names are none of a brief: docs/streams/s/brief-a.md, ") || !strings.HasSuffix(note, "brief-e.md, and 1 more.") {
+	if note := r.text(t, `SELECT intake_note FROM control`); !strings.Contains(note, " Left out, because by name or place they are no briefs: docs/streams/s/brief-a.md, ") || !strings.HasSuffix(note, "brief-e.md, and 1 more.") {
 		t.Error(note)
 	}
 	r.stream(t, streamFiles("s", "active", at))

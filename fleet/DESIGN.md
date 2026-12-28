@@ -135,7 +135,7 @@ briefs that can start and landed ones whose checks are owed; not one that an ope
 a branch is named after. A job that
 no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
 queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
-owner cancelled or released stays so, but a job that no worker has had and whose brief cannot be read is not released: the owner is told why. Files that look like briefs and have no number are named in the note of the pass. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
+owner cancelled or released stays so, but a job that no worker has had and whose brief cannot be read is not released: the owner is told why. Files that look like briefs and are none, because they have no number or lie below the stream's own directory, are named in the note of the pass. Two files with one number hold that brief, also when one of them is in `done/` or in the archive, and so do briefs that wait for each other in a circle. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
 
 ## What the fleet asks statusgen
 

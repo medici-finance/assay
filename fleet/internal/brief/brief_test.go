@@ -455,7 +455,11 @@ func TestFilesThatAreNearlyBriefs(t *testing.T) {
 		"a zero too many":     {files: moved("brief-006-x.md"), why: "its file says number 006 and its text 06"},
 		"no number":           {files: moved("brief-x.md"), left: at + "brief-x.md"},
 		"a number too long":   {files: moved("brief-12345-x.md"), left: at + "brief-12345-x.md"},
-		"other notes":         {files: tfiles{at + "briefing.md": "# N\n", at + "notes-06.md": "# N\n", at + "abrief-06-x.md": good, at + "brief-06-x.md.txt": good, "docs/streams/witnesses/brief-06-x.md": good, "docs/archive/old/README.md": fmt.Sprintf(stream2, "old", "done"), "docs/archive/old/brief-x.md": "# N\n", "docs/archive/alpha/README.md": fmt.Sprintf(stream2, "alpha", "done"), "docs/archive/alpha/brief-x.md": "# N\n", at + "torn.md": "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n", at + "old/brief-06-x.md": good}},
+		"other notes":         {files: tfiles{at + "briefing.md": "# N\n", at + "notes-06.md": "# N\n", at + "abrief-06-x.md": good, at + "brief-06-x.md.txt": good, "docs/streams/witnesses/brief-06-x.md": good, "docs/archive/old/README.md": fmt.Sprintf(stream2, "old", "done"), "docs/archive/old/brief-x.md": "# N\n", "docs/archive/alpha/README.md": fmt.Sprintf(stream2, "alpha", "done"), "docs/archive/alpha/brief-x.md": "# N\n", at + "torn.md": "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n"}},
+		"below the stream":    {files: tfiles{at + "later/brief-06-x.md": good}, left: at + "later/brief-06-x.md"},
+		".markdown":           {files: moved("brief-06-x.markdown"), why: "its name must be brief-06-<words>.md"},
+		"two, one done":       {files: tfiles{at + "done/brief-06-y.md": good}, why: "there is a second file with its number, " + at + "done/brief-06-y.md"},
+		"two, one archived":   {files: tfiles{"docs/archive/alpha/brief-06-y.md": good}, why: "there is a second file with its number, docs/archive/alpha/brief-06-y.md"},
 		"a stream that rests": {files: tfiles{"docs/streams/beta/README.md": fmt.Sprintf(stream2, "beta", "done"), "docs/streams/README.md": "# S\n\n"}},
 	} {
 		t.Run(what, func(t *testing.T) {
@@ -1219,5 +1223,28 @@ func TestNothingRun(t *testing.T) {
 	}
 	if got := NothingRun([]api.Check{{ID: "1", Run: "diff a b"}, {ID: "2", Run: "cat c"}}, []string{"a", "b", "c"}, []string{"a", "b"}); got != "" {
 		t.Error("one of the two looks at more: ", got)
+	}
+}
+
+// Briefs that wait for each other in a circle are held and say so; what only waits for one of them waits.
+func TestCircleIsTold(t *testing.T) {
+	g := newRepo(t)
+	g.commit(alpha(tfiles{
+		path2("06"): brief2("alpha/06", "depends: [alpha/09]\n"),
+		path2("07"): brief2("alpha/07", "depends: [alpha/06]\n"),
+		path2("09"): brief2("alpha/09", "depends: [alpha/07]\n"),
+		path2("10"): brief2("alpha/10", "depends: [alpha/07]\n"),
+	}), "x")
+	jobs := g.jobs()
+	for _, k := range []string{"alpha/06", "alpha/07", "alpha/09"} {
+		if j := jobs[k]; j.Waits || !strings.HasPrefix(j.Hold, "it waits for itself: alpha/") || strings.Count(j.Hold, "->") != 3 {
+			t.Errorf("%s: waits %v, %q", k, j.Waits, j.Hold)
+		}
+	}
+	if j := jobs["alpha/10"]; !j.Waits || j.Hold != "" {
+		t.Errorf("%+v", j)
+	}
+	if j := jobs["alpha/08"]; j.Waits || j.Hold != "" {
+		t.Errorf("%+v", j)
 	}
 }

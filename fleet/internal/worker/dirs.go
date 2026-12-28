@@ -29,7 +29,12 @@ func (w *worker) emptyDirs() error {
 			return err
 		}
 	}
-	return nil
+	// Each go command would otherwise leave a process behind that writes to HOME.
+	quiet := filepath.Join(w.home, ".config", "go", "telemetry")
+	if err := os.MkdirAll(quiet, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(quiet, "mode"), []byte("off"), 0o644)
 }
 
 // seedGoCache starts the Go build cache with the one in the image, if there is one that no child can alter.

@@ -33,7 +33,7 @@ type Board struct {
 	unread  map[string]string  // a brief's path -> what of it cannot be read
 	lost    map[fact.ID]string // the briefs that are not on the board, because their file cannot be read at all, and its path
 	unclear map[string]bool    // the paths of the briefs of which nobody can say which text counts, see unsure
-	// Unnamed are the files that look like briefs and have no number to go by, so that nothing can be held for them.
+	// Unnamed are the files that look like briefs and are none by their name or place, so that nothing can be held for them.
 	Unnamed []string
 }
 
@@ -169,7 +169,7 @@ func listed(ctx context.Context, dir, commit string) (map[string]string, error) 
 }
 
 // likeBrief is a file that somebody means for a brief: near enough to brief-NN-words.md to be a slip.
-var likeBrief = regexp.MustCompile(`(?i)^brief(?:[-_ .]*0*(\d+[a-z]?)(?:[-_ .].*)?|[-_ ].*)\.md$`)
+var likeBrief = regexp.MustCompile(`(?i)^brief(?:[-_ .]*0*(\d+[a-z]?)(?:[-_ .].*)?|[-_ ].*)\.(?:md|markdown|mdown|mkdn?|mdx)$`)
 
 // unseen are the files of the streams on the board that look like briefs and that statusgen passes over without a word: it takes them for
 // notes, or for the second file of a brief of which it has read another. Each is held under its number.
@@ -185,22 +185,30 @@ func (b *Board) unseen(files, about map[string]string) (gaps []tree.Gap) {
 	}
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		parts := strings.Split(p, "/")
-		if len(parts) != 4 || parts[1] != "streams" || !streams[parts[2]] || about[p] != "" {
+		if len(parts) < 4 || !streams[parts[2]] || about[p] != "" || parts[3] == "records" {
 			continue
 		}
-		m := likeBrief.FindStringSubmatch(parts[3])
+		m := likeBrief.FindStringSubmatch(parts[len(parts)-1])
 		if m == nil {
+			continue
+		}
+		old := parts[1] == "archive" || len(parts) == 5 && parts[3] == "done" // here only what stands beside an open brief matters
+		if !old && len(parts) > 4 {
+			b.Unnamed = append(b.Unnamed, p)
 			continue
 		}
 		num := strings.ToLower(m[1])
 		if len(strings.TrimRight(num, "abcdefghijklmnopqrstuvwxyz")) == 1 {
 			num = "0" + num
 		}
+		id := fact.ID(parts[2] + "/" + num)
+		if old && (len(parts) > 5 || b.tree.ByID[id] == nil || b.tree.ByID[id].Path == "") {
+			continue
+		}
 		if !fact.BriefNum(num) {
 			b.Unnamed = append(b.Unnamed, p)
 			continue
 		}
-		id := fact.ID(parts[2] + "/" + num)
 		why := b.whyLost(files, p, "")
 		if idOf(p) != id {
 			why = "its name must be brief-" + num + "-<words>.md"
@@ -339,7 +347,45 @@ func (b *Board) Jobs(mine ...string) []Job {
 		out = append(out, Job{Key: string(id), Title: string(id), BriefPath: at, Brief: cmp.Or(clean(string(text)), string(id)), Checks: []api.Check{}, Gate: "human", Depends: []string{},
 			Hold: at + " cannot be read: " + first(b.unread[at], 300), Unread: true})
 	}
+	circles(out)
 	return out
+}
+
+// circles holds the briefs that wait for themselves by way of others: none of them could ever start, and "waits" would not say so.
+func circles(jobs []Job) {
+	waits := map[string]*Job{}
+	for i := range jobs {
+		if j := &jobs[i]; j.Waits && j.Hold == "" {
+			waits[j.Key] = j
+		}
+	}
+	const open, over = 1, 2
+	state := map[string]int{}
+	var way []string
+	var walk func(key string)
+	walk = func(key string) {
+		j := waits[key]
+		if j == nil || state[key] == over {
+			return
+		}
+		if state[key] == open {
+			ring := way[slices.Index(way, key):]
+			for _, k := range ring {
+				waits[k].Hold, waits[k].Waits = "it waits for itself: "+strings.Join(append(slices.Clone(ring), key), " -> "), false
+			}
+			return
+		}
+		state[key] = open
+		way = append(way, key)
+		for _, d := range j.Depends {
+			walk(d)
+		}
+		way = way[:len(way)-1]
+		state[key] = over
+	}
+	for i := range jobs {
+		walk(jobs[i].Key)
+	}
 }
 
 func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
@@ -514,6 +560,7 @@ func (b *Board) summarize(w io.Writer) {
 		case b.tree.ByID[fact.ID(j.Key)].State.Status != fact.Todo:
 		case j.Hold != "":
 			held++
+			_, _ = fmt.Fprintln(w, "held:", j.Key+":", j.Hold)
 		case j.Waits:
 			waiting++
 		case j.Gate == "model":
@@ -527,7 +574,7 @@ func (b *Board) summarize(w io.Writer) {
 		_, _ = fmt.Fprintln(w, "note:", n)
 	}
 	for _, p := range b.Unnamed {
-		_, _ = fmt.Fprintln(w, "left out:", p, "looks like a brief, and its name is none")
+		_, _ = fmt.Fprintln(w, "left out:", p, "looks like a brief, and is none by its name or place")
 	}
 	_, _ = fmt.Fprintf(w, "%d briefs: %v\n", len(b.board.Decisions)+len(b.lost), status)
 	_, _ = fmt.Fprintf(w, "%d checks, of which a worker can run and judge %d\n", total, runs)

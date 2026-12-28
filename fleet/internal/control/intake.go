@@ -173,12 +173,12 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 				n-- // only a record, not work
 			}
 		}
-		note := fmt.Sprintf("%d submitted, %d changed, %d cancelled. Not submitted: %d wait for other briefs, %d need the owner or are held by the old tools.", max(n, 0), changed, cancelled, waiting, held)
+		note := fmt.Sprintf("%d submitted, %d changed, %d cancelled. Not submitted: %d wait for other briefs, %d need the owner or are held by the old tools (\"fleet briefs import\" says which and why).", max(n, 0), changed, cancelled, waiting, held)
 		if n := len(unread); n > 0 {
 			note += fmt.Sprintf(" %d cannot be read, and only these are held for it: %s.", n, few(unread, "; "))
 		}
 		if len(board.Unnamed) > 0 {
-			note += fmt.Sprintf(" Left out, because their names are none of a brief: %s.", few(board.Unnamed, ", "))
+			note += fmt.Sprintf(" Left out, because by name or place they are no briefs: %s.", few(board.Unnamed, ", "))
 		}
 		_, err = tx.Exec(ctx, `UPDATE control SET intake_sha=$1, intake_at=now(), intake_note=$2`, main, note)
 		return err

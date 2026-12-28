@@ -152,7 +152,7 @@ func TestIntakeSubmitsWhatCanStart(t *testing.T) {
 		t.Error(got)
 	}
 	var note string
-	if err := r.db.QueryRow(ctx, `SELECT intake_note FROM control`).Scan(&note); err != nil || note != "2 submitted, 0 changed, 0 cancelled. Not submitted: 1 wait for other briefs, 3 need the owner or are held by the old tools." {
+	if err := r.db.QueryRow(ctx, `SELECT intake_note FROM control`).Scan(&note); err != nil || note != "2 submitted, 0 changed, 0 cancelled. Not submitted: 1 wait for other briefs, 3 need the owner or are held by the old tools (\"fleet briefs import\" says which and why)." {
 		t.Error(note, err)
 	}
 	set(t, c, "auto", 5, 100000)

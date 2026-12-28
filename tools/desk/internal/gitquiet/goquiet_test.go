@@ -146,6 +146,9 @@ var noGoUnderHome = map[string]string{
 	// A module that cannot import goquiet. The tool itself switches telemetry off in every home
 	// it makes (quiet, in modules.go), and its tests call the same function for theirs.
 	"statusgen/runner": "every scratch HOME is quieted by the package's own quiet",
+	// A module that cannot import goquiet. The worker itself switches telemetry off in every home
+	// that it makes (emptyDirs, in dirs.go), and a test asks go whether it is off there.
+	"fleet/internal/worker": "every scratch HOME is quieted by the worker itself",
 	// Its one go command (windows_file_test.go) inherits this process's environment. The two tests
 	// that t.Setenv HOME read a roster there and run no go, and none of the tests runs in parallel.
 	"statusgen/tree": "go never runs with a moved HOME",
