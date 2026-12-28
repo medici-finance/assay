@@ -420,6 +420,41 @@ class CleanMergeTests(unittest.TestCase):
                 self.assertEqual(self.writes(), [])
                 self.metadata[key] = old
 
+    def test_empty_review_decision_counts_only_where_the_caller_says_no_rule_requires_one(self):
+        # (NO_REVIEW_RULE, GitHub's answer, merges written)
+        cases = [(None, None, 0), (None, "", 0), ("", None, 0), ("false", None, 0),
+                 ("true", None, 1), ("true", "", 1), ("true", "APPROVED", 1),
+                 ("true", "REVIEW_REQUIRED", 0), ("true", "CHANGES_REQUESTED", 0), ("true", "absent", 0)]
+        for setting, answer, merges in cases:
+            with self.subTest(setting=setting, answer=answer):
+                self.view.pop("reviewDecision", None)
+                if answer != "absent":
+                    self.view["reviewDecision"] = answer
+                self.calls.clear()
+                with patch.dict(os.environ):
+                    os.environ.pop("NO_REVIEW_RULE", None)
+                    if setting is not None:
+                        os.environ["NO_REVIEW_RULE"] = setting
+                    self.assertEqual(self.run_merge(), 0)
+                self.assertEqual(len(self.writes()), merges)
+
+    def test_no_review_rule_still_needs_both_review_lanes_at_the_head(self):
+        stale = self.review("Verdict: approve", "APPROVED")
+        stale["commit_id"] = "b" * 40
+        self.view["reviewDecision"] = None
+        for reviews in ([], [self.review("Verdict: approve", "APPROVED")],
+                        [self.review("Security-Review: pass", "COMMENTED")],
+                        [self.review("Security-Review: pass", "COMMENTED"), stale]):
+            with self.subTest(reviews=reviews), patch.dict(os.environ, NO_REVIEW_RULE="true"):
+                self.reviews = [reviews]
+                self.calls.clear()
+                self.assertEqual(self.run_merge(), 0)
+                self.assertEqual(self.writes(), [])
+
+    def test_the_workflow_here_never_waives_the_review_rule(self):
+        self.assertNotIn("NO_REVIEW_RULE", WORKFLOW.read_text())
+        self.assertNotIn("NO_REVIEW_RULE", (ROOT / ".github/workflows/evidence-automerge.yml").read_text())
+
     def test_clean_merge_requires_both_current_head_review_lanes(self):
         cases = [[], [self.review("Verdict: approve", "APPROVED")],
                  [self.review("Security-Review: pass", "COMMENTED")],

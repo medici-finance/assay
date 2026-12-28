@@ -405,6 +405,20 @@ def rebuilt(repo, pr, head):
     return tool("DESKTRAIN", ["check", "--repo", repo, "--pr", pr, "--head", head, "--root", clone()])
 
 
+def review_decided(view):
+    """GitHub's own answer about reviews.
+
+    It is empty where main's rules require no review. A calling workflow whose
+    repository has no such rule says so with NO_REVIEW_RULE=true; anywhere else an
+    empty answer holds, so losing the rule stops the lane. reviewed() asks for both
+    lanes at the head in either case.
+    """
+    if view.get("reviewDecision") == "APPROVED":
+        return True
+    return (os.environ.get("NO_REVIEW_RULE") == "true"
+            and "reviewDecision" in view and view["reviewDecision"] in (None, ""))
+
+
 def candidate_eligible(metadata, view, node, repo, category=CATEGORIES["evidence"]):
     head = metadata.get("head", {}).get("sha")
     return (metadata.get("node_id") == node == view.get("id")
@@ -417,7 +431,7 @@ def candidate_eligible(metadata, view, node, repo, category=CATEGORIES["evidence
                     and view.get("state") == "OPEN" and view.get("isDraft") is False
                     and view.get("baseRefName") == "main" and view.get("headRefOid") == head
                     and view.get("mergeable") == "MERGEABLE" and view.get("mergeStateStatus") == "CLEAN"
-                    and view.get("reviewDecision") == "APPROVED"
+                    and review_decided(view)
                     and isinstance(head, str) and re.fullmatch(r"[a-f0-9]{40}", head))
 
 
