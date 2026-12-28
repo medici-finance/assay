@@ -58,6 +58,7 @@ type pinnedFixture struct {
 	served   map[string][]byte
 	ss       *attesttest.Sigstore
 	fetched  int
+	other    map[string][]byte // assets of a release that are not its programs
 	out      bytes.Buffer
 }
 
@@ -71,7 +72,7 @@ func newPinnedFixture(t *testing.T) *pinnedFixture {
 	}
 	f.pin("v1.0.2", f.release("v1.0.2", "v1.0.2", f.ss))
 	f.origin.CommitFile(t, "tools.txt", "x", "work")
-	f.checkout = filepath.Join(t.TempDir(), "a checkout")
+	f.checkout = filepath.Join(plainDir(t), "a checkout")
 	f.git("clone", "-q", f.origin.Dir, f.checkout)
 	f.git("-C", f.checkout, "switch", "-q", "-c", "unfinished", "HEAD~2")
 	f.write(filepath.Join(f.checkout, "seed.txt"), []byte("not committed"))
@@ -90,17 +91,22 @@ func newPinnedFixture(t *testing.T) *pinnedFixture {
 				t.Errorf("ran as %q", user)
 			}
 			_, _ = fmt.Fprintln(stdout, map[bool]string{true: "Welcome back"}[strings.Contains(script, "rev-parse")])
-			return runApart(bash(script), stdout, stderr)
+			return runApart(bash, script, stdout, stderr)
 		},
 		stdout: &f.out, stderr: &f.out,
 	}
 	return f
 }
 
-// plainDir is a temporary directory by a path without links, which macOS's own is not.
+// plainDir is a temporary directory by a path without links, which macOS's own is not, and
+// without the test's name, which tests look for in scripts.
 func plainDir(t *testing.T) string {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	dir, err := os.MkdirTemp("", "deskinstall")
+	if err == nil {
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		dir, err = filepath.EvalSymlinks(dir)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +138,7 @@ func (f *pinnedFixture) release(tag, says string, signer *attesttest.Sigstore) m
 		"statusgen-" + pinnedPlatform: program(says),
 		"qualgen-" + pinnedPlatform:   program(says),
 	}
+	maps.Copy(assets, f.other)
 	sums := map[string]string{}
 	for name, b := range assets {
 		sums[name] = sum(b)
@@ -155,6 +162,15 @@ func pinLines(tag string, sums map[string]string) string {
 func (f *pinnedFixture) pin(tag string, sums map[string]string) {
 	f.t.Helper()
 	f.origin.CommitFile(f.t, deskkit.AssayVersionsFile, pinLines(tag, sums), "pin "+tag)
+}
+
+// syncScript commits body as main's plugin sync.
+func (f *pinnedFixture) syncScript(body string) string {
+	f.t.Helper()
+	if err := os.MkdirAll(filepath.Join(f.origin.Dir, "tools"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	return f.origin.CommitFile(f.t, "tools/plugin-sync.sh", body, "sync")
 }
 
 func (f *pinnedFixture) installed() map[string]string {
@@ -232,6 +248,14 @@ func TestPinnedRefuses(t *testing.T) {
 		"user is not a name":    {func(f *pinnedFixture) { f.p.user = "-c" }, "with sudo"},
 		"directory not trusted": {func(f *pinnedFixture) { f.p.owned = func(string) error { return errors.New("is writable") } }, "not safe to install into"},
 		"origin unreachable":    {func(f *pinnedFixture) { f.git("-C", f.checkout, "remote", "set-url", "origin", "/nowhere") }, "fetching main"},
+		"statusgen is of another release": {func(f *pinnedFixture) {
+			f.other = map[string][]byte{"statusgen-" + pinnedPlatform: program("v1.0.3")}
+			f.pin("v1.0.2", f.release("v1.0.2", "v1.0.2", f.ss))
+		}, "statusgen does not start as v1.0.2"},
+		"qualgen is of another release": {func(f *pinnedFixture) {
+			f.other = map[string][]byte{"qualgen-" + pinnedPlatform: program("v1.0.3")}
+			f.pin("v1.0.2", f.release("v1.0.2", "v1.0.2", f.ss))
+		}, "qualgen does not start as v1.0.2"},
 		"other bytes": {func(f *pinnedFixture) {
 			for url := range f.served {
 				if strings.Contains(url, "qualgen") && !strings.HasSuffix(url, ".json") {
@@ -337,6 +361,7 @@ func TestPinnedRepeats(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.p.installed, f.fetched = "v1.0.2", 0
+	f.write(filepath.Join(f.p.bin+".next", "leftover"), nil) // of a run that was cut off after the exchange
 	if err := os.Mkdir(filepath.Join(f.origin.Dir, "tools"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -344,6 +369,12 @@ func TestPinnedRepeats(t *testing.T) {
 	err := f.p.run(f.checkout, false)
 	if err == nil || !strings.Contains(err.Error(), "v1.0.2 is installed, but") || !strings.Contains(f.out.String(), "one is missing") {
 		t.Fatalf("got %v\n%s", err, &f.out)
+	}
+	if !strings.Contains(f.out.String(), "already installed") || !strings.Contains(f.out.String(), "not in this run") {
+		t.Errorf("does not say that no signature was checked:\n%s", &f.out)
+	}
+	if _, err := os.Stat(f.p.bin + ".next"); !os.IsNotExist(err) {
+		t.Errorf("the second directory of a run that was cut off is still there: %v", err)
 	}
 	if f.fetched != 0 {
 		t.Errorf("%d downloads for a release that is installed", f.fetched)

@@ -19,6 +19,8 @@ var (
 
 func lockInstall(string) (*os.File, error) { return nil, errUnsupported }
 
-func runApart(func(context.Context) *exec.Cmd, io.Writer, io.Writer) error { return errUnsupported }
+func runApart(func(context.Context, string) *exec.Cmd, string, io.Writer, io.Writer) error {
+	return errUnsupported
+}
 
 func swapDirs(string, string) error { return errUnsupported }

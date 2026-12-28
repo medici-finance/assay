@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinstall -count=1 -timeout 400s -run '^(TestPinned|TestReleasePins|TestApart|TestLock|TestSwapDirs)'",
+  "test": "go test ./cmd/deskinstall -count=1 -failfast -timeout 400s -run '^(TestPinned|TestReleasePins|TestApart|TestLock|TestSwapDirs|TestHTTPFetchLimits)'",
   "control": {
     "name": "CONTROL — the new directory is never exchanged with the installed one",
     "file": "cmd/deskinstall/pinned.go",
@@ -66,12 +66,6 @@
       "file": "cmd/deskinstall/pinned.go",
       "old": "defer func() { _ = os.RemoveAll(next) }()",
       "new": "defer func() {}()"
-    },
-    {
-      "name": "builds on top of a run that was cut off",
-      "file": "cmd/deskinstall/pinned.go",
-      "old": "if err := os.RemoveAll(next); err != nil {",
-      "new": "if err := error(nil); err != nil {"
     },
     {
       "name": "reads the pin from the checkout's own branch",
@@ -208,7 +202,7 @@
     {
       "name": "accepts any file as the lock file",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "(st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Mode&0o077 != 0)",
+      "old": "(st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != ownUID() || st.Mode&0o077 != 0)",
       "new": "false"
     },
     {
@@ -256,8 +250,8 @@
     {
       "name": "does not compare the installed programs",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "err != nil || sha256Hex(body) != sum {",
-      "new": "err != nil || len(body) == 0 || sum == \"\" {"
+      "old": "if sha256Hex(body) != sum {",
+      "new": "if len(body) == 0 || sum == \"\" {"
     },
     {
       "name": "does not notice a manifest without the release",
@@ -310,8 +304,8 @@
     {
       "name": "leaves the user's part running after an interrupt",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "return unix.Kill(-c.Process.Pid, unix.SIGTERM)",
-      "new": "return c.Process.Kill()"
+      "old": "return hold.Close() }",
+      "new": "return unix.Kill(-c.Process.Pid, unix.SIGTERM) }"
     },
     {
       "name": "an interrupt looks like a failure",
@@ -384,6 +378,126 @@
       "file": "cmd/deskinstall/pinned.go",
       "old": "\tif err := os.Mkdir(next, 0o755); err != nil { // never one that somebody else made\n\t\treturn err\n\t}\n",
       "new": ""
+    },
+    {
+      "name": "does not say that no signature was checked",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "the signature is checked only when a release is installed, so not in this run",
+      "new": "done"
+    },
+    {
+      "name": "accepts a link for an installed program",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if fi.Mode() != 0o755 {",
+      "new": "if fi.Mode().Perm() != 0o755 && fi.Mode().IsRegular() {"
+    },
+    {
+      "name": "accepts an installed program that others can change",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if err := p.owned(file); err != nil {",
+      "new": "if err := p.owned(file); false && err != nil {"
+    },
+    {
+      "name": "accepts a lock file of another account",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": " || int(st.Uid) != ownUID()",
+      "new": ""
+    },
+    {
+      "name": "waits to open the lock file",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "unix.O_NOFOLLOW|unix.O_NONBLOCK",
+      "new": "unix.O_NOFOLLOW"
+    },
+    {
+      "name": "goes on after an interrupt",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "errors.Is(err, errInterrupted) {\n",
+      "new": "false {\n"
+    },
+    {
+      "name": "ends only the programs that heed SIGTERM",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "; sleep 2; kill -KILL 0)",
+      "new": ")"
+    },
+    {
+      "name": "does not heed SIGTERM itself",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "os.Interrupt, unix.SIGTERM, unix.SIGHUP",
+      "new": "os.Interrupt, unix.SIGHUP"
+    },
+    {
+      "name": "does not heed SIGHUP itself",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "os.Interrupt, unix.SIGTERM, unix.SIGHUP",
+      "new": "os.Interrupt, unix.SIGTERM"
+    },
+    {
+      "name": "does not say what it could not end",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "time.Since(asked) >= userDelay",
+      "new": "false"
+    },
+    {
+      "name": "the watch outlives the script",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "kill -KILL $w; ",
+      "new": ""
+    },
+    {
+      "name": "hands the pipe on to the script",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "\"$1\" 4<&-;",
+      "new": "\"$1\";"
+    },
+    {
+      "name": "gives the lock back before the plugin sync",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tsync, env, without := at",
+      "new": "\t_ = lock.Close()\n\tsync, env, without := at"
+    },
+    {
+      "name": "gives the lock back before the exchange",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\t\tif err := p.replace(pins, tag); err != nil {",
+      "new": "\t\t_ = lock.Close()\n\t\tif err := p.replace(pins, tag); err != nil {"
+    },
+    {
+      "name": "leaves the directory of a run that was cut off",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "os.RemoveAll(p.bin + \".next\")",
+      "new": "os.RemoveAll(p.bin + \".nex\")"
+    },
+    {
+      "name": "another number for a failed sync",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "const exitNotSynced = 7",
+      "new": "const exitNotSynced = 8"
+    },
+    {
+      "name": "starts only one of the new programs",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "range []string{\"deskinstall\", \"statusgen\", \"qualgen\"} {",
+      "new": "range []string{\"deskinstall\"} {"
+    },
+    {
+      "name": "does not see that a program cannot be run",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if fi.Mode() != 0o755 {",
+      "new": "if fi.Mode()&^0o777 != 0 {"
+    },
+    {
+      "name": "a download without a limit",
+      "file": "cmd/deskinstall/install.go",
+      "old": "httpGet(url, maxAssetBytes)",
+      "new": "httpGet(url, 0)"
+    },
+    {
+      "name": "waits for a stalled server",
+      "file": "cmd/deskinstall/install.go",
+      "old": "Timeout: downloadTime",
+      "new": "Timeout: 0"
     }
   ]
 }

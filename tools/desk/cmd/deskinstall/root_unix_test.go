@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,8 +23,57 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-func bash(script string) func(context.Context) *exec.Cmd {
-	return func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, "bash", "-c", script) }
+func bash(ctx context.Context, script string) *exec.Cmd {
+	return exec.CommandContext(ctx, "bash", "-c", script)
+}
+
+// suLike stands in for the two kinds of su, which start the command in a process group or a session
+// of its own (TestSuFixture).
+func suLike(kind string) func(context.Context, string) *exec.Cmd {
+	return func(ctx context.Context, script string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSuFixture$")
+		cmd.Env = append(os.Environ(), "DESKINSTALL_SU="+kind, "DESKINSTALL_SU_SCRIPT="+script)
+		return cmd
+	}
+}
+
+var starts = map[string]func(context.Context, string) *exec.Cmd{"no su": bash, "macOS": suLike("macOS"), "util-linux": suLike("util-linux")}
+
+// TestSuFixture is a compiled subprocess that treats its command, signals and exit code as the
+// su of macOS or of util-linux does, after their published source.
+func TestSuFixture(t *testing.T) {
+	kind := os.Getenv("DESKINSTALL_SU")
+	if kind == "" {
+		return
+	}
+	signal.Ignore(syscall.SIGINT, syscall.SIGQUIT)
+	cmd := exec.Command("bash", "-c", os.Getenv("DESKINSTALL_SU_SCRIPT"))
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr // descriptor 3 is inherited too
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: kind == "macOS", Setsid: kind == "util-linux"}
+	if err := cmd.Start(); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	if kind == "util-linux" {
+		term := make(chan os.Signal, 1)
+		signal.Notify(term, syscall.SIGTERM)
+		go func() {
+			<-term
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			time.Sleep(2 * time.Second)
+			_ = cmd.Process.Kill()
+			os.Exit(143)
+		}()
+	}
+	_ = cmd.Wait()
+	status := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	switch {
+	case !status.Signaled():
+		os.Exit(status.ExitStatus())
+	case kind == "util-linux":
+		os.Exit(128 + int(status.Signal()))
+	}
+	os.Exit(0) // macOS: a command that a signal ended looks like a success
 }
 
 // TestApartFixture is a compiled subprocess: a program of the user that reports what it was given.
@@ -32,7 +82,8 @@ func TestApartFixture(t *testing.T) {
 		return
 	}
 	sid, _ := unix.Getsid(0)
-	fmt.Printf("ownSession=%v", sid == os.Getpid())
+	tests, _ := strconv.Atoi(os.Getenv("DESKINSTALL_TEST_SESSION"))
+	fmt.Printf("ownSession=%v", tests > 0 && sid != tests)
 	for fd := range 3 {
 		var st unix.Stat_t
 		_ = unix.Fstat(fd, &st)
@@ -59,89 +110,230 @@ func TestApartGivesNothingOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.Stdin.Close() }()
-	err = runApart(func(ctx context.Context) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestApartFixture$")
-		cmd.Env = append(os.Environ(), "DESKINSTALL_APART_FIXTURE=1")
-		return cmd
-	}, out, out)
-	b, _ := os.ReadFile(out.Name())
+	t.Setenv("DESKINSTALL_APART_FIXTURE", "1")
+	sid, _ := unix.Getsid(0)
+	t.Setenv("DESKINSTALL_TEST_SESSION", strconv.Itoa(sid))
 	want := fmt.Sprintf("ownSession=true 0=%o 1=%o 2=%o stdin=0,<nil>\n", unix.S_IFCHR, unix.S_IFIFO, unix.S_IFIFO)
-	if err != nil || string(b) != want {
-		t.Errorf("got %q (%v), want %q", b, err, want)
+	for name, start := range starts {
+		if err := out.Truncate(0); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = out.Seek(0, io.SeekStart)
+		err := runApart(start, "'"+os.Args[0]+"' -test.run='^TestApartFixture$'", out, out)
+		if b, _ := os.ReadFile(out.Name()); err != nil || string(b) != want {
+			t.Errorf("%s: got %q (%v), want %q", name, b, err, want)
+		}
 	}
 }
 
-// TestApartEnds: neither a program left running nor an interrupt keeps the caller.
-func TestApartEnds(t *testing.T) {
+// TestApartLeftRunning: a program the user's part leaves running does not keep the caller, and
+// a failure is not lost.
+func TestApartLeftRunning(t *testing.T) {
+	for name, start := range starts { // a script that ended leaves no watch and gets no other descriptor
+		var out bytes.Buffer
+		begin := time.Now()
+		if err := runApart(start, "for n in 3 4; do if (: <&$n) 2>/dev/null; then echo open $n; fi; done", &out, &out); err != nil || out.Len() > 0 || time.Since(begin) >= userDelay {
+			t.Errorf("%s: %v, %q after %v", name, err, &out, time.Since(begin))
+		}
+	}
 	old := userDelay
 	userDelay = 200 * time.Millisecond
 	t.Cleanup(func() { userDelay = old })
-	var out bytes.Buffer
-	start := time.Now()
-	if err := runApart(bash("echo answer; sleep 20 &"), &out, io.Discard); err != nil || out.String() != "answer\n" || time.Since(start) > 10*time.Second {
-		t.Errorf("a program left running: %v, %q after %v", err, &out, time.Since(start))
-	}
-	if err := runApart(bash("exit 3"), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "3") {
-		t.Errorf("a failure was lost: %v", err)
-	}
-
-	pid := filepath.Join(t.TempDir(), "pid")
-	go func() {
-		for range 500 {
-			if b, _ := os.ReadFile(pid); strings.HasSuffix(string(b), "\n") {
-				break
-			}
-			time.Sleep(20 * time.Millisecond)
+	for name, start := range starts {
+		var out, errOut bytes.Buffer
+		begin := time.Now()
+		if err := runApart(start, "echo answer; sleep 20 &", &out, &errOut); err != nil || out.String() != "answer\n" || errOut.Len() > 0 || time.Since(begin) > 10*time.Second {
+			t.Errorf("%s: %v, %q %q after %v", name, err, &out, &errOut, time.Since(begin))
 		}
-		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
-	}()
-	start = time.Now()
-	err := runApart(bash("sleep 60 & echo $! > '"+pid+"'; wait"), io.Discard, io.Discard)
-	if !errors.Is(err, errInterrupted) || time.Since(start) > 30*time.Second {
-		t.Errorf("interrupted: %v after %v", err, time.Since(start))
+		if err := runApart(start, "exit 3", io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "3") {
+			t.Errorf("%s: a failure was lost: %v", name, err)
+		}
 	}
-	b, _ := os.ReadFile(pid)
-	child, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-	gone := false
-	for range 200 {
-		if gone = child > 1 && syscall.Kill(child, 0) != nil; gone {
-			break
+}
+
+// busy is a script of two programs that write to file until they are ended; one ignores SIGTERM.
+func busy(file string) string {
+	return `(trap "" TERM; while :; do echo a >> '` + file + `'; sleep 0.05; done) & while :; do echo b >> '` + file + `'; sleep 0.05; done`
+}
+
+// waitFor returns when file holds want, or fails the test.
+func waitFor(t *testing.T, file, want string) {
+	t.Helper()
+	for range 1000 {
+		if b, _ := os.ReadFile(file); strings.Contains(string(b), want) {
+			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !gone {
-		t.Errorf("process %d went on after the interrupt", child)
+	t.Errorf("%s never held %q", file, want)
+}
+
+// quiet reports whether nothing writes to file any more.
+func quiet(file string) bool {
+	before, _ := os.ReadFile(file)
+	time.Sleep(400 * time.Millisecond)
+	after, _ := os.ReadFile(file)
+	return len(before) == len(after)
+}
+
+// TestApartInterrupted: when runApart returns after a signal, nothing of the user's part works on.
+func TestApartInterrupted(t *testing.T) {
+	for name, start := range starts {
+		signals := []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
+		if name == "no su" {
+			signals = signals[:1]
+		}
+		for _, sig := range signals {
+			t.Run(name+" "+sig.String(), func(t *testing.T) {
+				file := filepath.Join(t.TempDir(), "file")
+				go func() {
+					waitFor(t, file, "a")
+					waitFor(t, file, "b")
+					_ = syscall.Kill(os.Getpid(), sig)
+				}()
+				if err := runApart(start, busy(file), io.Discard, io.Discard); err != errInterrupted {
+					t.Errorf("got %v", err)
+				}
+				if !quiet(file) {
+					t.Error("the user's program works on")
+				}
+			})
+		}
+	}
+}
+
+// TestInstallerFixture is a compiled subprocess: an installer that is killed.
+func TestInstallerFixture(t *testing.T) {
+	if name := os.Getenv("DESKINSTALL_KILLED"); name != "" {
+		_ = runApart(starts[name], busy(os.Getenv("DESKINSTALL_KILLED_FILE")), io.Discard, io.Discard)
+		os.Exit(1)
+	}
+}
+
+// TestApartKilled: a killed installer leaves nothing of the user's part at work either.
+func TestApartKilled(t *testing.T) {
+	for name := range starts {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "file")
+			cmd := exec.Command(os.Args[0], "-test.run=^TestInstallerFixture$")
+			cmd.Env = append(os.Environ(), "DESKINSTALL_KILLED="+name, "DESKINSTALL_KILLED_FILE="+file)
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, file, "a")
+			waitFor(t, file, "b")
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			for range 20 {
+				if quiet(file) {
+					return
+				}
+			}
+			t.Error("the user's program works on")
+		})
+	}
+}
+
+// TestAwayFixture is a compiled subprocess: a program that leaves its group and session.
+func TestAwayFixture(t *testing.T) {
+	if os.Getenv("DESKINSTALL_AWAY") == "" {
+		return
+	}
+	_, err := syscall.Setsid()
+	fmt.Println(os.Getpid(), err)
+	time.Sleep(time.Minute)
+	os.Exit(0)
+}
+
+// TestApartSaysWhatItCouldNotEnd: the caller waits for the whole delay and is told.
+func TestApartSaysWhatItCouldNotEnd(t *testing.T) {
+	t.Setenv("DESKINSTALL_AWAY", "1")
+	file := filepath.Join(t.TempDir(), "file")
+	out, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = out.Close() }()
+	go func() {
+		waitFor(t, file, "<nil>")
+		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+	}()
+	begin := time.Now()
+	err = runApart(bash, "'"+os.Args[0]+"' -test.run='^TestAwayFixture$'", out, io.Discard)
+	if !errors.Is(err, errInterrupted) || !strings.Contains(err.Error(), "may still be running") || time.Since(begin) < userDelay {
+		t.Errorf("%v after %v", err, time.Since(begin))
+	}
+	b, _ := os.ReadFile(file)
+	pid, _, _ := strings.Cut(string(b), " ")
+	if n, _ := strconv.Atoi(pid); n > 1 {
+		_ = syscall.Kill(n, syscall.SIGKILL)
+	}
+}
+
+// TestPinnedInterruptedSync: the whole command, interrupted during the plugin sync and repeated
+// at once: the second sync never runs beside the first.
+func TestPinnedInterruptedSync(t *testing.T) {
+	for name, start := range starts {
+		t.Run(name, func(t *testing.T) {
+			f := newPinnedFixture(t)
+			f.p.asUser = func(_, script string, stdout, stderr io.Writer) error { return runApart(start, script, stdout, stderr) }
+			file := filepath.Join(plainDir(t), "file")
+			f.syncScript(busy(file) + "\n")
+			go func() {
+				waitFor(t, file, "a")
+				waitFor(t, file, "b")
+				_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+			}()
+			if code := f.p.exit(options{pinned: f.checkout}); code != 7 || !strings.Contains(f.out.String(), "v1.0.2 is installed, but") {
+				t.Errorf("exit %d\n%s", code, &f.out)
+			}
+			f.syncScript("echo second >> '" + file + "'; sleep 0.5\n")
+			f.p.installed = "v1.0.2"
+			if code := f.p.exit(options{pinned: f.checkout}); code != 0 {
+				t.Errorf("repeat: exit %d\n%s", code, &f.out)
+			}
+			if b, _ := os.ReadFile(file); !strings.HasSuffix(string(b), "second\n") {
+				t.Error("the first sync worked on beside the second")
+			}
+		})
 	}
 }
 
 // TestPinnedOneAtATime: while one install works, whatever it is doing, a second is refused and
 // changes nothing; the first ends well and leaves one whole release.
 func TestPinnedOneAtATime(t *testing.T) {
-	for _, during := range []string{"rev-parse", "download", "--version", "swap", "plugin-sync"} {
+	before := -1 // how many steps the first had begun when the last case's second run came
+	for _, during := range []string{"fetch --quiet", "download", ".next/statusgen --version", "swap", "command -v", "plugin-sync --repo"} {
 		t.Run(during, func(t *testing.T) {
 			f := newPinnedFixture(t)
+			f.syncScript("exit 0\n")
 			second := *f.p
 			second.stdout, second.stderr = io.Discard, io.Discard
 			var tried error
-			times := 0
-			try := func(now string) {
-				if strings.Contains(now, during) && times == 0 {
-					times++
+			steps, at := 0, -1
+			step := func(now string) {
+				if strings.Contains(now, during) && at < 0 {
+					at = steps
 					tried = second.run(f.checkout, false)
 				}
+				steps++
 			}
 			first := *f.p
 			first.asUser = func(user, script string, stdout, stderr io.Writer) error {
-				try(script)
+				step(script)
 				return f.p.asUser(user, script, stdout, stderr)
 			}
-			first.fetch = func(url string) ([]byte, error) { try("download"); return f.p.fetch(url) }
-			first.swap = func(a, b string) error { try("swap"); return f.p.swap(a, b) }
+			first.fetch = func(url string) ([]byte, error) { step("download"); return f.p.fetch(url) }
+			first.swap = func(a, b string) error { step("swap"); return f.p.swap(a, b) }
 			if err := first.run(f.checkout, false); err != nil {
 				t.Fatalf("first: %v\n%s", err, &f.out)
 			}
-			if times != 1 || tried == nil || !strings.Contains(tried.Error(), "another install is running") {
-				t.Errorf("second (%d): %v", times, tried)
+			if at <= before {
+				t.Errorf("the second run came at step %d, not after step %d of the case before", at, before)
+			}
+			before = at
+			if tried == nil || !strings.Contains(tried.Error(), "another install is running") {
+				t.Errorf("second: %v", tried)
 			}
 			if err := f.p.complete(); err != nil {
 				t.Error(err)
@@ -220,6 +412,39 @@ func TestLockFileIsOurs(t *testing.T) {
 	}
 }
 
+// TestLockFileOfAnother: a lock file that belongs to another account is refused.
+func TestLockFileOfAnother(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "bin")
+	f, err := lockInstall(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	t.Cleanup(func() { ownUID = os.Geteuid })
+	ownUID = func() int { return os.Geteuid() + 1 }
+	if f, err := lockInstall(bin); err == nil {
+		_ = f.Close()
+		t.Error("accepted")
+	}
+}
+
+// TestPinnedInterruptStops: an interrupt while the user's shell is asked for its programs ends the
+// run before the plugin sync, and the answer says that the release is installed.
+func TestPinnedInterruptStops(t *testing.T) {
+	f := newPinnedFixture(t)
+	real, synced := f.p.asUser, false
+	f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {
+		if strings.Contains(script, "command -v") {
+			return errInterrupted
+		}
+		synced = synced || strings.Contains(script, "plugin-sync")
+		return real(user, script, stdout, stderr)
+	}
+	if code := f.p.exit(options{pinned: f.checkout}); code != exitNotSynced || synced || !strings.Contains(f.out.String(), "v1.0.2 is installed, but") {
+		t.Errorf("exit %d, synced %v\n%s", code, synced, &f.out)
+	}
+}
+
 // TestSwapDirs: both directories are there afterwards, each under the other's name.
 func TestSwapDirs(t *testing.T) {
 	a, b := filepath.Join(t.TempDir(), "a"), filepath.Join(t.TempDir(), "b")
@@ -266,9 +491,28 @@ func TestPinnedRepairs(t *testing.T) {
 		want  string
 	}{
 		"one old program":    {func(f *pinnedFixture) { f.write(filepath.Join(f.p.bin, "deskboot"), program("v1.0.1")) }, "deskboot is not"},
-		"one program absent": {func(f *pinnedFixture) { _ = os.Remove(filepath.Join(f.p.bin, "newtool")) }, "newtool is not"},
-		"no manifest":        {func(f *pinnedFixture) { _ = os.Remove(filepath.Join(f.p.bin, destManifestName)) }, destManifestName},
-		"another manifest":   {func(f *pinnedFixture) { f.write(filepath.Join(f.p.bin, destManifestName), nil) }, "whole release"},
+		"one program absent": {func(f *pinnedFixture) { _ = os.Remove(filepath.Join(f.p.bin, "newtool")) }, "newtool: no such file"},
+		"a link to the same bytes": {func(f *pinnedFixture) {
+			file, moved := filepath.Join(f.p.bin, "newtool"), filepath.Join(plainDir(f.t), "newtool")
+			f.write(moved, []byte(f.installed()["newtool"]))
+			if err := errors.Join(os.Remove(file), os.Symlink(moved, file)); err != nil {
+				f.t.Fatal(err)
+			}
+		}, "has the mode L"},
+		"one cannot be run":    {func(f *pinnedFixture) { _ = os.Chmod(filepath.Join(f.p.bin, "newtool"), 0o644) }, "has the mode -rw-r--r--"},
+		"others can write one": {func(f *pinnedFixture) { _ = os.Chmod(filepath.Join(f.p.bin, "newtool"), 0o777) }, "has the mode -rwxrwxrwx"},
+		"one is another's": {func(f *pinnedFixture) {
+			asked := false
+			f.p.owned = func(path string) error {
+				if path == filepath.Join(f.p.bin, "newtool") && !asked {
+					asked = true
+					return errors.New("is owned by another")
+				}
+				return nil
+			}
+		}, "others can change"},
+		"no manifest":      {func(f *pinnedFixture) { _ = os.Remove(filepath.Join(f.p.bin, destManifestName)) }, destManifestName},
+		"another manifest": {func(f *pinnedFixture) { f.write(filepath.Join(f.p.bin, destManifestName), nil) }, "whole release"},
 		"installed another way": {func(f *pinnedFixture) { // the archive's own list, right sums and tags
 			var list strings.Builder
 			for name, b := range f.installed() {
@@ -348,34 +592,28 @@ func TestPinnedExitCodes(t *testing.T) {
 	got := filepath.Join(plainDir(t), "got")
 	dirs, cells := `/a/.claude_x "$(false)" /b's/.claude`, "/c d/cells"
 	o := options{pinned: f.checkout, configDirs: dirs, cellsRoot: cells}
-	if code := f.p.exit(o); code != exitNotSynced || !strings.Contains(f.out.String(), "main has no tools/plugin-sync.sh") {
+	if code := f.p.exit(o); code != 7 || !strings.Contains(f.out.String(), "main has no tools/plugin-sync.sh") {
 		t.Errorf("no script for the named folders: %d\n%s", code, &f.out)
 	}
-	if err := os.Mkdir(filepath.Join(f.origin.Dir, "tools"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f.origin.CommitFile(t, "tools/plugin-sync.sh", "printf '%s|%s' \"$CLAUDE_CONFIG_DIRS\" \"$CELLS_ROOT\" > '"+got+"'\n", "sync")
+	f.syncScript("printf '%s|%s' \"$CLAUDE_CONFIG_DIRS\" \"$CELLS_ROOT\" > '" + got + "'\n")
 	code := f.p.exit(o)
 	if b, _ := os.ReadFile(got); code != 0 || string(b) != dirs+"|"+cells {
 		t.Errorf("%d, the sync got %q\n%s", code, b, &f.out)
 	}
-	f.origin.CommitFile(t, "tools/plugin-sync.sh", "exit 1\n", "sync")
-	if code := f.p.exit(o); code != exitNotSynced {
-		t.Errorf("failed sync: %d, want %d", code, exitNotSynced)
+	f.syncScript("exit 1\n")
+	if code := f.p.exit(o); code != 7 { // the documented number, which other programs rely on
+		t.Errorf("failed sync: %d, want 7", code)
 	}
 	f.p.installed = "v1.0.10"
-	if code := f.p.exit(o); code != deskkit.ExitRefused {
-		t.Errorf("refusal: %d, want %d", code, deskkit.ExitRefused)
+	if code := f.p.exit(o); code != 5 {
+		t.Errorf("refusal: %d, want 5", code)
 	}
 }
 
 // TestPinnedSyncUnreadable: a sync script that is there but cannot be read is no clean sync.
 func TestPinnedSyncUnreadable(t *testing.T) {
 	f := newPinnedFixture(t)
-	if err := os.Mkdir(filepath.Join(f.origin.Dir, "tools"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f.origin.CommitFile(t, "tools/plugin-sync.sh", "exit 0\n", "sync")
+	f.syncScript("exit 0\n")
 	real := f.p.asUser
 	f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {
 		return real(user, "git() { case \"$*\" in *' show '*plugin-sync.sh) return 1; esac; command git \"$@\"; }; "+script, stdout, stderr)

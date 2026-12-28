@@ -348,8 +348,12 @@ func extractTarGz(destDir string, body []byte, noHooks bool, placed map[string]s
 // The bound only stops a download without an end; the sha256 pin decides the bytes.
 func httpFetch(url string) ([]byte, error) { return httpGet(url, maxAssetBytes) }
 
-// maxAssetBytes is several times the largest asset a release has had.
-const maxAssetBytes = 4 << 30
+// maxAssetBytes is several times the largest asset a release has had, and downloadTime is for a
+// stalled server: the desk-tools tarball is hundreds of megabytes. Tests use smaller ones.
+var (
+	maxAssetBytes int64 = 4 << 30
+	downloadTime        = 30 * time.Minute
+)
 
 // httpFetchBundle is the production downloader for attestation bundles. It
 // refuses a response over releaseattest.MaxBundleBytes without buffering it.
@@ -358,8 +362,7 @@ func httpFetchBundle(url string) ([]byte, error) { return httpGet(url, releaseat
 // httpGet GETs url and returns the body. limit > 0 bounds the body: it is read
 // through readBounded, never io.ReadAll on the raw response.
 func httpGet(url string, limit int64) ([]byte, error) {
-	// The desk-tools tarball is hundreds of megabytes: the bound is for a stalled server.
-	client := &http.Client{Timeout: 30 * time.Minute}
+	client := &http.Client{Timeout: downloadTime}
 	resp, err := client.Get(url)
 	if err != nil {
 		return nil, err

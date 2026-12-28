@@ -94,6 +94,9 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	if err := p.isInstalled(); err != nil {
 		return fmt.Errorf("nothing was installed: only the installed deskinstall does this, so start %s: %w", filepath.Join(p.bin, "deskinstall"), err)
 	}
+	if err := os.RemoveAll(p.bin + ".next"); err != nil { // of a run that was cut off
+		return fmt.Errorf("nothing was installed: %w", err)
+	}
 	checkout, err = filepath.Abs(checkout)
 	if err != nil {
 		return err
@@ -133,6 +136,9 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	if tag == p.installed {
 		if broken = p.complete(); broken != nil {
 			_, _ = fmt.Fprintf(p.stdout, "installing it again: %v\n", broken)
+		} else {
+			_, _ = fmt.Fprintf(p.stdout, "%s is already installed: its files match %s; the signature is checked only when a release is installed, so not in this run\n",
+				tag, filepath.Join(p.bin, destManifestName))
 		}
 	}
 	if tag != p.installed || broken != nil {
@@ -186,9 +192,6 @@ func releasePins(body []byte, platform string) ([]pin, error) {
 // replace builds the complete new directory beside the installed one and exchanges the two.
 func (p *pinnedInstall) replace(pins []pin, tag string) error {
 	next := p.bin + ".next"
-	if err := os.RemoveAll(next); err != nil {
-		return err
-	}
 	if err := os.Mkdir(next, 0o755); err != nil { // never one that somebody else made
 		return err
 	}
@@ -259,7 +262,8 @@ func (p *pinnedInstall) isInstalled() error {
 }
 
 // complete checks that every program the install listed in its manifest still has the bytes it
-// placed, so that none is missing or of another release. It starts nothing.
+// placed, so that none is missing or of another release, and is a file of its own that only root
+// can change. It starts nothing.
 func (p *pinnedInstall) complete() error {
 	list := filepath.Join(p.bin, destManifestName)
 	manifest, err := os.ReadFile(list)
@@ -272,8 +276,23 @@ func (p *pinnedInstall) complete() error {
 		if name == "" || name != filepath.Base(name) {
 			return fmt.Errorf("%s has a line this install does not write: %q", list, line)
 		}
-		if body, err := os.ReadFile(filepath.Join(p.bin, name)); err != nil || sha256Hex(body) != sum {
-			return fmt.Errorf("%s is not the program that was installed (error %v)", filepath.Join(p.bin, name), err)
+		file := filepath.Join(p.bin, name)
+		fi, err := os.Lstat(file)
+		if err != nil {
+			return err
+		}
+		if fi.Mode() != 0o755 { // as every program is placed
+			return fmt.Errorf("%s has the mode %v", file, fi.Mode())
+		}
+		if err := p.owned(file); err != nil {
+			return fmt.Errorf("others can change an installed program: %w", err)
+		}
+		body, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if sha256Hex(body) != sum {
+			return fmt.Errorf("%s is not the program that was installed", file)
 		}
 		listed[name] = true
 	}
@@ -285,7 +304,7 @@ func (p *pinnedInstall) complete() error {
 
 // loginShell runs script as user, in the login environment where his git credentials work.
 func loginShell(user, script string, stdout, stderr io.Writer) error {
-	return runApart(func(ctx context.Context) *exec.Cmd { return loginCommand(ctx, user, script) }, stdout, stderr)
+	return runApart(func(ctx context.Context, line string) *exec.Cmd { return loginCommand(ctx, user, line) }, script, stdout, stderr)
 }
 
 func loginCommand(ctx context.Context, user, script string) *exec.Cmd {

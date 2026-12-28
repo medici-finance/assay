@@ -17,6 +17,8 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
+var ownUID = os.Geteuid // tests use another one
+
 // lockInstall lets one install at a time work on bin; closing the file ends the lock. The kernel
 // holds it for the open file, so it ends with the process too, and the file itself, which stays,
 // says nothing. Root opens it, so it must be a file of root's own under this one name: never a
@@ -29,7 +31,7 @@ func lockInstall(bin string) (*os.File, error) {
 	}
 	var st unix.Stat_t
 	if err = unix.Fstat(int(f.Fd()), &st); err == nil &&
-		(st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Mode&0o077 != 0) {
+		(st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != ownUID() || st.Mode&0o077 != 0) {
 		err = fmt.Errorf("%s is not the lock file an install makes; look at it and remove it", path)
 	}
 	if err == nil {
@@ -47,21 +49,39 @@ func lockInstall(bin string) (*os.File, error) {
 // errInterrupted is the answer of a user's program that the operator stopped.
 var errInterrupted = errors.New("interrupted")
 
-// userDelay is how long a program the user's part left running may keep the answer open.
+// userDelay is how long the user's part may keep the answer open after it ended or was
+// interrupted. It is longer than leash needs.
 var userDelay = 5 * time.Second
 
-// runApart runs cmd, a program of the user, in a session of its own: no terminal, nothing to
-// read, and pipes for its answers. An interrupt of this process ends it too.
-func runApart(cmd func(context.Context) *exec.Cmd, stdout, stderr io.Writer) error {
+// leash is the user's side of an interrupt, run by sh with the script as its argument.
+// Descriptor 3 is a pipe from this process on which nothing is ever sent. When it closes, also
+// because this process was killed, leash ends its own process group: the script and all it
+// started there, whatever su put between the two. A script that ended by itself ends the watch.
+const leash = `exec 4<&3 3<&- </dev/null; (trap "" TERM; read -r x <&4; kill -TERM 0; sleep 2; kill -KILL 0) & w=$!; ` +
+	`sh -c "$1" 4<&-; r=$?; exec 2>/dev/null; kill -KILL $w; exit $r`
+
+// runApart runs script as a program of the user, started by start, in a session of its own: no
+// terminal, nothing to read, and pipes for its answers. After an interrupt of this process it
+// returns when the user's side has ended, or says that it did not end in time.
+func runApart(start func(ctx context.Context, script string) *exec.Cmd, script string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, unix.SIGTERM, unix.SIGHUP)
 	defer stop()
-	c := cmd(ctx)
+	end, hold, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer func() { _, _ = end.Close(), hold.Close() }()
+	c := start(ctx, "/bin/sh -c "+deskkit.ShellQuote(leash)+" sh "+deskkit.ShellQuote(script))
 	c.SysProcAttr = &unix.SysProcAttr{Setsid: true}
 	c.Stdin, c.Stdout, c.Stderr = nil, piped{stdout}, piped{stderr}
-	c.Cancel = func() error { return unix.Kill(-c.Process.Pid, unix.SIGTERM) }
+	c.ExtraFiles = []*os.File{end}
+	var asked time.Time
+	c.Cancel = func() error { asked = time.Now(); return hold.Close() }
 	c.WaitDelay = userDelay
-	err := c.Run()
+	err = c.Run()
 	switch {
+	case ctx.Err() != nil && (asked.IsZero() || time.Since(asked) >= userDelay):
+		return fmt.Errorf("%w, but a program started as you did not end and may still be running", errInterrupted)
 	case ctx.Err() != nil:
 		return errInterrupted
 	case errors.Is(err, exec.ErrWaitDelay): // the program itself ended well
