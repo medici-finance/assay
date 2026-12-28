@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "agent-execution/07",
+  "at": "2026-12-28T08:48:18Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "F2",
+        "hash": "89c0b840d8ff11c3254d6326ba3a7b7d53a055ec",
+        "result": "pass",
+        "answer": {
+          "asked": "b7e0e741fe3dbb5bfec97f646a882eeb4a8d9825",
+          "path": "loopadmin/experiments/harnessrefinement/harnessrefinement_test.go",
+          "lines": "100-325",
+          "reason": "Each fault planted alone in a copy of 09b206ccb8 failed its check's own command and passed once taken out: 1 (candidate may overwrite a protected policy artifact, bundle.go:178) at harnessrefinement_test.go:111; 2 (executor may read held-out expected results, executor.go:59) at :198, :221 and :256; 3 (probe and reflection cost left out, cost.go:27) at :323, arm totals do not sum to the ledger total."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:48:18Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
