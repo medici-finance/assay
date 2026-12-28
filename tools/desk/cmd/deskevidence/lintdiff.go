@@ -62,7 +62,11 @@ func lintDiffAt(root, targetRepoPath string, newContent []byte, options childOpt
 	if err != nil {
 		return nil, err
 	}
-	introduced, excused := attributeIntroduced(before, after, landingScopeOf(targetRepoPath))
+	written := []string{targetRepoPath}
+	for _, e := range options.with {
+		written = append(written, e.Path)
+	}
+	introduced, excused := attributeIntroduced(before, after, landingScopeOf(written...))
 	printExcused(lintDiffStderr, targetRepoPath, excused)
 	if len(introduced) > 0 {
 		printBeforeSet(targetRepoPath, before, introduced)
@@ -172,18 +176,24 @@ var (
 	outcomeFileName = regexp.MustCompile(`^([0-9]+[a-z]?)-[^/]*\.json$`)
 )
 
-// landingScopeOf names what a landing at targetRepoPath touches: the brief of a brief file
+// landingScopeOf names what a landing at these paths touches: of each, the brief of a brief file
 // docs/streams/<stream>/brief-<num>-*.md or of a per-file outcome record
 // <deskkit.OutcomeRecordsDir>/<stream>/<num>-*.json, or the whole stream of a board
 // docs/streams/<stream>/README.md. Any other path names nothing, and nothing is excused.
-func landingScopeOf(targetRepoPath string) landingScope {
-	var s landingScope
+func landingScopeOf(paths ...string) (s landingScope) {
+	for _, p := range paths {
+		s.addPath(p)
+	}
+	return s
+}
+
+func (s *landingScope) addPath(targetRepoPath string) {
 	cleaned := path.Clean(targetRepoPath)
 	dir, file := path.Dir(cleaned), path.Base(cleaned)
 	stream := path.Base(dir)
 	if id, ok := briefstore.RecordOf(cleaned); ok {
 		s.addBrief(string(id))
-		return s
+		return
 	}
 	switch {
 	case path.Dir(dir) == deskkit.OutcomeRecordsDir:
@@ -198,7 +208,6 @@ func landingScopeOf(targetRepoPath string) landingScope {
 			s.addBrief(stream + "/" + m[1])
 		}
 	}
-	return s
 }
 
 // foreignCouldNotCheck knows one producer of could-not-check: the read of the approval that a
