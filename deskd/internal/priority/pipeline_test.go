@@ -100,3 +100,16 @@ func TestRankChecksAllBeforeTrimming(t *testing.T) {
 		t.Fatal(l)
 	}
 }
+
+func TestCoverageCountsCutQueues(t *testing.T) {
+	now := time.Now()
+	for _, cut := range []bool{false, true} {
+		d := adapter.DeliverySnapshot{Head: "abc", Branch: "main", Partial: cut, Cut: cut,
+			Decisions: map[int]adapter.DecisionState{1: {State: "OPEN", UpdatedAt: now}}}
+		l := List{Picks: []Pick{{Candidate: Candidate{Repo: "org/repo", URL: "https://github.com/org/repo/issues/1"}, number: 1, updated: now}}}
+		l.inspect(context.Background(), currentBoard{d}, []string{"org/repo"})
+		if (l.Coverage.Cut == 1) != cut || l.Coverage.Incomplete != cut {
+			t.Errorf("cut %v: coverage %+v", cut, l.Coverage)
+		}
+	}
+}
