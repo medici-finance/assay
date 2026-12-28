@@ -346,6 +346,8 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"-v, a test starts and does not end":              {behind("=== RUN   TestQ\n"), fact.Fail},
 		"-v, it starts again":                             {behind("=== RUN   TestA\n"), fact.Fail},
 		"it goes on with a test that never started":       {strings.Replace(verbose, "RUN  ", "NAME ", 1) + end, fact.Fail},
+		"-v, a name as long as it may be":                 {strings.ReplaceAll(verbose, "TestA", "Test"+strings.Repeat("A", maxName-4)) + end, fact.Unknown},
+		"-v, a longer one":                                {strings.ReplaceAll(verbose, "TestA", "Test"+strings.Repeat("A", maxName-3)) + end, fact.Fail},
 		"-v, it goes on with no test":                     {behind("=== NAME  TestQ\n=== NAME  TestA\n"), fact.Fail},
 		"-v, it goes on with one that is over":            {"=== RUN   TestE\n--- PASS: TestE (0.00s)\n" + behind("=== CONT  TestE\n=== NAME  TestA\n"), fact.Fail},
 		"-v, a whole test and then an error":              {between("=== RUN   TestQ\n--- PASS: TestQ (0.00s)\n"), fact.Fail},
@@ -452,6 +454,9 @@ func TestALongOutputIsReadInLine(t *testing.T) {
 		},
 		"messages of a test that passed, and then packages": func(n int) string {
 			return "--- PASS: TestB (0.00s)\n" + many(4*n, "    b_test.go:%d: fine\n") + "PASS\nok  \tm/b\t0.1s\n" + many(n, "--- FAIL: TestA (0.00s)\n    "+words+"FAIL\nFAIL\tm/%d\t0.1s\n") + "FAIL\n"
+		},
+		"a long name, and then lines of a message": func(n int) string {
+			return many(10, "=== RUN   Test%d\n") + "=== RUN   Test" + strings.Repeat("x", 400*n) + "\n    " + words + many(20*n, "        %d\n")
 		},
 		"packages of refused tests with -v": func(n int) string {
 			return many(n, "=== RUN   TestA\n    "+words+"--- FAIL: TestA (0.00s)\nFAIL\nFAIL\tm/%d\t0.1s\n") + "FAIL\n"

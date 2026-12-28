@@ -437,6 +437,9 @@ func refused(c fact.Check, e evidence) string {
 	return words
 }
 
+// maxName bounds the name of a test here, since it is looked up again for each line behind it.
+const maxName = 4096
+
 // refusedAll returns those words if they are in the own message of every test that failed, nothing but failed
 // tests made a go test fail, and the output ends with it. Else it is "": it accepts only what go test itself
 // writes in and around a test, and beside the tests what was printed there. With -v a test prints between its own
@@ -523,7 +526,8 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			whole, _, part := strings.Cut(name, "/")
 			t, outer := tests[name], tests[whole]
 			switch {
-			case result != "" && (blanks == "") == part, // blanks were printed in front of it
+			case len(name) > maxName,
+				result != "" && (blanks == "") == part,                     // blanks were printed in front of it
 				part && (outer == nil || outer.done != (result != "")),     // the parts have their results behind the whole test
 				t != nil && t.done && (verbose || t.failed),                // with -count it runs again, and one failure does not explain the other
 				(verbose || result == "") && (t == nil) != (turn == "RUN"): // it never started, or it starts again
