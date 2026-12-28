@@ -45,7 +45,7 @@ A stream without that directory works as the role skills describe.
 
 - A pull request that edits or removes a file under `records/` is sent back. One that adds a file
   there is admitted only from a tool that lands records: the scheduled reconcile, the verifier's
-  landing, a sign-off job, or `statusgen check-change` beside the check it is about.
+  landing (one run, or a batch of them), a sign-off job, or `statusgen check-change` beside the check it is about.
 - Any change between the markers of the stream README's brief table is sent back, unless it comes
   from the reconcile branch. The exceptions for single rows are for streams without records.
 
@@ -114,7 +114,8 @@ A stream without that directory works as the role skills describe.
    `--acceptance-forge`: it permits statusgen to ask the forge who
    approved and who ran, and without it the answer can be "could not check". The record is
    the evidence and the outcome in one, so no outcome record follows. Where a direct push to main
-   is not allowed, the draft pull request lane of the role skill applies as it stands.
+   is not allowed, the draft pull request lane of the role skill applies, and the runs of a round
+   land together with `deskevidence batch`.
 4. A record that is refused is not edited. Repair the cause and run the checks again.
 5. Fetch and merge the branch on which the record has landed, because statusgen asks the forge who
    made that commit. Then `deskevidence flip`, which asks the forge with or without `--acceptance-forge`, moves a brief to `verified` when statusgen agrees that
