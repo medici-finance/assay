@@ -68,6 +68,24 @@ func TestPlanFollowsTheOrders(t *testing.T) {
 	}
 }
 
+// Work without a name, of a repository that is not read here, could be held there.
+func TestUnnamedWorkOfAnUnreadRepository(t *testing.T) {
+	useOrders(t, nil)
+	for repo, want := range map[string]int{"example-org/app": 1, "example-org/web": 0, "": 0} {
+		f := &FanoutLoop{Orders: standingOrders(""), ordersRepo: repo}
+		if kept, held := f.followOrders([]loopengine.Item{{ID: "sweep"}}); len(kept) != want {
+			t.Errorf("%q: kept %v, held %v", repo, kept, held)
+		}
+	}
+	// the repository that the work lands in, and the one of the board
+	for board, lands := range map[string]string{"example-org/app": "example-org/web", "example-org/web": "example-org/app"} {
+		f := &FanoutLoop{Orders: standingOrders(""), ordersRepo: board}
+		if kept, _ := f.followOrders([]loopengine.Item{{ID: "sweep", Payload: map[string]string{"repo": lands}}}); len(kept) != 0 {
+			t.Errorf("board %s, lands in %s: kept %v", board, lands, kept)
+		}
+	}
+}
+
 // A brief whose open pull request is taken up again is still the brief that an order names.
 func TestResumedBriefIsHeld(t *testing.T) {
 	useOrders(t, nil, format.Order{Kind: format.Hold, Items: format.Words{"example-org/app:alpha/01"}})

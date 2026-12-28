@@ -51,7 +51,7 @@ func orderAdmit(o dispatchOpts, plan dispatchPlan) error {
 	role, _ := kitRole(o.kit)
 	list := standingOrders(toolName)
 	_, _ = fmt.Fprint(os.Stderr, list.NotRead())
-	if err := list.Hold(kitDesk[role], names...); err != nil {
+	if err := list.Start(kitDesk[role], []string{tracking, plan.repo}, names...); err != nil {
 		e := deskkit.Refused(fmt.Sprintf("step %s: %v Nothing was claimed and no worktree was created.", stepClaimAcquire, err))
 		e.Code = deskkit.ExitCodeOf(err)
 		return e

@@ -2125,7 +2125,7 @@ desk CAN see.
 
 ## deskboard orders — the driver's standing orders
 
-A standing order is one YAML file directly in `docs/orders/` on the main branch of a configured
+A standing order is one YAML file directly in `docs/orders/`, with a name of `a-z`, `0-9` and `-`, on the main branch of a configured
 repository. The driver gives it by merging it. A repository that never had that folder has no orders. Its
 work goes on as before, if its checkout can be read (see "What cannot be read").
 
@@ -2166,19 +2166,22 @@ order of work wait until he has merged a change of the folder, which then counts
 goes for the folder itself too: his orders stay when somebody else deletes it, and when he deletes
 it, there are none. `deskboard orders` shows what waits: `NOT IN FORCE: waits for the driver's merge`,
 and at an order of his that somebody took away or changed, that it stays. The reason of an order that
-somebody else merged is not printed; the file has it.
+somebody else merged is not printed; the file has it. What is wrong in a file that does not read is not
+printed either, because it can quote the file: `statusgen --lint` says it.
 
 **What cannot be read frees nothing.** No new work starts, and the tools say why, when a file does not
 read, the forge does not say who merged, a checkout is behind or has only a part of the history
-(`git fetch --unshallow`), or a repository is there and cannot be read. A root counts as absent only when
+(`git fetch --unshallow`), lacks folders or files of main (a clone with `--filter`), or a repository is there
+and cannot be read. A root counts as absent only when
 its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
 starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
-nothing of that repository; the same goes for work of a repository that is no configured root. While a hold on
+nothing of that repository; the same goes for work of a repository that is no configured root, whether or not the work has a name. While a hold on
 anything but a release is in force, work whose name no order could spell does not start. An end that cannot
 be asked: a hold and a limit stay, a job and an order of work wait. Work that runs is not touched.
 `statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
 
-A workflow of the repository asks with `internal/orders/check`, which needs only the job's token.
+A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token. No
+live workflow does yet.
 It sees the orders of its own repository, so an order about a pull request or a release that a
 workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
 has no installed tools: such a hold stays in the check until the driver removes it.
@@ -2186,7 +2189,7 @@ has no installed tools: such a hold stays in the check until the driver removes 
 Limits: an order holds what it names on every machine that has the repository with the order. A machine
 without that repository does not know the hold, so put a hold into the repository whose work it names.
 Who changed the folder is known for changes that reach main through a pull request; main has to be
-protected against direct and forced pushes. A dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
+protected against direct and forced pushes, and against merges by fast-forward. A dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
 not by one on its brief. A limit lowers the numbers that a desk works from; no dispatch is refused because
 of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
 the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else

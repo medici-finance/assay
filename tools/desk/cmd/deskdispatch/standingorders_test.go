@@ -89,16 +89,43 @@ func TestReservationFollowsALimit(t *testing.T) {
 
 // Work of a repository that is no configured root could be held there.
 func TestDispatchForARepositoryThatIsNotRead(t *testing.T) {
-	s := &stub{}
-	_, root := s.install(t)
-	plantScripts(t, root)
-	plantBrief(t, root, "brief: example-stream/07\ngate: model\n")
-	s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
-	useOrders(t, nil)
-	standingOrders("").Roots[0].Repo = "example-org/elsewhere"
-	err := cmdDispatch([]string{"example-stream--07", "--brief", "b.md", "--root", root, "--repo", allowedRepo, "--prompt-file", filepath.Join(t.TempDir(), "p.md")})
-	if deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || strings.Contains(fmt.Sprint(s.calls), "acquire") {
-		t.Errorf("%v\n%v", err, s.calls)
+	for _, key := range []string{"example-stream--07", "sweep"} { // the second has no name that an order could use
+		for name, list := range map[string]*orders.List{
+			"":                   {Roots: []deskkit.RootConfig{{Repo: allowedRepo}}},
+			"no configured root": {Roots: []deskkit.RootConfig{{Repo: "example-org/elsewhere"}}},
+			"absent":             {Roots: []deskkit.RootConfig{{Repo: allowedRepo}}, Absent: []string{allowedRepo}},
+		} {
+			t.Run(key+" "+name, func(t *testing.T) {
+				s := &stub{}
+				_, root := s.install(t)
+				plantScripts(t, root)
+				plantBrief(t, root, "brief: example-stream/07\ngate: model\n")
+				s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+				standingOrders = func(string) *orders.List { return list }
+				t.Cleanup(func() { standingOrders = nil })
+				err := cmdDispatch([]string{key, "--brief", "b.md", "--root", root, "--repo", allowedRepo, "--prompt-file", filepath.Join(t.TempDir(), "p.md")})
+				if claimed := strings.Contains(fmt.Sprint(s.calls), "acquire"); claimed != (name == "") || (deskkit.ExitCodeOf(err) == deskkit.ExitUnverifiable) != (name != "") {
+					t.Errorf("%v\n%v", err, s.calls)
+				}
+			})
+		}
+	}
+}
+
+// A dispatch asks about the repository that tracks the work and about the one that it lands in.
+func TestDispatchAsksAboutBothRepositories(t *testing.T) {
+	const tracker, landing = "example-org/tracker", "example-org/landing"
+	for _, roots := range [][]string{{tracker, landing}, {tracker}, {landing}} {
+		list := &orders.List{}
+		for _, r := range roots {
+			list.Roots = append(list.Roots, deskkit.RootConfig{Repo: r})
+		}
+		standingOrders = func(string) *orders.List { return list }
+		t.Cleanup(func() { standingOrders = nil })
+		err := orderAdmit(dispatchOpts{item: "sweep"}, dispatchPlan{repo: landing, dl: deliverable{trackingRepo: tracker}})
+		if (err == nil) != (len(roots) == 2) {
+			t.Errorf("%v: %v", roots, err)
+		}
 	}
 }
 

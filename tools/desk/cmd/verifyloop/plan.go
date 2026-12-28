@@ -436,7 +436,8 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 			pi.Overlay = overlay.String()
 		}
 		if list != nil && (disp == dispDispatch || disp == dispDispatchForEvidence) {
-			err := list.Hold("verify-desk", orders.Items(firstNonEmpty(pi.Repo, v.RootRepo), itemKey(it))...)
+			repo := firstNonEmpty(pi.Repo, v.RootRepo)
+			err := list.Start("verify-desk", []string{repo}, orders.Items(repo, itemKey(it))...)
 			if deskkit.ExitCodeOf(err) == deskkit.ExitRefused {
 				disp, reason = dispBaseHeld, err.Error()
 			} else if err != nil {

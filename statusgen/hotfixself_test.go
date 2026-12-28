@@ -76,7 +76,7 @@ func newSgSelfFixture(t *testing.T) *sgSelfFixture {
 	f.in = sgHotfixInput{
 		Tag: sgFixBase + "+hotfix-" + sgFixSource[:12], Expires: "2026-10-28T00:00:00Z", BuiltAt: "2026-10-26T00:00:00Z",
 		Exe: f.exe, Overlay: f.overlay, DefaultOverlay: sgDefaultHotfixOverlay, PinnedBin: f.pinned,
-		Owner: sgHotfixOwnedBy(uint32(os.Getuid())), Cwd: f.repo, Now: mustSgTime(t, "2026-10-27T00:00:00Z"),
+		Owner: sgOwnedHere(uint32(os.Getuid())), Cwd: f.repo, Now: mustSgTime(t, "2026-10-27T00:00:00Z"),
 		Platform: "linux-amd64",
 	}
 	return f
@@ -144,10 +144,10 @@ func TestStatusgenHotfixSelf(t *testing.T) {
 		{"stamp differs from the entry", "hotfix tampered", func(f *sgSelfFixture) { f.in.Tag = "v1.0.41+hotfix-ffffffffffff" }},
 		{"no owner check", "hotfix overlay not root-owned", func(f *sgSelfFixture) { f.in.Owner = nil }},
 		{"overlay owned by another uid", "hotfix overlay not root-owned", func(f *sgSelfFixture) {
-			f.in.Owner = sgHotfixOwnedBy(uint32(os.Getuid()) + 1)
+			f.in.Owner = sgOwnedHere(uint32(os.Getuid()) + 1)
 		}},
 		{"running file owned by another uid, manifest root-owned", "hotfix overlay not root-owned", func(f *sgSelfFixture) {
-			mine, other := sgHotfixOwnedBy(uint32(os.Getuid())), sgHotfixOwnedBy(uint32(os.Getuid())+1)
+			mine, other := sgOwnedHere(uint32(os.Getuid())), sgOwnedHere(uint32(os.Getuid())+1)
 			f.in.Owner = func(p string) error {
 				if p == f.exe {
 					return other(p)

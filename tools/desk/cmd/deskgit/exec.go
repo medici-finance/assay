@@ -57,6 +57,9 @@ func scrubbedEnv(parent []string) []string {
 	return out
 }
 
+// systemGit is assigned only by tests; installtest holds the guard.
+var systemGit = deskkit.SystemGit
+
 // runGit executes `git <args...>` in dir and returns trimmed stdout. Two properties make
 // it safe against an attacker-influenced repo/environment (issue #1555):
 //   - the argv is an explicit slice built from literal verbs — never a shell string and
@@ -78,7 +81,7 @@ func runGit(dir string, args ...string) (string, error) {
 // other guarantee runGit makes (explicit argv, no shell string) is preserved because the
 // argv is still an explicit slice built from literal verbs plus validated values.
 func runGitWithEnv(dir string, env []string, args ...string) (string, error) {
-	git, err := deskkit.SystemGit()
+	git, err := systemGit()
 	if err != nil {
 		return "", deskkit.Unverifiable("cannot verify system Git", err)
 	}

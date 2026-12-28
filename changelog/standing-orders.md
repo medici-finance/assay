@@ -11,3 +11,8 @@
   configured root, also when there is no order at all. No release asks the orders yet: until #10143
   connects it, a hold on a release is only shown.
 - `statusgen --lint` has a new rule, `order-reads`: an order reads, and names work that exists.
+
+### Fixed
+- A folder of a commit that the desk tools could not load was taken for the end of the list. Lists of
+  files, diffs, history packs and pinned checkouts were then too short, without an error. They now fail,
+  and so does the question whether a checkout has changes.
