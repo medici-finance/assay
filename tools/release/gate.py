@@ -2,7 +2,9 @@
 
 wait      waits for the result of the smoke test on the release's own commit. The house runs the
           test and posts the commit status `smoke-gate`. Only a status from its App counts.
-          While the release train is off nobody runs the test, so nothing is waited for.
+          While the release train is off nobody runs the test, so nothing is waited for,
+          and the approval names what an earlier test of the commit gave. It runs by itself
+          only for a release from main; for any other this only waits for one that has begun.
 approver  names the person who approved this run in the `release` environment. It is needed when a
           program started the run, whichever it was: that account authorized nothing.
 """
@@ -40,7 +42,7 @@ def look(repo, sha, get):
     raise OSError('too many statuses')
 
 
-def wait(repo, sha, version, skip, get=read, sleep=time.sleep, clock=time.monotonic, limit=5 * 3600, say=print):
+def wait(repo, sha, version, skip, comes=True, get=read, sleep=time.sleep, clock=time.monotonic, limit=5 * 3600, say=print):
     """Returns the result in words, and whether the release may go on."""
     end, tries = clock() + limit, 0
     while True:
@@ -60,6 +62,9 @@ def wait(repo, sha, version, skip, get=read, sleep=time.sleep, clock=time.monoto
         if result in SAID:
             say(f'{NOTICE}The smoke test for {version} {SAID[result]}, so the release was stopped before its approval.')
             return result, False
+        if result is None and not comes:
+            say(f'{NOTICE}{version} was not started from main, and its commit has no smoke test, so the release was stopped before its approval. Start it from main, or have the commit tested first.')
+            return 'NOT RUN', False
         if clock() >= end:
             say(f'{NOTICE}The smoke test for {version} gave no result in {limit // 3600} hours, so the release was stopped before its approval.')
             return result or 'NOT RUN', False
@@ -83,11 +88,14 @@ def main(argv, env=os.environ):
     repo = env['GITHUB_REPOSITORY']
     if argv == ['wait']:
         if env['TRAIN'] != 'true':
-            result, go = 'not run, because the release train is off', env['ACTOR'] != TRAIN
+            result, _ = wait(repo, env['SHA'], env['RELEASE_TAG'], True)  # an earlier result still counts
+            if result == 'NOT RUN':
+                result = 'not run, because the release train is off'
+            go = env['ACTOR'] != TRAIN
             if not go:
                 print(f'{NOTICE}The release train started {env["RELEASE_TAG"]} and was then switched off, so the release was stopped before its approval.')
         else:
-            result, go = wait(repo, env['SHA'], env['RELEASE_TAG'], env['SKIP'] == 'true')
+            result, go = wait(repo, env['SHA'], env['RELEASE_TAG'], env['SKIP'] == 'true', env['REF'] == 'refs/heads/main')
         out = f'result={result}'
     elif argv == ['approver']:
         out, go = 'name=', True

@@ -3949,8 +3949,11 @@ that commit. Only after that does it ask for approval. There is one exception: a
 `release.yml` by hand can set `without_smoke_test`. Then it asks at once, and the approval page says whether
 the test passed, failed, still runs, did not run or could not be read. A run that was started by an account that ends in `[bot]` can't set it.
 
+The test runs by itself only for a release from main. A release from a tag or another branch goes on with a
+result that its commit has already, and stops at once without one.
+
 With the variable not `on` nobody runs the test. `smoke-gate` then waits for nothing, and a person approves the
-release as before the train; a run that the train itself had started stops there. A run that is waiting already
+release as before the train. The approval page still names the result of an earlier test of that commit. A run that the train itself had started stops there. A run that is waiting already
 when the variable changes keeps the old value: it waits for 5 hours at most and then stops before the approval.
 Cancel it and start the release again.
 

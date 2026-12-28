@@ -117,7 +117,8 @@ reviewable artifact, not a run.
   git push
   ```
   It then stands still until the repository variable `ASSAY_RELEASE_TRAIN` is `on`. Any other
-  value stops it again.
+  value stops it again. Before switching it on, check that the environment `release` accepts
+  deployments only from `main` and from protected `v*` tags.
 - `gremlins-daily.yml` — the daily Gremlins mutation sweep (#2647) over the desk tools'
   muhar-spec packages (`tools/gremlins/run.sh`). **Discovery, never a gate**: surviving
   mutants go to the job summary and the uploaded JSON artifact as leads, and survivors in

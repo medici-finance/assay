@@ -19,7 +19,7 @@ def status(state, login=gate.JUDGE, context=gate.CONTEXT):
 
 
 class WaitTest(unittest.TestCase):
-    def wait(self, *answers, skip=False):
+    def wait(self, *answers, skip=False, comes=True):
         """answers are what the forge says, minute by minute; the last one stays."""
         self.said, self.now, self.reads = [], 0, []
 
@@ -33,7 +33,7 @@ class WaitTest(unittest.TestCase):
         def sleep(seconds):
             self.now += seconds
 
-        return gate.wait('o/r', 'a' * 40, 'v1.0.2', skip, get, sleep, lambda: self.now, 3 * 3600, self.said.append)
+        return gate.wait('o/r', 'a' * 40, 'v1.0.2', skip, comes, get, sleep, lambda: self.now, 3 * 3600, self.said.append)
 
     def test_waits_for_the_pass(self):
         self.assertEqual(self.wait([], [status('pending')], OSError('down'), {'message': 'odd'}, [status('success'), status('pending')]), ('passed', True))
@@ -62,6 +62,16 @@ class WaitTest(unittest.TestCase):
         # Past its last page nothing is known, and least of all that there is no result.
         self.assertEqual(self.wait([status('success', 'someone')] * 100), ('NOT READ', False))
         self.assertIn('too many statuses', self.said[0])
+
+    def test_a_release_from_elsewhere_waits_only_for_one_that_has_begun(self):
+        self.assertEqual(self.wait([], comes=False), ('NOT RUN', False))
+        self.assertEqual(self.now, 0)
+        self.assertIn('::error title=Release train::v1.0.2 was not started from main', self.said[0])
+        self.assertEqual(self.wait([status('success')], comes=False), ('passed', True))
+        self.assertEqual(self.wait([status('failure')], comes=False), ('FAILED', False))
+        self.assertEqual(self.wait([status('pending')], [status('success')], comes=False), ('passed', True))
+        self.assertEqual(self.wait(OSError('down'), [status('success')], comes=False), ('passed', True))
+        self.assertEqual(self.wait([], comes=False, skip=True), ('NOT RUN', True))
 
     def test_a_person_may_skip_it_and_sees_so(self):
         for answer, result in (([], 'NOT RUN'), ([status('pending')], 'STILL RUNNING'), ([status('failure')], 'FAILED'), ([status('success')], 'passed')):
@@ -99,9 +109,11 @@ class ApproverTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def test_writes_the_result(self):
         with tempfile.TemporaryDirectory() as d:
-            env = {'GITHUB_REPOSITORY': 'o/r', 'SHA': 'a' * 40, 'RELEASE_TAG': 'v1.0.2', 'SKIP': 'false', 'TRAIN': 'true', 'GITHUB_RUN_ID': '7', 'ACTOR': 'github-actions[bot]', 'GITHUB_OUTPUT': os.path.join(d, 'out')}
-            with mock.patch.object(gate, 'wait', return_value=('FAILED', False)):
-                self.assertEqual(gate.main(['wait'], env), 1)
+            env = {'GITHUB_REPOSITORY': 'o/r', 'SHA': 'a' * 40, 'RELEASE_TAG': 'v1.0.2', 'SKIP': 'false', 'TRAIN': 'true', 'REF': 'refs/heads/main', 'GITHUB_RUN_ID': '7', 'ACTOR': 'github-actions[bot]', 'GITHUB_OUTPUT': os.path.join(d, 'out')}
+            for ref, comes in (('refs/heads/main', True), ('refs/tags/v1.0.2', False), ('refs/heads/side', False)):
+                with mock.patch.object(gate, 'wait', return_value=('FAILED', False)) as waits:
+                    self.assertEqual(gate.main(['wait'], {**env, 'REF': ref, 'GITHUB_OUTPUT': env['GITHUB_OUTPUT'] if comes else os.devnull}), 1)
+                waits.assert_called_once_with('o/r', 'a' * 40, 'v1.0.2', False, comes)
             with mock.patch.object(gate, 'approver', return_value='some-one'):
                 self.assertEqual(gate.main(['approver'], env), 0)
                 self.assertEqual(gate.main(['approver'], {**env, 'ACTOR': 'some-one'}), 0)
@@ -109,13 +121,14 @@ class MainTest(unittest.TestCase):
             self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'result=FAILED\nname=some-one (approved this run; the release train started it)\nname=\nname=some-one (approved this run; other[bot] started it)\n')
 
     def test_with_the_train_off_only_a_person_decides(self):
-        for train in ('false', '', 'on'):
+        off = 'not run, because the release train is off'
+        for train, found, words in (('false', None, off), ('', None, off), ('on', None, off), ('false', 'FAILED', 'FAILED'), ('false', 'passed', 'passed'), ('false', 'STILL RUNNING', 'STILL RUNNING')):
             for actor, code in (('some-one', 0), ('github-actions[bot]', 1)):
-                with self.subTest(train=train, actor=actor), tempfile.TemporaryDirectory() as d, \
-                        mock.patch.object(gate, 'wait', side_effect=AssertionError('it waits')), contextlib.redirect_stdout(io.StringIO()) as said:
+                with self.subTest(train=train, actor=actor, found=found), tempfile.TemporaryDirectory() as d, \
+                        mock.patch.object(gate.time, 'sleep', side_effect=AssertionError('it waits')), mock.patch.object(gate, 'look', return_value=found), contextlib.redirect_stdout(io.StringIO()) as said:
                     env = {'GITHUB_REPOSITORY': 'o/r', 'SHA': 'a' * 40, 'RELEASE_TAG': 'v1.0.2', 'SKIP': 'false', 'TRAIN': train, 'ACTOR': actor, 'GITHUB_OUTPUT': os.path.join(d, 'out')}
                     self.assertEqual(gate.main(['wait'], env), code)
-                    self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'result=not run, because the release train is off\n')
+                    self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), f'result={words}\n')
                     self.assertEqual('::error title=Release train::The release train started v1.0.2' in said.getvalue(), code == 1)
 
 
@@ -188,7 +201,7 @@ class WorkflowTest(unittest.TestCase):
 
     def test_it_waits_for_the_commit_of_this_run(self):
         step = 'Wait for the smoke test of this commit'
-        for key, value in {'sha': '${{ github.sha }}', 'train': "${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}", 'actor': '${{ github.actor }}', 'release_tag': '${{ needs.resolve.outputs.tag }}',
+        for key, value in {'sha': '${{ github.sha }}', 'train': "${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}", 'actor': '${{ github.actor }}', 'ref': '${{ github.ref }}', 'release_tag': '${{ needs.resolve.outputs.tag }}',
                            'dry_run': "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}"}.items():
             self.assertEqual(self.setting('smoke-gate', step, key, 'env'), [value], key)
         lines = self.script('smoke-gate', step).strip().splitlines()
