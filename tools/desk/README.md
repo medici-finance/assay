@@ -2173,8 +2173,8 @@ read, the forge does not say who merged, a checkout is behind or has only a part
 (`git fetch --unshallow`), or a repository is there and cannot be read. A root counts as absent only when
 its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
 starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
-nothing of that repository; the same goes for work of a repository that is no configured root. While a hold is
-in force, work whose name no order could spell does not start. An end that cannot
+nothing of that repository; the same goes for work of a repository that is no configured root. While a hold on
+anything but a release is in force, work whose name no order could spell does not start. An end that cannot
 be asked: a hold and a limit stay, a job and an order of work wait. Work that runs is not touched.
 `statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
 
@@ -2183,7 +2183,10 @@ It sees the orders of its own repository, so an order about a pull request or a 
 workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
 has no installed tools: such a hold stays in the check until the driver removes it.
 
-Limits: a dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
+Limits: an order holds what it names on every machine that has the repository with the order. A machine
+without that repository does not know the hold, so put a hold into the repository whose work it names.
+Who changed the folder is known for changes that reach main through a pull request; main has to be
+protected against direct and forced pushes. A dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
 not by one on its brief. A limit lowers the numbers that a desk works from; no dispatch is refused because
 of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
 the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else

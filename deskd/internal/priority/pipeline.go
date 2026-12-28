@@ -28,7 +28,12 @@ type Coverage struct {
 	Enabled                                          bool
 	Repositories, Checked, Pulls, NoBranch, Unlisted int
 	Incomplete                                       bool
+	Cut                                              int // repositories with more open PRs than one scan reads
 }
+
+// PRCeiling is that number, for the page.
+func (Coverage) PRCeiling() int { return adapter.OpenPRCeiling }
+
 type pull struct {
 	src             adapter.DeliveryPR
 	repo, home, key string
@@ -234,6 +239,9 @@ func (l *List) inspect(ctx context.Context, src adapter.DeliveryReader, repos []
 	})
 	for _, b := range boards {
 		coverage.Unlisted += b.unlisted
+		if b.snap.Cut {
+			coverage.Cut++
+		}
 		if b.failed {
 			coverage.Incomplete = true
 		}

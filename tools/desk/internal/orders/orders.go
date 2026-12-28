@@ -237,6 +237,7 @@ func (l *loader) changes(repo *gitcore.Repo, name, tip string, visit func(rev st
 	next, none, length := tip, "", 0
 	never := func(rev string) string { return strings.ToLower("none " + name + " " + rev) }
 	var failed error
+	visited, elsewhere := false, false
 	err := repo.PathHistory(tip, orders.Dir, func(c gitcore.PathCommit) bool {
 		c.Message = ""
 		passed[c.Hash] = c
@@ -250,12 +251,13 @@ func (l *loader) changes(repo *gitcore.Repo, name, tip string, visit func(rev st
 				parent, before = c.Parents[0], c.ParentPathIDs[0]
 			}
 			if c.PathID != before {
-				none, length = "", 0
+				none, length, visited = "", 0, true
 				var more bool
 				if more, failed = visit(next); !more || failed != nil {
 					parent = ""
 				}
 			} else if c.PathID == "" {
+				elsewhere = elsewhere || slices.ContainsFunc(c.ParentPathIDs, func(id string) bool { return id != "" })
 				if length++; none == "" {
 					none = next
 				}
@@ -272,6 +274,9 @@ func (l *loader) changes(repo *gitcore.Repo, name, tip string, visit func(rev st
 	}
 	if next != "" {
 		return errors.New("the history of main has a gap")
+	}
+	if elsewhere && !visited { // which of the two lines was main before, the history does not say
+		return errors.New("a merge left out " + orders.Dir + ", which the other side had, and main shows no change of it")
 	}
 	if length > longHistory {
 		l.remember(never(none))
@@ -528,7 +533,12 @@ func (l *List) Hold(desk string, items ...string) error {
 			}
 		}
 	}
-	if len(items) == 0 && slices.ContainsFunc(l.Orders, func(o Order) bool { return o.Kind == orders.Hold && !o.Ended && o.forDesk(desk) }) {
+	if len(items) == 0 && slices.ContainsFunc(l.Orders, func(o Order) bool {
+		return o.Kind == orders.Hold && !o.Ended && o.forDesk(desk) && slices.ContainsFunc(o.Items, func(s string) bool {
+			x, _ := orders.ItemOf(s)
+			return !x.Release // a release always has its name
+		})
+	}) {
 		return deskkit.Unverifiable("a hold is in force, and this work has no name that a hold could use; name its brief, issue or pull request", nil)
 	}
 	for _, item := range items {
