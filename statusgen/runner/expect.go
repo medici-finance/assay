@@ -638,18 +638,18 @@ func shellMissed(o Outcome) string {
 
 // gone says what a check that did not pass named in vain, if a tool said so. It changes no result:
 // a check can fail for another reason beside it.
-func gone(run string, o Outcome) string {
-	if ranNoTests(run, o) {
+func gone(run string, e evidence) string {
+	if ranNoTests(run, e.Outcome) {
 		return "; a go test found no tests to run"
 	}
-	line := goneRe.Find(o.both())
+	line := goneRe.Find(e.both())
 	switch {
 	case line == nil:
 		return ""
 	case len(line) > 200: // not cut, since half of a secret would not be masked
 		return "; it names what is not there, as its output says"
 	}
-	return "; it names what is not there: " + strings.Join(strings.Fields(tail(line, nil)), " ")
+	return "; it names what is not there: " + strings.Join(strings.Fields(tail(line, e.hide)), " ")
 }
 
 // ranNoTests reports that go test found nothing to run: in no package, or for one of several

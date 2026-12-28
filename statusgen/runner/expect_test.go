@@ -222,8 +222,9 @@ func TestGoneIsSaid(t *testing.T) {
 		"a package":            {one("1", "ci", "go test ./gone"), 1, "stat /src/gone: directory not found\n", fact.Fail, "; it names what is not there: stat /src/gone: directory not found"},
 		"a line that is long":  {one("1", "ci", "cat x"), 1, "cat: " + strings.Repeat("x", 300) + ": No such file or directory\n", fact.Fail, "; it names what is not there, as its output says"},
 		"only that it is said": {one("1", "ci", "sh x"), 0, "cat: y: No such file or directory\n", fact.Pass, ""},
+		"a granted value":      {one("1", "ci", "cat x"), 1, "cat: a\tb  c: No such file or directory\n", fact.Fail, "; it names what is not there: cat: [redacted]: No such file or directory"},
 	} {
-		got := decide(c.check, evidence{Outcome: Outcome{Exit: c.exit, Stdout: []byte(c.said)}}, false, nil, false)
+		got := decide(c.check, evidence{Outcome: Outcome{Exit: c.exit, Stdout: []byte(c.said)}, hide: []string{"a\tb  c"}}, false, nil, false)
 		if got.result != c.result || !strings.HasSuffix(got.why, c.want) || c.want == "" && got.why != "" {
 			t.Errorf("%s: %v %q", name, got.result, got.why)
 		}

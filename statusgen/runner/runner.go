@@ -992,7 +992,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	}
 	lost := "" // a line of the output, so it is printed and never goes into the record
 	if result != fact.Pass {
-		lost = gone(c.Run, e.Outcome)
+		lost = gone(c.Run, e)
 	}
 	switch {
 	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
