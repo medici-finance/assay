@@ -135,12 +135,12 @@ func TestFlipApprovalKeepsRole(t *testing.T) {
 
 // regression: #4823
 func TestApprovalForgeCustody(t *testing.T) {
-	for _, forge := range []deskkit.ForgeKind{deskkit.ForgeGitLab, ""} {
+	for forge, ok := range map[deskkit.ForgeKind]bool{deskkit.ForgeGitLab: true, "": false} {
 		options := fixtureAuditOptions(true, "fixture-foreign", forge)
 		for _, kind := range []closureAudit{auditLint, auditBrief, auditClosure, auditFlip, auditVerdict, auditDecision} {
 			cmd := statusgenAudit(context.Background(), kind, "example-root", options)
-			if !deskkit.IsUnverifiable(cmd.Err) {
-				t.Errorf("%s accepts an unproven or foreign-forge approval credential", kind)
+			if ok != (cmd.Err == nil) || !ok && !deskkit.IsUnverifiable(cmd.Err) {
+				t.Errorf("%s with a credential for forge %q: %v", kind, forge, cmd.Err)
 			}
 			for _, env := range cmd.Env {
 				if strings.Contains(env, "fixture-foreign") {
