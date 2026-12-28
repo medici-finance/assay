@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/bodycap"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 )
 
 // Pod is what the controller needs to know about a worker pod.
@@ -27,6 +28,7 @@ type Pod struct {
 	Leaving bool // deletion has been asked for
 	Ready   bool // node reports the container running
 	Reason  string
+	Exit    int // exit code of a container that has ended
 }
 
 // Pods is the interface the controller uses, so tests can replace the cluster.
@@ -110,7 +112,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 	b, err := bodycap.ReadForgeBodyUpTo(resp.Body, "answer", 64<<20)
 	switch {
 	case resp.StatusCode >= 300: // a definite refusal, readable or not
-		return resp.StatusCode, fmt.Errorf("kubernetes %s pods%s: %s: %s", method, path, resp.Status, b[:min(len(b), 2000)])
+		return resp.StatusCode, fmt.Errorf("kubernetes %s pods%s: %s: %.2000s", method, path, resp.Status, redact.Bytes(b)) // it may repeat the pod, with its token
 	case out == nil: // the status is the answer
 		return resp.StatusCode, nil
 	case err != nil:
@@ -205,6 +207,7 @@ func (c *Client) List(ctx context.Context) ([]Pod, error) {
 			case cs.State.Waiting != nil:
 				p.Reason = cs.State.Waiting.Reason
 			case cs.State.Terminated != nil:
+				p.Exit = cs.State.Terminated.ExitCode
 				p.Reason = fmt.Sprintf("%s (exit %d)", cs.State.Terminated.Reason, cs.State.Terminated.ExitCode)
 			}
 		}

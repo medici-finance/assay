@@ -46,6 +46,38 @@ test('approval is asked for exactly when the controller waits for it', () => {
   assert.equal(board.stageOf(j, {merge_mode: 'auto'}), 'ready'); assert.equal(board.stageOf(j, {merge_mode: 'approve'}), 'approval');
   assert.equal(board.stageOf({...j, gate: 'human'}, {merge_mode: 'auto'}), 'approval'); assert.equal(board.stageOf({...j, approved_sha: 'a'}, {merge_mode: 'approve'}), 'ready');
 });
+// askStop on a clock of its own: answers[i] is what request i gets, after how many ms. A request that hangs is given up at its limit.
+async function press(answers) {
+  let now = 0, open = 0, most = 0, sent = 0;
+  const due = [], notes = [], at = ms => new Promise(r => due.push([now + ms, r]));
+  const ask = async limit => {
+    const a = answers[Math.min(sent++, answers.length - 1)]; most = Math.max(most, ++open);
+    const hangs = !(a.after < limit);
+    await at(hangs ? limit : a.after); open--;
+    if (hangs || a.kind) throw Object.assign(new Error('no'), {kind: hangs ? 'down' : a.kind});
+    return 'stopped';
+  };
+  let end = null;
+  board.askStop(ask, n => notes.push(n), at).then(x => { end = {ok: x}; }, e => { end = {kind: e.kind}; });
+  for (let i = 0; i < 1e4 && !end; i++) {
+    for (let k = 0; k < 10; k++) await null;
+    if (end) break;
+    due.sort((a, b) => a[0] - b[0]); const [t, go] = due.shift(); now = t; go();
+    for (let k = 0; k < 10; k++) await null;
+  }
+  return {...end, now, most, sent, notes: notes.length};
+}
+test('a stop goes round a frozen controller', async () => {
+  const hang = {after: Infinity}, good = {after: 20};
+  assert.deepEqual(await press([good]), {ok: 'stopped', now: 20, most: 1, sent: 1, notes: 0});
+  assert.deepEqual(await press([hang, good]), {ok: 'stopped', now: 1020, most: 2, sent: 2, notes: 0});
+  const five = await press([hang, hang, hang, hang, hang, good]);
+  assert.equal(five.ok, 'stopped'); assert.equal(five.now, 5020); assert.equal(five.most, 2); assert.ok(five.notes > 0);
+  assert.equal((await press([{after: 5, kind: 'down'}, good])).now, 1020); // an answer that says no controller is there
+  const never = await press([hang]); // it says so in the end
+  assert.equal(never.kind, 'down'); assert.equal(never.most, 2); assert.equal(never.sent, board.STOP.tries);
+  assert.deepEqual(await press([{after: 5, kind: 'token'}]), {kind: 'token', now: 5, most: 1, sent: 1, notes: 0}); // a wrong token does not get better
+});
 test('the recorder works against a server, through an outage and a stop, and notes when pods were gone', async () => {
   const sim = new Sim({jobs: 12, start: Date.now(), max: 8}), {srv, url} = await serve(sim), bin = path.join(dir, 'bin'), pods = path.join(dir, 'pods');
   const clock = setInterval(() => sim.tick(100), 100), list = () => fs.writeFileSync(pods + '.new', sim.live().map(a => a.pod + ' Running\n').join('')) || fs.renameSync(pods + '.new', pods);

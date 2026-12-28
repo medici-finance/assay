@@ -131,8 +131,11 @@ func (c *Controller) lookClaim(ctx context.Context, e *effect) (bool, map[string
 	if err != nil {
 		return false, nil, err
 	}
+	if id == "" && e.kind == "unclaim" {
+		return true, nil, nil
+	}
 	if id == "" {
-		return e.kind == "unclaim", nil, nil
+		return false, nil, c.makeClaim(ctx, e)
 	}
 	text, at, err := c.Mirror.Tag(ctx, id)
 	if ctx.Err() != nil {
@@ -152,23 +155,22 @@ func (c *Controller) lookClaim(ctx context.Context, e *effect) (bool, map[string
 		return true, map[string]any{"at": at}, nil
 	}
 	e.old = id
-	return false, nil, nil
+	return false, nil, c.makeClaim(ctx, e)
 }
 
-// writeClaim changes the ref only if it still is what look found.
-func (c *Controller) writeClaim(ctx context.Context, e effect) (map[string]any, error) {
+// makeClaim makes the tag that is to take the place of e.old.
+func (c *Controller) makeClaim(ctx context.Context, e *effect) (err error) {
 	id := c.claimID(e.key)
-	if e.kind == "unclaim" {
-		return nil, c.Forge.SwapRef(ctx, string(c.Mirror), c.Cfg.Repo, claimRef(id), "", e.old)
-	}
-	now := time.Now()
+	e.at = time.Now()
 	c.git.Lock()
-	tag, err := c.Mirror.MakeTag(ctx, "dispatch/"+id, "assay dispatch-claim <dispatch-claim@assay.invalid>", claimText(id, e.uid, e.key, e.job), now)
-	c.git.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"at": now.Unix()}, c.Forge.SwapRef(ctx, string(c.Mirror), c.Cfg.Repo, claimRef(id), tag, e.old)
+	defer c.git.Unlock()
+	e.tag, err = c.Mirror.MakeTag(ctx, "dispatch/"+id, "assay dispatch-claim <dispatch-claim@assay.invalid>", claimText(id, e.uid, e.key, e.job), e.at)
+	return err
+}
+
+// writeClaim changes the ref only if it still is what look found. An unclaim has no tag: the ref goes.
+func (c *Controller) writeClaim(ctx context.Context, e effect) (map[string]any, error) {
+	return map[string]any{"at": e.at.Unix()}, c.Forge.SwapRef(ctx, string(c.Mirror), c.Cfg.Repo, claimRef(c.claimID(e.key)), e.tag, e.old)
 }
 
 // finishClaim records what is on the forge now.
@@ -214,7 +216,7 @@ func (c *Controller) finishClaim(ctx context.Context, e effect, result map[strin
 // noClaim: the brief is someone else's, or the forge refused the claim. Nothing is built or published without one.
 func (c *Controller) noClaim(ctx context.Context, e effect, why error) error {
 	foreign := errors.Is(why, errClaimed)
-	text := strings.TrimPrefix(why.Error(), errClaimed.Error()+": ")
+	text := clean(strings.TrimPrefix(why.Error(), errClaimed.Error()+": "))
 	if !foreign {
 		text = "the forge refused to change the claim " + claimRef(c.claimID(e.key)) + ": " + text
 	}

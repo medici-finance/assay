@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/pgroup"
 )
 
 // ErrConflict: the two sides do not merge cleanly.
@@ -33,6 +36,13 @@ func Init(ctx context.Context, dir string) (Repo, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}
+	// Only this process works here, so a lock is left from one that was killed. It would stand in the way for ever.
+	_ = filepath.WalkDir(dir, func(p string, _ fs.DirEntry, _ error) error {
+		if strings.HasSuffix(p, ".lock") {
+			_ = os.Remove(p)
+		}
+		return nil
+	})
 	out, err := exec.CommandContext(ctx, "git", "init", "-q", "--bare", "--initial-branch=main", dir).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git init: %s", out)
@@ -68,7 +78,7 @@ func (r Repo) raw(ctx context.Context, env []string, in []byte, args ...string) 
 	cmd.Env = append(append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
 	var out, errb bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &out, &errb
-	if err := cmd.Run(); err != nil {
+	if err := pgroup.Run(ctx, cmd); err != nil {
 		return out.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(errb.String()))
 	}
 	return out.String(), nil
@@ -165,19 +175,25 @@ func (r Repo) DelRef(ctx context.Context, ref string) {
 
 // Unbundle imports a bundle that carries refs/heads/result and returns that commit.
 func (r Repo) Unbundle(ctx context.Context, data []byte, keepRef string) (string, error) {
-	f, err := os.CreateTemp("", "bundle-*")
+	dir, err := os.MkdirTemp("", "bundle-*")
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	_, err = f.Write(data)
-	if err2 := f.Close(); err == nil {
-		err = err2
-	}
-	if err != nil {
+	defer func() { _ = os.RemoveAll(dir) }()
+	file := filepath.Join(dir, "bundle")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
 		return "", err
 	}
-	if _, err := r.git(ctx, nil, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", f.Name(), "+refs/heads/result:"+keepRef); err != nil {
+	// Before anything is stored: a commit that is here without its history would pass for one that can be built on.
+	if _, err := r.git(ctx, nil, "bundle", "verify", "--quiet", file); err != nil {
+		return "", err
+	}
+	// Git 2.43 does not check the objects of a bundle, whatever the settings say. They follow the first empty line.
+	_, pack, _ := bytes.Cut(data, []byte("\n\n"))
+	if _, err := r.raw(ctx, nil, pack, "index-pack", "--stdin", "--fix-thin", "--fsck-objects"); err != nil {
+		return "", err
+	}
+	if _, err := r.git(ctx, nil, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", file, "+refs/heads/result:"+keepRef); err != nil {
 		return "", err
 	}
 	return r.git(ctx, nil, "rev-parse", "--verify", keepRef+"^{commit}")
@@ -199,13 +215,13 @@ func (r Repo) Changed(ctx context.Context, from, to string) ([]string, error) {
 // Merge makes the commit that joins the one commit head into parent. The same inputs always give the same commit id.
 func (r Repo) Merge(ctx context.Context, parent, head, message string, at time.Time) (string, error) {
 	tree, err := r.git(ctx, nil, "merge-tree", "--write-tree", "--no-messages", "--merge-base="+head+"^", parent, head)
-	if err != nil {
-		if exitCode(err) == 1 {
-			return "", ErrConflict
-		}
+	tree, _, _ = strings.Cut(tree, "\n")
+	switch {
+	case exitCode(err) == 1 && IsSHA(tree): // git answers 1 for a commit it does not have too, but then it writes no tree
+		return "", ErrConflict
+	case err != nil:
 		return "", err
 	}
-	tree, _, _ = strings.Cut(tree, "\n")
 	return r.commitTree(ctx, tree, []string{parent, head}, "Assay fleet", "fleet@localhost", message, at)
 }
 
@@ -239,49 +255,6 @@ func (r Repo) Links(ctx context.Context, sha string, paths []string) (out []stri
 		}
 	}
 	return out, nil
-}
-
-// File returns a file's text at a commit; ok is false when there is no such file.
-func (r Repo) File(ctx context.Context, sha, path string) (text string, ok bool, err error) {
-	out, err := r.git(ctx, nil, "ls-tree", "-z", sha, "--", path)
-	if err != nil {
-		return "", false, err
-	}
-	f := strings.Fields(out)
-	if len(f) < 3 || f[0] != "100644" { // never through a link
-		return "", false, nil
-	}
-	text, err = r.raw(ctx, nil, nil, "cat-file", "blob", f[2])
-	return text, err == nil, err
-}
-
-// Commit makes a commit on parent that sets the given files. The same inputs always give the same commit id.
-func (r Repo) Commit(ctx context.Context, parent string, files map[string]string, name, email, message string, at time.Time) (string, error) {
-	dir, err := os.MkdirTemp("", "index-*")
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	index := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
-	if _, err := r.git(ctx, index, "read-tree", parent); err != nil {
-		return "", err
-	}
-	var list strings.Builder
-	for path, text := range files {
-		blob, err := r.raw(ctx, nil, []byte(text), "hash-object", "-w", "--stdin")
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&list, "100644 %s\t%s\x00", strings.TrimSpace(blob), path)
-	}
-	if _, err := r.raw(ctx, index, []byte(list.String()), "update-index", "-z", "--add", "--index-info"); err != nil {
-		return "", err
-	}
-	tree, err := r.git(ctx, index, "write-tree")
-	if err != nil {
-		return "", err
-	}
-	return r.commitTree(ctx, tree, []string{parent}, name, email, message, at)
 }
 
 func (r Repo) commitTree(ctx context.Context, tree string, parents []string, name, email, message string, at time.Time) (string, error) {

@@ -66,12 +66,7 @@ func testMain() int {
 	}
 	err := Run(context.Background(), cfg)
 	fmt.Fprintln(os.Stderr, "run:", err)
-	if errors.Is(err, ErrStopped) {
-		return ExitStopped
-	} else if err != nil {
-		return 1
-	}
-	return 0
+	return exitCode(err)
 }
 
 func or(s, other string) string {
@@ -546,13 +541,16 @@ echo looked`), "output contains denied", "output contains looked")}
 }
 
 // sleepers starts children in the shell's group, in their own session, and orphaned, then blocks.
-const sleepers = `sleep 987 & setsid sleep 987 & (setsid bash -c 'sleep 987; :' >/dev/null 2>&1 &) ; touch ../started; sleep 987`
+// nap has a length of its own: the same test may run, or have been cut off, elsewhere on this machine.
+var nap = fmt.Sprintf("sleep 987.%d", os.Getpid())
+
+var sleepers = strings.ReplaceAll(`NAP & setsid NAP & (setsid bash -c 'NAP; :' >/dev/null 2>&1 &) ; touch ../started; NAP`, "NAP", nap)
 
 func (c *controller) sleeping() int {
 	n := 0
 	names, _ := filepath.Glob("/proc/[0-9]*/cmdline")
 	for _, f := range names {
-		if b, _ := os.ReadFile(f); string(b) == "sleep\x00987\x00" {
+		if b, _ := os.ReadFile(f); string(b) == strings.ReplaceAll(nap, " ", "\x00")+"\x00" {
 			n++
 		}
 	}
@@ -601,7 +599,8 @@ func TestLeaseLost(t *testing.T) {
 	c.srv.CloseClientConnections()
 	at := time.Now()
 	c.wait(cmd, ExitStopped)
-	if d := time.Since(at); d > time.Minute || c.sleeping() != 0 {
+	// The job's own lease counts, not the longest there is.
+	if d := time.Since(at); d > 9*time.Second || c.sleeping() != 0 {
 		t.Fatalf("after %s: %d children", d, c.sleeping())
 	}
 }
@@ -618,8 +617,8 @@ func TestTimeLimit(t *testing.T) {
 // Whatever a command leaves in the background ends with it, and does not hold it up.
 func TestLeftoversEnd(t *testing.T) {
 	c := newController(t, "check")
-	c.spec.Checks = []api.Check{ck("1", "setsid sleep 987 & sleep 987 & echo hi", "lines contains hi"),
-		ck("2", "(pgrep -u $(id -u) -fx 'sleep 987' || true) | wc -l", "lines contains 0")}
+	c.spec.Checks = []api.Check{ck("1", "setsid "+nap+" & "+nap+" & echo hi", "lines contains hi"),
+		ck("2", "(pgrep -u $(id -u) -fx '"+nap+"' || true) | wc -l", "lines contains 0")}
 	at := time.Now()
 	if r := c.finish(); r.Outcome != "ok" || time.Since(at) > time.Minute {
 		t.Fatalf("%+v", r)
@@ -873,10 +872,12 @@ func TestRefusesCapabilities(t *testing.T) {
 func TestPID1Term(t *testing.T) {
 	c := newController(t, "check")
 	c.spec.Checks = []api.Check{ck("1", "while :; do kill -TERM 1; sleep 0.3; done")}
+	c.env = []string{"GODEBUG=asyncpreemptoff=1"} // the worker's own runtime sends it signals otherwise
 	var last time.Time
-	early := 0
+	early, begun := 0, time.Now()
 	c.heartbeat = func() (int, string) { // the regular ones are half a second apart
-		if !last.IsZero() && time.Since(last) < 400*time.Millisecond {
+		// At first git ends often, and each end is a signal too.
+		if time.Since(begun) > 3*time.Second && !last.IsZero() && time.Since(last) < 400*time.Millisecond {
 			early++
 		}
 		last = time.Now()

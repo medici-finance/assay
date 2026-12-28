@@ -21,6 +21,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/bodycap"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
@@ -34,7 +35,8 @@ type Config struct {
 	Beat       time.Duration // between heartbeats
 	Checkpoint time.Duration // between checkpoints of a build
 	Backoff    time.Duration // first wait of a retry
-	StartWait  time.Duration // how long to look for the controller before a lease is known
+	FirstWait  time.Duration // how long to look for a controller before one has answered
+	StartWait  time.Duration // how long to wait for the job and its commits once one has
 	RowTimeout time.Duration // limit of one check row, and the default of one bash call
 }
 
@@ -52,9 +54,10 @@ func (c *Config) defaults() {
 			*d = v
 		}
 	}
-	set(&c.Beat, 500*time.Millisecond)
+	set(&c.Beat, api.Beat)
 	set(&c.Checkpoint, 2*time.Minute)
 	set(&c.Backoff, 500*time.Millisecond)
+	set(&c.FirstWait, api.FirstContact)
 	set(&c.StartWait, 2*time.Minute)
 	set(&c.RowTimeout, 10*time.Minute)
 	if c.Dir == "" {
@@ -66,6 +69,9 @@ func (c *Config) defaults() {
 // ErrStopped means this attempt may no longer run: stop, lost lease, or replaced.
 var ErrStopped = errors.New("attempt is over")
 
+// ErrAlone means that no controller has ever answered. Nothing has been started then.
+var ErrAlone = errors.New("no controller answered")
+
 var errTimeLimit = errors.New("time limit")
 
 // ExitStopped is the exit code for ErrStopped.
@@ -74,14 +80,21 @@ const ExitStopped = 10
 // Main is `fleet worker`; it returns the exit code. Cancel ctx on SIGTERM.
 func Main(ctx context.Context) int {
 	err := Run(ctx, ConfigFromEnv())
+	if err != nil {
+		log.Print("worker: no result: ", err)
+	}
+	return exitCode(err)
+}
+
+func exitCode(err error) int {
 	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, ErrStopped):
-		log.Print("worker: ", err)
 		return ExitStopped
+	case errors.Is(err, ErrAlone):
+		return api.ExitAlone
 	}
-	log.Print("worker: no result: ", err)
 	return 1
 }
 
@@ -98,6 +111,7 @@ type worker struct {
 	http    *http.Client
 	procs   procs
 	over    context.CancelCauseFunc // ends the attempt
+	lease   atomic.Int64            // time.Duration
 	waiting atomic.Bool             // the last model call was put off (429): time that passes is not the job's fault
 	ready   atomic.Bool             // the checkout is there: from now on time is spent on the job itself
 }
@@ -105,6 +119,7 @@ type worker struct {
 // Run carries out one attempt. Nil means the controller has the result.
 func Run(ctx context.Context, cfg Config) error {
 	cfg.defaults()
+	redact.Hide(cfg.Token)
 	if cfg.URL == "" || cfg.Token == "" {
 		return errors.New("FLEET_URL and FLEET_TOKEN are required")
 	}
@@ -126,10 +141,16 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 
-	asked := time.Now()
+	// The lease begins before the job is known: a worker must not outlive a stop because it has not got that far.
+	w.lease.Store(int64(api.MaxLease))
+	asked, err := w.firstContact(life)
+	if err != nil {
+		return stopCause(life, err)
+	}
+	go w.heartbeat(life, asked)
+
 	start, cancel := context.WithTimeout(life, cfg.StartWait)
-	err := w.retry(start, func() error {
-		asked = time.Now()
+	err = w.retry(start, func() error {
 		b, err := w.call(start, http.MethodGet, "/attempt", "", nil, 30*time.Second)
 		if err != nil {
 			return err
@@ -143,7 +164,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if w.spec.LeaseSecs <= 0 {
 		return errors.New("spec has no lease")
 	}
-	go w.heartbeat(life, asked)
+	w.lease.Store(int64(time.Duration(w.spec.LeaseSecs) * time.Second))
 	go w.procs.reap(life)
 
 	work, cancelWork := context.WithCancelCause(life)
@@ -183,8 +204,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if w.spec.Kind != "build" {
 		a.res.Subject = w.spec.Subject // checkout has verified it
 	}
-	a.res.Detail = string(redact([]byte(a.res.Detail)))
-	body, err := json.Marshal(a.res)
+	body, err := json.Marshal(sealed(*a.res))
 	if err != nil {
 		return err
 	}
@@ -229,26 +249,64 @@ func wrong(format string, a ...any) *api.Result {
 	return &api.Result{Outcome: "wrong", Detail: fmt.Sprintf(format, a...)}
 }
 
+// firstContact asks until any controller answers, and returns when it asked the one that did. It gives up soon: while no controller answers,
+// nobody can say whether there is a stop. A controller may be frozen, so no request is waited for long.
+func (w *worker) firstContact(ctx context.Context) (time.Time, error) {
+	end := time.Now().Add(w.cfg.FirstWait)
+	for {
+		sent := time.Now()
+		if ok, err := w.beat(ctx, "/attempt/heartbeat", min(time.Until(end), api.FirstTry)); ok {
+			return sent, nil
+		} else if ctx.Err() != nil || errors.Is(err, ErrStopped) {
+			return sent, err
+		} else if left := time.Until(end); left <= w.cfg.Beat {
+			return sent, fmt.Errorf("%w within %s: %v", ErrAlone, w.cfg.FirstWait, err)
+		}
+		sleep(ctx, w.cfg.Beat/2+rand.N(w.cfg.Beat/2)) // those that start together do not ask together
+	}
+}
+
+// beat sends one heartbeat. It says whether the attempt may go on, and ends it when the answer is that it may not.
+func (w *worker) beat(ctx context.Context, path string, limit time.Duration) (bool, error) {
+	b, err := w.call(ctx, http.MethodPost, path, "", nil, limit)
+	var hb api.Heartbeat
+	if err == nil {
+		err = json.Unmarshal(b, &hb)
+	}
+	if err != nil {
+		w.http.CloseIdleConnections() // they may lead to the same frozen controller
+		return false, err
+	}
+	if hb.Stop {
+		err = fmt.Errorf("%w: stop", ErrStopped)
+		w.over(err)
+	}
+	return !hb.Stop, err
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
 // heartbeat ends the attempt on a stop, when the controller says it is over, or when no heartbeat got
 // through for the length of the lease. The lease is counted from when a request was sent, so
 // the worker always gives up before the controller may hand the job to another one.
 func (w *worker) heartbeat(ctx context.Context, last time.Time) {
-	lease := time.Duration(w.spec.LeaseSecs) * time.Second
 	for {
+		lease := time.Duration(w.lease.Load())
 		left := time.Until(last.Add(lease))
 		if left <= 0 {
 			w.over(fmt.Errorf("%w: no heartbeat for %s", ErrStopped, lease))
 			return
 		}
 		sent := time.Now()
-		b, err := w.call(ctx, http.MethodPost, "/attempt/heartbeat?wait", "", nil, min(left, 5*time.Second))
-		var hb api.Heartbeat
-		if err == nil && json.Unmarshal(b, &hb) == nil {
-			if hb.Stop {
-				w.over(fmt.Errorf("%w: stop", ErrStopped))
-				return
-			}
+		if ok, err := w.beat(ctx, "/attempt/heartbeat?wait", min(left, api.BeatLimit)); ok {
 			last = sent
+		} else if errors.Is(err, ErrStopped) {
+			return
 		}
 		select {
 		case <-ctx.Done():

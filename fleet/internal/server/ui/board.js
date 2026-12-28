@@ -133,15 +133,36 @@ const clock = iso => { const d = new Date(iso), o = {hour: '2-digit', minute: '2
 const money = v => '$' + Number(v || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const mmss = ms => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
 
-if (typeof module !== 'undefined' && module.exports) { module.exports = {decodeRecording, detailAt, momentsOf, stageOf, span}; return; }
+// ---------- pressing the stop ----------
+
+// A request to a frozen controller hangs, while the next one, on a new connection, may reach the other controller. So one goes out every
+// second and is given up before the third: a browser has six connections to the board, and those that hang must not fill them. pause and
+// ask(limit) are given, so that a test can run this without a browser.
+const STOP = {again: 1000, limit: 1900, tries: 120};
+function askStop(ask, note, pause) {
+  return new Promise((done, fail) => {
+    let over = false;
+    const end = (f, x) => { if (!over) { over = true; f(x); } };
+    (async () => {
+      for (let n = 1; !over && n <= STOP.tries; n++) {
+        ask(STOP.limit).then(x => end(done, x), e => { if (e.kind !== 'down' || n === STOP.tries) end(fail, e); else if (!over && n > 1) note(n); });
+        await pause(STOP.again);
+      }
+    })();
+  });
+}
+
+if (typeof module !== 'undefined' && module.exports) { module.exports = {decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP}; return; }
 
 // ---------- sources ----------
 
 class Trouble extends Error { constructor(kind, message) { super(message); this.kind = kind; } }
 
 function liveSource(token) {
+  const reads = new Set();
   const call = async (method, path, body, limit) => {
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit);
+    if (method === 'GET') reads.add(stop);
     try {
       const r = await fetch(path, {method, signal: stop.signal, cache: 'no-store', headers: {Authorization: 'Bearer ' + token, ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
       const text = await r.text();
@@ -152,14 +173,15 @@ function liveSource(token) {
     } catch (e) {
       if (e instanceof Trouble) throw e;
       throw new Trouble('down', 'The controller did not answer.');
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); reads.delete(stop); }
   };
   return {
     live: true,
+    hush() { for (const r of reads) r.abort(); }, // a stop needs the connections
     load: id => call('GET', id ? '/api/jobs/' + id : '/api/state', null, 8000),
     act(name, a) {
-      if (name === 'stop' || name === 'resume') return call('POST', '/api/' + name, null, 20000);
-      if (name === 'stop-again') return call('POST', '/api/stop', null, 20000);
+      if (name === 'stop') return call('POST', '/api/stop', null, a);
+      if (name === 'resume') return call('POST', '/api/resume', null, 20000);
       if (name === 'settings') return call('POST', '/api/settings', a, 10000);
       return call('POST', '/api/jobs/' + a.id + '/' + name, name === 'approve' ? {head: a.head} : null, 10000);
     },
@@ -277,17 +299,6 @@ function drawTrouble() {
 // ----- stop -----
 
 const stopper = {phase: '', left: 0, timer: 0, armed: 0, note: '', quietUntil: 0};
-// A request to a controller that has just died hangs while the next one carries on, so another goes out every 2 seconds.
-function askStop() {
-  if (!source.live) return source.act('stop');
-  return new Promise((done, fail) => {
-    let open = 0, sent = 0, over = false;
-    const end = (f, x) => { if (!over) { over = true; clearInterval(timer); f(x); } };
-    const ask = () => { open++; sent++; source.act(sent > 1 ? 'stop-again' : 'stop').then(x => end(done, x), e => { if (--open === 0 || e.kind !== 'down') end(fail, e); }); };
-    const timer = setInterval(() => { if (sent < 10) ask(); }, 2000);
-    ask();
-  });
-}
 function stopNote(text) { stopper.note = text; put($('stop-note'), text); }
 function disarm() { clearInterval(stopper.timer); if (stopper.phase === 'ask') stopper.phase = ''; draw(); }
 
@@ -302,14 +313,14 @@ $('stop-btn').addEventListener('click', async () => {
   if (Date.now() - stopper.armed < 350) return; // a double click is not a confirmation
   clearInterval(stopper.timer);
   stopper.phase = 'sending'; stopNote(''); draw();
-  for (let n = 1; ; n++) {
-    try { await askStop(); stopNote(''); break; } catch (e) {
-      if (state.control.stopped && source.live && !trouble) { stopNote(''); break; }
-      if (e.kind !== 'down' || n >= 60) { stopNote('The stop did not go through. ' + e.message + ' You can also run “fleet stop --db” on the command line.'); break; }
-      stopNote('The stop has not reached the controller yet. Trying again (' + n + '). “fleet stop --db” on the command line can write it straight to the database.');
-      await new Promise(r => setTimeout(r, 1000));
-    }
-  }
+  try {
+    if (source.live) {
+      quiet(); source.hush();
+      const src = source, again = n => stopNote('The stop has not reached a controller yet. Trying again (' + n + '). “fleet stop --db” on the command line can write it straight to the database.');
+      await askStop(limit => src.act('stop', limit), again, ms => new Promise(r => setTimeout(r, ms)));
+    } else await source.act('stop');
+    stopNote('');
+  } catch (e) { stopNote('The stop did not go through. ' + e.message + ' You can also run “fleet stop --db” on the command line.'); }
   stopper.phase = ''; stopper.quietUntil = Date.now() + 1500;
   if (source.live) poll(); else draw();
   if (!$('resume-btn').hidden) $('resume-btn').focus({preventScroll: true});
@@ -757,9 +768,11 @@ function askToken(message) {
   put($('link-state'), ''); put($('login-error'), message || ''); show($('login'), true); $('token').focus();
 }
 function lostToken(e) { sessionStorage.removeItem(TOKEN); askToken(e.message + ' Check it and type it again.'); }
+function quiet() { clearTimeout(timer); turn++; } // no poll until the next call of poll
 async function poll() {
-  clearTimeout(timer);
-  const mine = ++turn, src = source;
+  quiet();
+  if (stopper.phase === 'sending') return; // it asks again when the stop is through
+  const mine = turn, src = source;
   try {
     const got = await src.load();
     if (mine !== turn) return;

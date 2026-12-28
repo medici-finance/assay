@@ -4,9 +4,6 @@ package control
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,7 +102,7 @@ type Controller struct {
 
 // New makes a controller that is not yet running.
 func New(d Deps) *Controller {
-	c := &Controller{Deps: d, watch: 500 * time.Millisecond, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
+	c := &Controller{Deps: d, watch: api.StopLook, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
 	c.go_, c.cancelGo = context.WithCancel(context.Background())
 	return c
 }
@@ -119,23 +116,6 @@ func (c *Controller) Wake() {
 	case c.wake <- struct{}{}:
 	default:
 	}
-}
-
-// Token is the attempt's bearer token. It is derived, not stored, so a restarted controller can start the same pod again.
-func (c *Controller) Token(attempt int64) string {
-	mac := hmac.New(sha256.New, c.Cfg.AttemptSecret)
-	_, _ = fmt.Fprintf(mac, "attempt:%d", attempt)
-	return strconv.FormatInt(attempt, 10) + "." + hex.EncodeToString(mac.Sum(nil))
-}
-
-// AttemptOf checks a token and returns its attempt, without saying whether that attempt is still live.
-func (c *Controller) AttemptOf(token string) (int64, bool) {
-	id, _, ok := strings.Cut(token, ".")
-	n, err := strconv.ParseInt(id, 10, 64)
-	if !ok || err != nil {
-		return 0, false
-	}
-	return n, hmac.Equal([]byte(token), []byte(c.Token(n)))
 }
 
 const lockID = 7461002
@@ -382,6 +362,12 @@ func (c *Controller) pods(ctx context.Context) error {
 			errs = append(errs, err)
 		case !ok:
 			errs = append(errs, c.Lose(ctx, a.id, "pod disappeared"))
+		case !a.ran && p.Phase == "Failed" && p.Exit == api.ExitAlone && a.age <= c.Cfg.StartLimit.Seconds():
+			// It found no controller, as when this one was just starting, and did nothing. The same attempt gets a new pod at the next tick.
+			// Each one waits twice as long as the one before, so that a cluster in trouble is not flooded.
+			if time.Since(p.Created).Seconds() >= a.age/2 {
+				errs = append(errs, c.Pods.Delete(ctx, a.pod))
+			}
 		case p.Phase == "Failed" || p.Phase == "Succeeded":
 			errs = append(errs, c.Lose(ctx, a.id, "pod ended without a result: "+p.Reason), c.Pods.Delete(ctx, a.pod))
 		case p.Leaving:
@@ -418,6 +404,7 @@ func stageAfterLoss(state string) string {
 
 // Lose ends a live attempt that produced nothing. It is never counted as a wrong result.
 func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error {
+	why = clean(why)
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var job int64
 		if err := tx.QueryRow(ctx, `SELECT job_id FROM attempts WHERE id=$1`, attempt).Scan(&job); err != nil {
@@ -478,7 +465,6 @@ func (c *Controller) dispatch(ctx context.Context) error {
 		var id, job int64
 		var kind, pod string
 		err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
-			id = 0
 			var stopped bool
 			var limit, live, starting int
 			var broke bool
@@ -586,7 +572,12 @@ var ErrBad = errors.New("bad result")
 
 // Seen renews an attempt's lease.
 func (c *Controller) Seen(ctx context.Context, attempt int64) error {
-	tag, err := c.DB.Exec(ctx, `UPDATE attempts SET seen_at=now(), running_at=coalesce(running_at,now()) WHERE id=$1 AND live`, attempt)
+	return c.seen(ctx, attempt, false)
+}
+
+// seen also notes that the worker has asked for its job, if it has: until then nothing of the job can have run.
+func (c *Controller) seen(ctx context.Context, attempt int64, begins bool) error {
+	tag, err := c.DB.Exec(ctx, `UPDATE attempts SET seen_at=now(), running_at=CASE WHEN $2 THEN coalesce(running_at,now()) ELSE running_at END WHERE id=$1 AND live`, attempt, begins)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrGone
 	}
@@ -620,7 +611,7 @@ func (c *Controller) old(ctx context.Context, sha, text string, checks []api.Che
 
 // SpecFor is what the worker of a live attempt is told, with the commit it needs made fetchable.
 func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, error) {
-	if err := c.Seen(ctx, attempt); err != nil {
+	if err := c.seen(ctx, attempt, true); err != nil {
 		return api.Spec{}, err
 	}
 	s := api.Spec{Attempt: attempt, RepoPath: "/git/repo", Origin: c.Cfg.Origin, SubjectRef: attemptRef(attempt), Model: c.Cfg.Model, LeaseSecs: int(c.Cfg.Lease.Seconds())}
@@ -660,7 +651,11 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 		}
 	case "build":
 		if cpSHA != "" { // resume from saved work when it still fits the base
-			if got, uerr := c.Mirror.Unbundle(ctx, cp, attemptRef(attempt)); uerr == nil && got == cpSHA {
+			got, uerr := c.Mirror.Unbundle(ctx, cp, attemptRef(attempt))
+			if gitx.Machine(uerr) {
+				return s, uerr // the worker asks again: saved work is not given up for a full disk
+			}
+			if uerr == nil && got == cpSHA {
 				if ok, _ := c.Mirror.Contains(ctx, got, s.Base); ok {
 					s.Subject, s.Checkpoint = got, true
 				}

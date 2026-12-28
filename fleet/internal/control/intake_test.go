@@ -184,7 +184,7 @@ func TestIntakeFollowsABriefUntilWorkStarts(t *testing.T) {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-time.After(100 * time.Millisecond):
-				if err := c.Seen(ctx, id); err != nil {
+				if err := c.seen(ctx, id, true); err != nil {
 					return err
 				}
 			}

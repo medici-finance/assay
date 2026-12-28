@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/bodycap"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 )
 
 const defaultPause = time.Minute // what GitHub asks for when it names no time
@@ -111,7 +112,7 @@ func pause(h http.Header, now time.Time) time.Duration {
 }
 
 func tail(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(redact.String(s))
 	if len(s) > 1000 {
 		s = "..." + s[len(s)-1000:]
 	}

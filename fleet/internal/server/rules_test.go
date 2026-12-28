@@ -213,6 +213,9 @@ func TestBoardPageIsClosed(t *testing.T) {
 	if p := r.Header.Get("Content-Security-Policy"); r.StatusCode != 200 || !strings.HasPrefix(p, "default-src 'self';") || !strings.Contains(p, "frame-ancestors 'none'") {
 		t.Error(r.StatusCode, p)
 	}
+	if r.Header.Get("Cache-Control") != "no-cache" {
+		t.Error("an old board may stay in use after an update")
+	}
 	h := NewHTTP("", nil)
 	if h.ReadHeaderTimeout <= 0 || h.ReadHeaderTimeout > time.Minute || h.MaxHeaderBytes <= 0 || h.MaxHeaderBytes > 64<<10 || h.IdleTimeout <= 0 {
 		t.Error("a caller may hold a connection for nothing")

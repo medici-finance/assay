@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"log/slog"
 	"math"
 	"net"
@@ -21,12 +22,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/bodycap"
 	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/control"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
 	"github.com/medici-finance/assay/fleet/internal/kube"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 	"github.com/medici-finance/assay/fleet/internal/server"
 	"github.com/medici-finance/assay/fleet/internal/store"
 	"github.com/medici-finance/assay/fleet/internal/worker"
@@ -45,7 +48,18 @@ fleet briefs ...                 read briefs: "import --dir D --json" makes the 
 The owner's commands read FLEET_URL (default http://127.0.0.1:8080) and OPERATOR_TOKEN.
 `
 
+// stderr takes every message and log line of this program, without the secrets in it.
+var stderr = redact.Writer(os.Stderr)
+
+func hideSecrets() {
+	log.SetOutput(stderr)
+	for _, k := range []string{"DATABASE_URL", "OPERATOR_TOKEN", "ATTEMPT_SECRET", "MODEL_KEY", "FORGE_TOKEN", reviewerPrefix + "FORGE_TOKEN"} {
+		redact.Hide(os.Getenv(k))
+	}
+}
+
 func main() {
+	hideSecrets()
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -117,7 +131,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		fmt.Fprintln(os.Stderr, "fleet:", err)
+		_, _ = fmt.Fprintln(stderr, "fleet:", err)
 		os.Exit(1)
 	}
 }
@@ -140,10 +154,10 @@ func stop(ctx context.Context) error {
 		case <-ctx.Done():
 		}
 	}
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(api.StopAgain)
 	defer tick.Stop()
 	go ask()
-	last := errors.New("no answer")
+	last, asked := errors.New("no answer"), 1
 	for {
 		select {
 		case a := <-answers:
@@ -158,6 +172,9 @@ func stop(ctx context.Context) error {
 			last = a.err
 		case <-tick.C:
 			go ask()
+			if asked++; asked == 5 {
+				_, _ = fmt.Fprintln(stderr, "fleet: no controller has taken the stop yet; still asking. `fleet stop --db` writes it straight to the database")
+			}
 		case <-ctx.Done():
 			return fmt.Errorf("NOT STOPPED: %w; `fleet stop --db` writes it straight to the database", last)
 		}
@@ -257,10 +274,14 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		}
 		return int(n)
 	}
+	lease := secs("LEASE_SECONDS", int(api.MaxLease.Seconds()))
+	if lease > api.MaxLease {
+		errs = append(errs, fmt.Errorf("LEASE_SECONDS may be %d at most: a stop must end every worker within %s", int(api.MaxLease.Seconds()), api.StopWithin))
+	}
 	cfg = control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Origin: strings.TrimRight(env("FORGE_GIT_URL", need["FORGE_URL"]), "/") + "/" + need["FLEET_REPO"] + ".git", URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
 		CPULimit: os.Getenv("WORKER_CPU_LIMIT"), RuntimeClass: os.Getenv("WORKER_RUNTIME_CLASS"),
-		Model: os.Getenv("MODEL"), Lease: secs("LEASE_SECONDS", 12), BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
+		Model: os.Getenv("MODEL"), Lease: lease, BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
 		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: count("MAX_LOSSES", "20"), TrainDepth: count("TRAIN_DEPTH", "8"), ForgeParallel: count("FORGE_PARALLEL", "6"),
 		DataClass: env("DATA_CLASS", "real"), IntakeGap: time.Minute,
 		Principal: os.Getenv("FLEET_ON_BEHALF_OF"),
@@ -296,7 +317,7 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 
 func controller(ctx context.Context) error {
 	debug.SetGCPercent(50)
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	need, cfg, scfg, err := settings()
 	if err != nil {
 		return err

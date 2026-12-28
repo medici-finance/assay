@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/brief"
+	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
 
@@ -42,6 +45,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return fmt.Errorf("%w: %v", ErrBad, err)
 	}
+	r.Detail, r.Look = clean(r.Detail), clean(r.Look)
 	if r.Outcome != "ok" && r.Outcome != "wrong" {
 		return fmt.Errorf("%w: outcome %q", ErrBad, r.Outcome)
 	}
@@ -102,7 +106,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			}
 			// Also when the owner has approved this commit: they had not been told this. Asked once for each commit.
 			_, err := tx.Exec(ctx, `UPDATE jobs SET gate='human', reason=left($2,2000), looked_sha=head_sha, approved_sha='', approved_by='', updated_at=now()
-				WHERE id=$1 AND state='ready' AND NOT built AND looked_sha<>head_sha`, job, clean(strings.TrimSpace(r.Look+" "+idle)))
+				WHERE id=$1 AND state='ready' AND NOT built AND looked_sha<>head_sha`, job, strings.TrimSpace(r.Look+" "+idle))
 			return err
 		}
 		if r.Outcome == "wrong" {
@@ -142,8 +146,9 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
 
-// clean makes worker output storable: PostgreSQL text has no NUL.
-func clean(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "?"), "\x00", "") }
+// clean makes a text storable that came from a worker, the forge or a command: without secrets, and without NUL, which PostgreSQL text
+// cannot hold. SQL cuts texts to length, so this comes first.
+func clean(s string) string { return redact.String(strings.ToValidUTF8(s, "?")) }
 
 // publish wants the branch push and the pull request, in the caller's transaction.
 func (c *Controller) publish(ctx context.Context, tx pgx.Tx, job int64, from, head string) error {
@@ -192,14 +197,18 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 	defer c.git.Unlock()
 	head, err := c.Mirror.Unbundle(ctx, r.Bundle, headRef(job)+"-new")
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrBad, err)
+		return "", c.unread(ctx, base, r.Bundle, err)
 	}
 	if head != r.Head {
 		return "", fmt.Errorf("%w: bundle holds %s, not %s", ErrBad, head, r.Head)
 	}
 	// Exactly one commit on the base. Any other parent could carry changes that a diff against the base does not show.
-	if p, err := c.Mirror.Parents(ctx, head); err != nil || len(p) != 1 || p[0] != base {
-		return "", fmt.Errorf("%w: %s must be one commit on %s, not on %v (%v)", ErrBad, head, base, p, err)
+	p, err := c.Mirror.Parents(ctx, head)
+	if err != nil {
+		return "", err
+	}
+	if len(p) != 1 || p[0] != base {
+		return "", fmt.Errorf("%w: %s must be one commit on %s, not on %v", ErrBad, head, base, p)
 	}
 	changed, err := c.Mirror.Changed(ctx, base, head)
 	if err != nil {
@@ -224,6 +233,17 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 		why = append(why, "the change makes links, not files: "+strings.Join(links, ", "))
 	}
 	return strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "), nil
+}
+
+// unread is what a bundle that could not be imported means. Only a fault of its own is a bad result: a full disk, a timeout or a mirror that
+// lacks the base is not the worker's doing, and it sends the same again.
+func (c *Controller) unread(ctx context.Context, base string, bundle []byte, err error) error {
+	head, _, _ := bytes.Cut(bundle, []byte("\n\n"))
+	builds := bytes.Contains(head, []byte("\n-"+base)) // it says itself which commit it needs
+	if ctx.Err() != nil || gitx.Machine(err) || builds && !c.Mirror.Has(ctx, base) {
+		return fmt.Errorf("bundle not imported: %w", err)
+	}
+	return fmt.Errorf("%w: %v", ErrBad, err)
 }
 
 // judge recomputes the outcome from the rows: every frozen check that a worker can run must be there, once, with its frozen command, and
@@ -299,7 +319,7 @@ func (c *Controller) SaveCheckpoint(ctx context.Context, attempt int64, data []b
 	c.Mirror.DelRef(ctx, ref)
 	c.git.Unlock()
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrBad, err)
+		return c.unread(ctx, base, data, err)
 	}
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var live bool

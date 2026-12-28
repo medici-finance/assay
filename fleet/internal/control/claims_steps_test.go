@@ -252,3 +252,77 @@ func TestJobWithoutItsClaim(t *testing.T) {
 		t.Errorf("the claim that was left is not named: %q", s)
 	}
 }
+
+// Claims are asked for where a build could start: what the job needs has landed in its own repository. A write of another kind that is still
+// wanted does not keep a claim from being renewed.
+func TestWhoAsksForAClaim(t *testing.T) {
+	r, c := claimRig(t)
+	set(t, c, "auto", 20, 100000)
+	r.queue(t, c, "landed", "open", "other", "a<landed", "b<open", "d<landed,open", "e<nowhere", "f<other", "old")
+	r.sql(t, `UPDATE jobs SET state='done', landed_sha='x' WHERE key IN ('landed','other')`)
+	r.sql(t, `UPDATE jobs SET repo='another/one' WHERE key='other'`)
+	r.sql(t, `UPDATE jobs SET state='building', claimed=true, claim_at=now()-interval '80 minutes' WHERE key='old'`)
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) SELECT 'approve:x', id, 'approve_pr', '{}' FROM jobs WHERE key='old'`)
+	ok(t, c.claims(context.Background()))
+	r.expect(t, "asked for", "a old open", `SELECT string_agg(j.key,' ' ORDER BY j.key) FROM effects e JOIN jobs j ON j.id=e.job_id WHERE e.kind='claim' AND e.state='wanted'`)
+}
+
+// A job that ended asks once to give its claim back, also when an earlier job of its had done so before. Its other writes go on: the pull
+// request of a cancelled job is still to be closed.
+func TestAnEndedJobGivesBackOnce(t *testing.T) {
+	r, c := claimRig(t)
+	r.queue(t, c, "again", "asked")
+	r.sql(t, `UPDATE jobs SET state='cancelled', claimed=true, claim_at=now()`)
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload,state,runs,error,not_before,done_at) VALUES
+		('unclaim:1',1,'unclaim','{}','done',9,'x','2030-01-01',now()), ('claim:1',1,'claim','{}','wanted',0,'',now(),NULL), ('close:1',1,'close_pr','{}','wanted',0,'',now(),NULL), ('approve:1',1,'approve_pr','{}','done',1,'','2020-01-01','2020-01-01'),
+		('unclaim:2',2,'unclaim','{}','wanted',3,'busy','2030-01-01',NULL)`)
+	ok(t, c.claims(context.Background()))
+	r.expect(t, "writes", "approve:1 done 1 true, claim:1 dropped 0 true, close:1 wanted 0 false, unclaim:1 wanted 0 false, unclaim:2 wanted 3busy false",
+		`SELECT string_agg(concat_ws(' ',key,state,runs||error,(done_at IS NOT NULL)::text),', ' ORDER BY key) FROM effects`)
+	r.expect(t, "at once", "true false", `SELECT string_agg((not_before<=now())::text,' ' ORDER BY key) FROM effects WHERE kind='unclaim'`)
+}
+
+// Nothing is published without a claim that was confirmed lately. A claim that is not there needs no giving back, and none is made for it.
+func TestNothingIsPublishedWithoutAClaim(t *testing.T) {
+	r, c := claimRig(t)
+	ctx := context.Background()
+	r.queue(t, c, "never", "old", "young")
+	r.sql(t, `UPDATE jobs SET state='held', head_sha='h', claimed=(key<>'never'), claim_at=CASE key WHEN 'old' THEN now()-interval '3 hours' WHEN 'young' THEN now() END`)
+	for id := range int64(3) {
+		ok(t, c.Release(ctx, "kim", id+1))
+	}
+	r.expect(t, "confirmed first", "never old", `SELECT string_agg(j.key,' ' ORDER BY j.id) FROM effects e JOIN jobs j ON j.id=e.job_id WHERE e.kind='claim' AND e.state='wanted' AND j.claimed AND e.id<(SELECT min(id) FROM effects p WHERE p.job_id=j.id AND p.kind='push')`)
+	if done, _, err := c.look(ctx, &effect{kind: "unclaim", key: "never", uid: "0123456789abcdef", job: 1}); !done || err != nil {
+		t.Errorf("a claim that is not there: %v %v", done, err)
+	}
+}
+
+// What an answer about a claim leaves behind. The same answer again is not told again.
+func TestWhatAClaimLeaves(t *testing.T) {
+	r, c := claimRig(t)
+	ctx := context.Background()
+	r.queue(t, c, "a", "b")
+	want := func(kind string) effect {
+		r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ($1||':1',1,$1,'{}') ON CONFLICT (key) DO UPDATE SET state='wanted', done_at=NULL`, kind)
+		return r.wanted(t, 1, kind)
+	}
+	const row = `SELECT concat_ws(' ',claimed,claim_at IS NOT NULL,claim_after>now(),reason,(SELECT string_agg(kind,',' ORDER BY id) FROM events WHERE job_id=1 AND kind LIKE 'claim%')) FROM jobs WHERE id=1`
+	for range 2 {
+		ok(t, c.noClaim(ctx, want("claim"), errClaimed))
+	}
+	r.expect(t, "someone else has it", "f f t claimed elsewhere claim-waits", row)
+	for _, what := range []string{"got it", "renewed it"} {
+		ok(t, c.finishClaim(ctx, want("claim"), map[string]any{"at": 1700000000}))
+		r.expect(t, what, "t t  claim-waits,claimed", row)
+	}
+	ok(t, c.finishClaim(ctx, want("unclaim"), nil))
+	r.expect(t, "gave it back", "f f  claim-waits,claimed,claim-released", row)
+	late := want("unclaim")
+	r.sql(t, `UPDATE effects SET state='dropped', done_at=now() WHERE id=$1`, late.id)
+	ok(t, c.finishClaim(ctx, late, nil))
+	r.expect(t, "a late answer", "f f  claim-waits,claimed,claim-released", row)
+	late = want("claim")
+	r.sql(t, `UPDATE effects SET state='dropped', done_at=now() WHERE id=$1`, late.id)
+	ok(t, c.finishClaim(ctx, late, map[string]any{"at": 1700000000}))
+	r.expect(t, "a claim that came too late is to be given back, and only that", "true false", `SELECT string_agg(claimed::text,' ' ORDER BY id) FROM jobs`)
+}

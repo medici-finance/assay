@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -134,12 +135,20 @@ func TestAppTokenRefresh(t *testing.T) {
 		raw, _ := base64.RawURLEncoding.DecodeString(part[1])
 		var claims struct{ Iat int64 }
 		_ = json.Unmarshal(raw, &claims)
+		if head, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(part[0], "Bearer ")); string(head) != `{"alg":"RS256","typ":"JWT"}` {
+			t.Errorf("signed as %s", head)
+		}
 		if claims.Iat > time.Now().Add(-30*time.Second).Unix() {
 			t.Error("a forge whose clock is slow would refuse this")
 		}
 		return 201, reply
 	})
-	file := keyFile(t)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := x509.MarshalPKCS8PrivateKey(key) // the other form that a key file may have
+	file := pemFile(t, "PRIVATE KEY", der)
 	for k, v := range map[string]string{"FORGE_TOKEN": "landing", "X_FORGE_TOKEN": "", "X_FORGE_APP_ID": "7", "X_FORGE_INSTALLATION_ID": "42", "X_FORGE_APP_KEY_FILE": file} {
 		t.Setenv(k, v)
 	}
@@ -227,7 +236,7 @@ func TestOddNamesAreNotSent(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	for _, sha := range []string{"main", "", "abc", strings.Repeat("a", 39)} {
+	for _, sha := range []string{"main", "", "abc", strings.Repeat("a", 39), strings.Repeat("a", 41), strings.Repeat("a", 63), strings.Repeat("a", 65), strings.Repeat("g", 40), "+" + strings.Repeat("a", 40)} {
 		if err := f.Push(t.Context(), dir, repo, "a", sha, nil); err == nil || !strings.Contains(err.Error(), "full commit ids") {
 			t.Error("push of", sha, err)
 		}
@@ -244,9 +253,78 @@ func TestOddNamesAreNotSent(t *testing.T) {
 	if err := f.SwapRef(t.Context(), dir, repo, "refs/dispatch/a.lock", id, ""); kind(err) != "refused" || !strings.Contains(err.Error(), "bad ref name") {
 		t.Error("a lock file's name:", err)
 	}
+	ctx, none := t.Context(), ""
+	for _, name := range []string{"acme/../x", "acme", "../../app", "/app", "acme/", "acme/.x", "-a/app", "acme/app?x", "acme/app\n", "https://x/acme/app", "ac.me/app"} {
+		for what, call := range map[string]func() error{
+			"Ref":      func() error { _, err := f.Ref(ctx, name, "a"); return err },
+			"FindPR":   func() error { _, err := f.FindPR(ctx, name, "a"); return err },
+			"OpenPR":   func() error { _, err := f.OpenPR(ctx, name, "a", "t", "b"); return err },
+			"ClosePR":  func() error { return f.ClosePR(ctx, name, 1) },
+			"IsOpen":   func() error { _, err := f.IsOpen(ctx, name, 1); return err },
+			"Approved": func() error { _, err := f.Approved(ctx, name, 1, id, "x"); return err },
+			"Approve":  func() error { return f.Approve(ctx, name, 1, id, "x") },
+			"OpenPRs":  func() error { _, err := f.OpenPRs(ctx, name); return err },
+			"Branches": func() error { _, err := f.Branches(ctx, name); return err },
+			"Push":     func() error { return f.Push(ctx, dir, name, "a", id, &none) },
+			"Fetch":    func() error { _, err := f.Fetch(ctx, dir, name); return err },
+			"FetchRef": func() error { _, err := f.FetchRef(ctx, dir, name, "refs/dispatch/a"); return err },
+			"SwapRef":  func() error { return f.SwapRef(ctx, dir, name, "refs/dispatch/a", id, "") },
+		} {
+			if err := call(); err == nil || !strings.Contains(err.Error(), "bad re") {
+				t.Errorf("%s with %q: %v", what, name, err)
+			}
+		}
+	}
 	if len(s.asked) != 0 {
 		t.Error("sent", s.asked)
 	}
+}
+
+// Every name that the forge allows is sent as it is.
+func TestOrdinaryNamesAreSent(t *testing.T) {
+	const full = "0123456789abcdef0123456789abcdef01234567"
+	for _, sha := range []string{full, full + full[:24]} {
+		for _, name := range []string{"aZ09_.+-", "A", "Z0", "0_/_Z.+-9/9/Z-_.+0", "_x"} {
+			s := newSays(t, func(r *http.Request) (int, string) {
+				return 200, `{"ref":"refs/heads/` + strings.TrimPrefix(r.URL.Path, "/repos/Z9_-aB0/_Z.-9_a/git/ref/heads/") + `","object":{"sha":"` + sha + `"}}`
+			})
+			for _, base := range []string{s.URL, s.URL + "/"} {
+				if got, err := forge.NewGitHub(base, base, forge.StaticToken(secret)).Ref(t.Context(), "Z9_-aB0/_Z.-9_a", name); got != sha || err != nil {
+					t.Errorf("%q: %q %v", name, got, err)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"0a/Z", "a/0", "Z/a"} {
+		s := newSays(t, func(*http.Request) (int, string) { return 200, "[]" })
+		if _, err := s.forge().OpenPRs(t.Context(), name); err != nil {
+			t.Error(name, err)
+		}
+	}
+}
+
+// A branch counts as absent only if the forge says so, not if it does not let us look. The same holds for the commit that main was at.
+func TestNotAllowedIsNotAbsent(t *testing.T) {
+	for _, code := range []int{403, 410, 422} {
+		s := newSays(t, func(r *http.Request) (int, string) {
+			if strings.Contains(r.URL.Path, "/git/ref/") {
+				return code, "no"
+			}
+			return 200, "{}"
+		})
+		if sha, err := s.forge().Ref(t.Context(), repo, "a"); err == nil {
+			t.Errorf("%d: the branch is at %q", code, sha)
+		}
+	}
+	s := newSays(t, func(*http.Request) (int, string) { return 500, "" })
+	if ok, err := s.forge().Approved(t.Context(), repo, 1, "c", "x"); ok || err == nil {
+		t.Errorf("a forge that is down says that there is no approval: %v %v", ok, err)
+	}
+	if got := forge.BranchNames("warning: slow\nabc\trefs/heads/fleet/a\n\n"); !slices.Equal(got, []string{"fleet/a"}) {
+		t.Errorf("branches: %q", got)
+	}
+	b, gone := newBench(t), strings.Repeat("a", 40)
+	want(t, "main was at a commit nobody has", b.forge.Push(t.Context(), b.local, repo, "main", b.commit(b.origin, "x"), &gone), "unknown")
 }
 
 // Every answer is read with suspicion: what does not fit is an error, never "absent" or "done".
@@ -295,7 +373,13 @@ func TestEndlessListsAreErrors(t *testing.T) {
 
 // What is asked for: a draft against main, a closed one, an approval of exactly this commit.
 func TestWhatIsWritten(t *testing.T) {
-	s := newSays(t, func(*http.Request) (int, string) { return 200, `{"number":5}` })
+	s := newSays(t, func(r *http.Request) (int, string) {
+		h := r.Header
+		if h.Get("Authorization") != "Bearer "+secret || h.Get("Accept") != "application/vnd.github+json" || h.Get("X-GitHub-Api-Version") != "2022-11-28" || h.Get("User-Agent") != "fleet" || h.Get("Content-Type") != "application/json" {
+			t.Errorf("sent with %v", h)
+		}
+		return 200, `{"number":5}`
+	})
 	f, ctx := s.forge(), t.Context()
 	if n, err := f.OpenPR(ctx, repo, "a", "title", "text"); n != 5 || err != nil {
 		t.Error(n, err)
@@ -363,9 +447,21 @@ func TestWhatGitSaysAboutAPush(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("GIT_DIR", "/elsewhere")
-	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"} {
+		t.Setenv(k, "de_DE.UTF-8")
+	}
 	f, dir, id := forge.NewGitHub("http://x", "http://x", forge.StaticToken(secret)), t.TempDir(), strings.Repeat("a", 40)
-	for _, c := range []struct{ out, err, want string }{
+	type said struct{ out, err, want string }
+	var more []said
+	for _, no := range []string{"Declined", "protected", "prohibited", "Denied", "refusing", "not allowed", "permission"} {
+		more = append(more, said{"!\ta:refs/heads/a\t[remote rejected] (" + no + ")", "", "refused"}, said{"!\ta:refs/heads/a\t[remote failure] (" + no + ")", "", "unknown"})
+	}
+	for _, key := range []string{"Authentication failed", "could not read Username", "could not read Password"} { // whatever else is said
+		more = append(more, said{"", "fatal: " + key + "\nremote: Repository not found.", "unknown"})
+	}
+	for _, c := range append(more, []said{
+		{"", "error: RPC failed; HTTP 401", "unknown"},
+		{"", "The requested URL returned error: 300", "refused"},
 		{"!\ta:refs/heads/a\t[rejected] (stale info)", "", "moved"},
 		{"!\ta:refs/heads/a\t[rejected] (non-fast-forward)", "", "refused"},
 		{"!\ta:refs/heads/a\t[remote rejected] (protected branch hook declined)", "", "refused"},
@@ -382,7 +478,7 @@ func TestWhatGitSaysAboutAPush(t *testing.T) {
 		{"", "The requested URL returned error: 408", "unknown"},
 		{"", "The requested URL returned error: 500", "unknown"},
 		{"", "fatal: the remote end hung up unexpectedly", "unknown"},
-	} {
+	}...) {
 		t.Setenv("SAY_OUT", c.out)
 		t.Setenv("SAY_ERR", c.err)
 		want(t, c.out+c.err, f.Push(t.Context(), dir, repo, "a", id, nil), c.want)

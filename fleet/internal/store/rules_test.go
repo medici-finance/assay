@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/medici-finance/assay/fleet/internal/api"
 )
 
 // address makes an empty database and returns where it is; at replaces the server's address in it.
@@ -207,11 +209,14 @@ func TestStopIsWrittenOnceAndForSure(t *testing.T) {
 		if err := db.Resume(t.Context(), "kim"); err != nil {
 			t.Fatal(err)
 		}
+		if got := db.text(t, `SELECT count(*)::text FROM events WHERE kind='resume'`); got != "1" {
+			t.Error("the end of the stop is in the history so often:", got)
+		}
 	}
 	if got := db.text(t, `SELECT stop_seq||' '||stopped||' '||(SELECT string_agg(state,' ' ORDER BY id) FROM jobs)||' '||(SELECT count(*) FROM attempts WHERE outcome='stopped' AND ended_at IS NOT NULL) FROM control`); got != "1 false queued reviewing 2" {
 		t.Error(got)
 	}
-	if got := db.text(t, `SELECT string_agg(kind||rtrim(' '||to_state)||' '||actor,', ' ORDER BY id) FROM events`); got != "stop kim, attempt-stopped kim, attempt-stopped kim, state queued kim, resume kim" {
+	if got := db.text(t, `SELECT string_agg(concat_ws(' ',kind,nullif(from_state,''),nullif(to_state,''),actor,nullif(detail,'')),', ' ORDER BY id) FROM events`); got != "stop kim, attempt-stopped kim, attempt-stopped kim, state building queued kim stopped, resume kim" {
 		t.Error(got)
 	}
 }
@@ -225,6 +230,10 @@ func TestStopDoesNotWaitForAFrozenController(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer frozen.Close()
+	var ends string
+	if err := frozen.QueryRow(t.Context(), `SELECT extract(epoch FROM current_setting('idle_in_transaction_session_timeout')::interval)::int::text`).Scan(&ends); err != nil || ends != fmt.Sprint(api.FrozenTx.Seconds()) {
+		t.Errorf("a frozen transaction ends after %q s, want %s (%v)", ends, api.FrozenTx, err)
+	}
 	tx, err := frozen.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -271,7 +280,7 @@ func TestStopSaysSinceWhenAndByWhom(t *testing.T) {
 // A job moves only from the state it was thought to be in, and each move is in the history.
 func TestMoveOnlyFromTheStateItIsIn(t *testing.T) {
 	db := open(t)
-	db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha,state) VALUES (1,'r','a','','','[]','','ready')`)
+	db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha,state) VALUES (1,'r','a','','','[]','','ready'), (2,'r','b','','','[]','','ready')`)
 	move := func(from, to string) error {
 		return db.Tx(t.Context(), func(tx pgx.Tx) error { return Move(t.Context(), tx, 1, from, to, "me", strings.Repeat("x", 3000)) })
 	}
@@ -281,7 +290,7 @@ func TestMoveOnlyFromTheStateItIsIn(t *testing.T) {
 	if err := move("ready", "held"); err != nil {
 		t.Fatal(err)
 	}
-	if got := db.text(t, `SELECT state||' '||length(reason)||' '||(SELECT string_agg(concat_ws(' ',kind,from_state,to_state,actor,length(detail)),',') FROM events) FROM jobs`); got != "held 2000 state ready held me 2000" {
+	if got := db.text(t, `SELECT state||' '||length(reason)||' '||(SELECT string_agg(concat_ws(' ',job_id,kind,from_state,to_state,actor,length(detail)),',') FROM events) FROM jobs WHERE id=1`); got != "held 2000 1 state ready held me 2000" {
 		t.Error(got)
 	}
 }
@@ -296,4 +305,51 @@ func TestOpenSurvivesADeadlockWithAController(t *testing.T) {
 		t.Fatal(err)
 	}
 	again.Close()
+}
+
+// A stop takes its locks in the order of every other transaction: the control row, jobs by their number, then attempts. Otherwise it and
+// a transaction under way would wait for each other until the database ends one of them. Two presses at once are one stop.
+func TestStopWaitsWithoutHoldingUpOthers(t *testing.T) {
+	for name, first := range map[string]string{"a job without a worker": `state='building'`, "a job with one": `state='reviewing'`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha,state) VALUES (2,'r','b','','','[]','','reviewing')`) // first on disk, not first in order
+			db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha,state) VALUES (1,'r','a','','','[]','','building')`)
+			db.must(t, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (2,'review',1,'s','q')`)
+			other, err := db.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = other.Rollback(context.Background()) }()
+			if _, err := other.Exec(t.Context(), `SET LOCAL idle_in_transaction_session_timeout=0; SET LOCAL lock_timeout='5s'; SELECT 1 FROM jobs WHERE `+first+` FOR UPDATE`); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 2)
+			for range 2 {
+				go func() { done <- db.Stop(t.Context(), "kim") }()
+			}
+			for end := time.Now().Add(30 * time.Second); db.text(t, `SELECT count(*)::text FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) != "2"; time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("the two stops do not wait")
+				}
+			}
+			for _, q := range []string{`SELECT 1 FROM jobs ORDER BY id FOR UPDATE`, `UPDATE attempts SET seen_at=now()`} {
+				if _, err := other.Exec(t.Context(), q); err != nil {
+					t.Fatalf("held up by a stop that waits: %v", err)
+				}
+			}
+			if err := other.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			}
+			if got := db.text(t, `SELECT stop_seq||' '||(SELECT count(*) FROM events WHERE kind='stop') FROM control`); got != "1 1" {
+				t.Error("two presses at once were counted:", got)
+			}
+		})
+	}
 }

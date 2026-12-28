@@ -103,6 +103,7 @@ func TestCrashBetweenClaimAndRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Second) // two claims of one second are the same object
+	ok(t, c.makeClaim(ctx, &e))
 	if _, err := c.write(ctx, e); err == nil {
 		t.Error("a second claim replaced the first")
 	}
@@ -141,6 +142,7 @@ func TestClaimOfACancelledJobIsGivenBack(t *testing.T) {
 	if err := c.Cancel(ctx, "test", 1); err != nil {
 		t.Fatal(err)
 	}
+	ok(t, c.makeClaim(ctx, &e))
 	if _, err := c.write(ctx, e); err != nil { // and the controller dies here
 		t.Fatal(err)
 	}
@@ -229,7 +231,7 @@ func TestClaimRenewedLostAndLate(t *testing.T) {
 	r.pods.work = func(ctx context.Context, c *Controller, token string) error { // builds that never end
 		id, _ := c.AttemptOf(token)
 		for ctx.Err() == nil {
-			if err := c.Seen(ctx, id); err != nil {
+			if err := c.seen(ctx, id, true); err != nil {
 				return err
 			}
 			sleep(ctx, 100*time.Millisecond)

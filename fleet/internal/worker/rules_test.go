@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,7 +86,7 @@ func TestOutputOfACommand(t *testing.T) {
 	for _, n := range []int{captureLimit, captureLimit + 1, 3*captureLimit + 5} {
 		r, err := w.sh(t.Context(), fmt.Sprintf("head -c %d /dev/zero; echo -n end >&2", n-3), time.Minute)
 		sum := sha256.Sum256(append(make([]byte, n-3), "end"...))
-		if err != nil || r.exit != 0 || r.complete != (n <= captureLimit) || len(r.output) != min(n, captureLimit) || !strings.HasSuffix(string(r.output[len(r.output)-3:]), "end") || r.sha != hex.EncodeToString(sum[:]) {
+		if err != nil || r.exit != 0 || r.complete != (n <= captureLimit) || len(r.output) > min(n, captureLimit) || len(r.output) < min(n, captureLimit-longWord) || !strings.HasSuffix(string(r.output[len(r.output)-3:]), "end") || r.sha != hex.EncodeToString(sum[:]) {
 			t.Errorf("%d bytes: exit %d, complete %v, %d kept, %v", n, r.exit, r.complete, len(r.output), err)
 		}
 	}
@@ -257,7 +258,7 @@ func TestTokenIsNotCarriedAway(t *testing.T) {
 	}))
 	defer front.Close()
 	c.env = []string{"FLEET_URL=" + front.URL}
-	c.wait(c.start(), 1)
+	c.wait(c.start(), api.ExitAlone)
 	if len(taken) != 0 {
 		t.Errorf("followed a redirect, with %q", <-taken)
 	}
@@ -269,7 +270,8 @@ func TestLeaseRunsFromTheSending(t *testing.T) {
 		time.Sleep(3500 * time.Millisecond)
 		_, _ = rw.Write([]byte("{}"))
 	}, status(500))
-	w.spec.LeaseSecs, w.cfg.Beat = 4, 20*time.Millisecond
+	w.cfg.Beat = 20 * time.Millisecond
+	w.lease.Store(int64(4 * time.Second))
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	w.over = func(err error) {
@@ -287,7 +289,7 @@ func TestLeaseRunsFromTheSending(t *testing.T) {
 // A worker asks often enough to hear of a stop soon, and lets the controller hold the answer back.
 func TestWorkerAsksAllTheTime(t *testing.T) {
 	var c Config
-	if c.defaults(); c.Beat > time.Second || c.Checkpoint > 5*time.Minute || c.Backoff <= 0 || c.StartWait < time.Minute {
+	if c.defaults(); c.Beat > time.Second || c.Checkpoint > 5*time.Minute || c.Backoff <= 0 || c.StartWait < time.Minute || c.FirstWait != api.FirstContact {
 		t.Errorf("%+v", c)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -297,7 +299,7 @@ func TestWorkerAsksAllTheTime(t *testing.T) {
 		waits = r.URL.Query().Has("wait")
 		_, _ = rw.Write([]byte(`{"stop":true}`))
 	})
-	w.spec.LeaseSecs = 60
+	w.lease.Store(int64(time.Minute))
 	w.heartbeat(ctx, time.Now())
 	if !waits || ctx.Err() != nil {
 		t.Errorf("may wait %v, %v", waits, ctx.Err())
@@ -411,7 +413,7 @@ git config core.fsmonitor "$WORKDIR/evil"; git config commit.gpgsign true; git c
 		t.Error("a planted program ran")
 	}
 	pat := "ghp_" + strings.Repeat("a1", 18)
-	if out, err := w.git(ctx, nil, "show", pat); err == nil || strings.Contains(out+err.Error(), pat) || !strings.Contains(out, "fatal") {
+	if out, err := w.git(ctx, nil, "show", pat); err == nil || strings.Contains(out+err.Error(), pat) || !strings.Contains(err.Error(), "fatal") {
 		t.Errorf("a failure of git: %q %v", out, err)
 	}
 }
@@ -688,7 +690,7 @@ func TestAlterablePlaces(t *testing.T) {
 	}
 	want := map[string]bool{mk("safe", 0o755, 0): false, mk("open", 0o777, 0): true, mk("own", 0o555, 65534): true, mk("sticky", 0o777|os.ModeSticky, 0): true}
 	want[mk("open/below", 0o755, 0)], want[mk("own/below", 0o755, 0)], want[mk("sticky/below", 0o755, 0)] = true, true, false
-	want["safe"], want[filepath.Join(top, "none")] = true, true
+	want["safe"], want[filepath.Join(top, "none")], want["/dev/shm"] = true, true, true
 	for name, to := range map[string]string{"bad": "../open", "worse": "../open/below", "good": "../sticky/below"} {
 		p := filepath.Join(top, "safe", name)
 		if err := os.Symlink(to, p); err != nil {
@@ -743,20 +745,71 @@ func TestBuildCacheOfTheImage(t *testing.T) {
 
 // The attempt's token is in the environment at the start only, and never in that of a child.
 func TestTokenLeavesTheEnvironment(t *testing.T) {
-	t.Setenv("FLEET_TOKEN", token)
+	for k, v := range map[string]string{"FLEET_TOKEN": token, "FLEET_URL": "http://c", "WORKDIR": "/w", "FLEET_AGENT_CMD": "agent"} {
+		t.Setenv(k, v)
+	}
 	cfg := ConfigFromEnv()
-	if cfg.Token != token {
-		t.Fatal("the worker has no token")
+	if want := (Config{Token: token, URL: "http://c", Dir: "/w", AgentCmd: "agent"}); cfg != want {
+		t.Fatalf("%+v", cfg)
 	}
 	if v, there := os.LookupEnv("FLEET_TOKEN"); there {
 		t.Errorf("it stays: %q", v)
 	}
-	t.Setenv("FLEET_TOKEN", token) // even if it stayed
+	// Even if it stayed: a child gets what is on this list, and nothing else that the worker was started with.
+	t.Setenv("FLEET_TOKEN", token)
+	t.Setenv("ANYTHING_ELSE", "x")
+	want := []string{"HOME=/w/home", "WORKDIR=/w", "TMPDIR=/w/tmp", "GOCACHE=/w/home/.cache/go-build"}
+	for _, k := range []string{"PATH", "LANG", "GOMODCACHE", "GOPROXY", "GOFLAGS", "GOTOOLCHAIN", "GODEBUG"} {
+		t.Setenv(k, "/usr")
+		want = append(want, k+"=/usr")
+	}
 	for _, kind := range []string{"build", "review", "check"} {
-		w := &worker{cfg: cfg, spec: api.Spec{Kind: kind, ModelToken: modelToken}}
-		if env := strings.Join(w.childEnv(), "\n"); strings.Contains(env, token) || strings.Contains(env, modelToken) {
-			t.Errorf("a child of a %s gets %s", kind, env)
+		w := &worker{cfg: cfg, home: "/w/home", tmp: "/w/tmp", spec: api.Spec{Kind: kind, ModelToken: modelToken}}
+		if got := w.childEnv(); !slices.Equal(got, want) {
+			t.Errorf("a child of a %s gets %q, want %q", kind, got, want)
 		}
+	}
+	_ = os.Unsetenv("LANG")
+	if got := (&worker{cfg: cfg}).childEnv(); len(got) != len(want)-1 {
+		t.Errorf("what is not set is not made up: %q", got)
+	}
+}
+
+// Each request carries the token, and only one to the model says which version of its API it means. The answer is read whole.
+func TestRequestsOfAWorker(t *testing.T) {
+	var got []string
+	long := strings.Repeat("x", 1<<20)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		h := r.Header
+		got = append(got, strings.Join([]string{r.Method, r.URL.Path, h.Get("Authorization"), h.Get("Content-Type"), h.Get("anthropic-version"), string(b)}, "|"))
+		if r.URL.Path == "/later" {
+			rw.Header().Set("Retry-After", "1.5")
+			rw.WriteHeader(503)
+		}
+		_, _ = io.WriteString(rw, long)
+	}))
+	defer srv.Close()
+	w := &worker{cfg: Config{URL: srv.URL, Token: token}, http: newClient()}
+	for _, r := range [][3]string{{"GET", "/attempt", ""}, {"POST", "/attempt/result", "application/json"}, {"POST", "/model/v1/messages", "application/json"}} {
+		if b, err := w.call(t.Context(), r[0], r[1], r[2], []byte("b"), time.Minute); string(b) != long || err != nil {
+			t.Errorf("%v: %d bytes, %v", r, len(b), err)
+		}
+	}
+	want := []string{"GET|/attempt|Bearer " + token + "|||b", "POST|/attempt/result|Bearer " + token + "|application/json||b", "POST|/model/v1/messages|Bearer " + token + "|application/json|2026-10-21|b"}
+	if !slices.Equal(got, want) {
+		t.Errorf("asked %q", got)
+	}
+	_, err := w.call(t.Context(), "GET", "/later", "", nil, time.Minute)
+	if se := (*statusError)(nil); !errors.As(err, &se) || se.code != 503 || se.after != 1500*time.Millisecond || len(err.Error()) > 400 {
+		t.Errorf("%.200v", err)
+	}
+	srv.Close()
+	if _, err := w.call(t.Context(), "GET", "/", "", nil, time.Minute); err == nil {
+		t.Error("nobody answered, and no error")
+	}
+	if _, err := w.call(t.Context(), "NO METHOD", "/", "", nil, time.Minute); err == nil {
+		t.Error("a request that cannot be made, and no error")
 	}
 }
 
@@ -824,7 +877,6 @@ func TestDescendants(t *testing.T) {
 // What one tool call leaves in the background is gone before the next one.
 func TestToolCallsLeaveNothing(t *testing.T) {
 	c := newController(t, "build")
-	nap := fmt.Sprintf("sleep 987.%d", os.Getpid()) // the same test may run elsewhere on this machine
 	c.model = script("setsid "+nap+" > /dev/null 2>&1 & while ! pgrep -u $(id -u) -fx '"+nap+"'; do sleep 0.05; done", "echo left: $(pgrep -u $(id -u) -fx '"+nap+"' | wc -l); echo x > new")
 	c.finish()
 	if last := c.requests[len(c.requests)-1]; !strings.Contains(last, "left: 0") {
@@ -849,5 +901,32 @@ func TestWhatCannotBeDeletedIsTold(t *testing.T) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
 	if out, err := cmd.Output(); err != nil || string(out) != "true\n" {
 		t.Errorf("an error: %s %v", out, err)
+	}
+}
+
+// A child process gets the settings that programs need. A check gets no folder on its way that an earlier row could have changed.
+func TestWhatAChildInherits(t *testing.T) {
+	own := t.TempDir()
+	t.Setenv("PATH", own+":/usr/bin:/bin")
+	t.Setenv("GOMODCACHE", own)
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("OTHER", "x")
+	for kind, want := range map[string][]string{
+		"build": {"PATH=" + own + ":/usr/bin:/bin", "GOMODCACHE=" + own, "GOFLAGS=-mod=mod"},
+		"check": {"PATH=/usr/bin:/bin", "GOFLAGS=-mod=mod"},
+	} {
+		if kind == "check" && (!alterable(own) || alterable("/usr/bin")) {
+			continue // as root nothing is told apart
+		}
+		w := &worker{spec: api.Spec{Kind: kind}}
+		env := w.childEnv()
+		for _, v := range want {
+			if !slices.Contains(env, v) {
+				t.Errorf("%s: %s is missing in %q", kind, v, env)
+			}
+		}
+		if slices.Contains(env, "OTHER=x") || kind == "check" && slices.Contains(env, "GOMODCACHE="+own) {
+			t.Errorf("%s: too much in %q", kind, env)
+		}
 	}
 }

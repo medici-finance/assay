@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,10 +14,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/pgroup"
 )
 
-const captureLimit = 8 << 20
+const (
+	captureLimit = 8 << 20
+	longWord     = 4 << 10 // longer than any token
+)
 
 // capture hashes everything written to it and keeps the last captureLimit bytes.
 type capture struct {
@@ -36,6 +41,12 @@ func (c *capture) Write(p []byte) (int, error) {
 
 func (c *capture) trim() {
 	if n := len(c.buf) - captureLimit; n > 0 {
+		// The word that the cut went through is dropped: the rest of a secret cannot be told from other text.
+		if i := bytes.IndexAny(c.buf[n:n+longWord], " \t\r\n"); i >= 0 {
+			n += i + 1
+		} else {
+			n += longWord
+		}
 		c.buf, c.lost = append([]byte(nil), c.buf[n:]...), true
 	}
 }
@@ -243,5 +254,5 @@ func (p *procs) killAll() {
 		_ = pgroup.Kill(pid)
 	}
 	p.mu.Unlock()
-	p.sweep(time.Second, true)
+	p.sweep(api.KillTime, true)
 }

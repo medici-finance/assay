@@ -75,7 +75,7 @@ func NewAppToken(baseURL, appID, installationID, pemFile, repo string) (TokenSou
 func (a *appToken) Token(ctx context.Context) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.token != "" && a.now().Before(a.expires.Add(-5*time.Minute)) {
+	if a.now().Before(a.expires.Add(-5 * time.Minute)) {
 		return a.token, nil
 	}
 	key, err := readKey(a.pemFile)

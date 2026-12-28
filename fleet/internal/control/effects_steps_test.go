@@ -4,6 +4,10 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/medici-finance/assay/fleet/internal/forge"
 )
 
 // What a finished write means for its job.
@@ -101,4 +105,83 @@ func TestLockOfAVanishedControllerEnds(t *testing.T) {
 		}
 	}
 	t.Error("no connection of the leader notices that the other end is gone")
+}
+
+// What the forge's answer to a push means for the job. On a branch a second writer is no reason to begin again; that main was
+// rewritten below the work is. A write above the hourly cap waits a while, and everything that waits says why.
+func TestWhatAPushMeetsOnItsWay(t *testing.T) {
+	r, c := trainRig(t)
+	f := &faulty{Forge: r.forge, calls: "Push", err: forge.ErrMoved}
+	c.Forge = f
+	r.queue(t, c, "a")
+	head := r.change(t, c, r.head(t), map[string]string{"a": "1"})
+	r.sql(t, `UPDATE jobs SET state='publishing', base_sha=$1, head_sha=$2`, r.head(t), head)
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('push:1',1,'push',jsonb_build_object('sha',$1::text))`, head)
+	const state = `SELECT j.state||' '||e.state||' '||e.runs||' '||(e.error<>'')||' '||(e.not_before>now()+interval '9 seconds') FROM jobs j JOIN effects e ON e.job_id=j.id`
+	r.act(t, c)
+	r.expect(t, "a second writer", "publishing wanted 1 true false", state)
+	c.pauseTo = time.Time{}
+	r.sql(t, `UPDATE control SET writes_per_hour=(SELECT count(*) FROM writes)`)
+	r.act(t, c)
+	r.expect(t, "no room in this hour", "publishing wanted 1 true true", state)
+	r.sql(t, `UPDATE control SET writes_per_hour=100`)
+	gone := "0123456789012345678901234567890123456789"
+	r.sql(t, `UPDATE jobs SET head_sha=$1, base_sha=$1`, gone)
+	r.sql(t, `INSERT INTO bundles (job_id,kind,sha,data) VALUES (1,'head',$1,'')`, gone)
+	r.sql(t, `UPDATE effects SET payload=jsonb_build_object('sha',$1::text)`, gone)
+	r.act(t, c)
+	r.expect(t, "main was rewritten", "queued dropped", `SELECT j.state||' '||e.state FROM jobs j JOIN effects e ON e.job_id=j.id`)
+}
+
+// The record of writes is kept for longer than the hour it is needed for, and not for ever.
+func TestRecordOfWritesIsKeptTwoDays(t *testing.T) {
+	r, c := trainRig(t)
+	r.queue(t, c, "a")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('pr:1',1,'open_pr','{}')`)
+	r.sql(t, `INSERT INTO writes (at,effect_id) SELECT now()-h*interval '1 hour', 1 FROM unnest(ARRAY[2,47,49]) h`)
+	ok(t, c.admit(context.Background(), r.wanted(t, 1, "open_pr")))
+	r.expect(t, "hours", "0 2 47", `SELECT string_agg(round(extract(epoch FROM now()-at)/3600)::text,' ' ORDER BY at DESC) FROM writes`)
+}
+
+// A write that is wanted again begins afresh: due at once, behind what was wanted before it. One that waits keeps its pause, so that nothing
+// gets round it, and a push that was done is not done again.
+func TestWantedAgain(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	c.Cfg.Claim = ""
+	r.queue(t, c, "a")
+	want := func(kind string) {
+		t.Helper()
+		ok(t, r.db.Tx(ctx, func(tx pgx.Tx) error {
+			if kind == "claim" {
+				_, err := tx.Exec(ctx, wantClaim, []int64{1})
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET state='building'`); err != nil {
+				return err
+			}
+			return c.publish(ctx, tx, 1, "building", "h")
+		}))
+	}
+	fresh := map[string]bool{"claim dropped": true, "claim done": true, "push dropped": true}
+	for _, kind := range []string{"claim", "push"} {
+		for _, state := range []string{"wanted", "done", "dropped"} {
+			r.sql(t, `DELETE FROM effects`)
+			want(kind)
+			r.sql(t, `UPDATE effects SET state=$1, runs=7, not_before=now()+interval '1 hour', error='x', done_at=CASE WHEN $1<>'wanted' THEN now() END WHERE kind=$2`, state, kind)
+			r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('close:1',1,'close_pr','{}')`)
+			want(kind)
+			now := map[bool]string{true: "wanted t t", false: state + " f " + map[bool]string{true: "t", false: "f"}[state == "wanted"]}[fresh[kind+" "+state]]
+			r.expect(t, kind+" "+state, now, `SELECT concat_ws(' ',state,not_before<=now(),done_at IS NULL) FROM effects WHERE kind=$1`, kind)
+			if kind == "claim" {
+				r.expect(t, "its runs", map[bool]string{true: "0 ", false: "7 x"}[fresh["claim "+state]], `SELECT runs||' '||error FROM effects WHERE kind='claim'`)
+			} else {
+				r.expect(t, "push behind the other", map[bool]string{true: "true", false: "false"}[state == "dropped"], `SELECT ((SELECT id FROM effects WHERE kind='push')>(SELECT id FROM effects WHERE kind='close_pr'))::text`)
+			}
+		}
+	}
+	r.sql(t, `UPDATE effects SET state='done' WHERE kind<>'open_pr'`)
+	r.sql(t, `UPDATE effects SET state='wanted' WHERE kind='open_pr'`)
+	want("push")
+	r.expect(t, "one write left", "publishing", `SELECT state FROM jobs`)
 }

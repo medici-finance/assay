@@ -60,7 +60,7 @@ func noNumber(c api.Check, res ran) string {
 		}
 		out = bytes.TrimSpace(out)
 		if last := bytes.TrimSpace(out[bytes.LastIndexByte(out, '\n')+1:]); !count.Match(last) {
-			return "the last line of its " + x.Kind + " is no number: " + tail(string(redact(last)), 100)
+			return "the last line of its " + x.Kind + " is no number: " + tail(last, 100)
 		}
 	}
 	return ""

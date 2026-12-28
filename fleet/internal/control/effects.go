@@ -23,6 +23,8 @@ type effect struct {
 	lane                  string
 	runs, pr              int
 	old                   string // what look found in the claim's place
+	tag                   string // what goes there instead
+	at                    time.Time
 	want                  want
 }
 
@@ -105,15 +107,16 @@ var errNoLeave = fmt.Errorf("%w: the owner's approval is needed now", forge.ErrM
 func (c *Controller) runEffect(ctx context.Context, e effect) error {
 	done, result, err := c.look(ctx, &e)
 	if err == nil && !done {
+		asked := time.Now()
 		if err = c.admit(ctx, e); err == nil {
-			result, err = c.write(ctx, e)
+			result, err = c.write(permit{ctx, asked.Add(permitLasts)}, e)
 		}
 	}
 	var rl forge.RateLimited
 	switch {
 	case err == nil:
 		return c.finish(ctx, e, result)
-	case errors.Is(err, errHeldBack), ctx.Err() != nil: // a controller that is going away is no reason to wait longer
+	case errors.Is(err, errHeldBack), errors.Is(err, errLapsed), ctx.Err() != nil: // a controller that is going away is no reason to wait longer
 		return nil
 	case errors.As(err, &rl):
 		c.effectMu.Lock()
@@ -137,11 +140,11 @@ func (c *Controller) later(ctx context.Context, e effect, wait time.Duration, wh
 	// The process may be stopping: still leave the reason behind if the database answers.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, err := c.DB.Exec(ctx, `UPDATE effects SET not_before=now()+$2::float8*interval '1 second', error=left($3,1000) WHERE id=$1 AND state='wanted'`, e.id, wait.Seconds(), why.Error())
+	_, err := c.DB.Exec(ctx, `UPDATE effects SET not_before=now()+$2::float8*interval '1 second', error=left($3,1000) WHERE id=$1 AND state='wanted'`, e.id, wait.Seconds(), clean(why.Error()))
 	return err
 }
 
-// look asks the forge whether the write has already happened.
+// look asks the forge whether the write has already happened, and if not gets ready what it needs.
 func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any, error) {
 	b := e.branch()
 	switch e.kind {
@@ -149,7 +152,12 @@ func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any,
 		return c.lookClaim(ctx, e)
 	case "push":
 		sha, err := c.Forge.Ref(ctx, c.Cfg.Repo, b)
-		return sha == e.want.SHA, nil, err
+		if err != nil || sha == e.want.SHA {
+			return err == nil, nil, err
+		}
+		c.git.Lock()
+		defer c.git.Unlock()
+		return false, nil, c.needHead(ctx, e.job, e.want.SHA)
 	case "open_pr":
 		n, err := c.Forge.FindPR(ctx, c.Cfg.Repo, b)
 		return n != 0, map[string]any{"pr": n}, err
@@ -230,18 +238,13 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 	return err
 }
 
+// write sends the one request. Whatever takes time was done by look, because the permission does not last.
 func (c *Controller) write(ctx context.Context, e effect) (map[string]any, error) {
 	b := e.branch()
 	switch e.kind {
 	case "claim", "unclaim":
 		return c.writeClaim(ctx, e)
 	case "push":
-		c.git.Lock()
-		err := c.needHead(ctx, e.job, e.want.SHA)
-		c.git.Unlock()
-		if err != nil {
-			return nil, err
-		}
 		return nil, c.Forge.Push(ctx, string(c.Mirror), c.Cfg.Repo, b, e.want.SHA, nil)
 	case "open_pr":
 		n, err := c.Forge.OpenPR(ctx, c.Cfg.Repo, b, oneLine(e.title),
@@ -343,7 +346,7 @@ func (c *Controller) redo(ctx context.Context, e effect, why error) error {
 		if err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1 FOR UPDATE`, e.job).Scan(&state); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE lane='job:'||$1::bigint AND state='wanted'`, e.job, why.Error()); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE lane='job:'||$1::bigint AND state='wanted'`, e.job, clean(why.Error())); err != nil {
 			return err
 		}
 		if state != "publishing" {
@@ -355,7 +358,7 @@ func (c *Controller) redo(ctx context.Context, e effect, why error) error {
 
 func (c *Controller) refused(ctx context.Context, e effect, why error) error {
 	if !e.ofJob() {
-		_, err := c.DB.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE id=$1 AND state='wanted'`, e.id, why.Error())
+		_, err := c.DB.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE id=$1 AND state='wanted'`, e.id, clean(why.Error()))
 		return err
 	}
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
@@ -363,7 +366,7 @@ func (c *Controller) refused(ctx context.Context, e effect, why error) error {
 		if err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1 FOR UPDATE`, e.job).Scan(&state); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE id=$1 AND state='wanted'`, e.id, why.Error()); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE id=$1 AND state='wanted'`, e.id, clean(why.Error())); err != nil {
 			return err
 		}
 		if state == "done" || state == "cancelled" {

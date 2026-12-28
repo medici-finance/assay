@@ -30,7 +30,7 @@ func given(t *testing.T, change map[string]string) {
 // A setting that is missing or wrong keeps the controller from starting, and is named.
 func TestWrongSettingsAreRefused(t *testing.T) {
 	for _, c := range [][2]string{{"DATABASE_URL", ""}, {"OPERATOR_TOKEN", ""}, {"ATTEMPT_SECRET", ""}, {"ATTEMPT_SECRET", strings.Repeat("s", 31)}, {"FLEET_REPO", ""}, {"WORKER_IMAGE", ""}, {"FORGE_URL", ""}, {"MODEL_URL", ""}, {"FLEET_URL", ""},
-		{"LEASE_SECONDS", "0"}, {"LEASE_SECONDS", "-1"}, {"BUILD_LIMIT_SECONDS", "2h"}, {"CHECK_LIMIT_SECONDS", "x"}, {"START_LIMIT_SECONDS", "0"},
+		{"LEASE_SECONDS", "0"}, {"LEASE_SECONDS", "-1"}, {"LEASE_SECONDS", "13"}, {"BUILD_LIMIT_SECONDS", "2h"}, {"CHECK_LIMIT_SECONDS", "x"}, {"START_LIMIT_SECONDS", "0"},
 		{"MAX_STARTING", "many"}, {"MAX_STARTING", "-1"}, {"MAX_LOSSES", "0"}, {"TRAIN_DEPTH", "0"}, {"FORGE_PARALLEL", "0"}, {"MODEL_USD_IN", "NaN"}, {"MODEL_USD_OUT", "-3"}, {"MODEL_USD_OUT", "Inf"},
 		{"SHARED_CLAIM", "yes"}, {"MODEL", "unknown"}, {"MODEL_PRICES", "{"}, {"FORGE_TOKEN", ""}, {"LISTEN", "8080"}, {"REVIEWER", "x"}} {
 		given(t, map[string]string{c[0]: c[1]})
@@ -71,6 +71,10 @@ func TestSettingsLeftOut(t *testing.T) {
 	}
 	if s.OperatorToken != "o" || s.ModelURL != "u" {
 		t.Errorf("%+v", s)
+	}
+	given(t, map[string]string{"FLEET_REPO": "own/MyRepo"}) // the old tools name the claim with the same letters
+	if _, c, _, err := settings(); err != nil || c.Claim != "MyRepo" {
+		t.Errorf("the claim's name: %q, %v", c.Claim, err)
 	}
 	given(t, map[string]string{"SHARED_CLAIM": "off", "MAX_STARTING": "0", "WORKER_ENV_OPERATOR_TOKEN": "x"})
 	if _, c, _, err = settings(); err != nil || c.Claim != "" || c.MaxStarting != 0 || len(c.WorkerEnv) != 0 {

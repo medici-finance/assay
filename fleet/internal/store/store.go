@@ -11,6 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 )
 
 //go:embed schema.sql
@@ -27,9 +30,9 @@ func Connect(ctx context.Context, dsn string) (*DB, error) {
 	}
 	cfg.MaxConns = 24
 	// A controller that froze or vanished in the middle of a transaction would keep its rows locked, and a stop would wait for them.
-	// No transaction here waits for anything but the database, so one that is silent for so long is ended there. Together with the time that workers need to stop, it has to stay below 15 seconds.
+	// No transaction here waits for anything but the database, so one that is silent for so long is ended there.
 	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-		_, err := conn.Exec(ctx, `SET idle_in_transaction_session_timeout='2s'`)
+		_, err := conn.Exec(ctx, fmt.Sprintf(`SET idle_in_transaction_session_timeout=%d`, api.FrozenTx.Milliseconds()))
 		return err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -85,6 +88,7 @@ type Event struct {
 
 // Log appends e inside tx.
 func Log(ctx context.Context, tx pgx.Tx, e Event) error {
+	e.Detail = redact.String(e.Detail) // before the cut below
 	_, err := tx.Exec(ctx, `INSERT INTO events (job_id,attempt_id,kind,from_state,to_state,actor,detail)
 		VALUES (nullif($1,0),nullif($2,0),$3,$4,$5,$6,left($7,2000))`, e.Job, e.Attempt, e.Kind, e.From, e.To, e.Actor, e.Detail)
 	return err
@@ -92,6 +96,7 @@ func Log(ctx context.Context, tx pgx.Tx, e Event) error {
 
 // Move changes a job's state and records it. The job row must already be locked by tx.
 func Move(ctx context.Context, tx pgx.Tx, job int64, from, to, actor, detail string) error {
+	detail = redact.String(detail)
 	tag, err := tx.Exec(ctx, `UPDATE jobs SET state=$3, reason=left($4,2000), updated_at=now() WHERE id=$1 AND state=$2`, job, from, to, detail)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -123,3 +124,33 @@ type onePod struct {
 }
 
 func (p *onePod) Create(_ context.Context, s kube.PodSpec) error { p.spec = s; return nil }
+
+// Every setting of the owner reaches the pod, and what the worker has to know reaches the worker.
+func TestSettingsReachPodAndWorker(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	pods := &onePod{Pods: r.pods}
+	c.Pods = pods
+	c.Cfg.URL, c.Cfg.Image, c.Cfg.CPU, c.Cfg.Memory, c.Cfg.MemoryLimit, c.Cfg.Disk, c.Cfg.CPULimit = "http://c", "image", "1", "2Gi", "3Gi", "4Gi", "5"
+	c.Cfg.RuntimeClass, c.Cfg.NodeSelector, c.Cfg.WorkerEnv = "gvisor", map[string]string{"pool": "work"}, map[string]string{"A": "b"}
+	c.Cfg.Origin, c.Cfg.Model, c.Cfg.Lease, c.Cfg.BuildLimit, c.Cfg.CheckLimit = "https://forge/o/r", "model", 12*time.Second, time.Hour, 2*time.Hour
+	for kind, limit := range map[string]int{"build": 3600, "review": 3600, "check": 7200} {
+		ok(t, c.create(ctx, 7, 5, kind, "p-"+kind))
+		want := kube.PodSpec{Name: "p-" + kind, Image: "image", CPU: "1", Memory: "2Gi", MemoryLimit: "3Gi", Disk: "4Gi", CPULimit: "5", RuntimeClass: "gvisor",
+			NodeSelector: map[string]string{"pool": "work"}, Env: map[string]string{"FLEET_URL": "http://c", "FLEET_TOKEN": c.Token(7), "A": "b"},
+			Labels: map[string]string{"fleet/job": "5", "fleet/kind": kind}, LimitSecs: limit + 300}
+		if !reflect.DeepEqual(pods.spec, want) {
+			t.Errorf("%s:\n%+v, want\n%+v", kind, pods.spec, want)
+		}
+	}
+	main := r.head(t)
+	r.queue(t, c, "a")
+	r.sql(t, `UPDATE jobs SET state='building', base_sha=$1`, main)
+	id := r.attempt(t, "a", "build", main)
+	s, err := c.SpecFor(ctx, id)
+	ok(t, err)
+	got := []any{s.Attempt, s.Key, s.Kind, s.RepoPath, s.Origin, s.Subject, s.SubjectRef, s.Model, s.LeaseSecs, s.LimitSecs}
+	if want := []any{id, "a", "build", "/git/repo", "https://forge/o/r", main, attemptRef(id), "model", 12, 3600}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the worker is told\n%v, want\n%v", got, want)
+	}
+}

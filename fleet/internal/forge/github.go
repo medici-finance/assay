@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/pgroup"
 )
@@ -426,11 +425,7 @@ func (g *github) git(ctx context.Context, dir, token string, args ...string) (st
 	}
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
-	// git does its network work in child processes, so a cancel must reach the whole group.
-	cmd.SysProcAttr = pgroup.Own()
-	cmd.Cancel = func() error { return pgroup.Kill(cmd.Process.Pid) }
-	cmd.WaitDelay = 5 * time.Second
-	err = cmd.Run()
+	err = pgroup.Run(ctx, cmd) // git does its network work in child processes, so a cancel must reach the whole group
 	stdout, stderr = o.String(), e.String()
 	if token != "" {
 		hide := strings.NewReplacer(token, "[redacted]", secret, "[redacted]")

@@ -25,6 +25,7 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/bodycap"
 	"github.com/medici-finance/assay/fleet/internal/control"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 )
 
 //go:embed ui
@@ -51,123 +52,197 @@ type Server struct {
 
 const maxBody = 96 << 20 // the owner's requests
 
-// Handler routes everything.
+// caller says whose token opens a route.
+type caller int
+
+const (
+	nobody   caller = iota // what a route gets that names no caller
+	anyone                 // no token: nothing of a job is told here
+	worker                 // the attempt's own
+	model                  // the one that is good for model calls only, or the attempt's own
+	operator               // the owner's
+)
+
+type route struct {
+	pattern string
+	caller  caller
+	f       func(w http.ResponseWriter, r *http.Request, attempt int64) error // attempt is 0 unless the token names one
+}
+
+// Handler serves the routes. This is the only place where a token is asked for, so no route can be without that.
 func (s *Server) Handler() http.Handler {
 	s.lim = newLimits()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-		defer cancel()
-		if err := s.C.DB.Ping(ctx); err != nil {
-			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
-			return
-		}
-		_, _ = io.WriteString(w, "ok\n")
-	})
-	mux.HandleFunc("GET /attempt", s.attempt(s.spec))
-	mux.HandleFunc("POST /attempt/heartbeat", s.attempt(func(w http.ResponseWriter, r *http.Request, id int64) error {
-		if err := s.C.Seen(r.Context(), id); err != nil {
-			return err
-		}
-		// The answer is held back for a while, so that a stop reaches the worker as it happens and not when it asks again.
-		for end := time.Now().Add(2500 * time.Millisecond); r.URL.Query().Has("wait") && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-			if s.C.Halted() || r.Context().Err() != nil {
-				break
-			}
-		}
-		return reply(w, api.Heartbeat{Stop: s.C.Halted()})
-	}))
-	mux.HandleFunc("POST /attempt/checkpoint", s.attempt(s.upload(true)))
-	mux.HandleFunc("POST /attempt/result", s.attempt(s.upload(false)))
-	mux.HandleFunc("/git/repo/", s.attempt(s.git))
-	mux.HandleFunc("POST /model/v1/messages", s.modelCaller(s.model(false)))
-	mux.HandleFunc("POST /model/v1/messages/count_tokens", s.modelCaller(s.model(true)))
-
-	op := func(f func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			got := bearer(r)
-			if s.Cfg.OperatorToken == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.Cfg.OperatorToken)) != 1 {
-				http.Error(w, "operator token needed", http.StatusUnauthorized)
+	for _, rt := range s.routes() {
+		mux.HandleFunc(rt.pattern, func(w http.ResponseWriter, r *http.Request) {
+			attempt, need := s.admit(rt.caller, bearer(r))
+			if need != "" {
+				http.Error(w, need+" token needed", http.StatusUnauthorized)
 				return
 			}
-			s.fail(w, f(w, r))
-		}
+			s.fail(w, rt.f(w, r, attempt))
+		})
 	}
-	mux.HandleFunc("GET /api/state", op(s.state))
-	mux.HandleFunc("GET /api/jobs/{id}", op(s.job))
-	mux.HandleFunc("POST /api/jobs", op(func(w http.ResponseWriter, r *http.Request) error {
-		var jobs []control.NewJob
-		if err := decode(w, r, &jobs); err != nil {
-			return err
+	h := s.standby(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			// Each request of the board may reach another controller: a connection that is kept could be the one to a controller that froze.
+			w.Header().Set("Connection", "close")
 		}
-		n, err := s.C.Submit(r.Context(), "owner", jobs)
-		if err != nil {
-			return err
+		h.ServeHTTP(w, r)
+	})
+}
+
+// admit says which attempt a token stands for, and which token is needed if this one does not do.
+func (s *Server) admit(c caller, token string) (attempt int64, need string) {
+	switch c {
+	case anyone:
+		return 0, ""
+	case operator:
+		if s.Cfg.OperatorToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.Cfg.OperatorToken)) != 1 {
+			return 0, "operator"
 		}
-		return reply(w, map[string]int{"added": n, "already_there": len(jobs) - n})
-	}))
-	mux.HandleFunc("POST /api/stop", op(func(w http.ResponseWriter, r *http.Request) error {
-		ctx := context.WithoutCancel(r.Context()) // a caller that gives up waiting has still asked for a stop
-		if err := s.C.DB.Stop(ctx, "owner"); err != nil {
-			return err
+		return 0, ""
+	case model:
+		if id, ok := s.C.ModelAttemptOf(token); ok {
+			return id, ""
 		}
-		s.C.Halt(true)
-		if err := s.C.Pods.DeleteAll(ctx); err != nil {
-			s.Log.Warn("deleting pods on stop; the loop repeats it", "err", err)
+		return s.admit(worker, token)
+	case worker:
+		if id, ok := s.C.AttemptOf(token); ok {
+			return id, ""
 		}
-		return reply(w, map[string]bool{"stopped": true})
-	}))
-	mux.HandleFunc("POST /api/resume", op(func(w http.ResponseWriter, r *http.Request) error {
-		defer s.C.Wake()
-		if err := s.C.DB.Resume(r.Context(), "owner"); err != nil {
-			return err
-		}
-		return reply(w, map[string]bool{"stopped": false})
-	}))
-	mux.HandleFunc("POST /api/settings", op(func(w http.ResponseWriter, r *http.Request) error {
-		var set control.Settings
-		if err := decode(w, r, &set); err != nil {
-			return err
-		}
-		if err := s.C.Set(r.Context(), "owner", set); err != nil {
-			return err
-		}
-		return s.state(w, r)
-	}))
-	mux.HandleFunc("POST /api/jobs/{id}/{act}", op(func(w http.ResponseWriter, r *http.Request) error {
-		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		if err != nil {
-			return fmt.Errorf("%w: job number", control.ErrNo)
-		}
-		switch r.PathValue("act") {
-		case "approve":
-			var b struct {
-				Head string `json:"head"`
-			}
-			if err := decode(w, r, &b); err != nil {
-				return err
-			}
-			err = s.C.Approve(r.Context(), "owner", id, b.Head)
-		case "release":
-			err = s.C.Release(r.Context(), "owner", id)
-		case "cancel":
-			err = s.C.Cancel(r.Context(), "owner", id)
-		default:
-			err = fmt.Errorf("%w: unknown action", control.ErrNo)
-		}
-		if err != nil {
-			return err
-		}
-		return reply(w, map[string]bool{"ok": true})
-	}))
+		return 0, "attempt"
+	}
+	return 0, "another"
+}
+
+func (s *Server) routes() []route {
+	op := func(f func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request, int64) error {
+		return func(w http.ResponseWriter, r *http.Request, _ int64) error { return f(w, r) }
+	}
 	root, _ := fs.Sub(ui, "ui")
 	files := http.FileServerFS(root)
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
-		w.Header().Set("Cache-Control", "no-cache")
-		files.ServeHTTP(w, r)
-	})
-	return s.standby(mux)
+	return []route{
+		{"GET /healthz", anyone, func(w http.ResponseWriter, r *http.Request, _ int64) error {
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			defer cancel()
+			if err := s.C.DB.Ping(ctx); err != nil {
+				http.Error(w, "database unreachable", http.StatusServiceUnavailable)
+				return nil
+			}
+			_, _ = io.WriteString(w, "ok\n")
+			return nil
+		}},
+		// Says only that this process answers. A slow database is no reason to take a controller away: it would only make things worse.
+		{"GET /livez", anyone, func(w http.ResponseWriter, _ *http.Request, _ int64) error {
+			_, _ = io.WriteString(w, "ok\n")
+			return nil
+		}},
+		{"GET /attempt", worker, s.spec},
+		{"POST /attempt/heartbeat", worker, func(w http.ResponseWriter, r *http.Request, id int64) error {
+			if err := s.C.Seen(r.Context(), id); err != nil {
+				return err
+			}
+			// The answer is held back for a while, so that a stop reaches the worker as it happens and not when it asks again.
+			for end := time.Now().Add(api.BeatHold); r.URL.Query().Has("wait") && time.Now().Before(end); time.Sleep(api.BeatLook) {
+				if s.C.Halted() || r.Context().Err() != nil {
+					break
+				}
+			}
+			return reply(w, api.Heartbeat{Stop: s.C.Halted()})
+		}},
+		{"POST /attempt/checkpoint", worker, s.upload(true)},
+		{"POST /attempt/result", worker, s.upload(false)},
+		{"/git/repo/", worker, s.git},
+		{"POST /model/v1/messages", model, s.model(false)},
+		{"POST /model/v1/messages/count_tokens", model, s.model(true)},
+		{"GET /api/state", operator, op(s.state)},
+		{"GET /api/jobs/{id}", operator, op(s.job)},
+		{"POST /api/jobs", operator, op(func(w http.ResponseWriter, r *http.Request) error {
+			var jobs []control.NewJob
+			if err := decode(w, r, &jobs); err != nil {
+				return err
+			}
+			n, err := s.C.Submit(r.Context(), "owner", jobs)
+			if err != nil {
+				return err
+			}
+			return reply(w, map[string]int{"added": n, "already_there": len(jobs) - n})
+		})},
+		{"POST /api/stop", operator, op(func(w http.ResponseWriter, r *http.Request) error {
+			// A caller that gives up waiting has still asked for a stop. The board gives up after two seconds and asks again.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+			if err := s.C.DB.Stop(ctx, "owner"); err != nil {
+				cancel()
+				return err
+			}
+			s.C.Halt(true)
+			// The stop holds now. A slow cluster must not keep that from whoever pressed it.
+			gone := make(chan struct{})
+			go func() {
+				defer cancel()
+				defer close(gone)
+				if err := s.C.Pods.DeleteAll(ctx); err != nil {
+					s.Log.Warn("deleting pods on stop; the loop repeats it", "err", err)
+				}
+			}()
+			select {
+			case <-gone:
+			case <-time.After(500 * time.Millisecond):
+			}
+			return reply(w, map[string]bool{"stopped": true})
+		})},
+		{"POST /api/resume", operator, op(func(w http.ResponseWriter, r *http.Request) error {
+			defer s.C.Wake()
+			if err := s.C.DB.Resume(r.Context(), "owner"); err != nil {
+				return err
+			}
+			return reply(w, map[string]bool{"stopped": false})
+		})},
+		{"POST /api/settings", operator, op(func(w http.ResponseWriter, r *http.Request) error {
+			var set control.Settings
+			if err := decode(w, r, &set); err != nil {
+				return err
+			}
+			if err := s.C.Set(r.Context(), "owner", set); err != nil {
+				return err
+			}
+			return s.state(w, r)
+		})},
+		{"POST /api/jobs/{id}/{act}", operator, op(func(w http.ResponseWriter, r *http.Request) error {
+			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+			if err != nil {
+				return fmt.Errorf("%w: job number", control.ErrNo)
+			}
+			switch r.PathValue("act") {
+			case "approve":
+				var b struct {
+					Head string `json:"head"`
+				}
+				if err := decode(w, r, &b); err != nil {
+					return err
+				}
+				err = s.C.Approve(r.Context(), "owner", id, b.Head)
+			case "release":
+				err = s.C.Release(r.Context(), "owner", id)
+			case "cancel":
+				err = s.C.Cancel(r.Context(), "owner", id)
+			default:
+				err = fmt.Errorf("%w: unknown action", control.ErrNo)
+			}
+			if err != nil {
+				return err
+			}
+			return reply(w, map[string]bool{"ok": true})
+		})},
+		{"/", anyone, func(w http.ResponseWriter, r *http.Request, _ int64) error {
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+			w.Header().Set("Cache-Control", "no-cache")
+			files.ServeHTTP(w, r)
+			return nil
+		}},
+	}
 }
 
 func bearer(r *http.Request) string {
@@ -226,45 +301,25 @@ func namedOnce(d *json.Decoder) error {
 }
 
 func (s *Server) fail(w http.ResponseWriter, err error) {
+	if err == nil {
+		return
+	}
+	text := redact.String(err.Error())
 	switch {
-	case err == nil:
 	case errors.Is(err, control.ErrGone):
 		http.Error(w, "attempt is over", http.StatusGone)
 	case errors.Is(err, errBusy):
 		w.Header().Set("Retry-After", "5")
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, text, http.StatusServiceUnavailable)
 	case errors.Is(err, errTooLarge):
-		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		http.Error(w, text, http.StatusRequestEntityTooLarge)
 	case errors.Is(err, control.ErrBad):
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		http.Error(w, text, http.StatusUnprocessableEntity)
 	case errors.Is(err, control.ErrNo):
-		http.Error(w, err.Error(), http.StatusConflict)
+		http.Error(w, text, http.StatusConflict)
 	default:
 		s.Log.Warn("request failed", "err", err)
 		http.Error(w, "temporary failure", http.StatusServiceUnavailable) // workers try again
-	}
-}
-
-func (s *Server) attempt(f func(http.ResponseWriter, *http.Request, int64) error) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := s.C.AttemptOf(bearer(r))
-		if !ok {
-			http.Error(w, "attempt token needed", http.StatusUnauthorized)
-			return
-		}
-		s.fail(w, f(w, r, id))
-	}
-}
-
-// modelCaller takes the token that is good for model calls only, or the attempt's own.
-func (s *Server) modelCaller(f func(http.ResponseWriter, *http.Request, int64) error) http.HandlerFunc {
-	own := s.attempt(f)
-	return func(w http.ResponseWriter, r *http.Request) {
-		if id, ok := s.C.ModelAttemptOf(bearer(r)); ok {
-			s.fail(w, f(w, r, id))
-			return
-		}
-		own(w, r)
 	}
 }
 

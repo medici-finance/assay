@@ -18,7 +18,7 @@ const (
 	mainRef   = "refs/remotes/origin/main"
 )
 
-// git runs one git command in the checkout and returns its trimmed output. Hooks and other programs an
+// git runs one git command in the checkout and returns its trimmed output, or an error with the end of it. Hooks and other programs an
 // agent may have put in the repository's configuration are switched off.
 func (w *worker) git(ctx context.Context, env []string, args ...string) (string, error) {
 	argv := append([]string{"git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
@@ -28,9 +28,9 @@ func (w *worker) git(ctx context.Context, env []string, args ...string) (string,
 	if err != nil {
 		return "", err
 	}
-	out := strings.TrimSpace(string(redact(res.output)))
+	out := strings.TrimSpace(string(res.output))
 	if res.timedOut || res.exit != 0 {
-		return out, fmt.Errorf("git %s: exit %d: %s", args[0], res.exit, tail(out, 500))
+		return "", fmt.Errorf("git %s: exit %d: %s", args[0], res.exit, tail(out, 500))
 	}
 	return out, nil
 }
@@ -258,11 +258,4 @@ func (w *worker) bundle(ctx context.Context, commit string) ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(file)
-}
-
-func tail(s string, n int) string {
-	if len(s) > n {
-		return "…" + strings.ToValidUTF8(s[len(s)-n:], "")
-	}
-	return s
 }

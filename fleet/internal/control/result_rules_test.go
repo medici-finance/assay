@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/gitx"
 )
 
 // A worker's word does not count where there is nothing to check it by, and its text cannot fill the database.
@@ -48,23 +52,6 @@ func TestWhatAJobGetsWhenNothingIsSaid(t *testing.T) {
 	r.expect(t, "on record", "1", `SELECT count(*)::text FROM events WHERE kind='settings' AND detail LIKE '%auto%'`)
 }
 
-// The key for model calls opens nothing else, and only what this controller gave out opens anything.
-func TestTokensOfAnAttempt(t *testing.T) {
-	c := newRig(t).still(t)
-	own, model := c.Token(7), c.ModelToken(7)
-	if _, isOwn := c.AttemptOf(model); isOwn {
-		t.Error("the model token opens the attempt")
-	}
-	for _, bad := range []string{own, "m" + own, model + "0", "m7.", "m7", "", strings.Replace(model, "7.", "8.", 1)} {
-		if _, isModel := c.ModelAttemptOf(bad); isModel {
-			t.Errorf("%q opens the model", bad)
-		}
-	}
-	if id, isModel := c.ModelAttemptOf(model); id != 7 || !isModel {
-		t.Error("the model token does not open the model")
-	}
-}
-
 // Work that a worker saves after it was given up does not replace what its successor has.
 func TestLateCheckpointIsNotKept(t *testing.T) {
 	r, c := trainRig(t)
@@ -84,4 +71,137 @@ func TestLateCheckpointIsNotKept(t *testing.T) {
 		t.Errorf("saved late: %v", err)
 	}
 	r.expect(t, "saved late", "0", `SELECT count(*)::text FROM bundles`)
+}
+
+// What an accepted result leaves of its job, and that sending it again is no error. Something that a person should look at takes the job to
+// its owner, once for each commit, whatever they had approved; work that is on main already is not taken back.
+func TestWhatAResultLeaves(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	main, err := c.Main(ctx)
+	ok(t, err)
+	r.queue(t, c, "a")
+	hash := strings.Repeat("a", 64)
+	send := func(kind, subject string, res api.Result) {
+		t.Helper()
+		id := r.attempt(t, "a", kind, subject)
+		if kind != "build" {
+			res.Subject = subject
+		}
+		raw, err := json.Marshal(res)
+		ok(t, err)
+		ok(t, c.Accept(ctx, id, raw))
+		ok(t, c.Accept(ctx, id, raw))
+		if err := c.Accept(ctx, id, append(raw, ' ')); !errors.Is(err, ErrGone) {
+			t.Errorf("another result of an attempt that is over: %v", err)
+		}
+	}
+	const job = `SELECT concat_ws(' ',state,gate,losses,'<'||feedback||'>',approved_sha||approved_by) FROM jobs`
+	r.sql(t, `INSERT INTO bundles (job_id,kind,sha,data,at) VALUES (1,'head','before','','2020-01-01'), (1,'checkpoint','before','','2020-01-01')`)
+	r.sql(t, `UPDATE jobs SET state='building', base_sha=$1, losses=3, feedback='do better'`, main)
+	head, bundle := r.work(t, main, func(d string) { ok(t, os.WriteFile(filepath.Join(d, "new"), []byte("x"), 0o644)) })
+	send("build", "", api.Result{Outcome: "ok", Head: head, Bundle: bundle})
+	r.expect(t, "after the build", "publishing model 0 <> ", job)
+	r.expect(t, "saved", "head t t t", `SELECT string_agg(concat_ws(' ',kind,sha=$1,length(data)=$2,at>now()-interval '1 hour'),',') FROM bundles`, head, len(bundle))
+
+	r.sql(t, `UPDATE jobs SET state='reviewing', losses=3, ready_at='2020-01-01'`)
+	send("review", head, api.Result{Outcome: "ok", Rows: []api.RowResult{{ID: "review", Pass: true, OutputSHA: hash}, {ID: "security", Pass: true, OutputSHA: hash}}})
+	r.expect(t, "after the review", "ready model 0 <> ", job)
+	r.expect(t, "ready since", "true", `SELECT (ready_at>now()-interval '1 hour')::text FROM jobs`)
+
+	look := func(sha string) {
+		t.Helper()
+		r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,$1,'p',$2)`, sha, head)
+		send("check", sha, api.Result{Outcome: "ok", Look: "odd", Rows: []api.RowResult{{ID: "1", Command: "look", Pass: true, OutputSHA: hash}}})
+	}
+	approve := func() { t.Helper(); r.sql(t, `UPDATE jobs SET approved_sha='s', approved_by='kim'`) }
+	approve()
+	look("c1")
+	r.expect(t, "something to look at", "ready human 0 <>  odd", `SELECT concat_ws(' ',state,gate,losses,'<'||feedback||'>',approved_sha||approved_by,reason) FROM jobs`)
+	approve()
+	look("c2")
+	r.expect(t, "the same again", "ready human 0 <> skim", job)
+	r.sql(t, `UPDATE jobs SET looked_sha='', gate='model', built=true`)
+	look("c3")
+	r.expect(t, "on main already", "ready model 0 <> skim", job)
+	r.sql(t, `UPDATE jobs SET built=false, state='held'`)
+	look("c4")
+	r.expect(t, "held meanwhile", "held model 0 <> skim", job)
+	r.sql(t, `UPDATE jobs SET state='ready'`)
+	r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,'c5','p',$1)`, head)
+	send("check", "c5", api.Result{Outcome: "wrong", Look: "odd", Rows: []api.RowResult{{ID: "1", Command: "look", ExitCode: 1, OutputSHA: hash}}})
+	r.expect(t, "a check that failed asks the owner nothing", "ready model 0 <> skim", job)
+}
+
+// A bundle that the machine could not import is no bad result: the worker sends it again. One that is broken itself is.
+func TestOnlyTheBundlesOwnFaultCounts(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	main, err := c.Main(ctx)
+	ok(t, err)
+	r.queue(t, c, "a")
+	r.sql(t, `UPDATE jobs SET state='building', base_sha=$1`, main)
+	head, bundle := r.work(t, main, func(d string) { ok(t, os.WriteFile(filepath.Join(d, "new"), []byte("x"), 0o644)) })
+	id := r.attempt(t, "a", "build", main)
+	r.sql(t, `INSERT INTO bundles (job_id,kind,sha,data) VALUES (1,'checkpoint',$1,$2)`, head, bundle)
+	send := func(ctx context.Context, b []byte) map[string]error {
+		raw, err := json.Marshal(api.Result{Outcome: "ok", Head: head, Bundle: b})
+		ok(t, err)
+		return map[string]error{"result": c.Accept(ctx, id, raw), "saved work": c.SaveCheckpoint(ctx, id, b)}
+	}
+	for what, err := range send(ctx, bundle[:len(bundle)-30]) {
+		if !errors.Is(err, ErrBad) {
+			t.Errorf("%s that is cut short: %v", what, err)
+		}
+	}
+	mirror, bin := c.Mirror, t.TempDir()
+	real, err := exec.LookPath("git")
+	ok(t, err)
+	path := os.Getenv("PATH")
+	for what, does := range map[string]string{
+		"full disk":   `echo "fatal: write error: No space left on device" >&2; exit 128`,
+		"killed":      `kill -9 $$`,
+		"locked":      `echo "error: cannot lock ref 'refs/x'" >&2; exit 1`,
+		"no such git": "",
+	} {
+		// Git does as always until it is to take a bundle in.
+		script := "#!/bin/sh\ncase \" $* \" in *\" fetch \"*) " + does + ";; esac\nexec " + real + " \"$@\"\n"
+		ok(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
+		t.Setenv("PATH", bin+":"+path)
+		if does == "" {
+			t.Setenv("PATH", t.TempDir())
+		}
+		for kind, err := range send(ctx, bundle) {
+			if err == nil || errors.Is(err, ErrBad) || errors.Is(err, ErrGone) {
+				t.Errorf("%s, %s: %v", what, kind, err)
+			}
+		}
+		if _, err := c.SpecFor(ctx, id); err == nil {
+			t.Errorf("%s: saved work is given up", what)
+		}
+		t.Setenv("PATH", path)
+	}
+	empty, err := gitx.Init(ctx, filepath.Join(t.TempDir(), "m"))
+	ok(t, err)
+	c.Mirror = empty
+	for kind, err := range send(ctx, bundle) {
+		if err == nil || errors.Is(err, ErrBad) {
+			t.Errorf("a mirror without the base, %s: %v", kind, err)
+		}
+	}
+	for kind, err := range send(ctx, []byte("no bundle")) {
+		if !errors.Is(err, ErrBad) {
+			t.Errorf("no bundle at all, %s: %v", kind, err)
+		}
+	}
+	c.Mirror = mirror
+	r.expect(t, "the job", "building 0 0", `SELECT concat_ws(' ',state,tries,losses) FROM jobs`)
+	if s, err := c.SpecFor(ctx, id); err != nil || !s.Checkpoint {
+		t.Errorf("saved work afterwards: %v %v", s.Checkpoint, err)
+	}
+	for what, err := range send(ctx, bundle) {
+		if err != nil && what == "result" {
+			t.Error(err)
+		}
+	}
 }

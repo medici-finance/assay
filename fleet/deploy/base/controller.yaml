@@ -72,15 +72,20 @@ spec:
             periodSeconds: 1
             timeoutSeconds: 2
             failureThreshold: 300
+          # A frozen controller gets no new connection after four seconds. One that is only slow is back a second after it answers. DESIGN.md
+          # counts on these three numbers ("How long a stop takes").
           readinessProbe:
-            httpGet: {path: /healthz, port: http}
+            httpGet: {path: /livez, port: http}
             periodSeconds: 1
-            timeoutSeconds: 3
+            timeoutSeconds: 1
+            failureThreshold: 3
+          # Killed only when it has answered nothing at all for 20 seconds, so that the other one can lead.
           livenessProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 10
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 6
+            failureThreshold: 4
+            terminationGracePeriodSeconds: 5
           resources:
             requests: {cpu: 500m, memory: 512Mi}
             limits: {memory: 2Gi}

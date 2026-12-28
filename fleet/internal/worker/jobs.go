@@ -12,6 +12,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/brief"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 )
 
 // bundleLimit keeps the base64 form of a bundle under the controller's 64 MiB.
@@ -180,7 +181,7 @@ func (w *worker) review(ctx context.Context) (*api.Result, error) {
 			return nil, errors.New("the review gave no readable verdict")
 		}
 	}
-	findings := redact([]byte(*v.Findings))
+	findings := redact.Bytes([]byte(*v.Findings))
 	row := func(id string, pass bool) api.RowResult {
 		r := api.RowResult{ID: id, Pass: pass, Output: lastBytes(findings, rowOutput), OutputSHA: sha(findings)}
 		if !pass {

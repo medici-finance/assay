@@ -99,7 +99,7 @@ func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit 
 		}
 		if tells = o.tells(); !tells {
 			if o.result == fact.Unknown {
-				mute = append(mute, c.ID+": "+tail(string(redact([]byte(strings.TrimPrefix(o.why, noVerdict)))), 100))
+				mute = append(mute, c.ID+": "+tail(strings.TrimPrefix(o.why, noVerdict), 100))
 			}
 			continue
 		}
@@ -230,7 +230,7 @@ func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (ro
 		return row, o, err
 	}
 	row.ExitCode, row.OutputSHA = res.exit, res.sha
-	row.Output = lastBytes(redact(res.output), rowOutput)
+	row.Output = lastBytes(res.output, rowOutput)
 	if res.timedOut {
 		row.ExitCode = -1
 		return row, unknown("timed out after %s", limit), nil
@@ -296,8 +296,4 @@ func wants(c api.Check) string {
 func sha(b []byte) string {
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
-}
-
-func lastBytes(b []byte, n int) string {
-	return strings.ToValidUTF8(string(b[max(0, len(b)-n):]), "")
 }

@@ -143,7 +143,7 @@ func TestResultsThatAreRefused(t *testing.T) {
 	r.pods.work = func(ctx context.Context, c *Controller, token string) error { // workers that only hold their place
 		id, _ := c.AttemptOf(token)
 		for ctx.Err() == nil {
-			if err := c.Seen(ctx, id); err != nil {
+			if err := c.seen(ctx, id, true); err != nil {
 				return err
 			}
 			select {

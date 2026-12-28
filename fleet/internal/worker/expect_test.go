@@ -94,19 +94,3 @@ func TestVerdict(t *testing.T) {
 		}
 	}
 }
-
-func TestRedact(t *testing.T) {
-	key := "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"
-	for _, in := range []string{
-		"ghp_" + strings.Repeat("a1", 18), "github_pat_" + strings.Repeat("a", 30), "sk-ant-api03-abcdefghij",
-		key, key[:40], "abc" + key[31:],
-	} {
-		got := string(redact([]byte(in + "\x00")))
-		if strings.Contains(got, "abc") || strings.Contains(got, "a1a1") || strings.Contains(got, "aaaa") || !strings.Contains(got, "[redacted") {
-			t.Errorf("%q -> %q", in, got)
-		}
-	}
-	if got := string(redact([]byte("plain\x00 text"))); got != "plain text" {
-		t.Errorf("got %q", got)
-	}
-}

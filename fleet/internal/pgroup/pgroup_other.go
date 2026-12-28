@@ -5,7 +5,9 @@
 package pgroup
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"syscall"
 )
 
@@ -18,3 +20,5 @@ func Kill(pid int) error {
 	}
 	return p.Kill()
 }
+
+func Run(_ context.Context, cmd *exec.Cmd) error { return cmd.Run() }

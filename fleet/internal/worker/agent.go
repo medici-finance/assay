@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/redact"
 )
 
 const (
@@ -194,11 +196,7 @@ func (w *worker) tool(ctx context.Context, b block) (out string, bad bool, err e
 	if err != nil { // e.g. the agent deleted the directory it works in
 		return "could not run: " + err.Error(), true, nil
 	}
-	text := strings.ToValidUTF8(string(redact(res.output)), "�")
-	if len(text) > toolOutput {
-		head, end := toolOutput/3, len(text)-2*toolOutput/3
-		text = strings.ToValidUTF8(text[:head]+fmt.Sprintf("\n[… %d bytes left out …]\n", end-head)+text[end:], "")
-	}
+	text := middleOut(res.output, toolOutput)
 	if res.timedOut {
 		return fmt.Sprintf("%s\n[killed after %s]", text, timeout), true, nil
 	}
@@ -229,8 +227,9 @@ func (a *cmdAgent) ask(ctx context.Context, prompt string) (string, error) {
 		return "", err
 	}
 	if res.exit != 0 {
-		return "", fmt.Errorf("agent command: exit %d: %s", res.exit, tail(string(redact(res.output)), 500))
+		return "", fmt.Errorf("agent command: exit %d: %s", res.exit, tail(res.output, 500))
 	}
-	a.said += "\nYour answer was:\n" + string(res.output) + "\n\n"
-	return string(res.output), nil
+	answer := redact.String(string(res.output))
+	a.said += "\nYour answer was:\n" + answer + "\n\n"
+	return answer, nil
 }

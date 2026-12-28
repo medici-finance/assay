@@ -30,7 +30,7 @@ func TestTrailersOfTheFleet(t *testing.T) {
 		tip = git(msg, args...)
 		return tip
 	}
-	commit("by hand\n\nBrief: s/1\nBrief: s/2\n")
+	hand := commit("by hand\n\nBrief: s/1\nBrief: s/2\n")
 	first := commit("one\n\nBrief: s/1\nFleet-Job: aa\n")
 	second := commit("one again\n\nBrief: s/1\nFleet-Job: aa\n")
 	commit("by hand\n\nBrief: s/1\n")
@@ -43,6 +43,18 @@ func TestTrailersOfTheFleet(t *testing.T) {
 	}
 	if jobs, err := r.Trailers(t.Context(), "", tip, "Fleet-Job"); err != nil || jobs["aa"] != first {
 		t.Errorf("jobs: %v %v, want aa at %s", jobs, err, first)
+	}
+	// What a merge brought in names no job: a build's own commit can say what it likes.
+	side := git("a build's commit\n\nBrief: s/6\nFleet-Job: ff\n", "commit-tree", tree, "-p", second)
+	merged := git("merge\n\nFleet-Job: gg\n", "commit-tree", tree, "-p", tip, "-p", side)
+	if jobs, err := r.Trailers(t.Context(), second, merged, "Fleet-Job"); err != nil || len(jobs) != 2 || jobs["gg"] != merged || jobs["cc"] == "" {
+		t.Errorf("jobs since %s: %v %v", second, jobs, err)
+	}
+	if got, err := r.Both(t.Context(), merged, "Brief", "Fleet-Job"); err != nil || len(got) != 1 {
+		t.Errorf("briefs: %v %v", got, err)
+	}
+	if got, err := r.Both(t.Context(), hand, "Brief", "Fleet-Job"); err != nil || len(got) != 0 {
+		t.Errorf("briefs before the fleet: %v %v", got, err)
 	}
 	if _, err := r.Both(t.Context(), "nowhere", "Brief", "Fleet-Job"); err == nil {
 		t.Error("no such commit, and no error")

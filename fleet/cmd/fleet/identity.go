@@ -17,11 +17,12 @@ var (
 	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 )
 
+const reviewerPrefix = "REVIEWER_"
+
 // reviewer reads the account that approves pull requests: REVIEWER as "<app>:<account number>", as in the roster, with a forge credential
 // of its own under the same prefix. It is nil if it is not set, and an error if it is the account that lands code: an approval says that
 // somebody else looked.
 func reviewer(forgeURL, gitURL, repo, principal string) (*control.Identity, error) {
-	const prefix = "REVIEWER_"
 	v := os.Getenv("REVIEWER")
 	if v == "" {
 		return nil, nil
@@ -35,11 +36,11 @@ func reviewer(forgeURL, gitURL, repo, principal string) (*control.Identity, erro
 		return nil, errors.New("FLEET_ON_BEHALF_OF must be the roster name (not the login) of the person the fleet works for")
 	}
 	for what, name := range map[string]string{"token": "FORGE_TOKEN", "App": "FORGE_APP_ID"} {
-		if own := strings.TrimSpace(os.Getenv(prefix + name)); own != "" && own == strings.TrimSpace(os.Getenv(name)) {
+		if own := strings.TrimSpace(os.Getenv(reviewerPrefix + name)); own != "" && own == strings.TrimSpace(os.Getenv(name)) {
 			return nil, fmt.Errorf("REVIEWER and the account that lands code have the same %s; they must be different accounts", what)
 		}
 	}
-	tokens, err := forge.TokenFor(prefix, forgeURL, repo)
+	tokens, err := forge.TokenFor(reviewerPrefix, forgeURL, repo)
 	if err != nil {
 		return nil, err
 	}

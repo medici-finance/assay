@@ -317,3 +317,72 @@ func TestAttemptNumbersAreNotReused(t *testing.T) {
 	defer done()
 	eventually(t, "a number above the clock", func() bool { return r.count(t, `SELECT last_value FROM attempts_id_seq`) >= now })
 }
+
+// A build starts on main, not on the base of another job's saved work, and nothing is left of an earlier approval. A candidate is only checked
+// while its job is ready. A job that another transaction holds keeps no other waiting.
+func TestStartsKeepJobsApart(t *testing.T) {
+	r, c := trainRig(t)
+	r.queue(t, c, "busy", "saved", "new", "held")
+	r.sql(t, `INSERT INTO bundles (job_id,kind,sha,data) VALUES (2,'checkpoint','s','')`)
+	r.sql(t, `UPDATE jobs SET base_sha='far', head_sha='h', approved_sha='h', approved_by='kim'`)
+	r.sql(t, `UPDATE jobs SET state='held' WHERE key='held'`)
+	r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (4,'c','p','h')`)
+	other, err := r.db.Begin(context.Background())
+	ok(t, err)
+	defer func() { _ = other.Rollback(context.Background()) }()
+	_, err = other.Exec(context.Background(), `SET LOCAL idle_in_transaction_session_timeout=0; SELECT 1 FROM jobs WHERE key='busy' FOR UPDATE`)
+	ok(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ok(t, c.dispatch(ctx))
+	r.expect(t, "started", "saved build 1 far, new build 1 "+r.head(t), `SELECT string_agg(concat_ws(' ',j.key,a.kind,a.n,a.subject),', ' ORDER BY j.id) FROM attempts a JOIN jobs j ON j.id=a.job_id`)
+	r.expect(t, "approved", "0", `SELECT count(*)::text FROM jobs WHERE state='building' AND approved_sha||approved_by||head_sha<>''`)
+}
+
+// refusing is a cluster that takes no pods.
+type refusing struct{ *simPods }
+
+func (refusing) Create(context.Context, kube.PodSpec) error { return errors.New("no room") }
+
+// An attempt whose pod the cluster refuses waits, and that is told, until the time for a start is over. When the cluster takes it after all,
+// it goes on, however late.
+func TestRefusedPodsWait(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	r.queue(t, c, "a", "b")
+	r.sql(t, `UPDATE jobs SET state='reviewing'`)
+	r.sql(t, `INSERT INTO attempts (job_id,kind,n,subject,pod,started_at) VALUES (1,'review',1,'h','young',now()), (2,'review',1,'h','old',now()-$1::float8*interval '1 second')`, c.Cfg.StartLimit.Seconds()+60)
+	const live = `SELECT coalesce(string_agg(pod,' ' ORDER BY pod),'') FROM attempts WHERE live`
+	ok(t, c.pods(ctx))
+	r.expect(t, "taken", "old young", live)
+	for _, p := range []string{"old", "young"} {
+		ok(t, r.pods.Delete(ctx, p))
+	}
+	c.Pods = refusing{r.pods}
+	if err := c.pods(ctx); err == nil {
+		t.Error("nobody hears that the cluster refuses")
+	}
+	r.expect(t, "refused", "young", live)
+}
+
+// A builder is told of every check, also of those that only the owner can run. A checker gets those that it can run. What a restarted
+// controller does not have on its disk comes from the database.
+func TestWhichChecksAWorkerIsTold(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	main := r.head(t)
+	sha, data := r.saved(t, c, main)
+	r.queue(t, c, "a")
+	r.sql(t, `UPDATE jobs SET state='building', base_sha=$1, checks=$2`, main, []api.Check{ck("1", "look"), {ID: "2", Class: "human", Run: "look"}})
+	s, err := c.SpecFor(ctx, r.attempt(t, "a", "build", main))
+	if err != nil || len(s.Checks) != 2 {
+		t.Errorf("%v: %+v", err, s.Checks)
+	}
+	r.sql(t, `UPDATE attempts SET live=false, outcome='lost', ended_at=now()`)
+	r.sql(t, `INSERT INTO bundles (job_id,kind,sha,data) VALUES (1,'head',$1,$2)`, sha, data)
+	fresh := r.still(t)
+	id := r.attempt(t, "a", "review", sha)
+	if _, err := fresh.SpecFor(ctx, id); err != nil || !fresh.Mirror.Has(ctx, sha) {
+		t.Errorf("the commit to review is not there: %v", err)
+	}
+}

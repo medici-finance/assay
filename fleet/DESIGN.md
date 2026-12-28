@@ -25,6 +25,21 @@ Inside a worker pod, code under test is kept from the token and from later check
   check therefore cannot use a file that an earlier one built.
 * An outside agent (`FLEET_AGENT_CMD`) gets `model_token`, which is good for model calls only, never the attempt token.
 
+A secret can still turn up in the output of a command or in an answer of the forge. `internal/redact` takes it out: it knows the shapes of
+all tokens and keys the fleet handles, and by their value those of its own process. It runs at every way out, and always before a text is
+cut, because half a token looks like nothing:
+
+* In a worker, what goes to the model, into an error or into evidence is cut only by the functions in `internal/worker/redact.go`, and a
+  result is sent only through `sealed` there. If an output was too long to keep whole, the word at the start of what was kept is dropped.
+* In the controller, `clean` does it for what a worker or the forge said, `store.Log` and `store.Move` for the history and the reasons.
+  Refusals of the HTTP server and the log go through it too.
+
+What a job commits is not changed: a secret in a file of the repository lands as it is written.
+
+Every route is one line of the table in `internal/server/server.go`, which names whose token opens it: the attempt's, the model token,
+the owner's, or no token. `Handler` is the only place that registers a route or looks at a token. A route that names nobody is closed, and a
+test fails for a route that is not in its list. Adding one: a line there and a line in `routes_test.go`.
+
 ## Job states
 
     queued -> building -> publishing -> reviewing -> ready -> landing -> done
@@ -64,18 +79,47 @@ Inside a worker pod, code under test is kept from the token and from later check
    every check that passes without the change (`jobs.idle`): it is in the job's history and in what the owner reads when asked again. The
    first approval comes before any check has run, so there it is not known yet.
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
-7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. A
-   worker that cannot reach the controller for `lease_seconds` kills its own process group. The stop waits for no controller: a transaction
-   that one left open when it froze or vanished is ended by the database after two seconds. After the stop no forge write gets permission.
+7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. No worker
+   outlives it by 15 seconds, whatever is dead or frozen ("How long a stop takes"). After the stop no forge write gets permission.
    One that had it is cancelled as soon as its controller hears of the stop, within milliseconds as a rule and otherwise at its next look
-   half a second later; what the forge has received by then it may still apply, and a frozen controller hears of nothing until it wakes.
-8. Worker loss (crash, eviction, node restart, stop) never uses up a try. Only a wrong result does.
+   half a second later; what the forge has received by then it may still apply. A frozen controller hears of nothing until it wakes. Then it
+   sends nothing on a permission older than five seconds (`internal/control/permit.go`): the age is looked at when the request or the
+   `git push` is started, so only a freeze within that very moment gets through.
+8. Worker loss (crash, eviction, node restart, stop) never uses up a try. Only a wrong result does. A worker that no controller answered
+   has done nothing and is not even a loss: its attempt gets a new pod, each after twice the time of the one before, until `START_LIMIT_SECONDS`.
+   A bundle that could not be taken in for a full disk, a timeout or a mirror without its base is no wrong result either: the worker sends it again.
 9. No build starts without the claim that the old tools use too (`refs/dispatch/<repo>--<stream>--<NN>`, `internal/control/claims.go`).
    Only a claim that names this job is ever changed. It is renewed hourly during a build, because the old tool takes over a claim
    after two hours; a build whose claim could not be renewed is ended. Claims are effects, so rules 3, 7 and the cap hold for them.
 10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
     written in its name. Nothing is written into the briefs and their records.
+
+## How long a stop takes
+
+The most that can pass from the press to the end of the last worker process. The numbers are the constants in `internal/api/stop.go`, the
+readiness probe and `board.js`; `internal/api/stop_test.go` adds them up and fails when a sum reaches 15 seconds.
+
+| Case | At most | Made of |
+|---|---|---|
+| nothing dead | 1.6 s | another controller sees the row (0.5) and answers the heartbeats it holds back (0.1), kill (1) |
+| both controllers killed | 13 s | lease (12), kill (1); less when a new controller is up before |
+| leader frozen | 12.5 s | it gets no new connection (4, and 1 to spread), next press (1), a heartbeat that hangs on it (5), pause (0.5), kill (1) |
+| both frozen | 13 s | lease (12), kill (1); the row can only be written with `fleet stop --db`, but the workers end without it |
+| leader frozen in a transaction | 12.5 s | the database ends the transaction after 2 s, which is over before the frozen controller is taken out |
+| database restarted | 14.6 s | it is back just before the lease ends (12), next press (1), then as with nothing dead (1.6). If it stays away: 13 s |
+
+* A worker counts its lease from the moment when it sent its last answered heartbeat, and begins to do so before it asks for its job. One
+  that no controller has answered at all ends 5 s after its process started. So a pod that Kubernetes starts more than 9 s after the press,
+  while both controllers are frozen, is there later than 15 s: for 6 s, with nothing in it but `fleet worker`, which asks and ends.
+* `LEASE_SECONDS` may not be more than 12.
+* The board and `fleet stop` press again every second on a new connection. The board gives each request up after 1.9 s, so that no more than
+  two of them are under way and the browser's six connections never run out, and stops reading the state meanwhile. Any controller writes the stop
+  itself and answers when it is written, not when the pods are gone.
+* A frozen controller is found by `/livez`, which asks nothing of the database: three times no answer within a second takes it out of the
+  Service, and the first answer brings it back. It is killed only after 20 s without any answer.
+* Not counted: a machine so busy that it does not run a process for seconds, and a node that is cut off from the network, whose workers end
+  by their lease like the others but cannot be seen to.
 
 ## Intake
 
@@ -150,8 +194,8 @@ answers. The fleet could offer the pod. The order and the record would still be 
 ## Attempt API (worker -> controller), `Authorization: Bearer <attempt token>`
 
 * `GET  /attempt` -> `Spec` JSON (see `internal/api/types.go`)
-* `POST /attempt/heartbeat` -> `{"stop":bool}`; answered after at most 2.5 s, or at once when a stop comes; any controller answers. 410 = no longer current: kill everything and exit.
+* `POST /attempt/heartbeat` -> `{"stop":bool}`; the first call, before `GET /attempt`. With `?wait` answered after 2.5 s, or at once when a stop comes; any controller answers. 410 = no longer current: kill everything and exit.
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
-* `GET  /git/<repo-id>/...` read-only smart HTTP: `main` and `refs/fleet/attempt-base/<attempt>` (base, or candidate for checks)
+* `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks)
 * `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job.

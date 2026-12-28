@@ -6,11 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 )
 
@@ -165,5 +168,47 @@ func TestCredentialInAnAPIAnswerIsHidden(t *testing.T) {
 	_, err := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret)).OpenPRs(t.Context(), repo)
 	if s := fmt.Sprint(err); seen == 0 || !strings.Contains(s, "answered 403") || strings.Contains(s, secret) || strings.Contains(s, secret[len(secret)-6:]) {
 		t.Errorf("sent %d times: %s", seen, s)
+	}
+}
+
+// Errors are stored and shown. Whatever git prints, on either of its outputs, and whatever the API answers, no secret gets into one: not the
+// credential in the two forms that git is given, and none that somebody else's text holds.
+func TestNoSecretInAnyError(t *testing.T) {
+	const secret = "a-credential-that-looks-like-no-other" // only its value tells what it is
+	list := append(fakes.Secrets(), fakes.Secret{Name: "the credential", Text: secret, Core: secret})
+	encoded := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + secret))
+	list = append(list, fakes.Secret{Name: "the credential for git", Text: encoded, Core: encoded})
+	bin, says := t.TempDir(), filepath.Join(t.TempDir(), "says")
+	script := "#!/bin/sh\n[ -z \"$TO_STDERR\" ] || exec >&2\nenv | grep GIT_CONFIG_VALUE\ncat '" + says + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	answer, none, id := "", "", strings.Repeat("a", 40)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	f, ctx, dir := forge.NewGitHub(srv.URL, srv.URL, forge.StaticToken(secret)), t.Context(), t.TempDir()
+	for _, s := range list {
+		for _, cut := range []int{0, len(s.Text) / 2} { // the end of a long text is kept
+			t.Setenv("TO_STDERR", map[bool]string{true: "1"}[cut == 0])
+			answer = strings.Repeat("- ", 600) + "! refused " + s.Text + " " + strings.Repeat("- ", 500)[:max(0, 1000-cut)*min(cut, 1)]
+			if err := os.WriteFile(says, []byte(answer), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, fetch := f.Fetch(ctx, dir, repo)
+			_, ref := f.FetchRef(ctx, dir, repo, "refs/dispatch/a")
+			_, branches := f.Branches(ctx, repo)
+			_, api := f.OpenPRs(ctx, repo)
+			_, open := f.OpenPR(ctx, repo, "fleet/a", "t", "b")
+			for what, err := range map[string]error{"fetch": fetch, "fetch a ref": ref, "branches": branches, "push": f.Push(ctx, dir, repo, "fleet/a", id, nil), "land": f.Push(ctx, dir, repo, "main", id, &none),
+				"swap": f.SwapRef(ctx, dir, repo, "refs/dispatch/a", id, ""), "API": api, "open": open, "approve": f.Approve(ctx, repo, 1, id, "b")} {
+				if left := s.Left(fmt.Sprint(err)); left != "" || err == nil {
+					t.Errorf("%s, cut at %d: %s: %v", what, cut, left, err)
+				}
+			}
+		}
 	}
 }
