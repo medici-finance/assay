@@ -109,7 +109,7 @@ fleet/deploy/build.sh --worker-go --modules .
 ```
 
 ```sh
-for i in fleet fleet-worker-go; do docker tag $i:dev REGISTRY/$i:trial1 && docker push REGISTRY/$i:trial1; done
+for i in fleet fleet-worker-go; do docker tag ${i}:dev REGISTRY/${i}:trial1 && docker push REGISTRY/${i}:trial1; done
 ```
 
 **GitHub's registry.** There `REGISTRY` is `ghcr.io/OWNER`, in small letters. Your login needs the right to write packages:
@@ -122,7 +122,8 @@ gh auth refresh -h github.com -s write:packages
 gh auth token | docker login ghcr.io -u YOUR-LOGIN --password-stdin
 ```
 
-If the push ends with `permission_denied: create_package`, you may not create packages under that OWNER. Use your own login as OWNER, or ask an owner of the
+If the push ends with `The token provided does not match expected scopes`, Docker has a token without that right: `gh auth status` must list `write:packages`; then log in
+again with the second command. If the push ends with `permission_denied: create_package`, you may not create packages under that OWNER. Use your own login as OWNER, or ask an owner of the
 organization to allow it (*Settings → Packages*). A new package is private. Leave it so.
 
 **A private image.** The cluster then needs a login to pull it. Make a classic token on GitHub with only `read:packages`, or the like at another registry, and put
@@ -182,7 +183,7 @@ fleet/deploy/build.sh --worker-go --modules . --claude
 ```
 
 ```sh
-for i in fleet fleet-worker-claude; do docker tag $i:dev REGISTRY/$i:trial1 && docker push REGISTRY/$i:trial1; done
+for i in fleet fleet-worker-claude; do docker tag ${i}:dev REGISTRY/${i}:trial1 && docker push REGISTRY/${i}:trial1; done
 ```
 
 **The token.** This makes one that is valid for a year. The installer asks for it without showing it, so you need not save it anywhere:
