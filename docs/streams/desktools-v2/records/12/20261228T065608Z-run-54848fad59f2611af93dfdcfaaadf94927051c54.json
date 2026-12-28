@@ -1,0 +1,92 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/12",
+  "at": "2026-12-28T06:56:08Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "7a5832e440ef8f012b7d002d053699c3b6a0b4e2",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5104d1e29d4e09edbeeb0ec4f9db8da3da5afe4219515ba6869f8f115cca5c34",
+        "sandbox": "none"
+      },
+      {
+        "id": "2",
+        "hash": "9fe117faaf8f46df6b441f2c1932c1f2365868da",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:14f1eea47417a05c21ed0af23cc4f3f4fbed5824114d6dff646724ef2d4bc2a0",
+        "sandbox": "none"
+      },
+      {
+        "id": "3",
+        "hash": "4445ca9c777255ed22dd453d7e5062369b217bc7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ba1ded1410817d397f3fc4188ee3f38bd14271457dd8bcf658c0acdae866323a",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "9578439f2babd0c6e1db9698ae01d5fa5afe5189",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d7a383b0d077605a2356f7dc43df633a96debbd8cef86eda7f13196cf37c1eae",
+        "sandbox": "none"
+      },
+      {
+        "id": "6",
+        "hash": "2c9e436d6384b66c421b9ae44bebd31c9f23b851",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:53a25f8b5d6c96a362e48f3a6fb916709e8a569dd47b47b2f73d727cc513ce1f",
+        "sandbox": "none"
+      },
+      {
+        "id": "8",
+        "hash": "c721a792638247a679282a0019ac2267ceab2dd9",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7b6eb156ac9959e7f07ce13c8038f47017b4f66a117a45f79dc1f80f364ac2e9",
+        "sandbox": "none"
+      },
+      {
+        "id": "11",
+        "hash": "e99cef1eddea4512e68a49deae620273968afa18",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:44f43cd3e1e3831d49d7a6e2e94369c1ad427b71dc969f7c94808dc79d17f888",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "2d5088381df3a8a046858e1dc472e67d5690686c",
+        "result": "pass",
+        "answer": {
+          "asked": "0b1d640bb9ba295f3d5625ed42e4ee4504aec8e3",
+          "path": "tools/desk/internal/deskkit/conformance_test.go",
+          "lines": "14-30",
+          "reason": "(a) Folder name is wrong, work is there: platformCases (12 names) run by TestContractConformance on github and gitlab; provider-only shapes log 'unsupported'. (b) brief-13 still owns all three: consumers lines 39-41, deliverables 1-3. Its Windows leg is retired (#4106). Caveat: the lint it owns is not in statusgen now; no portability rule since 1a13987ac3."
+        }
+      }
+    ],
+    "started": "2026-12-28T06:53:49Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
