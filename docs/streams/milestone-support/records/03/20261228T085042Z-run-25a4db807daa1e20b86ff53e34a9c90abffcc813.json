@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "milestone-support/03",
+  "at": "2026-12-28T08:50:42Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "c5545d2dc36e5d4f4bf6020d49bba41031c9ffda",
+        "result": "pass",
+        "answer": {
+          "asked": "09f92c8c43d4dd37c9dd1b0ccadcb1e1a10fd37f",
+          "path": "statusgen/report/milestone/plan.go",
+          "lines": "164-164",
+          "reason": "labelRe takes up to three `name:` or `name/` parts before m-NN or b-NN, any case, with or without @version; plan.go:225-226 refuses such a title: must state a useful outcome, not only an ID or wave label. Test: plan_test.go:83, a title that is only the full id (assay:assay:delivery:m-03), one record refused. Spec: spec/milestone-v1.md:106 names m-03, \u003cstream\u003e:m-03, the full ID and the wave labels."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:50:42Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
