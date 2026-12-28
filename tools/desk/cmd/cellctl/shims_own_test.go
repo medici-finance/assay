@@ -182,8 +182,8 @@ func TestLaunchLeavesOutOwnPrograms(t *testing.T) {
 	must(t, os.Symlink(deskd, link))
 	r := w.launch(t, pinned)
 	w.wantRefused(t, "deskd")
-	remedy := "is there; remove it once with: rm " + link + "\n"
-	if !strings.Contains(r.stderr, remedy) || !strings.Contains(check(), "  MISS  desk shims: deskboot starts no desk while an earlier launch's link "+link+" "+remedy) {
+	remedy := "deskboot refuses the earlier launch's link " + link + " unless it leads to a pinned desk tool; remove it once with: rm " + link + "\n"
+	if !strings.Contains(r.stderr, remedy) || !strings.Contains(check(), "  ?     could-not-check: desk shims: "+remedy) {
 		t.Errorf("the launch or check does not name the old link:\n%s", r.stderr)
 	}
 	must(t, os.Remove(link))

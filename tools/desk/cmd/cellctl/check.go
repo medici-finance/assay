@@ -377,7 +377,8 @@ func cmdCheck(cell, cfgArg string) {
 	}
 
 	for _, link := range c.oldOwnLinks() {
-		k.chk(false, "desk shims: deskboot starts no desk while an earlier launch's link %s is there; remove it once with: rm %s", link, bashQuote(link))
+		// Not a MISS: deskboot accepts a link that leads to a pinned tool, and check does not follow it.
+		k.cnc("desk shims: deskboot refuses the earlier launch's link %s unless it leads to a pinned desk tool; remove it once with: rm %s", link, bashQuote(link))
 	}
 	if c.Deskd == "1" {
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskd")), "deskd binary: %s/bin/deskd", c.Dir)

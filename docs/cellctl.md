@@ -212,10 +212,10 @@ that hosts them.
 
 The entries of the cell's own `bin/` are linked into `shim/` too, except `deskd` and `deskcli`: they
 are no desk tools, and `deskboot`'s `binary-pin` step starts no desk while `shim/` holds a program
-that is not a pinned one. The launch names what it left out. The files stay in `bin/`, where
-`cellctl deskd` runs `deskd` directly. A cell launched by an earlier release still has the links; the
-launch and `cellctl check` name each with the `rm` command that ends it, to be run once. A scrubbed
-cell's `bin/` is linked whole.
+that is not a pinned one. The files stay in `bin/`, where `cellctl deskd` runs `deskd`
+directly. A cell launched by an earlier release still has the links; `cellctl check` names each with
+the `rm` command that ends it, to be run once. A launch that writes the shims (any but a Codex one)
+names them too, and what it left out. A scrubbed cell's `bin/` is linked whole.
 
 For Codex command subprocesses, `cellctl` composes the cell `HOME`, `USERPROFILE`
 and `ASSAY_CONFIG_HOME` directly. It first records the independently resolved

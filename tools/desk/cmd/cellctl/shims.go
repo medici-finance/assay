@@ -198,7 +198,7 @@ func (c *Cell) genShims() {
 		_, _ = fmt.Fprintf(os.Stderr, "cellctl NOTICE: not linked into the desk shims: %s from %s (the cell's own programs, not desk tools)\n", strings.Join(left, ", "), cellBin)
 	}
 	for _, link := range c.oldOwnLinks() {
-		_, _ = fmt.Fprintf(os.Stderr, "cellctl NOTICE: deskboot starts no desk while an earlier launch's link %s is there; remove it once with: rm %s\n", link, bashQuote(link))
+		_, _ = fmt.Fprintf(os.Stderr, "cellctl NOTICE: deskboot refuses the earlier launch's link %s unless it leads to a pinned desk tool; remove it once with: rm %s\n", link, bashQuote(link))
 	}
 }
 
@@ -212,8 +212,9 @@ func (c *Cell) leavesOut(name string) bool {
 	return c.Kind != "scrubbed" && slices.Contains(ownPrograms, name)
 }
 
-// oldOwnLinks are the links to ownPrograms that an earlier launch left in <cell>/shim and that
-// deskboot refuses; it skips one whose target is not executable. cellctl names them and removes none.
+// oldOwnLinks are the links to ownPrograms that an earlier launch left in <cell>/shim.
+// deskboot refuses them unless they lead to a pinned tool, and skips one whose target is not
+// executable, which is left out here. cellctl names them and removes none.
 func (c *Cell) oldOwnLinks() (links []string) {
 	for _, name := range ownPrograms {
 		link := filepath.Join(c.Dir, "shim", name)
