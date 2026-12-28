@@ -46,8 +46,8 @@
     {
       "name": "an error is cut before the credential is hidden",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tin = strings.TrimSpace(strings.ToValidUTF8(s.hide(in), \"\"))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn in",
-      "new": "\tin = strings.TrimSpace(strings.ToValidUTF8(in, \"\"))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn s.hide(in)"
+      "old": "\tin = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, \"\"))))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn in",
+      "new": "\tin = strings.TrimSpace(StripControl(strings.ToValidUTF8(in, \"\")))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn s.hide(in)"
     },
     {
       "name": "an error of any length",
@@ -160,8 +160,8 @@
     {
       "name": "the answer for another branch is taken",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif name != branch || !standaloneSHAPattern",
-      "new": "\tif !standaloneSHAPattern"
+      "old": "\tif name != branch || ",
+      "new": "\tif name == \"\" || "
     },
     {
       "name": "a fork speaks for the repository",
@@ -588,6 +588,12 @@
       "file": "internal/deskkit/standalonelanding.go",
       "old": " || code == 499:",
       "new": " || code == -1:"
+    },
+    {
+      "name": "the credential is put together again",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\tin = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, \"\"))))\n",
+      "new": "\tin = strings.TrimSpace(strings.ToValidUTF8(s.hide(in), \"\"))\n"
     }
   ]
 }

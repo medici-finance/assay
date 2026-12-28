@@ -101,7 +101,7 @@ Every call takes a context. The credential is asked for every single request, so
 | `RateLimited{After}` | Nothing was written, with the same exception. Pause before any further write. The pause is the forge's own, else a minute. |
 | any other | Unknown: a write may have happened. Look before trying again. |
 
-A server error, a timeout, a 401 and a write that is redirected with a 301, 302 or 303 are unknown. A 401 says that the credential isn't accepted, which every request will find until it is mended. The text of an error has at most the last 1000 characters of the forge's answer, without the credential. It is cut at white space only, so another secret is whole or absent, and a caller can still find it. The errors within carry nothing of the answer.
+A server error, a timeout (also a proxy's 499), a 401 and a write that is redirected with a 301, 302 or 303 are unknown. A 401 says that the credential isn't accepted, which every request will find until it is mended. The text of an error has at most the last 1000 characters of the forge's answer, without the credential. It is cut at white space only, so another secret is whole or absent, and a caller can still find it. The errors within carry nothing of the answer.
 
 ### What is different on GitLab
 
@@ -119,7 +119,7 @@ A server error, a timeout, a 401 and a write that is redirected with a 301, 302 
 
 ### What it was checked against
 
-The fake GitLab answers as GitLab 18.7 CE was seen to do, and otherwise follows GitLab's source and documentation. The tests here run against fakes. A caller ran the library against GitLab 18.7 CE, with a project in a subgroup and the server under a path: open, list, approve, push over an approval, approve again, land, close, and `Who` for both accounts. Not confirmed on a real server: the pause that a rate-limited GitLab asks for, an instance that hides approvals, an approval that asks for a password, and GitLab before 18.4, which doesn't say since when somebody approves. There the note carries the proof alone.
+The fake GitLab answers as GitLab 18.7 CE was seen to do, and otherwise follows GitLab's source and documentation. The tests here run against fakes. A caller ran an earlier version of the library against GitLab 18.7 CE, with a project in a subgroup and the server under a path: open, list, approve, push over an approval, approve again, land, close, and `Who` for both accounts. Not confirmed on a real server: the pause that a rate-limited GitLab asks for, an instance that hides approvals, an approval that asks for a password, and GitLab before 18.4, which doesn't say since when somebody approves. There the note carries the proof alone.
 
 ## Building
 

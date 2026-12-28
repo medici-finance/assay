@@ -610,6 +610,19 @@ func (s suite) secrets(t *testing.T) {
 		}
 	}
 
+	// Bytes that are taken out of the text must not put the credential together again.
+	for _, odd := range []string{"\x01", "\xff"} {
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			w.WriteHeader(422)
+			_, _ = fmt.Fprint(w, Token(reviewer)[:9], odd, Token(reviewer)[9:])
+		})
+		for _, call := range calls(t.Context(), r) {
+			if err := call(); err != nil {
+				hidden(t, err, reviewer)
+			}
+		}
+	}
+
 	// A good answer with the credential in every place.
 	tok := Token(reviewer)
 	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {

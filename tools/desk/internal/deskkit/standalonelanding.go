@@ -165,7 +165,7 @@ func (s landingSecret) hide(in string) string {
 // text makes an answer fit to be shown and kept. It hides before it cuts, and cuts only at white space: half a secret would not be
 // found, neither here nor by a caller who knows more secrets than this one.
 func (s landingSecret) text(in string) string {
-	in = strings.TrimSpace(strings.ToValidUTF8(s.hide(in), ""))
+	in = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, ""))))
 	if from := len(in) - 1000; from > 0 {
 		space := strings.IndexFunc(in[from-1:], unicode.IsSpace)
 		if space < 0 {
