@@ -12,6 +12,7 @@ import (
 	"github.com/medici-finance/assay/perfrec"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 const toolName = "deskboot"
@@ -131,6 +132,9 @@ func cmdBoot(args []string, sinks ...func(perfrec.Context)) error {
 	audit(o, err)
 	return err
 }
+
+// standingOrders reads the driver's standing orders. main() sets it; nil in tests.
+var standingOrders func(tool string) *orders.List
 
 // boot runs the sequence. Every step returns an error that ALREADY names its step, so the
 // caller never has to reconstruct which one stopped the boot from context.
@@ -255,6 +259,12 @@ func boot(o bootOpts) error {
 	// that outlived its pin, its expiry or the ruling is a refusal, not a silent run.
 	if err := binaryPinStep(o); err != nil {
 		return err
+	}
+
+	// The driver's standing orders for this desk. Reading them is no step: whatever is wrong with them
+	// is said here, and the dispatch tools start nothing until it is mended.
+	if standingOrders != nil {
+		fmt.Print(standingOrders("deskboot").Text(o.role))
 	}
 
 	fmt.Printf("deskboot: BOOT COMPLETE — role=%s token-role=%s root=%s (%d/%d steps)\n",

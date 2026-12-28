@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // setWidth is the write half behind `deskroster set --role <loop> --width N`.
@@ -124,6 +125,9 @@ func setReserve(rawLoop string, reserve map[string]int, setBy string, now time.T
 	})
 }
 
+// standingOrders reads the driver's standing orders, which can limit a width. main() sets it; nil in tests.
+var standingOrders func(tool string) *orders.List
+
 // cmdWidth is the read/reserve verb: `deskroster width --role <loop>` is a PURE READ of the
 // effective width and reservation; `deskroster width --role <loop> --reserve
 // resume=N,rework=M` is the ONE write this otherwise-pure-read verb makes, SETTING the
@@ -204,6 +208,11 @@ func cmdWidth(args []string) error {
 		return lerr
 	}
 	reserveMap, sourceLabel, expiresLabel := entryDisplay(canonical, entry, fresh)
+	if standingOrders != nil {
+		if most, by := standingOrders("deskroster").AtOnce(canonical); most > 0 && most < width {
+			width, sourceLabel = most, "order:"+by
+		}
+	}
 
 	fmt.Printf("width=%d reserve=%s (source=%s, expires=%s)\n",
 		width, deskkit.FormatReserve(reserveMap), sourceLabel, expiresLabel)
