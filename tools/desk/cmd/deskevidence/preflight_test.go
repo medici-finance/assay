@@ -56,7 +56,7 @@ func TestRefuseIntroducedProblem(t *testing.T) {
 			f, _ := setupFake(t)
 			lintDiffFn = lintDiffAt // the production composition; setupFake restores it on cleanup
 
-			root := rootWithFile(t, briefPath, remoteBrief)
+			root := committed(t, rootWithFile(t, briefPath, remoteBrief))
 			abs := filepath.Join(root, briefPath)
 			var seen []string
 			old := statusgenLintFn
@@ -64,12 +64,9 @@ func TestRefuseIntroducedProblem(t *testing.T) {
 				if r != root {
 					t.Fatalf("statusgen ran against %q, not the landing worktree %q", r, root)
 				}
-				b, err := os.ReadFile(abs)
-				if err != nil {
-					t.Fatalf("statusgen stub could not read the brief in the tree: %v", err)
-				}
-				seen = append(seen, string(b))
-				if strings.Contains(string(b), marker) {
+				b := at(r, options.rev, briefPath)
+				seen = append(seen, b)
+				if strings.Contains(b, marker) {
 					return []string{preexisting, introduced}, nil
 				}
 				return []string{preexisting}, nil

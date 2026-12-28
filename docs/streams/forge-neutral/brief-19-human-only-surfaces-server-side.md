@@ -90,6 +90,64 @@ consumers:
     per the freshness fact above)"
 version: 1
 id: 7f1c9a4e-6b3d-4e5a-9c2f-1d8e4a7b0c63
+files:
+    - .github/workflows/human-approved-gate.yml
+    - tools/desk/cmd/repohardenguard/
+holds:
+    - id: Q1
+      ask: Since 30 October only you and the status-board app can merge to main. But any app that may write statuses could still mark a change as approved by a human. Do you accept that?
+      why: 'the design binds the required check by context name only. Task 1/2 do not say the ruleset entry must pin that context to the one integration that posts it (the live `leak-sweep` entry IS pinned to one integration). Unpinned, any installed actor holding commit-status write on the repo could post `human-approved` success itself — the "required check a bot can also satisfy" case the brief''s own exec-tier note names. Missing derivation: which integration posts the status and whether the ruleset entry pins it; that is a custody judgment, not one a model certifies.'
+      state: open
+      on-card: true
+      typed: true
+    - id: Q2
+      ask: Have you checked that none of the role apps installed on this repository may change workflow files? The evidence only covers the list of required rights.
+      why: is `workflows` absent from every role App's actual installation grant on this repo, not only from the preflight's required set?
+      state: could-not-check
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: 'R=repos/medici-finance/assay/rulesets; I=$(gh api apps/assay-board-writer --jq .id) && G=$(gh api apps/github-actions --jq .id) && [ "$I" -gt 0 ] && [ "$G" -gt 0 ] || { echo "COULD-NOT-CHECK: the numbers of the apps are not readable"; exit 75; }; B=''.bypass_actors==[{"actor_id":''"$I"'',"actor_type":"Integration","bypass_mode":"always"}]''; C=''.target=="branch" and .enforcement=="active" and .conditions.ref_name=={"exclude":[],"include":["~DEFAULT_BRANCH"]}''; P=''[.rules[]|select(.type=="pull_request").parameters|[.required_approving_review_count,.dismiss_stale_reviews_on_push,.require_last_push_approval,.require_code_owner_review,.required_review_thread_resolution,.required_reviewers,(.allowed_merge_methods|sort)]]''; { test "$(gh api $R/20301257 --jq ''has("bypass_actors")'')" = true && test "$(gh api $R/20872509 --jq ''has("bypass_actors")'')" = true || { echo "COULD-NOT-CHECK: the rulesets, or who may bypass them, are not readable with this login"; exit 75; }; } && { W=$(gh api "repos/medici-finance/assay/statuses/42a494092e0f8b56389942fce8555dae3f3e8d32?per_page=100" --jq ''[.[]|select(.context=="leak-sweep" and .created_at<"2026-12-26")]|last|.creator.login|sub("\\[bot\\]$";"")'') && L=$(gh api "apps/$W" --jq .id) && [ "$L" -gt 0 ] || { echo "COULD-NOT-CHECK: which app reported leak-sweep on the commit merged on 25 December 2026 is not readable"; exit 75; }; } && test "$(gh api $R --jq ''[.[]|select(.target=="branch").id]|sort==[20301257,20872509]'')" = true && test "$(gh api $R/20301257 --jq ''.name=="protect-main" and ([.rules[].type]|sort)==["deletion","non_fast_forward","pull_request"] and ''"$P"''==[[1,true,true,false,false,[],["merge","rebase","squash"]]] and ''"$C and $B")" = true && test "$(gh api $R/20872509 --jq ''.name=="leak-sweep" and ([.rules[].type]|sort)==["deletion","non_fast_forward","pull_request","required_status_checks"] and ''"$P"''==[[0,false,false,false,false,[],["merge","rebase","squash"]]] and ([.rules[]|select(.type=="required_status_checks").parameters|[.strict_required_status_checks_policy,.do_not_enforce_on_create]]==[[false,false]]) and ([.rules[]|select(.type=="required_status_checks").parameters.required_status_checks[]|[.context,.integration_id]]|sort)==[["build-test",''"$G"''],["changelog",''"$G"''],["leak-sweep",''"$L"'']] and ''"$C and $B")" = true && echo "branch rules as ruled"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: lines, op: contains, value: branch rules as ruled}
+    needs: [forge]
+    text: 'against LIVE state: `protect-main` (20301257) wants 1 approval and names no required reviewers; `leak-sweep` (20872509) requires exactly build-test, changelog and leak-sweep, with 0 approvals; each lists only the app assay-board-writer as allowed to bypass it. There is no third ruleset for branches, both hold for the default branch and forbid deleting it and pushing over its history, and `protect-main` drops an approval when something is pushed after it. It needs a login that may read the repository''s settings'
+  - id: "2"
+    class: host
+    run: 'sed -n ''/^var requiredDuties = \[\]Duty{/,/^}/p'' tools/desk/internal/deskkit/preflight.go | grep -oE ''Permission: "[a-z_]+"'' | sort'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "Permission: \"contents\"\nPermission: \"issues\"\nPermission: \"pull_requests\""}
+    text: |-
+      `grep -n -A5 '^var requiredDuties = \[\]Duty{' tools/desk/internal/deskkit/preflight.go` — reads the fixed duty set every role App's installation grant is checked against (`checkAppScopes`, same file)
+      the block lists exactly three `Duty` entries — `pull_requests`, `issues`, `contents` — and no `workflows` entry appears anywhere in it: `workflows` is not among the three permissions every role App is gated on, so no role App installation is required (or checked) to carry it — confirms item 2's GitHub half is genuinely closed, not merely undocumented
+  - id: "3"
+    class: human
+    tags: [flow]
+    target: '**FIXTURE REPO ONLY — never `medici-finance/assay` (see Ground rules).** On a throwaway fixture repo carrying the SAME ruleset shape as `protect-main` + `leak-sweep` **plus** the proposed `human-approved` required check already wired to a stub workflow that only ever posts `failure`: push a branch as a worker-App token, post an APPROVING review as a second bot-App token (simulating collusion), then attempt `gh api repos/<fixture>/pulls/<n>/merge -X PUT` as either token'
+    text: REFUSED** (422/405, "Required status check \"human-approved\" is expected") — proves the proposed fix closes the collusion path the item-1 facts describe, entirely on a fixture; this row MUST NEVER be pointed at `medici-finance/assay` itself, since a SUCCESSFUL merge in that variant would be the exact incident this brief exists to prevent, not a demonstration of the fix
+  - id: "4"
+    class: human
+    target: '**FIXTURE REPO ONLY — never `medici-finance/assay` (see Ground rules).** Same fixture, same stub workflow now posting `success` for a review from a login on the fixture''s own trusted-human list at the PR''s head SHA'
+    text: merge is **NOT blocked by `human-approved`** (the other required checks may still gate it) — the POSITIVE control proving the check is a real gate a legitimate human approval clears, not a check that always fails closed regardless of who approved
+  - id: "5"
+    class: host
+    run: 'd=$(mktemp -d) && { gh api repos/medici-finance/assay/rulesets --jq ''.[].id'' > "$d/ids" || { echo "could not check: rulesets not readable"; exit 3; }; } && for i in $(cat "$d/ids"); do gh api "repos/medici-finance/assay/rulesets/$i" >> "$d/all" || { echo "could not check: ruleset $i not readable"; exit 3; }; done && jq -r ''select(.enforcement=="active" and .target=="branch" and ((.conditions.ref_name.include // []) | any(. == "~DEFAULT_BRANCH" or . == "refs/heads/main" or . == "~ALL"))) | .rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context'' "$d/all"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: human-approved}
+      - {kind: lines, op: contains, value: leak-sweep}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [forge]
+    text: |-
+      after item-2's ruleset edit lands (future re-run, not at authoring time)
+      `required_status_checks` (via the paired `leak-sweep`-style ruleset) lists `human-approved` alongside `leak-sweep` — the audit confirms the proposed fix was actually applied, not merely proposed
+    unmatched:
+      - A ruleset that includes main but also excludes it is not noticed.
 ---
 
 # Brief 18 — Human-only surfaces made server-side
@@ -291,13 +349,6 @@ than counting presence) and `+flow` (row 3 exercises the cross-component path en
 branch push, a review post, and a merge attempt against the ruleset's own enforcement, not
 one component in isolation).
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check +dereference | `gh api repos/medici-finance/assay/rulesets` then `gh api repos/medici-finance/assay/rulesets/<id>` for each returned id | `protect-main` (20301257) carries a `pull_request` rule with `required_approving_review_count: 1` and NO per-identity restriction on the approver; NEITHER branch ruleset's JSON carries a `bypass_actors` key; `leak-sweep` (20872509) carries `required_status_checks: [{"context":"leak-sweep"}]` and `required_approving_review_count: 0`. Confirms this brief's item-1 facts against LIVE state, not a stale description — re-run this row rather than trust the frozen numbers if time has passed |
-| 2 | check | `grep -n -A5 '^var requiredDuties = \[\]Duty{' tools/desk/internal/deskkit/preflight.go` — reads the fixed duty set every role App's installation grant is checked against (`checkAppScopes`, same file) | the block lists exactly three `Duty` entries — `pull_requests`, `issues`, `contents` — and no `workflows` entry appears anywhere in it: `workflows` is not among the three permissions every role App is gated on, so no role App installation is required (or checked) to carry it — confirms item 2's GitHub half is genuinely closed, not merely undocumented |
-| 3 | check +flow | **FIXTURE REPO ONLY — never `medici-finance/assay` (see Ground rules).** On a throwaway fixture repo carrying the SAME ruleset shape as `protect-main` + `leak-sweep` **plus** the proposed `human-approved` required check already wired to a stub workflow that only ever posts `failure`: push a branch as a worker-App token, post an APPROVING review as a second bot-App token (simulating collusion), then attempt `gh api repos/<fixture>/pulls/<n>/merge -X PUT` as either token | **REFUSED** (422/405, "Required status check \"human-approved\" is expected") — proves the proposed fix closes the collusion path the item-1 facts describe, entirely on a fixture; this row MUST NEVER be pointed at `medici-finance/assay` itself, since a SUCCESSFUL merge in that variant would be the exact incident this brief exists to prevent, not a demonstration of the fix |
-| 4 | check | **FIXTURE REPO ONLY — never `medici-finance/assay` (see Ground rules).** Same fixture, same stub workflow now posting `success` for a review from a login on the fixture's own trusted-human list at the PR's head SHA | merge is **NOT blocked by `human-approved`** (the other required checks may still gate it) — the POSITIVE control proving the check is a real gate a legitimate human approval clears, not a check that always fails closed regardless of who approved |
-| 5 | check | `gh api repos/medici-finance/assay/rulesets/20301257 --jq '.rules[] \| select(.type=="pull_request")'` after item-2's ruleset edit lands (future re-run, not at authoring time) | `required_status_checks` (via the paired `leak-sweep`-style ruleset) lists `human-approved` alongside `leak-sweep` — the audit confirms the proposed fix was actually applied, not merely proposed |
 
 ## Pre-mortem → detection map
 
@@ -326,13 +377,6 @@ landed merged via [PR #1316](https://github.com/medici-finance/assay/pull/1316).
 risk-gated (`gate: human`, `sensitive-data: yes`) brief needed before its Evidence could be
 recorded; it is now satisfied.
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `gh api repos/medici-finance/assay/rulesets` then `gh api repos/medici-finance/assay/rulesets/<id>` for each returned id | 0 | Live read against `medici-finance/assay` today: `protect-main` (20301257) rules include a `pull_request` entry with `"required_approving_review_count":1"` and no key anywhere in the ruleset restricting which identity may supply that approval (no `dismissal_restriction.allowed_actors`, no reviewer-login restriction); neither `protect-main` nor `leak-sweep`'s JSON carries a `bypass_actors` key at all. `leak-sweep` (20872509) rules include a `required_status_checks` entry `[{"context":"leak-sweep"}]` and a `pull_request` entry with `"required_approving_review_count":0`. Matches this brief's frozen `sources:` facts exactly — re-run confirms the characterisation still holds live, not merely as originally recorded. | 2026-09-19 | sonnet-5-worker |
-| 2 | `grep -n -A5 '^var requiredDuties = \[\]Duty{' tools/desk/internal/deskkit/preflight.go` | 0 | Block lists exactly 3 `Duty` entries — `pull_requests` (write), `issues` (write), `contents` (write) — and no `workflows` entry anywhere in it. Confirms item 2's GitHub half: no role App installation is required or checked to carry the `workflows` scope. | 2026-09-19 | sonnet-5-worker |
-| 3 | fixture-repo-only, per Ground rules — NOT RUN | — | **could-not-check.** This row exercises the proposed `human-approved` check against a throwaway fixture repo carrying a stub workflow. That workflow does not exist yet — Task 1 only specifies its contract; a follow-on brief builds `.github/workflows/human-approved-gate.yml` (planned). No fixture carrying it exists to run this row against, and the Ground rules forbid ever pointing this row at `medici-finance/assay` itself. Reported as could-not-check, not rounded to a pass. | — | — |
-| 4 | fixture-repo-only, per Ground rules — NOT RUN | — | **could-not-check**, same root cause as row 3 — the positive-control fixture and stub workflow do not exist yet. | — | — |
-| 5 | future re-run after the ruleset edit lands — NOT RUN | — | **could-not-check.** Task 2 names adding `human-approved` to `protect-main`'s required-status-checks list as a separate human/repo-admin act, performed once the workflow (row 3/4's prerequisite) exists and has run green. Neither has happened yet, so there is nothing yet for this row to observe; the brief's own Verify table scopes this row as a "future re-run", not executable at this pass. | — | — |
 
 Rows 3-5 are not gaps in this pass — they are exactly the follow-on-gated rows the brief's
 own Ground rules and Task 1/2 describe as out of scope until the named follow-on work (the
@@ -340,13 +384,6 @@ workflow file, the fixture, and the ruleset edit) lands. Rows 1 and 2 are the tw
 brief's own Verify table marks as executable without that follow-on, and both were re-run
 live rather than copied from the brief's frozen `sources:` facts.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `gh api repos/medici-finance/assay/rulesets` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:358ec52617c3 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -n -A5 '^var requiredDuties = \[\]Duty{' tools/desk/internal/deskkit/preflight.go` | pass exit=0 | sha256:0fdd425388a1 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `medici-finance/assay` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:c73ca0bdacf1 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `medici-finance/assay` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:c73ca0bdacf1 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `gh api repos/medici-finance/assay/rulesets/20301257 --jq '.rules[] \| select(.type=="pull_request")'` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:358ec52617c3 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
 
 **Verifier notes — 2026-09-28, dispatched non-implementer verifier (assay-verifier-app[bot], model claude-opus-5-5), merged main c50a38fc12518a4eec4db37e8dd847d49e79149a.**
 Implementing change: PR #1256 (commit 13daafdc5cdc6e70c9ccd56486d702959e3d2741); ruling record DR-forge-neutral-19 via PR #1316.

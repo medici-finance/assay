@@ -18,7 +18,7 @@ issues: []
 schema: brief-v2
 authored: 2026-09-05 by apps-installer authoring session
 sources:
-  - "./design.md §1–§3, §6, §9 — the rules, the screens, the sequence of one App, the command surface, the three facts to measure first."
+  - "./design.md §1–§3, §6, §9 — the rules, the screens, the sequence of one App, the command surface, the three facts it assumes (§9)."
   - "GitHub App Manifest flow: an HTML form POSTs a `manifest` JSON field to `/settings/apps/new?state=` (personal) or `/organizations/<org>/settings/apps/new?state=` (org-owned); GitHub redirects to the manifest's `redirect_url` with `code` and `state`; `POST /app-manifests/{code}/conversions` returns id, slug, pem, webhook_secret, client_id, client_secret; the code is valid for one hour. Reference implementation: Probot's setup wizard."
   - "`tools/desk/cmd/desktoken/desktoken.go` — credential search path, apps.env, the 0600 discipline the new writes must match."
   - "apps-installer/01 — the `<ROLE>_APP=<app-name>` binding the installer writes, one per role."
@@ -35,6 +35,127 @@ consumers:
   - "plugins/assay/skills/install/SKILL.md: follow-up apps-installer/07"
 version: 2
 id: 566d5440-7cb6-4731-9aea-d153ee6b16c8
+files:
+    - tools/desk/cmd/deskapps/
+    - tools/desk/internal/deskkit/
+    - tools/desk/README.md
+    - docs/desk-tools/deskapps.md
+    - tools/desk/cmd/deskapps/mutations.json
+checks:
+  - id: "1"
+    class: ci
+    run: O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go build ./... && go test ./cmd/deskapps/ -count=1 -timeout 300s > "$O" 2>&1 && grep -qE -e '^ok[[:space:]]+[^[:space:]]+/cmd/deskapps[[:space:]]' "$O"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && cd tools/desk && go build -o "$D/deskapps" ./cmd/deskapps && "$D/deskapps" init --tier team --org example --no-browser --dry-run > "$D/out" 2>&1 && grep -qE -e 'http://127\.0\.0\.1:[0-9]+/' "$D/out" && grep -q -e 'example-read' "$D/out" && grep -q -e 'example-act' "$D/out" && grep -cE -e 'http://127\.0\.0\.1:[0-9]+/' -e 'example-read' -e 'example-act' "$D/out" | grep -x 3
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+    text: (URL printed, two App rows named)
+  - id: "3"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestManifestTierCountsAndDuties$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestManifestTierCountsAndDuties'' "$O" > /dev/null && grep -q -e ''family tier: 6 manifests'' "$O" && grep -q -e ''team tier: 2 manifests'' "$O" && grep -q -e ''requiredDuties covered'' "$O" && grep -cE -e ''family tier: 6 manifests'' -e ''team tier: 2 manifests'' -e ''requiredDuties covered'' "$O"'
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+  - id: "4"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestNoSecretInPage$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestNoSecretInPage'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: served HTML for every route contains no PEM header, client secret, or webhook secret from the fake conversion
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestNoSecretInLogs$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestNoSecretInLogs'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: stdout and the deskkit audit line carry `app=`, `state=`, never key material
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestCallbackBadState$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestCallbackBadState'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a callback with a foreign `state` is 403, no conversion attempted, row unchanged
+  - id: "7"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestBindLoopbackOnly$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestBindLoopbackOnly'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: listener address is `127.0.0.1:<port>`; `0.0.0.0` and `::` never appear
+  - id: "8"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestPemMode$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestPemMode'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: written key is mode 0600 and byte-equal to the fake conversion's `pem`
+  - id: "9"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestBindingsWritten$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestBindingsWritten'' "$O" > /dev/null && grep -q -e ''REVIEWER_APP=example-act'' "$O" && grep -q -e ''WORKER_APP=example-act'' "$O" && grep -q -e ''READ_APP=example-read'' "$O" && grep -cE -e ''REVIEWER_APP=example-act'' -e ''WORKER_APP=example-act'' -e ''READ_APP=example-read'' "$O"'
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+  - id: "10"
+    class: host
+    run: |-
+      python3 - docs/desk-tools/deskapps.md <<'PY'
+      import re, sys
+      t = open(sys.argv[1]).read()
+      parts = re.findall(r"(?ms)^## Assumed, not measured\n(.*?)(?=^## |\Z)", t)
+      print("sections=%d measured-heading=%d" % (len(parts), len(re.findall(r"(?m)^## Measured", t))))
+      items = re.split(r"(?m)^(?=\d+\. )", parts[0] if parts else "")[1:]
+      for name, word in ("throttle", "throttle"), ("owner", "org owner"), ("server", "Enterprise Server"):
+          hit = [i for i in items if re.search(r"\*\*[^*]*%s[^*]*\*\*" % re.escape(word), i)]
+          print("%s=%s" % (name, len(hit) == 1 and all(w in hit[0] for w in ("*Accepted assumption:*", "*If it is wrong:*"))))
+      print("facts=%d owed=%d" % (len(items), len(re.findall(r"pending measurement|BLOCKED-ON-HUMAN", t))))
+      PY
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "sections=1 measured-heading=0\nthrottle=True\nowner=True\nserver=True\nfacts=3 owed=0"}
+    text: 'one section "Assumed, not measured" with three numbered facts: the account throttle, the org owner, GitHub Enterprise Server. Each says "Accepted assumption" and what the tool does if it is wrong. Nothing on the page says that a measurement is still owed, and nothing calls an assumption measured'
+  - id: "11"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec cmd/deskapps/mutations.json > "$O" 2>&1 && grep -F -e ''Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both mutants are caught by rows 5 and 6
+  - id: "12"
+    class: ci
+    run: 'git merge-base --is-ancestor 08d96323a459d4f30a5ba2244d6e1109d7464b3a HEAD && o=$(statusgen --root . --consumers --brief apps-installer/02 --delivery 08d96323a459d4f30a5ba2244d6e1109d7464b3a --base ca81ea0a960387bb34f9dbc22b188802097d5251 2>&1) && printf ''%s\n'' "$o" | grep -q ''^summary: 3 corroborated, 0 disproved, 1 unchecked'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
+  - id: "13"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestRunInitManifestAndTierMutuallyExclusive$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestRunInitManifestAndTierMutuallyExclusive'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--manifest` together with an explicit `--tier` is refused, at the flag layer, before any manifest file is read or port bound; stderr names "mutually exclusive"'
+  - id: "14"
+    class: ci
+    tags: [risk-bearing]
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestLoadManifestFileRefusesRedirectURL$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestLoadManifestFileRefusesRedirectURL'' "$O" > /dev/null && go test ./cmd/deskapps/ -run ''^TestRunInitManifestBadFileReportsAndExits$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestRunInitManifestBadFileReportsAndExits'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a manifest carrying its own top-level `redirect_url` is refused with a clear error naming `redirect_url`, both at the loader (`LoadManifestFile`) and end-to-end through `deskapps init --manifest` (non-zero exit, nothing written)
+  - id: "15"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestLoadManifestFileRefusesHookURL$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestLoadManifestFileRefusesHookURL'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a manifest carrying `hook_attributes.url` is refused with a clear error naming `hook_attributes.url`, the same way and for the same reason as `redirect_url`
+  - id: "16"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestBuildManifestJSONOmitsHookAttributesTierPath$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestBuildManifestJSONOmitsHookAttributesTierPath'' "$O" > /dev/null && go test ./cmd/deskapps/ -run ''^TestManifestJSONOmitsHookAttrsManifestPath$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestManifestJSONOmitsHookAttrsManifestPath'' "$O" > /dev/null && go test ./cmd/deskapps/ -run ''^TestManifestJSONOmitsHookAttrsWhenUnset$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestManifestJSONOmitsHookAttrsWhenUnset'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: neither the `--tier` nor the `--manifest` path emits a `hook_attributes` key in the posted manifest JSON (assay#1260)
+  - id: "17"
+    class: ci
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go test ./cmd/deskapps/ -run ''^TestPemNeverWrittenOnOrgOwnerMismatch$'' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e ''--- PASS: TestPemNeverWrittenOnOrgOwnerMismatch'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a `/callback` with a valid `state` and a FOREIGN App's `code` on the org-owned path writes NO PEM and NO `apps.env` record, and re-arms the row (the owner layer catching the fault the nonce cannot)
 ---
 
 # Brief 02 — `deskapps init`: the manifest flow
@@ -113,8 +234,11 @@ facts:
 - The PEM, client secret and webhook secret never appear in stdout, the audit log, or any served
   page. Tests assert it (rows 4, 5).
 - No external assets in the page: CSS and JS inline, no CDN, no fonts fetched.
-- **Measure design §9's three questions on a throwaway account before coding the conversion
-  timing**, and record the answers in `docs/desk-tools/deskapps.md` (planned) § "Measured".
+- **Design §9's three questions are assumptions, not measurements** (the owner's decision, 2026-12-24;
+  the open issue is medici-finance/assay#2811; this replaces the rule to measure them on a throwaway account first).
+  The code follows the stricter reading of the first two, and `docs/desk-tools/deskapps.md` §
+  "Assumed, not measured" names all three and what happens if one is wrong. No check of this brief
+  waits for a measurement. Whoever measures one later changes that section.
 
 ## Task
 1. `deskapps init --tier team|family [--org L] [--owner org|me] [--prefix assay] [--port N]
@@ -135,30 +259,11 @@ facts:
 5. Identity mismatch: personal-owned, conversion `owner.login` ≠ `gh` login → red identity strip,
    nothing written, row re-armed.
 6. `docs/desk-tools/deskapps.md` (planned) + README section: the verb, the files, the trust boundaries
-   (design "Shared conventions"), the measured answers.
+   (design "Shared conventions"), and design §9's three facts, marked as assumptions.
 7. `mutations.json`: (a) drop the `state` check in `/callback`; (b) log the conversion response
    body. Rows 6 and 5 must go red respectively.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go build ./... && go test ./cmd/deskapps/ -count=1 -timeout 300s > "$O" 2>&1 && grep -qE -e '^ok[[:space:]]+[^[:space:]]+/cmd/deskapps[[:space:]]' "$O"` | exit 0 | check:ci |
-| 2 | `D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && cd tools/desk && go build -o "$D/deskapps" ./cmd/deskapps && "$D/deskapps" init --tier team --org example --no-browser --dry-run > "$D/out" 2>&1 && grep -qE -e 'http://127\.0\.0\.1:[0-9]+/' "$D/out" && grep -q -e 'example-read' "$D/out" && grep -q -e 'example-act' "$D/out" && grep -cE -e 'http://127\.0\.0\.1:[0-9]+/' -e 'example-read' -e 'example-act' "$D/out" \| grep -x 3` | 3 (URL printed, two App rows named) | check:ci |
-| 3 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestManifestTierCountsAndDuties$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestTierCountsAndDuties' "$O" > /dev/null && grep -q -e 'family tier: 6 manifests' "$O" && grep -q -e 'team tier: 2 manifests' "$O" && grep -q -e 'requiredDuties covered' "$O" && grep -cE -e 'family tier: 6 manifests' -e 'team tier: 2 manifests' -e 'requiredDuties covered' "$O"` | ≥ 3 | check:ci |
-| 4 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInPage$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInPage' "$O"` | exit 0 — served HTML for every route contains no PEM header, client secret, or webhook secret from the fake conversion | check:ci |
-| 5 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInLogs$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInLogs' "$O"` | exit 0 — stdout and the deskkit audit line carry `app=`, `state=`, never key material | check:ci +mutation |
-| 6 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestCallbackBadState$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestCallbackBadState' "$O"` | exit 0 — a callback with a foreign `state` is 403, no conversion attempted, row unchanged | check:ci +mutation |
-| 7 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindLoopbackOnly$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindLoopbackOnly' "$O"` | exit 0 — listener address is `127.0.0.1:<port>`; `0.0.0.0` and `::` never appear | check:ci |
-| 8 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemMode$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemMode' "$O"` | exit 0 — written key is mode 0600 and byte-equal to the fake conversion's `pem` | check:ci |
-| 9 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindingsWritten$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindingsWritten' "$O" > /dev/null && grep -q -e 'REVIEWER_APP=example-act' "$O" && grep -q -e 'WORKER_APP=example-act' "$O" && grep -q -e 'READ_APP=example-read' "$O" && grep -cE -e 'REVIEWER_APP=example-act' -e 'WORKER_APP=example-act' -e 'READ_APP=example-read' "$O"` | ≥ 3 | check:ci |
-| 10 | `grep -c -e '^## Measured$' docs/desk-tools/deskapps.md \| grep -x 1 && grep -q -e 'throttle' docs/desk-tools/deskapps.md && grep -q -e 'org owner' docs/desk-tools/deskapps.md && grep -q -e 'Enterprise Server' docs/desk-tools/deskapps.md && grep -cE -e 'throttle' -e 'org owner' -e 'Enterprise Server' docs/desk-tools/deskapps.md` | 1 then ≥ 3 | check:ci |
-| 11 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec cmd/deskapps/mutations.json > "$O" 2>&1 && grep -F -e 'Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$O"` | exit 0 — both mutants are caught by rows 5 and 6 | check:ci |
-| 12 | `git merge-base --is-ancestor 08d96323a459d4f30a5ba2244d6e1109d7464b3a HEAD && o=$(statusgen --root . --consumers --brief apps-installer/02 --delivery 08d96323a459d4f30a5ba2244d6e1109d7464b3a --base ca81ea0a960387bb34f9dbc22b188802097d5251 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 3 corroborated, 0 disproved, 1 unchecked'` | exit 0 (routing claims corroborated against the diff) | check:ci |
-| 13 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestRunInitManifestAndTierMutuallyExclusive$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestAndTierMutuallyExclusive' "$O"` | exit 0 — `--manifest` together with an explicit `--tier` is refused, at the flag layer, before any manifest file is read or port bound; stderr names "mutually exclusive" | check:ci |
-| 14 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesRedirectURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesRedirectURL' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestRunInitManifestBadFileReportsAndExits$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestBadFileReportsAndExits' "$O"` | exit 0 — a manifest carrying its own top-level `redirect_url` is refused with a clear error naming `redirect_url`, both at the loader (`LoadManifestFile`) and end-to-end through `deskapps init --manifest` (non-zero exit, nothing written) | check:ci |
-| 15 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesHookURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesHookURL' "$O"` | exit 0 — a manifest carrying `hook_attributes.url` is refused with a clear error naming `hook_attributes.url`, the same way and for the same reason as `redirect_url` | check:ci |
-| 16 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBuildManifestJSONOmitsHookAttributesTierPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBuildManifestJSONOmitsHookAttributesTierPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsManifestPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsManifestPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsWhenUnset$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsWhenUnset' "$O"` | exit 0 — neither the `--tier` nor the `--manifest` path emits a `hook_attributes` key in the posted manifest JSON (assay#1260) | check:ci |
-| 17 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemNeverWrittenOnOrgOwnerMismatch$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemNeverWrittenOnOrgOwnerMismatch' "$O"` | exit 0 — a `/callback` with a valid `state` and a FOREIGN App's `code` on the org-owned path writes NO PEM and NO `apps.env` record, and re-arms the row (the owner layer catching the fault the nonce cannot) | check:ci |
 
 ## Evidence
 
@@ -174,25 +279,6 @@ Lane: `statusgen verifyrun --sandbox=container-netns --fail-first --delivering-c
 
 #### Execution witness (closed bracket, bytes verbatim from the container run and host close)
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go build ./... && go test ./cmd/deskapps/ -count=1 -timeout 300s > "$O" 2>&1 && grep -qE -e '^ok[[:space:]]+[^[:space:]]+/cmd/deskapps[[:space:]]' "$O"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 2 | `D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && cd tools/desk && go build -o "$D/deskapps" ./cmd/deskapps && "$D/deskapps" init --tier team --org example --no-browser --dry-run > "$D/out" 2>&1 && grep -qE -e 'http://127\.0\.0\.1:[0-9]+/' "$D/out" && grep -q -e 'example-read' "$D/out" && grep -q -e 'example-act' "$D/out" && grep -cE -e 'http://127\.0\.0\.1:[0-9]+/' -e 'example-read' -e 'example-act' "$D/out" \| grep -x 3` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 3 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestManifestTierCountsAndDuties$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestTierCountsAndDuties' "$O" > /dev/null && grep -q -e 'family tier: 6 manifests' "$O" && grep -q -e 'team tier: 2 manifests' "$O" && grep -q -e 'requiredDuties covered' "$O" && grep -cE -e 'family tier: 6 manifests' -e 'team tier: 2 manifests' -e 'requiredDuties covered' "$O"` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 4 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInPage$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInPage' "$O"` | pass exit=0 sandbox=container-netns | sha256:bc14b29c1b8a | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 5 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInLogs$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInLogs' "$O"` | pass exit=0 sandbox=container-netns | sha256:7aaea290a3ab | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 6 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestCallbackBadState$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestCallbackBadState' "$O"` | pass exit=0 sandbox=container-netns | sha256:be49afdfa481 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 7 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindLoopbackOnly$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindLoopbackOnly' "$O"` | pass exit=0 sandbox=container-netns | sha256:405e5ff56935 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 8 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemMode$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemMode' "$O"` | pass exit=0 sandbox=container-netns | sha256:b7fdf9f0a8b2 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 9 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindingsWritten$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindingsWritten' "$O" > /dev/null && grep -q -e 'REVIEWER_APP=example-act' "$O" && grep -q -e 'WORKER_APP=example-act' "$O" && grep -q -e 'READ_APP=example-read' "$O" && grep -cE -e 'REVIEWER_APP=example-act' -e 'WORKER_APP=example-act' -e 'READ_APP=example-read' "$O"` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 10 | `grep -c -e '^## Measured$' docs/desk-tools/deskapps.md \| grep -x 1 && grep -q -e 'throttle' docs/desk-tools/deskapps.md && grep -q -e 'org owner' docs/desk-tools/deskapps.md && grep -q -e 'Enterprise Server' docs/desk-tools/deskapps.md && grep -cE -e 'throttle' -e 'org owner' -e 'Enterprise Server' docs/desk-tools/deskapps.md` | pass exit=0 sandbox=container-netns | sha256:70df52893449 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 11 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec cmd/deskapps/mutations.json > "$O" 2>&1 && grep -F -e 'Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$O"` | pass exit=0 sandbox=container-netns | sha256:17e923e0b29c | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 12 | `git merge-base --is-ancestor 08d96323a459d4f30a5ba2244d6e1109d7464b3a HEAD && o=$(statusgen --root . --consumers --brief apps-installer/02 --delivery 08d96323a459d4f30a5ba2244d6e1109d7464b3a --base ca81ea0a960387bb34f9dbc22b188802097d5251 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 3 corroborated, 0 disproved, 1 unchecked'` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 13 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestRunInitManifestAndTierMutuallyExclusive$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestAndTierMutuallyExclusive' "$O"` | pass exit=0 sandbox=container-netns | sha256:3942ab5528fe | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 14 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesRedirectURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesRedirectURL' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestRunInitManifestBadFileReportsAndExits$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestBadFileReportsAndExits' "$O"` | pass exit=0 sandbox=container-netns | sha256:3d020d691cd5 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=ca81ea0a9603 unproven · head=76a42880d740 |
-| 15 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesHookURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesHookURL' "$O"` | pass exit=0 sandbox=container-netns | sha256:6dbf239688f8 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 16 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBuildManifestJSONOmitsHookAttributesTierPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBuildManifestJSONOmitsHookAttributesTierPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsManifestPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsManifestPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsWhenUnset$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsWhenUnset' "$O"` | pass exit=0 sandbox=container-netns | sha256:abd9db07cd85 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 17 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemNeverWrittenOnOrgOwnerMismatch$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemNeverWrittenOnOrgOwnerMismatch' "$O"` | pass exit=0 sandbox=container-netns | sha256:509e26ca871d | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
 Tree-Digest: sha256:887e5bb3632bfb4e748c75a116d9350f1772a9d2d26e9b72e1f6e2c638433e3a
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -253,25 +339,6 @@ Lane: `statusgen verifyrun --sandbox=container-netns --fail-first --delivering-c
 
 #### Execution witness (closed bracket, bytes verbatim from the container run and host close)
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go build ./... && go test ./cmd/deskapps/ -count=1 -timeout 300s > "$O" 2>&1 && grep -qE -e '^ok[[:space:]]+[^[:space:]]+/cmd/deskapps[[:space:]]' "$O"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 2 | `D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && cd tools/desk && go build -o "$D/deskapps" ./cmd/deskapps && "$D/deskapps" init --tier team --org example --no-browser --dry-run > "$D/out" 2>&1 && grep -qE -e 'http://127\.0\.0\.1:[0-9]+/' "$D/out" && grep -q -e 'example-read' "$D/out" && grep -q -e 'example-act' "$D/out" && grep -cE -e 'http://127\.0\.0\.1:[0-9]+/' -e 'example-read' -e 'example-act' "$D/out" \| grep -x 3` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 3 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestManifestTierCountsAndDuties$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestTierCountsAndDuties' "$O" > /dev/null && grep -q -e 'family tier: 6 manifests' "$O" && grep -q -e 'team tier: 2 manifests' "$O" && grep -q -e 'requiredDuties covered' "$O" && grep -cE -e 'family tier: 6 manifests' -e 'team tier: 2 manifests' -e 'requiredDuties covered' "$O"` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 4 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInPage$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInPage' "$O"` | pass exit=0 sandbox=container-netns | sha256:bc14b29c1b8a | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 5 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInLogs$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInLogs' "$O"` | pass exit=0 sandbox=container-netns | sha256:7aaea290a3ab | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 6 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestCallbackBadState$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestCallbackBadState' "$O"` | pass exit=0 sandbox=container-netns | sha256:be49afdfa481 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 7 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindLoopbackOnly$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindLoopbackOnly' "$O"` | pass exit=0 sandbox=container-netns | sha256:405e5ff56935 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 8 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemMode$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemMode' "$O"` | pass exit=0 sandbox=container-netns | sha256:b7fdf9f0a8b2 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 9 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindingsWritten$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindingsWritten' "$O" > /dev/null && grep -q -e 'REVIEWER_APP=example-act' "$O" && grep -q -e 'WORKER_APP=example-act' "$O" && grep -q -e 'READ_APP=example-read' "$O" && grep -cE -e 'REVIEWER_APP=example-act' -e 'WORKER_APP=example-act' -e 'READ_APP=example-read' "$O"` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 10 | `grep -c -e '^## Measured$' docs/desk-tools/deskapps.md \| grep -x 1 && grep -q -e 'throttle' docs/desk-tools/deskapps.md && grep -q -e 'org owner' docs/desk-tools/deskapps.md && grep -q -e 'Enterprise Server' docs/desk-tools/deskapps.md && grep -cE -e 'throttle' -e 'org owner' -e 'Enterprise Server' docs/desk-tools/deskapps.md` | pass exit=0 sandbox=container-netns | sha256:70df52893449 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 11 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec cmd/deskapps/mutations.json > "$O" 2>&1 && grep -F -e 'Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$O"` | pass exit=0 sandbox=container-netns | sha256:17e923e0b29c | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 12 | `git merge-base --is-ancestor 08d96323a459d4f30a5ba2244d6e1109d7464b3a HEAD && o=$(statusgen --root . --consumers --brief apps-installer/02 --delivery 08d96323a459d4f30a5ba2244d6e1109d7464b3a --base ca81ea0a960387bb34f9dbc22b188802097d5251 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 3 corroborated, 0 disproved, 1 unchecked'` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 13 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestRunInitManifestAndTierMutuallyExclusive$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestAndTierMutuallyExclusive' "$O"` | pass exit=0 sandbox=container-netns | sha256:3942ab5528fe | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 14 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesRedirectURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesRedirectURL' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestRunInitManifestBadFileReportsAndExits$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestBadFileReportsAndExits' "$O"` | pass exit=0 sandbox=container-netns | sha256:3d020d691cd5 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=ca81ea0a9603 unproven · head=56d93ff7ef64 |
-| 15 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesHookURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesHookURL' "$O"` | pass exit=0 sandbox=container-netns | sha256:6dbf239688f8 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 16 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBuildManifestJSONOmitsHookAttributesTierPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBuildManifestJSONOmitsHookAttributesTierPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsManifestPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsManifestPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsWhenUnset$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsWhenUnset' "$O"` | pass exit=0 sandbox=container-netns | sha256:abd9db07cd85 | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
-| 17 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemNeverWrittenOnOrgOwnerMismatch$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemNeverWrittenOnOrgOwnerMismatch' "$O"` | pass exit=0 sandbox=container-netns | sha256:509e26ca871d | 2026-12-14 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=56d93ff7ef64 |
 Tree-Digest: sha256:68e223cae03d4b0ffa41819864a9ff1d21122875e37ba7037920b180da714ef4
 Container-Image: sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b
 Module-Cache: sha256:60b06f0673d39369c3593655a8a78f352cd5366249188a71a7629639d5949134
@@ -329,25 +396,6 @@ RISK-VALUE: reversible knob — sweep ticker `15 * time.Second` @ tools/desk/cmd
 
 ### Evidence — post-merge verification pass, 2026-12-18 (verifier: assay-verifier-app[bot], non-implementer, claude-opus-5-5)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go build ./... && go test ./cmd/deskapps/ -count=1 -timeout 300s > "$O" 2>&1 && grep -qE -e '^ok[[:space:]]+[^[:space:]]+/cmd/deskapps[[:space:]]' "$O"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && cd tools/desk && go build -o "$D/deskapps" ./cmd/deskapps && "$D/deskapps" init --tier team --org example --no-browser --dry-run > "$D/out" 2>&1 && grep -qE -e 'http://127\.0\.0\.1:[0-9]+/' "$D/out" && grep -q -e 'example-read' "$D/out" && grep -q -e 'example-act' "$D/out" && grep -cE -e 'http://127\.0\.0\.1:[0-9]+/' -e 'example-read' -e 'example-act' "$D/out" \| grep -x 3` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestManifestTierCountsAndDuties$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestTierCountsAndDuties' "$O" > /dev/null && grep -q -e 'family tier: 6 manifests' "$O" && grep -q -e 'team tier: 2 manifests' "$O" && grep -q -e 'requiredDuties covered' "$O" && grep -cE -e 'family tier: 6 manifests' -e 'team tier: 2 manifests' -e 'requiredDuties covered' "$O"` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInPage$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInPage' "$O"` | pass exit=0 sandbox=container-netns | sha256:bc14b29c1b8a | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestNoSecretInLogs$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestNoSecretInLogs' "$O"` | pass exit=0 sandbox=container-netns | sha256:7aaea290a3ab | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestCallbackBadState$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestCallbackBadState' "$O"` | pass exit=0 sandbox=container-netns | sha256:be49afdfa481 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindLoopbackOnly$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindLoopbackOnly' "$O"` | pass exit=0 sandbox=container-netns | sha256:405e5ff56935 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemMode$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemMode' "$O"` | pass exit=0 sandbox=container-netns | sha256:b7fdf9f0a8b2 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBindingsWritten$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBindingsWritten' "$O" > /dev/null && grep -q -e 'REVIEWER_APP=example-act' "$O" && grep -q -e 'WORKER_APP=example-act' "$O" && grep -q -e 'READ_APP=example-read' "$O" && grep -cE -e 'REVIEWER_APP=example-act' -e 'WORKER_APP=example-act' -e 'READ_APP=example-read' "$O"` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -c -e '^## Measured$' docs/desk-tools/deskapps.md \| grep -x 1 && grep -q -e 'throttle' docs/desk-tools/deskapps.md && grep -q -e 'org owner' docs/desk-tools/deskapps.md && grep -q -e 'Enterprise Server' docs/desk-tools/deskapps.md && grep -cE -e 'throttle' -e 'org owner' -e 'Enterprise Server' docs/desk-tools/deskapps.md` | pass exit=0 sandbox=container-netns | sha256:70df52893449 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec cmd/deskapps/mutations.json > "$O" 2>&1 && grep -F -e 'Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate' "$O"` | pass exit=0 sandbox=container-netns | sha256:17e923e0b29c | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `git merge-base --is-ancestor 08d96323a459d4f30a5ba2244d6e1109d7464b3a HEAD && o=$(statusgen --root . --consumers --brief apps-installer/02 --delivery 08d96323a459d4f30a5ba2244d6e1109d7464b3a --base ca81ea0a960387bb34f9dbc22b188802097d5251 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 3 corroborated, 0 disproved, 1 unchecked'` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 13 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestRunInitManifestAndTierMutuallyExclusive$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestAndTierMutuallyExclusive' "$O"` | pass exit=0 sandbox=container-netns | sha256:3942ab5528fe | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 14 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesRedirectURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesRedirectURL' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestRunInitManifestBadFileReportsAndExits$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestRunInitManifestBadFileReportsAndExits' "$O"` | pass exit=0 sandbox=container-netns | sha256:3d020d691cd5 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 15 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestLoadManifestFileRefusesHookURL$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestLoadManifestFileRefusesHookURL' "$O"` | pass exit=0 sandbox=container-netns | sha256:6dbf239688f8 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 16 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestBuildManifestJSONOmitsHookAttributesTierPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestBuildManifestJSONOmitsHookAttributesTierPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsManifestPath$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsManifestPath' "$O" > /dev/null && go test ./cmd/deskapps/ -run '^TestManifestJSONOmitsHookAttrsWhenUnset$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestManifestJSONOmitsHookAttrsWhenUnset' "$O"` | pass exit=0 sandbox=container-netns | sha256:abd9db07cd85 | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 17 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go test ./cmd/deskapps/ -run '^TestPemNeverWrittenOnOrgOwnerMismatch$' -count=1 -timeout 300s -v > "$O" 2>&1 && grep -F -e '--- PASS: TestPemNeverWrittenOnOrgOwnerMismatch' "$O"` | pass exit=0 sandbox=container-netns | sha256:509e26ca871d | 2026-12-18 | assay-verifier-app[bot] @ 8208c2662264 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ab8102fad497ab23840a6f23b5eeca356bdaff2e4c7ba978116f5f9e4c4066a4
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed

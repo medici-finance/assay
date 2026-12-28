@@ -27,6 +27,37 @@ sources:
   - "the roadmap renderer's stream frontmatter reader — where the optional `theme:` key is parsed and the unmapped-renders-visibly rule lives"
 version: 1
 id: e7dba02c-cb0d-46ab-9137-368b2aaf6822
+files:
+    - statusgen/main.go
+    - statusgen/roadmap.go
+    - statusgen/cadence.go
+    - statusgen/cadence_test.go
+checks:
+  - id: "1"
+    class: host
+    run: statusgen --root . --roadmap --cadence weekly && command ls docs/reports/weekly/
+    text: a week-labelled (`%G-W%V`) directory exists (literal window label per implementer's naming, recorded in Evidence)
+  - id: "2"
+    class: host
+    run: statusgen --root . --roadmap --cadence monthly && command ls docs/reports/monthly/
+    text: a month-labelled (`%Y-%m`) artifact directory exists
+  - id: "3"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '`statusgen --root . --roadmap` (no `-cadence`) still writes `docs/reports/roadmap/index.html`'
+    text: point-in-time mode unchanged
+  - id: "4"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -count=1 -run Cadence -v > /tmp/cad.log 2>&1 && grep -q -- '--- PASS' /tmp/cad.log && go test . -count=1 -run Theme -v > /tmp/thm.log 2>&1 && grep -q -- '--- PASS' /tmp/thm.log
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'both the cadence-window and unmapped-theme test groups EXIST (a `--- PASS` line) and pass. No raw pipe: redirect to a file + `grep FILE`, chained with `&&`, so a group that runs nothing (no `--- PASS`) goes red'
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 13 — Cadenced roadmap artifacts (`--cadence weekly|monthly`)
@@ -104,13 +135,6 @@ facts:
    brand, no panic).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `statusgen --root . --roadmap --cadence weekly && command ls docs/reports/weekly/` | a week-labelled (`%G-W%V`) directory exists (literal window label per implementer's naming, recorded in Evidence) |
-| 2 | `statusgen --root . --roadmap --cadence monthly && command ls docs/reports/monthly/` | a month-labelled (`%Y-%m`) artifact directory exists |
-| 3 | `statusgen --root . --roadmap` (no `-cadence`) still writes `docs/reports/roadmap/index.html` | exit 0 — point-in-time mode unchanged |
-| 4 | `cd statusgen && GOWORK=off go test . -count=1 -run Cadence -v > /tmp/cad.log 2>&1 && grep -q -- '--- PASS' /tmp/cad.log && go test . -count=1 -run Theme -v > /tmp/thm.log 2>&1 && grep -q -- '--- PASS' /tmp/thm.log` | exit 0 — both the cadence-window and unmapped-theme test groups EXIST (a `--- PASS` line) and pass. No raw pipe: redirect to a file + `grep FILE`, chained with `&&`, so a group that runs nothing (no `--- PASS`) goes red |
-| 5 | `statusgen --root . --lint` | exit 0 |
 
 ## Evidence
 <!-- appended at implementation time -->
@@ -118,13 +142,6 @@ facts:
 Implemented on feat/statusgen-13. Verify table run locally (offline, KUBECONFIG=/dev/null)
 against this root:
 
-| # | Result |
-|---|--------|
-| 1 | `--roadmap --cadence weekly` → rc 0; `docs/reports/weekly/` holds the ISO-week-labelled directory `2026-W34/` (the prior complete ISO week for the run date). |
-| 2 | `--roadmap --cadence monthly` → rc 0; `docs/reports/monthly/` holds the month-labelled directory `2026-07/` (the prior complete calendar month). |
-| 3 | `--roadmap` (no `-cadence`) → rc 0; still writes `docs/reports/roadmap/index.html` — point-in-time mode unchanged. |
-| 4 | `go test ./statusgen/ -run Cadence` and `-run Theme` → both groups exist (`--- PASS` lines) and pass. |
-| 5 | `statusgen --root . --lint` → rc 0 (`LINT: PASS`; only pre-existing NOTICEs). |
 
 Generated `docs/reports/<cadence>/<window>/` trees are STATUS.md-free build artifacts and
 are not committed, matching the existing `--roadmap`/`--dora`/`--trend` discipline.
@@ -132,13 +149,6 @@ are not committed, matching the existing `--roadmap`/`--dora`/`--trend` discipli
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | statusgen --root . --roadmap --cadence weekly && ls docs/reports/weekly/ | 0 | wrote docs/reports/weekly/2026-W35/index.html + 14 stream pages; prior complete ISO week | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | statusgen --root . --roadmap --cadence monthly && ls docs/reports/monthly/ | 0 | wrote docs/reports/monthly/2026-08/index.html; prior complete month | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | statusgen --root . --roadmap (no cadence) | 0 | docs/reports/roadmap/index.html present; point-in-time mode unchanged | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | go test ./statusgen/ -run Cadence and -run Theme | 0 | 18 Cadence PASS (year-boundary, Dec->Jan, leap-Feb, half-open) + 3 Theme PASS | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | statusgen --root . --lint | 0 | LINT: PASS (pre-existing NOTICEs only) | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 5 rows ran (row 4 via the module-dir equivalent; literal-from-root fails only on go.work layout, not implementation).
 

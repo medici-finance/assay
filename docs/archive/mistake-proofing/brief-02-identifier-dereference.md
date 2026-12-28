@@ -26,6 +26,60 @@ sources:
   - "freshness-checked 2026-08-25 @ 657cab1 (origin/main) — the link checker's matcher is built from a file-EXTENSION list only; no identifier-shaped matcher exists in the lint tree."
 version: 1
 id: 2eb90d43-218e-4e6a-a670-d995868d1dfb
+files:
+    - statusgen/
+checks:
+  - id: "1"
+    class: host
+    run: git grep -c 'buildIdentifierRe' -- statusgen/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    waits: The files it searches are gone with the switch, so it finds nothing and would pass. By its own text the search has to find something once the work is delivered. That is put right in the next pull request.
+    text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the named matcher constructor this brief creates does not exist in the lint tree. Inverts deterministically at implementation'
+  - id: "2"
+    class: host
+    run: git grep -n 'func buildBacktickRe' -- statusgen/linkcheck.go
+    expect:
+      - {kind: stdout, op: contains, value: func buildBacktickRe}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `func buildBacktickRe` — **DEREFERENCE**: the matcher-construction seam this brief extends really exists'
+  - id: "3"
+    class: host
+    run: git grep -n 'plannedRe' -- statusgen/linkcheck.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the `(planned)` escape this brief must preserve and reuse ships today'
+  - id: "4"
+    class: host
+    run: git grep -n 'too ambiguous to resolve' -- statusgen/linkcheck.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the bare-filename skip is real, which is exactly why the incident''s token passes today'
+  - id: "5"
+    class: host
+    run: go test ./statusgen/ -run 'IdentifierDereference' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the identifier check''s own tests pass (fails today: no such test)'
+  - id: "6"
+    class: host
+    run: go test ./statusgen/ -run 'IdentifierDereferenceFiresOnMissingTestName' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control**: an injected brief naming a nonexistent test fires the check; the same brief naming a real test does not'
+  - id: "7"
+    class: host
+    run: go test ./statusgen/ -run 'IdentifierDereferenceCouldNotCheck' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an unindexable tree reports could-not-check and declines, rather than reading clean
+  - id: "8"
+    class: host
+    run: go test ./statusgen/ -run 'LinkCheck' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the existing path-checking behaviour is unchanged; the three inherited escapes still hold
 ---
 
 # Brief 02 — Dereference named identifiers
@@ -105,16 +159,6 @@ facts:
    document nobody reads (spec §3 D6).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -c 'buildIdentifierRe' -- statusgen/` | exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the named matcher constructor this brief creates does not exist in the lint tree. Inverts deterministically at implementation |
-| 2 | `git grep -n 'func buildBacktickRe' -- statusgen/linkcheck.go` | exit 0; output contains `func buildBacktickRe` — **DEREFERENCE**: the matcher-construction seam this brief extends really exists |
-| 3 | `git grep -n 'plannedRe' -- statusgen/linkcheck.go` | exit 0 — **DEREFERENCE**: the `(planned)` escape this brief must preserve and reuse ships today |
-| 4 | `git grep -n 'too ambiguous to resolve' -- statusgen/linkcheck.go` | exit 0 — **DEREFERENCE**: the bare-filename skip is real, which is exactly why the incident's token passes today |
-| 5 | `go test ./statusgen/ -run 'IdentifierDereference' -count=1` | exit 0 — the identifier check's own tests pass (fails today: no such test) |
-| 6 | `go test ./statusgen/ -run 'IdentifierDereferenceFiresOnMissingTestName' -count=1` | exit 0 — **positive control**: an injected brief naming a nonexistent test fires the check; the same brief naming a real test does not |
-| 7 | `go test ./statusgen/ -run 'IdentifierDereferenceCouldNotCheck' -count=1` | exit 0 — an unindexable tree reports could-not-check and declines, rather than reading clean |
-| 8 | `go test ./statusgen/ -run 'LinkCheck' -count=1` | exit 0 — the existing path-checking behaviour is unchanged; the three inherited escapes still hold |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -125,16 +169,6 @@ facts:
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `ea7fea5`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. `statusgen/` is its own module; `./statusgen/` test rows ran from inside the module dir.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `git grep -c buildIdentifierRe -- statusgen/` | inverts to present at impl | exit 0 — count 4 (linkcheck + test); dereference anchor inverted as designed | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `git grep -n 'func buildBacktickRe' -- statusgen/linkcheck.go` | present | exit 0 — linkcheck.go:22 | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `git grep -n plannedRe -- statusgen/linkcheck.go` | present | exit 0 — 4 hits incl. linkcheck.go:110 (planned/new/future escape) | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `git grep -n 'too ambiguous to resolve' -- statusgen/linkcheck.go` | present | exit 0 — linkcheck.go:414 (bare-filename skip) | 2026-08-26 | opus-4.8[1m]-verifier |
-| 5 | `go test . -run IdentifierDereference -count=1` | exit 0 | exit 0 — FiresOnMissingTestName, EscapesAndScope, CouldNotCheck PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 6 | `go test . -run IdentifierDereferenceFiresOnMissingTestName` | exit 0 (positive control) | exit 0 — PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 7 | `go test . -run IdentifierDereferenceCouldNotCheck` | exit 0 | exit 0 — PASS (decline case) | 2026-08-26 | opus-4.8[1m]-verifier |
-| 8 | `go test . -run LinkCheck` | exit 0 (inherited unchanged) | exit 0 — PASS | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — `identifierDereferenceFatal = false` @ statusgen/linkcheck.go:76 — the sanctioned advisory-first landing value (brief task 5: land as NOTICE first, NOTICE->PROBLEM flip named on a date/condition; permanent NOTICE disallowed). Reversible severity flag; no numeric risk-bearing constant in the diff.
 

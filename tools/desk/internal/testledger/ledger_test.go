@@ -1099,3 +1099,13 @@ func TestResidueGrammar(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsNamingTypedChecks(t *testing.T) {
+	brief := "---\nbrief: a:b:made:01\nchecks:\n" +
+		"  - {id: \"1\", class: ci, run: go test -run TestOne ./..., expect: [{kind: exit, op: ==, value: \"0\"}]}\n" +
+		"  - {id: \"2\", class: ci, run: go test -run TestOneMore ./..., expect: [{kind: exit, op: ==, value: \"0\"}]}\n---\n# One\n\n## Verify\n"
+	rows, err := testledger.RowsNaming(fstest.MapFS{"docs/streams/made/brief-01-one.md": {Data: []byte(brief)}}, "TestOne")
+	if err != nil || len(rows) != 1 || rows[0].ID != "1" || rows[0].Line != 4 {
+		t.Fatalf("%v, %v", rows, err)
+	}
+}

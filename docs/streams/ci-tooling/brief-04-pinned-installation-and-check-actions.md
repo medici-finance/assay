@@ -21,6 +21,36 @@ domain: "complicated"
 consumers: ["ci/actions/install-tools/: follow-up ci-tooling/04", "ci/actions/claims-check/: follow-up ci-tooling/04", "ci/actions/closure-check/: follow-up ci-tooling/04", "ci/tests/actions_contract.py: follow-up ci-tooling/04", "ci/README.md: follow-up ci-tooling/04", "ci/staged-workflows/ci.yml: follow-up ci-tooling/04"]
 gate-why: "This changes publication, workflow execution or private-data handling boundaries; review the concrete pins, scope and negative controls before activation."
 decision-trigger: "start"
+files:
+    - ci/actions/install-tools/
+    - ci/actions/claims-check/
+    - ci/actions/closure-check/
+    - ci/tests/actions_contract.py
+    - ci/README.md
+    - ci/staged-workflows/ci.yml
+    - changelog/ci-tooling-04.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: python3 ci/tests/actions_contract.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: ACTIONS PASS; actual steps reject every specified negative case
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: python3 ci/tests/actions_contract.py --mutant skip-checksum
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    waits: The program that this check runs has to be written first. After that the output has to show that the planted mutant is what fails.
+    text: exit non-zero; the recorded mutant (install-tools with checksum verification removed) is detected before any binary runs; the red output is quoted in Evidence
+  - id: "3"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: consumer routing corroborated against the implementation diff
 ---
 
 # Brief 04 — Pinned installation and check actions
@@ -77,11 +107,6 @@ Activation blocks until answered.
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `python3 ci/tests/actions_contract.py` | exit 0; ACTIONS PASS; actual steps reject every specified negative case | check +flow +dereference |
-| 2 | `python3 ci/tests/actions_contract.py --mutant skip-checksum` | exit non-zero; the recorded mutant (install-tools with checksum verification removed) is detected before any binary runs; the red output is quoted in Evidence | check +mutation |
-| 3 | `statusgen --root . --consumers` | exit 0; consumer routing corroborated against the implementation diff | check |
 
 ## Evidence
 

@@ -1,5 +1,8 @@
 # Context handoff v3
 
+**Retired.** No tool in this repository reads or writes this format any more. The text stays so that a
+record somebody kept can still be read; the code and fixtures it names are gone.
+
 `context-handoff-v3` is the [v2 contract](context-handoff-v2.md) with one required addition:
 a `product` section that records product-target binding beside the architecture target.
 Its schema is [context-handoff-v3.json](../schemas/context-handoff-v3.json). Every v2 shape,

@@ -1,0 +1,139 @@
+name: main-rerun
+# Every night: the checks of delivered briefs, run again on main.
+#
+# A pass that is on record does not go stale when a file that its check reads changes. This job is
+# what finds out instead. It runs every check that passed last at its present text, of each brief
+# that is implemented, verified or done and not archived. One that does not pass is run once more, and
+# then at the commit where it passed last. If it passes there, the job is red and names it with its
+# brief in the job summary and as an error. It is run and named again every night
+# until somebody repairs it or records what is so, therefore a red run that nobody read loses nothing.
+# The summary also lists what was left out, each with the reason (.github/scripts/main-rerun.py).
+#
+# It writes nothing: no record, no state, no issue, no comment. Its token can read this repository
+# and no more. Whether a check needs a login, a cluster, another machine or a person is decided by
+# statusgen, which holds such a check; this pool gives it none of them.
+on:
+  schedule:
+    # 22:23 UTC, off the hour, where GitHub delays and drops fewer runs.
+    - cron: "23 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One night at a time. A run that is still busy is not cut off by the next.
+concurrency:
+  group: main-rerun
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.27.5"
+  # sha256 of go1.27.5.linux-amd64.tar.gz from go.dev/dl, as in assay-statusgen.yml.
+  GO_LINUX_AMD64_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+  # After this a part starts no further check and says which it did not reach. A check may take 45
+  # minutes at most, and the time limit of the job leaves room for one.
+  MINUTES: "240"
+
+jobs:
+  rerun:
+    name: part ${{ matrix.part }}
+    # What runs is shell out of brief files, so only what was merged.
+    if: github.ref == 'refs/heads/main' && github.repository == 'medici-finance/assay'
+    runs-on: medici-builder-public
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false # each part has its own checks
+      max-parallel: 6 # the pool also serves pull requests
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      GOENV: "off"
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      # The runner may carry what an earlier job left, so nothing of its workspace is read: a fresh
+      # clone, without a login, and git settings that are this job's own.
+      - name: Clone main into a fresh job-local directory
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          cfg="${RUNNER_TEMP}/rerun-gitconfig"
+          printf '[core]\n\thooksPath = /dev/null\n' > "$cfg"
+          export GIT_CONFIG_GLOBAL="$cfg" GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="${RUNNER_TEMP}"
+          {
+            echo "GIT_CONFIG_GLOBAL=${cfg}"
+            echo "GIT_CONFIG_NOSYSTEM=1"
+            echo "GIT_CEILING_DIRECTORIES=${RUNNER_TEMP}"
+          } >> "${GITHUB_ENV}"
+          git clone --quiet --no-tags --single-branch --branch main --template= \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "${RUNNER_TEMP}/src"
+          # All parts divide the same board, so all read the commit this run is about.
+          git -C "${RUNNER_TEMP}/src" checkout -q --detach "$GITHUB_SHA"
+      - name: Install Go (job-local toolchain and caches, checksum-verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "${RUNNER_TEMP}/go.tar.gz"
+          echo "${GO_LINUX_AMD64_SHA256}  ${RUNNER_TEMP}/go.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/go-toolchain" "${RUNNER_TEMP}/bin"
+          tar -C "${RUNNER_TEMP}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
+          # Of what is no system folder a closed check sees the folders on the path, and go looks for
+          # its library beside bin: the whole toolchain has to be one of them.
+          {
+            echo "${RUNNER_TEMP}/go-toolchain/go"
+            echo "${RUNNER_TEMP}/go-toolchain/go/bin"
+            echo "${RUNNER_TEMP}/bin"
+          } >> "${GITHUB_PATH}"
+          {
+            echo "GOPATH=${RUNNER_TEMP}/gopath"
+            echo "GOCACHE=${RUNNER_TEMP}/gocache"
+            echo "GOMODCACHE=${RUNNER_TEMP}/gopath/pkg/mod"
+            echo "GOFLAGS="
+          } >> "${GITHUB_ENV}"
+      - name: Build statusgen from source
+        working-directory: ${{ runner.temp }}/src/statusgen
+        run: go build -o "${RUNNER_TEMP}/bin/statusgen" .
+      # A check runs closed: its own user, process, mount and network namespaces, with loopback only
+      # and no file of this machine but its system folders. Without them statusgen refuses every
+      # check, so say it once and here.
+      - name: Refuse a machine that cannot close a check
+        run: |
+          if ! unshare --user --map-root-user --net --pid --mount --fork --mount-proc true; then
+            echo "::error title=main-rerun%3A nothing was run::this machine makes no user and network namespace for a process, so no check can be run without network. The pool has to allow it."
+            exit 1
+          fi
+      # What the modules here take from elsewhere is fetched and built once for all checks, which have
+      # no network and start from this read-only. This compiles code and runs none of it.
+      - name: Fetch and build what the checks share
+        working-directory: ${{ runner.temp }}/src
+        run: |
+          set -uo pipefail
+          foreign='{{if not .Module}}{{.ImportPath}}{{else if not .Module.Main}}{{.ImportPath}}{{end}}'
+          git ls-files -z -- go.mod '*/go.mod' ':!*testdata/*' | while IFS= read -r -d '' mod; do
+            (
+              cd "$(dirname "$mod")" || exit 1
+              go mod download || exit 1
+              go list -e -deps -test -f "$foreign" ./... | grep -v '[ ]\|^vendor/' | sort -u | xargs -r go build
+            ) || echo "::warning::${mod}: not all that it needs could be built, so its checks are slower"
+          done
+          # The checks run on the files of the commit, and nothing here may have changed them.
+          git diff --quiet
+      # Of the variables of this job the script gives statusgen only who is trusted, and statusgen gives
+      # a check none but its own. Nothing is recorded: --dry-run, a clone that is thrown away, no right to write.
+      - name: Run the checks again
+        working-directory: ${{ runner.temp }}/src
+        env:
+          TMPDIR: ${{ runner.temp }}/checks
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          # Who is trusted, for the checks that lint.
+          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
+          ASSAY_TRUSTED_LOGINS: ${{ vars.ASSAY_TRUSTED_LOGINS }}
+          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
+          ASSAY_ALLOWED_REPOS: ${{ vars.ASSAY_ALLOWED_REPOS }}
+          ASSAY_HUMAN_LOGIN_MAP: ${{ vars.ASSAY_HUMAN_LOGIN_MAP }}
+          ASSAY_STRONG_MODELS: ${{ vars.ASSAY_STRONG_MODELS }}
+          ASSAY_VERIFIER_PUBKEY: ${{ vars.ASSAY_VERIFIER_PUBKEY }}
+          ASSAY_HOME_REPO: ${{ vars.ASSAY_HOME_REPO || github.repository }}
+        run: |
+          mkdir -p "$TMPDIR"
+          python3 -I .github/scripts/main-rerun.py --root . --part "$PART" --minutes "$MINUTES" \
+            --module-cache "$GOMODCACHE" --build-cache "$GOCACHE" --statusgen "${RUNNER_TEMP}/bin/statusgen"

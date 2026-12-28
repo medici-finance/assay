@@ -50,6 +50,102 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md (the on-budget graceful-exit step): follow-up desk-supervision/14 (the skill body gains 'on recycle.state == GRACE, write the hand-off and exit' once the protocol is proven in the implementation PR)"
 version: 1
 id: 3fa23219-219a-4f14-bf58-9e83ea4a03a1
+files:
+    - tools/desk/internal/loopengine/recyclepolicy.go
+    - tools/desk/internal/loopengine/recyclepolicy_test.go
+    - tools/desk/cmd/desksupervise/recycle.go
+    - tools/desk/cmd/desksupervise/recycle_test.go
+    - schemas/desksupervise-status-v1.json
+    - tools/desk/hooks.example.yaml
+    - tools/desk/cmd/desksupervise/testdata/
+    - docs/desk-tools/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/loopengine/ -run 'Recycle' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise status --json --now 2026-09-17T12:00:00Z --claims-fixture cmd/desksupervise/testdata/over-context.json --observations-fixture cmd/desksupervise/testdata/over-context-obs.json --beacons-fixture cmd/desksupervise/testdata/over-context-beacons.json | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d["claims"][0]["recycle"]; print(r["state"], r["reason"])'
+    expect:
+      - {kind: lines, op: contains, value: GRACE context-budget}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `GRACE context-budget`
+  - id: "3"
+    class: host
+    run: cd tools/desk && ./desksupervise status --json --now 2026-09-17T14:00:00Z --claims-fixture cmd/desksupervise/testdata/over-age.json --observations-fixture cmd/desksupervise/testdata/over-age-obs.json --beacons-fixture cmd/desksupervise/testdata/over-age-beacons.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["claims"][0]["recycle"]["reason"])'
+    expect:
+      - {kind: lines, op: contains, value: age-budget}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `age-budget`
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && ./desksupervise status --json --now 2026-09-17T12:00:00Z --claims-fixture cmd/desksupervise/testdata/healthy.json --observations-fixture cmd/desksupervise/testdata/healthy-obs.json --beacons-fixture cmd/desksupervise/testdata/healthy-beacons.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["claims"][0]["recycle"])'
+    expect:
+      - {kind: lines, op: contains, value: None}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `None` (a healthy under-budget worker is not recycled)
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestBlindVitalsNeverRecycles -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestBlindVitalsNeverRecycles'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestBlindVitalsNeverRecycles`'
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestGraceWindowElapsedHardRecyclesAndArmsStop -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestGraceWindowElapsedHardRecyclesAndArmsStop'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestGraceWindowElapsedHardRecyclesAndArmsStop`'
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestRecycleIsIdempotentAcrossTicks -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRecycleIsIdempotentAcrossTicks'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestRecycleIsIdempotentAcrossTicks`'
+  - id: "8"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestStatusJSONValidatesAgainstSchema -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestStatusJSONValidatesAgainstSchema'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestStatusJSONValidatesAgainstSchema`'
+  - id: "9"
+    class: host
+    run: python3 -c 'import json; s=json.load(open("schemas/desksupervise-status-v1.json")); r=s["properties"]["claims"]["items"]["properties"]["recycle"]; assert "null" in r["type"], "recycle must allow null"; print("ok")'
+    expect:
+      - {kind: lines, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `ok` (the `recycle` field is `object | null`, so a healthy worker's `null` validates)
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief desk-supervision/14
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+  - id: "11"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestRecycleIgnoresBeaconForDifferentSession -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestRecycleIgnoresBeaconForDifferentSession'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestRecycleIgnoresBeaconForDifferentSession` — a claim whose holder session does not match the beacon''s own `session` field yields `recycle == null` (could-not-check vitals), never armed on someone else''s or a mismatched vital (S-1, over/under-report direction).'
+  - id: "12"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestUnderReportedVitalsNeverSuppressLivenessReclaim -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestUnderReportedVitalsNeverSuppressLivenessReclaim'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestUnderReportedVitalsNeverSuppressLivenessReclaim` — a session that is genuinely dead per the derived plane (desk-supervision/01-03) but whose last-written vitals read healthy/blind is still reclaimed on the observer''s own schedule; `recycle` staying `null` proves nothing about liveness (S-1, under-report residual).'
 ---
 
 # Brief 14 — Budget-driven recycle
@@ -206,20 +302,6 @@ autonomous stop of healthy work; it does not proceed on a timeout).
 7. Docs page: threshold policy + graceful-exit protocol.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && GOWORK=off go test ./internal/loopengine/ -run 'Recycle' -count=1` | exit 0; output contains `ok` |
-| 2 | check +flow | `cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise status --json --now 2026-09-17T12:00:00Z --claims-fixture cmd/desksupervise/testdata/over-context.json --observations-fixture cmd/desksupervise/testdata/over-context-obs.json --beacons-fixture cmd/desksupervise/testdata/over-context-beacons.json \| python3 -c 'import json,sys; d=json.load(sys.stdin); r=d["claims"][0]["recycle"]; print(r["state"], r["reason"])'` | exit 0; output is `GRACE context-budget` |
-| 3 | check | `cd tools/desk && ./desksupervise status --json --now 2026-09-17T14:00:00Z --claims-fixture cmd/desksupervise/testdata/over-age.json --observations-fixture cmd/desksupervise/testdata/over-age-obs.json --beacons-fixture cmd/desksupervise/testdata/over-age-beacons.json \| python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["claims"][0]["recycle"]["reason"])'` | exit 0; output is `age-budget` |
-| 4 | check +dereference | `cd tools/desk && ./desksupervise status --json --now 2026-09-17T12:00:00Z --claims-fixture cmd/desksupervise/testdata/healthy.json --observations-fixture cmd/desksupervise/testdata/healthy-obs.json --beacons-fixture cmd/desksupervise/testdata/healthy-beacons.json \| python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["claims"][0]["recycle"])'` | exit 0; output is `None` (a healthy under-budget worker is not recycled) |
-| 5 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestBlindVitalsNeverRecycles -v -count=1` | exit 0; output contains `--- PASS: TestBlindVitalsNeverRecycles` |
-| 6 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestGraceWindowElapsedHardRecyclesAndArmsStop -v -count=1` | exit 0; output contains `--- PASS: TestGraceWindowElapsedHardRecyclesAndArmsStop` |
-| 7 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestRecycleIsIdempotentAcrossTicks -v -count=1` | exit 0; output contains `--- PASS: TestRecycleIsIdempotentAcrossTicks` |
-| 8 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestStatusJSONValidatesAgainstSchema -v -count=1` | exit 0; output contains `--- PASS: TestStatusJSONValidatesAgainstSchema` |
-| 9 | check | `python3 -c 'import json; s=json.load(open("schemas/desksupervise-status-v1.json")); r=s["properties"]["claims"]["items"]["properties"]["recycle"]; assert "null" in r["type"], "recycle must allow null"; print("ok")'` | exit 0; output is `ok` (the `recycle` field is `object | null`, so a healthy worker's `null` validates) |
-| 10 | check | `statusgen --root . --consumers --brief desk-supervision/14` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
-| 11 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestRecycleIgnoresBeaconForDifferentSession -v -count=1` | exit 0; output contains `--- PASS: TestRecycleIgnoresBeaconForDifferentSession` — a claim whose holder session does not match the beacon's own `session` field yields `recycle == null` (could-not-check vitals), never armed on someone else's or a mismatched vital (S-1, over/under-report direction). |
-| 12 | check | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestUnderReportedVitalsNeverSuppressLivenessReclaim -v -count=1` | exit 0; output contains `--- PASS: TestUnderReportedVitalsNeverSuppressLivenessReclaim` — a session that is genuinely dead per the derived plane (desk-supervision/01-03) but whose last-written vitals read healthy/blind is still reclaimed on the observer's own schedule; `recycle` staying `null` proves nothing about liveness (S-1, under-report residual). |
 
 Pre-mortem → detection: "a blind/missing vital is read as 'over budget' and a live worker is
 killed" → rows 5, 4; "a worker that ignores the graceful signal keeps its claim forever" → row 6

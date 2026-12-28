@@ -31,6 +31,45 @@ id: 9abca675-e8d4-4fce-9175-961def29600e
 # no consumers: this brief CREATES a new package (tools/desk/internal/freshview) with no
 # pre-existing consumers to update; the fact that fresh-views/02 and /03 consume the helper
 # is carried by unblocks: above, not by a shared-value edit.
+files:
+    - tools/desk/internal/freshview/freshview.go
+    - tools/desk/internal/freshview/freshview_test.go
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go test ./internal/freshview/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [dereference]
+    run: cd tools/desk && go test ./internal/freshview/... -run TestCheckFreshStale -v
+    expect:
+      - {kind: stdout, op: contains, value: StaleError}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `StaleError` and both the stamped and current sha
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: |-
+      cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && go build -o "$d/muhar" ./cmd/muhar || exit 1
+      while IFS="|" read -r t p n; do jq --arg n "$n" --arg c "go test $p -count=1 -run '$t'" '[.mutations[] | select(.name == $n)] as $m | del(.build, .select) | .test = $c | .control = $m[0] | .mutations = $m' internal/freshview/mutations.json > "$d/spec.json"; if "$d/muhar" -spec "$d/spec.json" > "$d/out" 2>&1 && grep -q -E '^ *CAUGHT ' "$d/out"; then echo "RED $t: $n"; else echo "NOT RED $t: $n"; tail -3 "$d/out"; fi; done <<'ROWS'
+      .|./internal/freshview/...|row 3 — an advanced head is treated as fresh
+      ROWS
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'RED .: row 3 — an advanced head is treated as fresh'}
+      - {kind: stdout, op: excludes, value: NOT RED}
+    text: |-
+      In a scratch copy, invert the `CheckFresh` comparison (treat advanced head as fresh), then `cd tools/desk && go test ./internal/freshview/...`
+      exit non-zero — the mutation test reddens, proving the refuse-check is load-bearing
+    unmatched:
+      - The implementer adds the mutation entries under exactly these names to the spec file; the lines they change cannot be named before the code exists.
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go vet ./internal/freshview/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 01 — input-sha stamp + refuse-when-stale helper for derived reads
@@ -60,12 +99,6 @@ facts:
 4. Do NOT modify verifyloop, deskpost, deskboard or scanloop in this brief — the wiring is 02/03. This brief delivers the helper + its tests only.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./internal/freshview/...` | exit 0 | check:ci |
-| 2 | `cd tools/desk && go test ./internal/freshview/... -run TestCheckFreshStale -v` | exit 0; output contains `StaleError` and both the stamped and current sha | check:ci +dereference |
-| 3 | In a scratch copy, invert the `CheckFresh` comparison (treat advanced head as fresh), then `cd tools/desk && go test ./internal/freshview/...` | exit non-zero — the mutation test reddens, proving the refuse-check is load-bearing | check +mutation |
-| 4 | `cd tools/desk && go vet ./internal/freshview/...` | exit 0 | check:ci |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

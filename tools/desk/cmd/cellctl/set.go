@@ -150,7 +150,7 @@ func validateKindChange(envfile, kind string, kvs []string) {
 	}
 	if kind == "container" {
 		if err := cellPathCheck(runtime.GOOS, v); err != nil {
-			die("set: container launcher: %v; nothing written", err)
+			die("set: container launcher: %v — CELL_KIND=container needs an absolute executable CELL_CONTAINER_LAUNCHER, got '%s'; nothing written", err, v)
 		}
 	}
 	if kind == "container" && !isExecFile(v) {

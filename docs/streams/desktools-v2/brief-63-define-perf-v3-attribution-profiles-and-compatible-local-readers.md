@@ -39,6 +39,49 @@ consumers:
   - "perfdata/: follow-up performance-collection/01"
   - "perfdata/adapters/: follow-up performance-collection/02"
   - "docs/telemetry.md: fixed-here"
+files:
+    - perfrec/schema.go
+    - perfrec/session.go
+    - perfrec/perfrec.go
+    - perfrec/context.go
+    - perfrec/context_test.go
+    - perfrec/testdata/
+    - perfrec/README.md
+    - tools/desk/internal/deskkit/perf.go
+    - tools/desk/internal/deskkit/perfread.go
+    - tools/desk/cmd/deskperf/
+    - docs/telemetry.md
+    - docs/performance-attribution-spec.md
+    - changelog/perf-v3-contract.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: 'grep -qF -- ''func ResolveContext('' perfrec/context.go && (cd perfrec && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3ContextAndConsent$'' ./... > "$out" && grep -F -- ''--- PASS: TestPerfV3ContextAndConsent '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Direct library/writer bypass rejects workflow identifiers in tool profile; invalid/empty/overridden values and qualified same-number issues differ; no-profile v1/v2 fixtures remain unchanged.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: 'grep -qF -- ''func ReduceV3('' perfrec/reduce.go && (cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3RecordToReportFlow$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestPerfV3RecordToReportFlow '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real writer to mixed-version deskperf report; duplicates/conflicts, missing IDs, measured-zero/missing points and inclusive times retain correct grouping and coverage.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: 'grep -qF -- ''func BeginSelected('' perfrec/v3.go && (cd perfrec && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3IsolationAndOverhead$'' ./... > "$out" && grep -F -- ''--- PASS: TestPerfV3IsolationAndOverhead '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. External module builds without desk/network/credential/DB imports; off creates nothing, bounded failed writes preserve results and matched on/off overhead is reported.
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: grep -qF -- 'func ReduceV3(' perfrec/reduce.go && statusgen --root . --consumers --brief desktools-v2/63 --delivery 3937f39ae2d00d150633f2c22568a79d1f5efb5a --base b787e831d0be847f1ca81cc48496c8c0deb01fe5
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: changed consumer routing corroborates the actual diff; unavailable is not pass.
 ---
 
 # Brief 63 — Define perf-v3 attribution, profiles and compatible local readers
@@ -122,12 +165,6 @@ Freeze perf-v3 per docs/performance-attribution-spec.md: explicit tool/workflow 
 Named tests below are planned. Each command requires its exact PASS line; a missing test
 cannot pass. Plant the stated defect through the production boundary, not a duplicate checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `grep -qF -- 'func ResolveContext(' perfrec/context.go && (cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ContextAndConsent$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3ContextAndConsent ' "$out")` | exit 0; named PASS. Direct library/writer bypass rejects workflow identifiers in tool profile; invalid/empty/overridden values and qualified same-number issues differ; no-profile v1/v2 fixtures remain unchanged. |
-| 2 | check:ci +flow +mutation | `grep -qF -- 'func ReduceV3(' perfrec/reduce.go && (cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RecordToReportFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3RecordToReportFlow ' "$out")` | exit 0; named PASS. Real writer to mixed-version deskperf report; duplicates/conflicts, missing IDs, measured-zero/missing points and inclusive times retain correct grouping and coverage. |
-| 3 | check:ci +flow +mutation | `grep -qF -- 'func BeginSelected(' perfrec/v3.go && (cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3IsolationAndOverhead$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3IsolationAndOverhead ' "$out")` | exit 0; named PASS. External module builds without desk/network/credential/DB imports; off creates nothing, bounded failed writes preserve results and matched on/off overhead is reported. |
-| 4 | check +dereference | `grep -qF -- 'func ReduceV3(' perfrec/reduce.go && statusgen --root . --consumers --brief desktools-v2/63 --delivery 3937f39ae2d00d150633f2c22568a79d1f5efb5a --base b787e831d0be847f1ca81cc48496c8c0deb01fe5` | exit 0; changed consumer routing corroborates the actual diff; unavailable is not pass. |
 
 ## Pre-mortem and detection
 
@@ -168,23 +205,11 @@ Runner class: a local docker container under the driver's 2026-10-19 interim-run
 
 #### Container witness (statusgen verifyrun, sandbox=container-netns)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ContextAndConsent$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3ContextAndConsent ' "$out")` | pass exit=0 sandbox=container-netns | sha256:94ae9dfaafb6 | 2026-10-20 | assay-verifier-app[bot] @ 98763cb13757 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RecordToReportFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3RecordToReportFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:d9df2704f70e | 2026-10-20 | assay-verifier-app[bot] @ 98763cb13757 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3IsolationAndOverhead$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3IsolationAndOverhead ' "$out")` | pass exit=0 sandbox=container-netns | sha256:63c04c51e730 | 2026-10-20 | assay-verifier-app[bot] @ 98763cb13757 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/63` | fail exit=2 sandbox=container-netns | sha256:d70337368bf8 | 2026-10-20 | assay-verifier-app[bot] @ 98763cb13757 (on-behalf-of human:ian) (forge-identity) |
 
 verifyrun --check on the container clone: 3 pass, 1 fail, 0 could-not-run (of 4 Verify rows); 0 author-added. Exit 2 is statusgen's COULD-NOT-CHECK exit for the consumers gate, not a disproved routing claim. The by-hand row 4 below shows the same exit with its full reason.
 
 #### By-hand runs at 98763cb13757 (host)
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---------|----------|----------|---------------|
-| 1 | Verify row 1 command, verbatim | exit 0; named PASS | exit 0; `--- PASS: TestPerfV3ContextAndConsent (0.00s)` (plain host); exit 0, same line, under the deny-network sandbox (output sha256 94ae9dfaafb6, equal to the container witness hash) | 2026-10-20 independent verifier (host, darwin/arm64) |
-| 2 | Verify row 2 command, verbatim | exit 0; named PASS | exit 0; `--- PASS: TestPerfV3RecordToReportFlow (0.07s)` (plain host); exit 0; `--- PASS: TestPerfV3RecordToReportFlow (0.09s)` under the deny-network sandbox | 2026-10-20 independent verifier (host, darwin/arm64) |
-| 3 | Verify row 3 command, verbatim | exit 0; named PASS | exit 0; `--- PASS: TestPerfV3IsolationAndOverhead (1.11s)` (plain host); exit 0; `--- PASS: TestPerfV3IsolationAndOverhead (0.48s)` under the deny-network sandbox | 2026-10-20 independent verifier (host, darwin/arm64) |
-| 4 | Verify row 4 command, verbatim | exit 0; consumer routing corroborates the actual diff | exit 2; `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:desktools-v2:63 is not in the diff against 98763cb13757e9ad2fa9214501102788d2e60404, and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery. No routing claim was corroborated and none was disproved.` | 2026-10-20 independent verifier (host, darwin/arm64) |
 
 Row 3 overhead, from a verbose supplemental run of the same test: n=100, concurrency=1, 804 bytes per record, 0 drops; off p50/p95/max = 500/625/750 ns; on p50/p95/max = 303250/673625/899000 ns; difference p50/p95/max = 302750/673000/898250 ns; at concurrency=4, 200 records, 158400 bytes, 0 drops. The test reports overhead; it does not claim zero.
 
@@ -260,12 +285,6 @@ Subject revision: d34483321afd8079913f9cdadbfe9126db31aec7. Its single parent is
 
 Verification-Table: delivery=3937f39ae2d00d150633f2c22568a79d1f5efb5a base=ff225b351d7d69de90567d37940077e0a1a16639 original=ff225b351d7d69de90567d37940077e0a1a16639
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ContextAndConsent$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3ContextAndConsent ' "$out")` | pass exit=0 sandbox=container-netns | sha256:94ae9dfaafb6 | 2026-10-20 | assay-verifier-app[bot] @ d34483321afd (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RecordToReportFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3RecordToReportFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:424d14182701 | 2026-10-20 | assay-verifier-app[bot] @ d34483321afd (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3IsolationAndOverhead$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3IsolationAndOverhead ' "$out")` | pass exit=0 sandbox=container-netns | sha256:9f725f0a243c | 2026-10-20 | assay-verifier-app[bot] @ d34483321afd (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/63` | pass exit=0 sandbox=container-netns | sha256:5bbac2405598 | 2026-10-20 | assay-verifier-app[bot] @ d34483321afd (on-behalf-of human:ian) (forge-identity) |
 
 Output line: `summary: 10 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`, over `base b787e831d0be847f1ca81cc48496c8c0deb01fe5..3937f39ae2d00d150633f2c22568a79d1f5efb5a (immutable delivered snapshot)`. Corroborated entries:
 
@@ -284,12 +303,6 @@ Rows 1, 2 and 3 pass again in this witness run at d34483321afd, exit 0 each. The
 
 #### Container witness (statusgen verifyrun, sandbox=container-netns)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ContextAndConsent$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3ContextAndConsent ' "$out")` | pass exit=0 sandbox=container-netns | sha256:94ae9dfaafb6 | 2026-10-20 | assay-verifier-app[bot] @ 671d33a050bc (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RecordToReportFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3RecordToReportFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:d9df2704f70e | 2026-10-20 | assay-verifier-app[bot] @ 671d33a050bc (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3IsolationAndOverhead$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3IsolationAndOverhead ' "$out")` | pass exit=0 sandbox=container-netns | sha256:63c04c51e730 | 2026-10-20 | assay-verifier-app[bot] @ 671d33a050bc (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/63` | pass exit=0 sandbox=container-netns | sha256:5bbac2405598 | 2026-10-20 | assay-verifier-app[bot] @ 671d33a050bc (on-behalf-of human:ian) (forge-identity) |
 
 Verification-Attestation: medici-finance/assay#3786 run=ddec25df7dc4ad526c4e40349d72368292f8f6cac1da480b2ec75bae0d553688 source=671d33a050bcc8516d2ba3776d2754a6b330beb3 brief=docs/streams/desktools-v2/brief-63-define-perf-v3-attribution-profiles-and-compatible-local-readers.md model=claude-opus-5-5 tier=strong
 
@@ -303,12 +316,6 @@ Prior Evidence: a PASS verdict dated 2026-10-20 at d34483321afd, which followed 
 
 #### By-hand runs at 671d33a050bc (host)
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---------|----------|----------|---------------|
-| 1 | Verify row 1 command, verbatim | exit 0; named PASS | exit 0; `--- PASS: TestPerfV3ContextAndConsent (0.00s)` | 2026-10-20 independent verifier, second stamp (host, darwin/arm64) |
-| 2 | Verify row 2 command, verbatim | exit 0; named PASS | exit 0; `--- PASS: TestPerfV3RecordToReportFlow (0.05s)` | 2026-10-20 independent verifier, second stamp (host, darwin/arm64) |
-| 3 | Verify row 3 command, verbatim | exit 0; named PASS | exit 0; `--- PASS: TestPerfV3IsolationAndOverhead (0.52s)` | 2026-10-20 independent verifier, second stamp (host, darwin/arm64) |
-| 4 | Verify row 4 command, bare and verbatim | exit 0; consumer routing corroborates the actual diff | exit 0; `summary: 10 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`, over base b787e831d0be847f1ca81cc48496c8c0deb01fe5..3937f39ae2d00d150633f2c22568a79d1f5efb5a (immutable delivered snapshot) | 2026-10-20 independent verifier, second stamp (host, darwin/arm64) |
 
 Row 4 now gets its delivery from the Verification-Table marker on main. No delivery or base was passed by hand. The corroborated entries match the first stamp. Fixed-here: perfrec/ (13 changed paths), deskkit perf.go and perfread.go, cmd/deskperf/ (3 changed paths), docs/telemetry.md. Follow-up: desktools-v2/64, /65 and /62, statusgen/26, performance-collection/01 and /02. The witness row 4 output hash (sha256:5bbac2405598) equals the hash of the row 4 witness at d34483321afd.
 
@@ -350,11 +357,6 @@ Runner class: the pinned verify-runner image (digest sha256:d3d958719dea47fc611e
 
 #### Container witness, rows 1 to 3 (statusgen verifyrun, sandbox=container-netns, --fail-first)
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ContextAndConsent$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3ContextAndConsent ' "$out")` | pass exit=0 sandbox=container-netns | sha256:94ae9dfaafb6 | 2026-11-24 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b787e831d0be unproven · head=52f341a6e0dc |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3RecordToReportFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3RecordToReportFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:9266e90d8bb8 | 2026-11-24 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b787e831d0be unproven · head=52f341a6e0dc |
-| 3 | `(cd perfrec && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3IsolationAndOverhead$' ./... > "$out" && grep -F -- '--- PASS: TestPerfV3IsolationAndOverhead ' "$out")` | pass exit=0 sandbox=container-netns | sha256:f830b78791b2 | 2026-11-24 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b787e831d0be unproven · head=52f341a6e0dc |
 Tree-Digest: sha256:3cc0bbcb8407f28d67721c22b23324b961dba4995fbcd08fb0f0e4058f247071
 Container-Image: sha256:d3d958719dea47fc611e096612c1478bcc07376b7f9783f92433ac8faeeee380
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -365,19 +367,10 @@ The bracket-digest check on this file reports `bracket=L10 header=L1 verdict=mat
 
 #### Host witness, row 4 (statusgen verifyrun --rows 4 --fail-first --delivering-commit 3937f39ae2d0, dry run)
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 4 | `statusgen --root . --consumers --brief desktools-v2/63 --delivery 3937f39ae2d00d150633f2c22568a79d1f5efb5a --base b787e831d0be847f1ca81cc48496c8c0deb01fe5` | pass exit=0 | sha256:3eb8e84ce880 | 2026-11-23 | assay-verifier-app[bot] @ 52f341a6e0dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=b787e831d0be red rc=2 · head=52f341a6e0dc · delivering=3937f39ae2d0 output=sha256:0ae5c2e6b56d8b0cb98ece339b25cd89b1ff04f902745fae69f1cd25274748a7 log=row-000001.log |
 Verification-Attestation: medici-finance/assay#7507 run=2e3e65e48eb619fbe54fb08a7584d615a1d7698132e578785688e61248c8b3b7 source=52f341a6e0dc25f7cdc915377f3e9ce6728df746 brief=docs/streams/desktools-v2/brief-63-define-perf-v3-attribution-profiles-and-compatible-local-readers.md model=claude-opus-5-5 tier=strong
 
 #### By-hand checks on the host at 52f341a6e0dc
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | Verify row 1 test command (go test and grep only; the subshell wrapper is held, see the note below) | exit 0; named PASS | go test exit 0; grep exit 0; --- PASS: TestPerfV3ContextAndConsent (0.02s) | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | Verify row 2 test command (go test and grep only) | exit 0; named PASS | go test exit 0; grep exit 0; --- PASS: TestPerfV3RecordToReportFlow (0.18s) | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | Verify row 3 test command (go test and grep only) | exit 0; named PASS | go test exit 0; grep exit 0; --- PASS: TestPerfV3IsolationAndOverhead (1.28s); matched workload n=100 concurrency=1 bytes/record=804 drops=0; on-minus-off ns p50=397917 p95=700458 max=2272084; concurrency=4 records=200 bytes=158400 drops=0 | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | Verify row 4 command, verbatim | exit 0; consumer routing corroborates the actual diff | exit 0; summary: 10 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing, over base b787e831d0be..3937f39ae2d0 (immutable delivered snapshot) | 2026-11-23 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 These by-hand rows earn no acceptance credit. For rows 1 to 3 the host has no network-off sandbox. The exact subshell form was refused by the session's command-safety check, because it hands rm to bash -c. That refusal was not worked around: the by-hand runs ran only the go test and grep steps, with no temp-file wrapper.
 

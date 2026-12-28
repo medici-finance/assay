@@ -33,6 +33,103 @@ consumers:
 - "loopadmin/README.md: follow-up graph-execution/42 (this child; only implementation may change to fixed-here)"
 - "docs/loop-admin.md: follow-up graph-execution/42 (this child; only implementation may change to fixed-here)"
 - "docs/contracts.md: follow-up graph-execution/42 (this child; only implementation may change to fixed-here)"
+files:
+    - loopadmin/supervisor/
+    - loopadmin/testdata/supervisor/
+    - loopadmin/runner/
+    - loopadmin/README.md
+    - docs/loop-admin.md
+    - docs/contracts.md
+    - changelog/graph-execution-42-supervisor.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLoopAdminBothModesNoGraph$'' ./supervisor/... > "$o" && grep -F -- ''--- PASS: TestLoopAdminBothModesNoGraph '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminBothModesNoGraph \('}
+    text: 'Parent row 1: exit 0; named PASS. Both modes cross one production supervisor/fake adapter; standing composition works with workflow absent. Importing workflow into the supervisor fails the dependency guard exercised by this test.'
+    unmatched:
+      - 'Only inside the test, not in its output: both modes through one supervisor, workflow absent.'
+      - 'Not run by this command: importing workflow into the supervisor.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLoopAdminUnknownRestartAndAccounting$'' ./supervisor/... > "$o" && grep -F -- ''--- PASS: TestLoopAdminUnknownRestartAndAccounting '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminUnknownRestartAndAccounting \('}
+    text: 'Parent row 2: exit 0; named PASS. Crash between caller intent and journal receipt reconciles once; unknown cancel holds relaunch; usage and limits survive reopen. Relaunch-on-missing-receipt fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: one reconcile, the hold, and usage kept.'
+      - 'Not run by this command: relaunching on a missing receipt.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLoopAdminFailClosed$'' ./supervisor/... > "$o" && grep -F -- ''--- PASS: TestLoopAdminFailClosed '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminFailClosed \('}
+    text: 'Parent row 5: exit 0; named PASS. Unrecognized caller, unreadable/missing profile or role binding and absent/unreadable budget each start no child. Treating absent budget as unlimited fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: no child in each of the three cases.'
+      - 'Not run by this command: reading an absent budget as unlimited.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLoopAdminWaitDoesNotInvokeModel$'' ./supervisor/... > "$o" && grep -F -- ''--- PASS: TestLoopAdminWaitDoesNotInvokeModel '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminWaitDoesNotInvokeModel \('}
+    text: 'Parent row 13: exit 0; named PASS. Production timers, unchanged observations and repeated receipts start zero additional invocations; one admitted job starts once and delivers completion in code. Observe-timeout Start mutation fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: no extra calls from timers or repeats.'
+      - 'Not run by this command: starting on an observe timeout.'
+      - 'Only inside the test: one admitted job starts once and its completion is delivered in code.'
+  - id: "5"
+    class: ci
+    run: '(test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && consumer_out=$(mktemp) && trap ''rm -f "$consumer_out"'' 0 && statusgen --root . --consumers --brief graph-execution/42 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$consumer_out" && cat "$consumer_out" && grep -Eqx -- ''summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing'' "$consumer_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'only for the named landed implementation delivery and its first parent: each `consumers:` entry flips to fixed-here where the diff edits it and corroborates; record exact corroborated/disproved/unchecked counts, none disproved or unchecked. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. A routing claim the diff contradicts fails.'
+  - id: "6"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLoopAdminRedactsCredentialCanary$'' ./supervisor/... > "$o" && grep -F -- ''--- PASS: TestLoopAdminRedactsCredentialCanary '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminRedactsCredentialCanary \('}
+    text: 'Task 5: exit 0; named PASS. A stateful fake adapter receives argv and returns an error, both carrying a planted credential-shaped canary. The canary never appears in typed status, receipts, returned errors or captured logs. Mutation: pass the adapter error through verbatim; the named test fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: the canary in no status, receipt, error or log.'
+      - 'Not run by this command: passing the adapter error through.'
+  - id: "7"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLoopAdminStaleGenerationRefused$'' ./supervisor/... > "$o" && grep -F -- ''--- PASS: TestLoopAdminStaleGenerationRefused '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminStaleGenerationRefused \('}
+    text: 'Task 2: exit 0; named PASS. A superseded owner generation and a superseded claim generation are each refused at child launch (no adapter Start) and at receipt delivery (the receipt is held, never delivered to the stale holder). Mutations: skip the generation recheck at launch; skip it at receipt delivery; each fails the named test.'
+    unmatched:
+      - 'Only inside the test, not in its output: refused at launch and held at delivery.'
+      - 'Not run by this command: skipping either recheck.'
+  - id: "8"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestDeskInstanceOwners$'' ./supervisor/... > "$o" && grep -F -- ''--- PASS: TestDeskInstanceOwners '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceOwners \('}
+    text: 'Parent row I1: exit 0; named PASS (zero matching tests is not a pass). Distinct mixed-profile peers run, duplicate same-instance starts produce one owner, wrong generation/profile refuses below the caller, and predecessor child usage remains counted during successor start. Mutations: key ownership only by role; treat an unknown stop as released; each fails the named test.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: distinct mixed-profile peers run; doubled starts of the same instance produce one owner; a wrong generation or profile refuses below the caller; the child usage of a predecessor stays counted while its successor starts.'
+      - 'Mutation, not run by this command: key ownership only by role; treat an unknown stop as released. The test must fail for each.'
+      - The implementer creates TestDeskInstanceOwners under this name; it is not in the tree today.
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 6, 7 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Importing workflow into the supervisor fails the dependency guard exercised by this test. Check 2: Relaunch-on-missing-receipt fails. Check 3: Treating absent budget as unlimited fails. Check 4: Observe-timeout Start mutation fails. Check 6: Mutation: pass the adapter error through verbatim; the named test fails. Check 7: Mutations: skip the generation recheck at launch; skip it at receipt delivery; each fails the named test. Check 8: Mutations: key ownership only by role; treat an unknown stop as released; each fails the named test. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 42 — Supervise bounded invocations through the durable journal
@@ -104,16 +201,6 @@ requires the delivery to have landed on that mainline before checking its immuta
 snapshot. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. These are
 future delivery inputs.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminBothModesNoGraph$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminBothModesNoGraph ' "$o")` | Parent row 1: exit 0; named PASS. Both modes cross one production supervisor/fake adapter; standing composition works with workflow absent. Importing workflow into the supervisor fails the dependency guard exercised by this test. |
-| 2 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminUnknownRestartAndAccounting$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminUnknownRestartAndAccounting ' "$o")` | Parent row 2: exit 0; named PASS. Crash between caller intent and journal receipt reconciles once; unknown cancel holds relaunch; usage and limits survive reopen. Relaunch-on-missing-receipt fails. |
-| 3 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminFailClosed$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminFailClosed ' "$o")` | Parent row 5: exit 0; named PASS. Unrecognized caller, unreadable/missing profile or role binding and absent/unreadable budget each start no child. Treating absent budget as unlimited fails. |
-| 4 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminWaitDoesNotInvokeModel$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminWaitDoesNotInvokeModel ' "$o")` | Parent row 13: exit 0; named PASS. Production timers, unchanged observations and repeated receipts start zero additional invocations; one admitted job starts once and delivers completion in code. Observe-timeout Start mutation fails. |
-| 5 | check:ci | `(test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief graph-execution/42 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$consumer_out" && cat "$consumer_out" && grep -Eqx -- 'summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing' "$consumer_out")` | Exit 0 only for the named landed implementation delivery and its first parent: each `consumers:` entry flips to fixed-here where the diff edits it and corroborates; record exact corroborated/disproved/unchecked counts, none disproved or unchecked. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. A routing claim the diff contradicts fails. |
-| 6 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminRedactsCredentialCanary$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminRedactsCredentialCanary ' "$o")` | Task 5: exit 0; named PASS. A stateful fake adapter receives argv and returns an error, both carrying a planted credential-shaped canary. The canary never appears in typed status, receipts, returned errors or captured logs. Mutation: pass the adapter error through verbatim; the named test fails. |
-| 7 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminStaleGenerationRefused$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminStaleGenerationRefused ' "$o")` | Task 2: exit 0; named PASS. A superseded owner generation and a superseded claim generation are each refused at child launch (no adapter Start) and at receipt delivery (the receipt is held, never delivered to the stale holder). Mutations: skip the generation recheck at launch; skip it at receipt delivery; each fails the named test. |
-| 8 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestDeskInstanceOwners$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestDeskInstanceOwners ' "$o")` | Parent row I1: exit 0; named PASS (zero matching tests is not a pass). Distinct mixed-profile peers run, duplicate same-instance starts produce one owner, wrong generation/profile refuses below the caller, and predecessor child usage remains counted during successor start. Mutations: key ownership only by role; treat an unknown stop as released; each fails the named test. |
 
 ## Pre-mortem and dispatch checks
 

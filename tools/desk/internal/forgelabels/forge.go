@@ -32,6 +32,7 @@ import (
 type Response struct {
 	Status int
 	Body   []byte
+	More   bool // the forge names another page of this list
 }
 
 // Transport sends one request to a forge API base and returns its answer. A transport
@@ -207,7 +208,7 @@ func (g *githubLabels) List() ([]string, error) {
 }
 
 // listPages walks a paginated label list to exhaustion: a page shorter than listPerPage is
-// the last. Any failed page fails the whole read, and running past listMaxPages is a
+// the last, unless the forge names another. Any failed page fails the whole read, and running past listMaxPages is a
 // truncation — both errors, never a partial answer.
 func listPages(get func(page int) (Response, error)) ([]string, error) {
 	var names []string
@@ -228,7 +229,7 @@ func listPages(get func(page int) (Response, error)) ([]string, error) {
 		for _, l := range chunk {
 			names = append(names, l.Name)
 		}
-		if len(chunk) < listPerPage {
+		if !resp.More && len(chunk) < listPerPage {
 			return names, nil
 		}
 	}

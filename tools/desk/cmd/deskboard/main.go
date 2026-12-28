@@ -465,6 +465,11 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 		}
 	}
 
+	if rep.unread {
+		logRun(sub, deskkit.ResultUnverifiable, "the forge could not be read")
+		_, _ = fmt.Fprintf(stderr, "deskboard %s: could not read the forge for every root; what is missing is named in the report\n", sub)
+		return deskkit.ExitUnverifiable
+	}
 	logRun(sub, deskkit.ResultOK, rep.detail)
 	return deskkit.ExitOK
 }

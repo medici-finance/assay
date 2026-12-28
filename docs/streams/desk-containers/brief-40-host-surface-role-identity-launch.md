@@ -47,6 +47,123 @@ consumers:
   - "tools/desk/cmd/cellctl/: follow-up desk-containers/40 (role-to-identity map key, host-surface checks, launch under the role identity)"
   - "containers/secrets.md: follow-up desk-containers/40 (host-surface recipe beside the container recipe)"
   - "docs/cellctl.md: follow-up desk-containers/40 (the identity-map key and the host surface)"
+files:
+    - tools/desk/cmd/cellctl/rolesecret.go
+    - tools/desk/cmd/cellctl/rolesecret_test.go
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/check.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/rolesecret_host.go
+    - tools/desk/cmd/cellctl/rolesecret_host_test.go
+    - tools/desk/cmd/cellctl/rolesecret_flow_test.go
+    - tools/desk/cmd/deskdispatch/rolesecret_test.go
+    - containers/secrets.md
+    - docs/cellctl.md
+    - changelog/role-secrets-host-surface.md
+checks:
+  - id: "1"
+    class: host
+    env: tree
+    run: 'o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretHostSurface$'' > "$o" 2>&1; rc=$?; grep -E ''^--- PASS: TestRoleSecretHostSurface '' "$o"; echo "cases=$(grep -c -E ''^    --- PASS: TestRoleSecretHostSurface/'' "$o") not-passed=$(grep -c -E ''^ *--- (FAIL|SKIP): TestRoleSecretHostSurface'' "$o")"; exit $rc'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretHostSurface \('}
+      - {kind: stdout, op: regex, value: '(?m)^cases=([7-9][0-9]|[1-9][0-9]{2,}) not-passed=0$'}
+    text: 'Named PASS with the identity probe injected; each case refuses with its own reason: no map, a role missing from the map, a reviewer on a holder''s identity or the file owner''s, a reviewer at uid 0, a reviewer that elevates without a prompt to root, to a holder or to the launching identity, a reviewer that can write a rootful container runtime socket or a holder''s or the launcher''s rootless one (a rootless socket of its own passes), a coordinator or intake on a holder''s identity, the launcher being a role identity, a writable git common directory, hooks, cell config, identity map, PATH directory, holder home or secret directory, a writable cellctl binary or its directory, launcher PATH directory, launcher home or shell startup file, switch rule file, cell directory, `run` directory or launcher-owned cell home, a writable git common directory, `config` or `hooks` of the cell repo, a stream root or a `CELL_ROOTS` checkout the launcher runs git in, a launcher-read git, ssh or tmux config file a reviewer can write (the system or user git config, a file a probed git config includes, the ssh client config, the tmux config), a launcher git call or tmux start that is not pinned (global and system git config, hooks path, file-system monitor, ssh command, `-f`), a writable entry inside a probed directory (a group-writable `git`, switch, `tmux`, harness or `cellctl` executable on a PATH, an existing hook file, a startup file in a home), a PATH entry or home that is a symlink whose resolved target or the target''s parent a reviewer can write, a symlink a reviewer owns, a probed path whose ancestor a reviewer can write, a probed path or ancestor a reviewer owns with its write bit cleared, a reviewer-writable sticky ancestor over a reviewer-owned child (a sticky ancestor over a trusted-owned child passes), a launcher tmux socket a non-holder can connect to, a non-holding window handed the launcher-owned cell home, a shared tmux socket or home for a holder, a dev-env file a holder can read, and a probe that cannot run; a fully separated map passes and the expected owner is the role''s identity.'
+    unmatched:
+      - 'That the subtests are the listed cases and not others: the reviewer ticks the list off against the names. The 70 count apart: the system and the user git config; a PATH entry and a home, each with its target and the target''s parent; a path and an ancestor the reviewer owns; a shared socket and a shared home; and the three cases that pass (own rootless socket, sticky ancestor over a trusted child, separated map).'
+  - id: "2"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretHostLaunch$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretHostLaunch '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretHostLaunch \('}
+    text: Named PASS with the switch seam injected; a verified host cell launches each window under its mapped identity, every git the launcher runs and the tmux server start carry the pinned configuration, the worker window alone carries the path variable and no value, reviewer, intake and coordinator windows carry none, a window that cannot be switched refuses rather than falling back to the launcher's identity, and the receipt names the identity login.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: with the switch seam injected, a verified host cell launches each window under its mapped identity; every launcher git and the tmux start carry the pinned configuration; only the worker window carries the path variable and never a value; a window that cannot be switched refuses rather than falling back to the launcher''s identity; the receipt names the identity login'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:multi-user
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretLaunchFlow$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretLaunchFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretLaunchFlow \('}
+    text: Named PASS on a POSIX host provisioned per Task 6; the compiled cellctl checks a host-surface scratch cell, launches a worker window whose dispatched child sees only the path variable, then refuses once the fixture is group-readable; no output contains the fixture contents. The same command as desk-containers/34 row 5.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the compiled cellctl checks a host-surface scratch cell, launches a worker window whose child sees only the path variable, then refuses once the fixture is group-readable; no output contains the fixture contents'
+      - That the host really is provisioned with a separate OS identity per role; a skipped test prints no PASS line, so an unprovisioned host fails rather than passes.
+  - id: "4"
+    class: host
+    tags: [flow]
+    env: host:multi-user
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretReadDenyFlow$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretReadDenyFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretReadDenyFlow \('}
+    text: Named PASS on a POSIX host provisioned per Task 6; a reviewer child fails to open the fixture with a permission error and a worker child opens it; a map putting the reviewer on the worker's identity is refused at check before any window starts; a reviewer mapped to the elevating identity is refused by the real elevation probe; no output contains the fixture contents. The same command as desk-containers/34 row 9.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a reviewer child fails to open the fixture with a permission error and a worker child opens it; a map putting the reviewer on the worker''s identity is refused at check before any window starts; a reviewer mapped to the elevating identity is refused by the real elevation probe; no output contains the fixture contents'
+      - That the host really is provisioned with a separate OS identity per role; a skipped test prints no PASS line, so an unprovisioned host fails rather than passes.
+  - id: "5"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRoleSecretReadIsolation$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretReadIsolation '' "$o" && grep -F -- ''--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-on-holder-identity '' "$o" && grep -F -- ''--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-uid-zero '' "$o" && grep -F -- ''--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-elevates '' "$o" && grep -F -- ''--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-writes-holder-path '' "$o" && grep -E -- ''^ +--- PASS: TestRoleSecretReadIsolation/surface-(unset|host|unknown) '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretReadIsolation \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-on-holder-identity \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-uid-zero \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-elevates \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-writes-holder-path \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/surface-unset \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/surface-host \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretReadIsolation/surface-unknown \('}
+    text: 'Named PASS for the test and for each of the four `hostmap-` subtests, which exist only after this change. desk-containers/34 row 8 still holds after the host refusal is lifted: an unmapped host surface, an unset surface and an unknown surface each still refuse, and the host-surface cases row 8''s Expect lists (a reviewer on a holder''s identity, uid 0, elevation, a writable git directory, map, PATH or home) are now exercised by those subtests, run under this test''s name.'
+    unmatched:
+      - What each case asserts is in the test's code; its PASS line shows only that the case ran and passed.
+      - Which of a writable git directory, map, PATH and home the last subtest covers.
+  - id: "6"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/deskdispatch/ -run ''^TestRoleSecretUntrustedHead$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRoleSecretUntrustedHead '' "$o" && grep -F -- ''--- PASS: TestRoleSecretUntrustedHead/host-worker-window '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRoleSecretUntrustedHead \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestRoleSecretUntrustedHead/host-worker-window \('}
+    text: Named PASS for the test and for the `host-worker-window` subtest, which exists only after this change; the dispatcher still refuses an unblessed item and every review-kit child from a host worker window whose path variable names a file under the holder's home, and admits a trusted item.
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: from a host worker window whose path variable names a file under the holder''s home, an unblessed item and every review-kit child are refused and a trusted item is admitted'
+  - id: "7"
+    class: host
+    env: tree
+    run: (! grep -rn -F 'host is not built yet' tools/desk/cmd/cellctl/)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the blanket refusal text is gone from the source.
+  - id: "8"
+    class: host
+    env: tree
+    run: (grep -q -F 'CELL_ROLE_IDENTITIES' docs/cellctl.md && grep -q -F 'CELL_ROLE_IDENTITIES' containers/secrets.md)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both documents name the identity-map key, which neither does before this change.
+  - id: "9"
+    class: host
+    env: tree
+    run: statusgen --consumers --brief desk-containers/40 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n)*\z'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0; the declared implementation sites and follow-up references corroborate.'
+    unmatched:
+      - Whether each out-of-scope reason holds, and whether the consumer list is complete (reviewer).
+      - The entries route to this brief itself; the tool leaves them UNCHECKED until the change rewords them, for example to `fixed-here`.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
 ---
 
 # Brief 40 — Host-surface role secrets: per-role OS identity launch
@@ -391,17 +508,6 @@ and 6 grep each added subtest's own PASS line, never one that exists today such 
 `surface-host`), row 7 greps text this change removes, row 8 greps documentation this change
 adds, and row 9 runs on a diff that does not yet hold the implementation.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretHostSurface$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretHostSurface ' "$o")` | Named PASS with the identity probe injected; each case refuses with its own reason: no map, a role missing from the map, a reviewer on a holder's identity or the file owner's, a reviewer at uid 0, a reviewer that elevates without a prompt to root, to a holder or to the launching identity, a reviewer that can write a rootful container runtime socket or a holder's or the launcher's rootless one (a rootless socket of its own passes), a coordinator or intake on a holder's identity, the launcher being a role identity, a writable git common directory, hooks, cell config, identity map, PATH directory, holder home or secret directory, a writable cellctl binary or its directory, launcher PATH directory, launcher home or shell startup file, switch rule file, cell directory, `run` directory or launcher-owned cell home, a writable git common directory, `config` or `hooks` of the cell repo, a stream root or a `CELL_ROOTS` checkout the launcher runs git in, a launcher-read git, ssh or tmux config file a reviewer can write (the system or user git config, a file a probed git config includes, the ssh client config, the tmux config), a launcher git call or tmux start that is not pinned (global and system git config, hooks path, file-system monitor, ssh command, `-f`), a writable entry inside a probed directory (a group-writable `git`, switch, `tmux`, harness or `cellctl` executable on a PATH, an existing hook file, a startup file in a home), a PATH entry or home that is a symlink whose resolved target or the target's parent a reviewer can write, a symlink a reviewer owns, a probed path whose ancestor a reviewer can write, a probed path or ancestor a reviewer owns with its write bit cleared, a reviewer-writable sticky ancestor over a reviewer-owned child (a sticky ancestor over a trusted-owned child passes), a launcher tmux socket a non-holder can connect to, a non-holding window handed the launcher-owned cell home, a shared tmux socket or home for a holder, a dev-env file a holder can read, and a probe that cannot run; a fully separated map passes and the expected owner is the role's identity. |
-| 2 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretHostLaunch$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretHostLaunch ' "$o")` | Named PASS with the switch seam injected; a verified host cell launches each window under its mapped identity, every git the launcher runs and the tmux server start carry the pinned configuration, the worker window alone carries the path variable and no value, reviewer, intake and coordinator windows carry none, a window that cannot be switched refuses rather than falling back to the launcher's identity, and the receipt names the identity login. |
-| 3 | check +flow | host:multi-user | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretLaunchFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretLaunchFlow ' "$o")` | Named PASS on a POSIX host provisioned per Task 6; the compiled cellctl checks a host-surface scratch cell, launches a worker window whose dispatched child sees only the path variable, then refuses once the fixture is group-readable; no output contains the fixture contents. The same command as desk-containers/34 row 5. |
-| 4 | check +flow | host:multi-user | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretReadDenyFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretReadDenyFlow ' "$o")` | Named PASS on a POSIX host provisioned per Task 6; a reviewer child fails to open the fixture with a permission error and a worker child opens it; a map putting the reviewer on the worker's identity is refused at check before any window starts; a reviewer mapped to the elevating identity is refused by the real elevation probe; no output contains the fixture contents. The same command as desk-containers/34 row 9. |
-| 5 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRoleSecretReadIsolation$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretReadIsolation ' "$o" && grep -F -- '--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-on-holder-identity ' "$o" && grep -F -- '--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-uid-zero ' "$o" && grep -F -- '--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-elevates ' "$o" && grep -F -- '--- PASS: TestRoleSecretReadIsolation/hostmap-reviewer-writes-holder-path ' "$o")` | Named PASS for the test and for each of the four `hostmap-` subtests, which exist only after this change. desk-containers/34 row 8 still holds after the host refusal is lifted: an unmapped host surface, an unset surface and an unknown surface each still refuse, and the host-surface cases row 8's Expect lists (a reviewer on a holder's identity, uid 0, elevation, a writable git directory, map, PATH or home) are now exercised by those subtests, run under this test's name. |
-| 6 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/deskdispatch/ -run '^TestRoleSecretUntrustedHead$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRoleSecretUntrustedHead ' "$o" && grep -F -- '--- PASS: TestRoleSecretUntrustedHead/host-worker-window ' "$o")` | Named PASS for the test and for the `host-worker-window` subtest, which exists only after this change; the dispatcher still refuses an unblessed item and every review-kit child from a host worker window whose path variable names a file under the holder's home, and admits a trusted item. |
-| 7 | check | tree | `(! grep -rn -F 'host is not built yet' tools/desk/cmd/cellctl/)` | exit 0; the blanket refusal text is gone from the source. |
-| 8 | check | tree | `(grep -q -F 'CELL_ROLE_IDENTITIES' docs/cellctl.md && grep -q -F 'CELL_ROLE_IDENTITIES' containers/secrets.md)` | exit 0; both documents name the identity-map key, which neither does before this change. |
-| 9 | check | tree | `statusgen --consumers --brief desk-containers/40 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0; the declared implementation sites and follow-up references corroborate. |
 
 ## Threat model / pre-mortem
 

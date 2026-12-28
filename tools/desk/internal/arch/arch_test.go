@@ -104,8 +104,8 @@ func TestOneImplementationPerMeaning(t *testing.T) {
 	failAll(t, append(vs, rv...))
 }
 
-// evaluationIDs are the semantic-index rows whose owner moved into the statusgen
-// evaluation library (the evaluation-extraction brief). statusgen is a separate module, so its markers are
+// evaluationIDs are the semantic-index rows whose owner is a function of statusgen:
+// the edges of a brief and what its checks earned. statusgen is a separate module, so its markers are
 // read from the repository root like tools/desk's, and only these rows are held to the
 // owner half here; the module's other rows keep their could-not-check owner half.
 var evaluationIDs = []string{"S-eligibility", "S-evidence-coverage"}
@@ -133,7 +133,7 @@ func subCeilings(all map[string]int, ids []string) map[string]int {
 }
 
 // TestEvaluationOwnerIsLibrary: the eligibility and evidence-coverage meanings are
-// implemented once, in the owner the semantic index names inside statusgen/evaluation, and
+// implemented once, in the owner the semantic index names inside statusgen, and
 // the ceilings in markers.txt are not raised to make room for a second copy
 // (R-one-implementation, the evaluation-extraction brief).
 func TestEvaluationOwnerIsLibrary(t *testing.T) {
@@ -142,8 +142,8 @@ func TestEvaluationOwnerIsLibrary(t *testing.T) {
 	if !ok {
 		t.Skipf("could-not-check (no semantic index): %s is not tools/desk inside a repository carrying docs/contracts.md", modRoot)
 	}
-	if _, err := os.Stat(filepath.Join(repo, "statusgen", "evaluation")); err != nil {
-		t.Skipf("could-not-check: no statusgen/evaluation in %s", repo)
+	if _, err := os.Stat(filepath.Join(repo, "statusgen", "go.mod")); err != nil {
+		t.Skipf("could-not-check: no statusgen in %s", repo)
 	}
 	f, err := os.Open(filepath.Join(repo, "docs", "contracts.md"))
 	if err != nil {
@@ -160,8 +160,8 @@ func TestEvaluationOwnerIsLibrary(t *testing.T) {
 	}
 	for _, r := range rows {
 		for _, o := range r.Owners {
-			if !strings.HasPrefix(o, "statusgen/evaluation/") {
-				t.Errorf("%s's owner %s is not inside statusgen/evaluation", r.ID, o)
+			if !strings.HasPrefix(o, "statusgen/") {
+				t.Errorf("%s's owner %s is not inside statusgen", r.ID, o)
 			}
 		}
 	}

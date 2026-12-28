@@ -43,6 +43,102 @@ consumers:
   - "statusgen: follow-up forge-neutral/08 (statusgen resolves its own forge; it does not import deskkit)"
 version: 1
 id: 38a45459-d392-4a7c-a84e-8bf599ed0f75
+files:
+    - tools/desk/internal/deskkit/forgeresolve.go
+    - tools/desk/internal/deskkit/forgeresolve_test.go
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - tools/desk/cmd/deskpost/github.go
+holds:
+    - id: Q1
+      ask: May an operator choose by hand whether a token is made for GitHub or GitLab, even when the repository belongs to the other?
+      why: 'desktoken''s `--forge` is still an independent operator switch: an explicit `--forge github` forces the App mint even for a repo that resolves to GitLab, and an explicit `--forge gitlab` takes the PAT rotation path (tools/desk/cmd/desktoken/desktoken.go:697-725). Only the no-flag default consults the resolver (ForgeKindFor, via gitlab.go:236, added later). ForgeFor itself takes no forge input (row 4). Whether an operator-set custody switch in the mint tool is an acceptable reading of Task 2 is a question for the human'
+      state: open
+      on-card: true
+    - id: Q2
+      ask: A session setting can decide which server receives the GitLab token; without it, the token goes to gitlab.com, even for self-hosted repositories. Do you accept that?
+      why: 'GitLab PAT destination = env GITLAB_API_BASE, else "https://gitlab.com" @ tools/desk/internal/deskkit/forgeresolve.go:647 + forge_gitlab.go:62 — the host that receives the role''s PAT comes from a process environment variable a session can set, and when unset defaults to gitlab.com even for a repo the roster binds to a self-hosted GitLab (ASSAY_REPO_FORGES names forge software, not an instance). The GitHub arm binds its token to github.com (forgeresolve.go:439) and the git-transport path refuses the gitlab.com default when GITLAB_API_BASE is unset (forgegit.go:137, the #727 class), but the ForgeFor API path does neither. The code comment argues this is the backend''s own shipped default, not a new risk. I could not derive the right binding: it needs a decision on where a GitLab instance host should come from (roster, not env?) and whether an unset base should refuse.'
+      state: open
+      on-card: true
+      typed: true
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — no backend literal outside the resolver
+  - id: "3"
+    class: host
+    run: 'o=$(mktemp) && test -f tools/desk/internal/deskkit/forgeresolve.go && grep -rn -e ''GitHubForge{'' -e ''GitLabForge{'' -e ''&GitHubForge'' -e ''&GitLabForge'' tools/desk --include=*.go > "$o" && test "$(grep -v _test.go: "$o" | grep -v forgeresolve.go: | { grep -v -E ''^[^:]*:[0-9]+:[[:space:]]*//'' || true; } | tee /dev/stderr | wc -l)" -eq 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `0` — independent cross-check of row 2 by a different instrument (the `|| true` neutralises grep's exit-1-on-no-match so the success path does not read as a failure)
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeForRejectsCallerSuppliedForge -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the test asserts `ForgeFor`'s signature takes no forge argument and that no exported symbol in `deskkit` accepts a forge name from a caller
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeForUnconfiguredRepoRefuses -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeForUnconfiguredRepoRefuses \('}
+    text: 'negative path**: a repo with no configured forge and an unrecognisable remote yields `Unverifiable` (exit-code class 6) whose message names the repo and the configuration that would resolve it; it does NOT return a GitHub backend'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the result is `Unverifiable` (exit class 6), its message names the repo and the configuration that would resolve it, and no GitHub backend is returned'
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeForMissingTokenRefuses -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeForMissingTokenRefuses \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeForMissingTokenRefuses/file_absent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeForMissingTokenRefuses/insecure_mode \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeForMissingTokenRefuses/no_ambient_fallback \('}
+    text: 'negative path**: with the role''s token file absent, and with it present at mode 0644, `ForgeFor` returns `Refused` naming the remedy and constructs no backend; no ambient credential is read'
+    unmatched:
+      - 'What the test itself contains, which its PASS lines do not show: `Refused` names the remedy and no backend is built'
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestUnsupportedOperationIsCouldNotCheck -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestUnsupportedOperationIsCouldNotCheck \('}
+    text: 'negative path**: an operation the resolved backend cannot serve returns `Unverifiable` naming forge+operation+gap; the test asserts the call performed no request against the other forge and returned no zero-value success'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: `Unverifiable` names forge, operation and gap; no request went to the other forge and no zero-value success came back'
+  - id: "8"
+    class: host
+    run: cd tools/desk && grep -l -e "ForgeFor(" cmd/deskpost/comment.go && GOWORK=off go test ./cmd/deskpost/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`deskpost`''s existing suite green unmodified with its forge ops on the resolver'
+  - id: "9"
+    class: host
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run ''^(TestForgeNoPassthrough|TestNoForgeCLIShellout)$'' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e ''^ok'' -e FAIL -e ''^--- '' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestNoForgeCLIShellout (" "$o" && grep -q -F -e "--- PASS: TestForgeNoPassthrough (" "$o" && GOWORK=off go test ./internal/forgeban/... -count=1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the ratchet still reads 24 and the surface is still closed; this brief adds no shell-out and no passthrough
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the test sets the new forge key in a roster fixture and asserts the load succeeds; an unregistered key would fail the roster closed, so this row fails if the key was added without registering it
+  - id: "11"
+    class: host
+    run: statusgen --root . --consumers --brief forge-neutral/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
 ---
 
 # Brief 01 — Forge resolution contract
@@ -130,19 +226,6 @@ facts:
    it.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -count=1 -v` | exit 0; output contains `PASS` — no backend literal outside the resolver |
-| 3 | `grep -rn -e 'GitHubForge{' -e 'GitLabForge{' -e '&GitHubForge' -e '&GitLabForge' tools/desk --include='*.go' \| grep -v _test.go \| grep -cv 'forgeresolve.go' \|\| true` | prints `0` — independent cross-check of row 2 by a different instrument (the `\|\| true` neutralises grep's exit-1-on-no-match so the success path does not read as a failure) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForRejectsCallerSuppliedForge -count=1 -v` | exit 0; the test asserts `ForgeFor`'s signature takes no forge argument and that no exported symbol in `deskkit` accepts a forge name from a caller |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForUnconfiguredRepoRefuses -count=1 -v` | **negative path**: a repo with no configured forge and an unrecognisable remote yields `Unverifiable` (exit-code class 6) whose message names the repo and the configuration that would resolve it; it does NOT return a GitHub backend |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForMissingTokenRefuses -count=1 -v` | **negative path**: with the role's token file absent, and with it present at mode 0644, `ForgeFor` returns `Refused` naming the remedy and constructs no backend; no ambient credential is read |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestUnsupportedOperationIsCouldNotCheck -count=1 -v` | **negative path**: an operation the resolved backend cannot serve returns `Unverifiable` naming forge+operation+gap; the test asserts the call performed no request against the other forge and returned no zero-value success |
-| 8 | `cd tools/desk && go test ./cmd/deskpost/... -count=1` | exit 0 — `deskpost`'s existing suite green unmodified with its forge ops on the resolver |
-| 9 | `cd tools/desk && go test ./internal/forgeban/... -count=1 && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | exit 0 — the ratchet still reads 24 and the surface is still closed; this brief adds no shell-out and no passthrough |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v` | exit 0 — the test sets the new forge key in a roster fixture and asserts the load succeeds; an unregistered key would fail the roster closed, so this row fails if the key was added without registering it |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/01` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
 
 ## Pre-mortem → detection map
 
@@ -170,19 +253,6 @@ facts:
 
 Runner != implementer. Offline envelope (KUBECONFIG=/dev/null). gate: human; risk {regulatory:no, customer:no, irreversible:no, sensitive-data:yes} — human gate; a model records Evidence and holds.
 
-| # | command | expected | observed (exit + key line) | date · runner |
-|---|---------|----------|----------------------------|---------------|
-| 1 | cd tools/desk; go build ./... and go test ./... | exit 0 | exit 0; two full runs, 0 FAIL (a single earlier run showed a transient deskpost-suite flake, non-reproducing across two clean re-runs) | 2026-09-05 · opus-4.8[1m]-verifier |
-| 2 | go test ./internal/deskkit/ -run TestForgeSingleConstructionSite | exit 0 PASS | exit 0; PASS | 2026-09-05 · opus-4.8[1m]-verifier |
-| 3 | grep GitHubForge/GitLabForge backend literals outside forgeresolve.go | prints 0 | prints 0 (no backend literal outside the resolver) | 2026-09-05 · opus-4.8[1m]-verifier |
-| 4 | go test ...TestForgeForRejectsCallerSuppliedForge | exit 0, no forge arg | exit 0 PASS | 2026-09-05 · opus-4.8[1m]-verifier |
-| 5 | go test ...TestForgeForUnconfiguredRepoRefuses | Unverifiable, names repo+config, no GitHub backend | exit 0 PASS | 2026-09-05 · opus-4.8[1m]-verifier |
-| 6 | go test ...TestForgeForMissingTokenRefuses | Refused, no backend, no ambient cred | exit 0; PASS incl subtests file_absent, insecure_mode 0644, no_ambient_fallback | 2026-09-05 · opus-4.8[1m]-verifier |
-| 7 | go test ...TestUnsupportedOperationIsCouldNotCheck | Unverifiable naming forge+op+gap | exit 0 PASS | 2026-09-05 · opus-4.8[1m]-verifier |
-| 8 | go test ./cmd/deskpost/... | exit 0 unmodified | exit 0; ok deskpost 25.2s, ok bodycheck | 2026-09-05 · opus-4.8[1m]-verifier |
-| 9 | forgeban tests + TestNoForgeCLIShellout + TestForgeNoPassthrough | exit 0, ratchet closed | exit 0; ok forgeban, ok deskkit | 2026-09-05 · opus-4.8[1m]-verifier |
-| 10 | go test ...TestRosterKnownKeySet | exit 0 (new key registered) | exit 0 PASS | 2026-09-05 · opus-4.8[1m]-verifier |
-| 11 | statusgen --root . --consumers --brief forge-neutral/01 | exit 0 | could-not-check — local statusgen v0.25.0 refuses ASSAY_REPO_FORGES as an unknown key (the brief registers it in deskkit rosterconfig, verified by row 10; statusgen forge-awareness is deferred to forge-neutral/08), AND the global scan aborts on the register dir docs/streams/requirements/ having no README (#471). Route to CI pinned statusgen. Not a FAIL; no diff defect | 2026-09-05 · opus-4.8[1m]-verifier |
 
 **VERIFY: PASS (rows 1-10, the full code contract green); row 11 could-not-check — HELD at implemented.** gate:human + sensitive-data:yes: a model runs the table for Evidence but cannot sign off; the human gate owns the flip.
 
@@ -190,19 +260,6 @@ RISK-VALUE: DERIVED — verifyCustodyFileMode perm = 0o600 @ tools/desk/internal
 RISK-VALUE: DERIVED — wellKnownForgeHosts = {github.com:github, gitlab.com:gitlab} @ tools/desk/internal/deskkit/forgeresolve.go:79-80 — the canonical public hostnames, exact-match only; every self-hosted instance deliberately does not match and falls through to refusal rather than guessing, so the set cannot silently misroute an unrecognised host to the wrong forge/identity.
 **Verify-table RUN 2026-09-10 — opus-4.8[1m]-verifier (non-implementer, verify-desk). NOT a sign-off.** Merged main `22f7645a1826ff3082836503ee518b552885b623`, offline (`KUBECONFIG=/dev/null`, go1.26.5). Frontmatter: `gate: human`, `risk {sensitive-data: yes, rest no}`. Forge resolution contract — the forge comes from repo config; refusal is the only fallback.
 
-| # | command | exit | observed | discharges |
-|---|---------|------|----------|------------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | 0 | build 0; test 0 on clean re-run (one transient non-reproducing deskflip harness flake, out of scope — passes in isolation and on a second full run) | Row 1 |
-| 2 | `go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -count=1` | 0 | PASS — no backend literal outside the resolver | Row 2 |
-| 3 | grep forge-backend construction sites over `tools/desk` `*.go` (excl `_test.go`, `forgeresolve.go`) | 0 | `0` — only two sites, both inside the resolver (forgeresolve.go:395,397) | Row 3 |
-| 4 | `go test ./internal/deskkit/ -run TestForgeForRejectsCallerSuppliedForge -count=1` | 0 | PASS — `ForgeFor` takes no forge argument; no exported symbol accepts a caller-supplied forge | Row 4 |
-| 5 | `go test ./internal/deskkit/ -run TestForgeForUnconfiguredRepoRefuses -count=1` | 0 | PASS — unconfigured repo + unrecognisable remote yields Unverifiable naming the repo + the config that would resolve it; returns no backend | Row 5 |
-| 6 | `go test ./internal/deskkit/ -run TestForgeForMissingTokenRefuses -count=1` | 0 | PASS incl. file_absent, insecure_mode (0644), no_ambient_fallback — Refused, constructs no backend, reads no ambient credential | Row 6 |
-| 7 | `go test ./internal/deskkit/ -run TestUnsupportedOperationIsCouldNotCheck -count=1` | 0 | PASS — unsupported op returns Unverifiable naming forge+operation+gap; no request against the other forge, no zero-value success | Row 7 |
-| 8 | `go test ./cmd/deskpost/... -count=1` | 0 | ok deskpost; ok bodycheck — existing suite green unmodified with forge ops on the resolver | Row 8 |
-| 9 | `go test ./internal/forgeban/... && TestNoForgeCLIShellout && TestForgeNoPassthrough` | 0 | ok forgeban; ok deskkit — surface still closed, no shell-out, no passthrough added | Row 9 |
-| 10 | `go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1` | 0 | PASS — the forge key is registered in the roster known-set; setting it loads | Row 10 |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/01` | 2 | could-not-check — the installed statusgen recognises only brief-v1; this is a brief-v2 file, so it returns COULD-NOT-CHECK. statusgen schema/forge awareness is deferred to a later forge-neutral brief; route to CI-pinned statusgen. Not a FAIL; no diff defect | Row 11 (could-not-check) |
 
 `RISK-VALUE: DERIVED — custody file mode must be 0600 (Refused if looser) @ tools/desk/internal/deskkit/custodyowner_unix.go:23` — owner-only read/write is correct for a secret credential file; a looser mode (0644, group/other-readable) is Refused rather than handed to a backend (row 6 insecure_mode subtest proves a 0644 file is Refused). Matches the repo's established secret-file convention. A looser value would leak a group/other-readable token — the sensitive-data failure the human gate guards.
 `RISK-VALUE: DERIVED — well-known forge hosts = exact-match {github.com, gitlab.com} @ tools/desk/internal/deskkit/forgeresolve.go:78-80` — exact lowercased-hostname match on the two canonical public forge hostnames, no suffix/substring matching; every self-hosted instance deliberately fails the match and falls through to refusal, precisely the "refusal is the only fallback" default.
@@ -214,19 +271,6 @@ RISK-VALUE: DERIVED — wellKnownForgeHosts = {github.com:github, gitlab.com:git
 
 Target: merged `origin/main` @ `a91bffd0ea73e49b85569549cb4a4521703e827d` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`, go1.26.5) in an isolated worktree; runner ≠ implementer. gate: human + `sensitive-data: yes` — the table is RUN for Evidence; a model does not sign off, status stays `implemented`, the human closes the verify-gate.
 
-| # | Command (in `tools/desk`) | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `go build ./... && go test ./...` | 0 | build 0; every package `ok`, zero FAIL across the module (deskkit 35.4s, deskpost 58.6s, forgeban ok) | PASS |
-| 2 | `go test ./internal/deskkit/ -run TestForgeSingleConstructionSite` | 0 | PASS — no backend literal outside the resolver | PASS |
-| 3 | grep `GitHubForge{`/`GitLabForge{`/`&…` over `*.go` (excl `_test.go`+`forgeresolve.go`) | 0 | `0` — the only two live sites are `forgeresolve.go:444,446`, both inside the resolver | PASS |
-| 4 | `go test …TestForgeForRejectsCallerSuppliedForge` | 0 | PASS — `ForgeFor` takes no forge arg; no exported symbol accepts a caller forge | PASS |
-| 5 | `go test …TestForgeForUnconfiguredRepoRefuses` | 0 | PASS (real negative) — `err!=nil`, `f==nil`, exit `ExitUnverifiable`, message names the repo slug + `ASSAY_REPO_FORGES`; no GitHub backend | PASS |
-| 6 | `go test …TestForgeForMissingTokenRefuses` | 0 | PASS — subtests `file_absent`, `insecure_mode` (0644→Refused, names "600"), `no_ambient_fallback` (failing mint→Refused, not a Forge) | PASS |
-| 7 | `go test …TestUnsupportedOperationIsCouldNotCheck` | 0 | PASS (real negative) — unmapped ref → `ExitUnverifiable` naming forge+op+ref; `noRequestTransport` proves no request to the other forge; no zero-value success | PASS |
-| 8 | `go test ./cmd/deskpost/... -count=1` | 0 | `ok deskpost 24.6s`; `ok bodycheck` — existing suite green on the resolver | PASS |
-| 9 | forgeban tests + `TestNoForgeCLIShellout` + `TestForgeNoPassthrough` | 0 | `ok forgeban`; `ok deskkit` — surface still closed, no shell-out, no passthrough (ratchet note below) | PASS |
-| 10 | `go test …TestRosterKnownKeySet` | 0 | PASS — `ASSAY_REPO_FORGES` registered in the roster known-set | PASS |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/01` | — | COULD-NOT-CHECK — statusgen blocked by the offline verifier's shared-home writeguard backstop (writes STATUS.md; exemption human-only); consistent with both prior runs. Route to CI-pinned statusgen. | COULD-NOT-CHECK |
 
 **Ratchet note (not a defect):** `allowedInvocationCeiling = 9` @ `tools/desk/internal/forgeban/allowlist.go:64`, not 24 as row-9 prose reads — later forge-neutral briefs (03/04/06) migrated the other verbs and ratcheted the ceiling down 24→9 (tightening as designed; a lower ceiling is a stronger ban). Row 9's test asserts ceiling == permit-list length whichever value, so it passes; "24" is a stale point-in-time descriptor.
 
@@ -243,19 +287,6 @@ Target: merged `origin/main` @ `a91bffd0ea73e49b85569549cb4a4521703e827d` (two-p
 
 Runner: `claude-opus-4-8[1m]` (non-implementer). Merged main `6204bb4f1eacc0229f2a86c8e0dce59edabdd22a`. Offline (`KUBECONFIG=/dev/null`). gate: human, risk {sensitive-data: yes}.
 
-| # | Command | Expect | Observed (exit + key line) | Date | Runner |
-|---|---------|--------|----------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 | build 0; test 0 on clean re-run (one transient loopengine parallel flake did not reproduce; isolation PASS) | 2026-09-22 | opus-4.8-verifier |
-| 2 | `go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -v` | exit 0 | 0 — PASS; no backend literal outside the resolver | 2026-09-22 | opus-4.8-verifier |
-| 3 | grep `GitHubForge{`/`GitLabForge{` over tools/desk *.go (excl _test, forgeresolve.go) | `0` | `0` — only two live sites, both in forgeresolve.go:477,479 (the resolver) | 2026-09-22 | opus-4.8-verifier |
-| 4 | `TestForgeForRejectsCallerSuppliedForge -v` | exit 0, no forge arg | 0 PASS — ForgeFor takes no forge argument | 2026-09-22 | opus-4.8-verifier |
-| 5 | `TestForgeForUnconfiguredRepoRefuses -v` | Unverifiable(6), names repo+config, no backend | 0 PASS — unconfigured repo → Unverifiable naming repo+config, no backend | 2026-09-22 | opus-4.8-verifier |
-| 6 | `TestForgeForMissingTokenRefuses -v` | Refused, no ambient cred | 0 PASS incl subtests file_absent, insecure_mode (0o644 token rejected @ forgeresolve_test.go:166-172), no_ambient_fallback | 2026-09-22 | opus-4.8-verifier |
-| 7 | `TestUnsupportedOperationIsCouldNotCheck -v` | Unverifiable naming forge+op+gap | 0 PASS — unsupported op → Unverifiable; no cross-forge request; no zero-value success | 2026-09-22 | opus-4.8-verifier |
-| 8 | `go test ./cmd/deskpost/... -count=1` | exit 0 unmodified | 0 — ok deskpost/bodycheck/deskclose green with forge ops on the resolver | 2026-09-22 | opus-4.8-verifier |
-| 9 | forgeban tests + TestNoForgeCLIShellout + TestForgeNoPassthrough | exit 0, surface closed | 0 all three — no shell-out, no passthrough | 2026-09-22 | opus-4.8-verifier |
-| 10 | `TestRosterKnownKeySet -v` | exit 0 (forge key registered) | 0 PASS — ASSAY_REPO_FORGES registered in roster known-set | 2026-09-22 | opus-4.8-verifier |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/01` | exit 0 | **could-not-check (exit 2)** — statusgen refuses a merged brief not in the diff vs current main; traced the implementing merge (PR #367) and the merge-base too, still c-n-c because the brief markdown predates the impl branch. Environment/timing limitation, not a diff defect; consistent with all prior runs; structural gap tracked #1281. | 2026-09-22 | opus-4.8-verifier |
 
 Scope traceability: every Evidence row maps 1:1 to its Verify row; no invented scope.
 
@@ -268,19 +299,6 @@ RISK-VALUE: DERIVED — well-known forge hosts = exact-match `{github.com→gith
 
 Merged main `46af8d389d5e02eb9a30c1c723709199d4b43fe5` (HEAD confirmed equal to the forge's main at start). Implementing change: PR #367 (merge `f723cc5c1aea05702625266880d1516a7d8a496e`, commit `359e12c5bb9208b9fa761ed537504f5b5ed28054`). Pinned statusgen v1.0.27 (sha256 matches the pinned darwin-arm64 digest) run directly, not through a shim. Offline envelope: `env -i`, KUBECONFIG=/dev/null, PATH = system dirs plus a scratch dir holding only `go` and `statusgen`, a scratch HOME holding only a copy of the non-secret roster file, no gh/glab on PATH, no forge token in the environment. Safety pre-read of every Verify cell's first code span: rows 1-10 are `go build`/`go test`/`grep`, row 11 is a local statusgen read — none mints or rotates a credential, calls a live forge API, or mutates live state, so the network-deny sandbox was not applied (it would also deny the loopback httptest servers the deskpost suite uses).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 | sha256:987af78a4f53 | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -count=1 -v` | pass exit=0 | sha256:947e212550cc | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -rn -e 'GitHubForge{' -e 'GitLabForge{' -e '&GitHubForge' -e '&GitLabForge' tools/desk --include='*.go' \| grep -v _test.go \| grep -cv 'forgeresolve.go' \|\| true` | pass exit=0 | sha256:9a271f2a916b | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForRejectsCallerSuppliedForge -count=1 -v` | pass exit=0 | sha256:f8ab663eceac | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForUnconfiguredRepoRefuses -count=1 -v` | pass exit=0 | sha256:2afc1e07d351 | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForMissingTokenRefuses -count=1 -v` | pass exit=0 | sha256:0f0bfdd8ed3d | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestUnsupportedOperationIsCouldNotCheck -count=1 -v` | pass exit=0 | sha256:dac65e33c738 | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskpost/... -count=1` | pass exit=0 | sha256:f101e5274dc6 | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/forgeban/... -count=1 && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | pass exit=0 | sha256:2cbc77e012a5 | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v` | pass exit=0 | sha256:32c90d2416f7 | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/01` | fail exit=2 | sha256:ae4a7d3fb169 | 2026-09-27 | assay-verifier-app[bot] @ 46af8d389d5e (on-behalf-of human:ian) (forge-identity) |
 
 **Per-row notes (real output):**
 - Row 1 — FAIL exit 1; the witness keeps only the output hash, so the failing package was not captured. Observed during the run: the deskwt package test binary was still executing at about 9.5 minutes against Go's default 10-minute per-package test timeout, while other verifier suites ran concurrently on the same host. The most likely cause is that timeout under host contention (environment-shaped), but this was NOT confirmed: a diagnostic re-run was not completed in this pass. Earlier runs at other main SHAs (2026-09-05, 2026-09-10, 2026-09-22) recorded row 1 green. Needs a re-run on a quiet host or CI before row 1 counts either way.
@@ -317,19 +335,6 @@ Ranked by irreversibility: E1 (a token at a loose mode is an exposed secret; nee
 
 **VERIFY: BLOCKED** — rows 2-10 PASS. Row 1 FAILED in the witness and the cause was not captured (most likely a host-contention package timeout; unconfirmed). Row 11 could-not-check (#1281). This is gate:human with sensitive-data:yes: a model records Evidence and does not sign off, so status stays `implemented`. Open question for the human: the NAMED, NOT DERIVED GitLab PAT destination (E3) above, plus the desktoken `--forge` consumers observation.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 | sha256:00684f6ad3ac | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeSingleConstructionSite -count=1 -v` | pass exit=0 | sha256:26134f2438a4 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -rn -e 'GitHubForge{' -e 'GitLabForge{' -e '&GitHubForge' -e '&GitLabForge' tools/desk --include='*.go' \| grep -v _test.go \| grep -cv 'forgeresolve.go' \|\| true` | pass exit=0 | sha256:9a271f2a916b | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForRejectsCallerSuppliedForge -count=1 -v` | pass exit=0 | sha256:af95c9e02523 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForUnconfiguredRepoRefuses -count=1 -v` | pass exit=0 | sha256:54dd0f92a044 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeForMissingTokenRefuses -count=1 -v` | pass exit=0 | sha256:c6d572ab2414 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestUnsupportedOperationIsCouldNotCheck -count=1 -v` | pass exit=0 | sha256:e61c2eb3f199 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskpost/... -count=1` | pass exit=0 | sha256:d3e6003827a3 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./internal/forgeban/... -count=1 && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | pass exit=0 | sha256:17bbab62c795 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v` | pass exit=0 | sha256:219dd1d1d077 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/01` | pass exit=0 | sha256:ad07be4c20e4 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-witness notes (2026-09-28, clean tree).**
 - Re-run at the batch tree (`e1afb99aca99`, porcelain empty before the run, no `+dirty`) because main changed a declared input after batch F; this table supersedes the batch-F witness above for these rows.

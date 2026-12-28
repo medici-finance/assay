@@ -46,6 +46,71 @@ consumers:
   - "statusgen/evaluation/: out-of-scope (existing domain evaluation meaning preserved)"
   - "plugins/assay/skills/: out-of-scope (no caller wired to an unshipped service)"
   - "tools/desk/internal/forgeservice/integration/reviewjourney_test.go: follow-up forge-neutral/45"
+files:
+    - tools/desk/internal/forgeservice/integration/
+    - workflow/store/forgejourney_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - tools/desk/internal/deskkit/forge_surface_test.go
+    - ci/staged-workflows/forge-service.yml
+    - docs/forge-service.md
+    - docs/enforcement-model.md
+    - docs/forge-service-cutover.md
+    - docs/proposals/non-ci-architecture/20-amendment-manifest.md
+    - changelog/forge-service-qualification.md
+    - tools/desk/internal/forgeservice/integration/reviewjourney_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestServedForgeJourney$'' ./internal/forgeservice/integration/... > "$r" && grep -F -- ''--- PASS: TestServedForgeJourney '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual local clients, served handlers, role-executor processes and real disposable PostgreSQL complete both-provider issue/comment/read/source/derived journeys. Named positive/negative results bind the implementation and independent fixture. A healthy cold served query returns source-filled data with client-side source fallback disabled.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestServedForgeFaultMatrix$'' ./internal/forgeservice/integration/... > "$r" && grep -F -- ''--- PASS: TestServedForgeFaultMatrix '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Lost reply, death after send, failed local receipt commit, delayed refresh, reordered/dropped hint and partial provider enumeration never create blind duplicate writes or false complete results. Configured upstream backoff/request budget prevents client fan-out. Fifty failed equivalent misses share one source attempt; cooldown causes zero extra provider calls, fake-clock expiry allows one bounded probe, successful recovery clears error state, and distinct admissions/queries/epochs plus canceled waiters stay isolated. Skipped fill, disabled cooldown, failure-as-empty, cross-admission failure reuse and permanent-error mutations fail. A native partial/truncated result with nil error cannot clear cooldown or become a fulfilled query; preserving kernel Partial backoff and prior completeness is exercised, and a nil-error-means-success mutation fails. Actual served A floods distinct keys and varying request ids; under available global budget B still fills within the configured fixture bound. Removing caller limits or trusting request ids fails; actual global exhaustion stays explicitly limited/unavailable. Oversized/truncated 404 metadata is cached only as an unqualified failure; it cannot authorize purge or prove absence. The selected-retention positive control requires qualified repository permission loss, and a status-alone purge mutation fails.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeServiceReconstruction$'' ./store/... > "$r" && grep -F -- ''--- PASS: TestForgeServiceReconstruction '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Delete/restore disposable SQL: old incarnation is denied, unknown submitted effects remain held, authorized reconstruction restores useful scoped state and derived queries. Missing history never becomes zero budget or renewed permission.'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeServiceCutoverInterlock$'' ./internal/forgeservice/integration/... > "$r" && grep -F -- ''--- PASS: TestForgeServiceCutoverInterlock '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Disposable inventory proves query/agent processes cannot reach publication credentials. Surviving direct publisher, unavailable R3/R4 evidence, unselected access lease/retention policy or missing provider capability holds write activation; permitted read-only mode remains usable.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/45
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes.
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestServedReviewJourney$'' ./internal/forgeservice/integration/... > "$o" && grep -F -- ''--- PASS: TestServedReviewJourney '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Production supported clients traverse served queue/plan/context and role issue projections; scope loss/stale head/schema mismatch cannot idle or bypass effects, and duplicate enumeration is counted.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestServedPerformanceWorkloadAttribution$'' ./internal/forgeservice/integration/... > "$out" && grep -F -- ''--- PASS: TestServedPerformanceWorkloadAttribution '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; matched CLI/service bursts retain decisions and authority, share scoped inventory and report versioned coverage without double-counting; stale fast answers and hidden minter children fail; same-scope coalesced waiters must not receive another caller's diagnostic link or work label in responses or metrics
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Skipped fill, disabled cooldown, failure-as-empty, cross-admission failure reuse and permanent-error mutations fail. A native partial/truncated result with nil error cannot clear cooldown or become a fulfilled query; preserving kernel Partial backoff and prior completeness is exercised, and a nil-error-means-success mutation fails. Actual served A floods distinct keys and varying request ids; under available global budget B still fills within the configured fixture bound. Removing caller limits or trusting request ids fails; actual global exhaustion stays explicitly limited/unavailable. Oversized/truncated 404 metadata is cached only as an unqualified failure; it cannot authorize purge or prove absence. The selected-retention positive control requires qualified repository permission loss, and a status-alone purge mutation fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 45 — Forge service fault simulation and scoped cutover qualification
@@ -163,18 +228,7 @@ the inherited graph-execution/19 explicitly disposable PostgreSQL harness and fa
 unavailable; no live context or silent skip. Faulty controls exercise the actual production
 boundary and independent expectation, not another implementation of the same checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestServedForgeJourney$' ./internal/forgeservice/integration/... > "$r" && grep -F -- '--- PASS: TestServedForgeJourney ' "$r")` | exit 0; named PASS. Actual local clients, served handlers, role-executor processes and real disposable PostgreSQL complete both-provider issue/comment/read/source/derived journeys. Named positive/negative results bind the implementation and independent fixture. A healthy cold served query returns source-filled data with client-side source fallback disabled. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestServedForgeFaultMatrix$' ./internal/forgeservice/integration/... > "$r" && grep -F -- '--- PASS: TestServedForgeFaultMatrix ' "$r")` | exit 0; named PASS. Lost reply, death after send, failed local receipt commit, delayed refresh, reordered/dropped hint and partial provider enumeration never create blind duplicate writes or false complete results. Configured upstream backoff/request budget prevents client fan-out. Fifty failed equivalent misses share one source attempt; cooldown causes zero extra provider calls, fake-clock expiry allows one bounded probe, successful recovery clears error state, and distinct admissions/queries/epochs plus canceled waiters stay isolated. Skipped fill, disabled cooldown, failure-as-empty, cross-admission failure reuse and permanent-error mutations fail. A native partial/truncated result with nil error cannot clear cooldown or become a fulfilled query; preserving kernel Partial backoff and prior completeness is exercised, and a nil-error-means-success mutation fails. Actual served A floods distinct keys and varying request ids; under available global budget B still fills within the configured fixture bound. Removing caller limits or trusting request ids fails; actual global exhaustion stays explicitly limited/unavailable. Oversized/truncated 404 metadata is cached only as an unqualified failure; it cannot authorize purge or prove absence. The selected-retention positive control requires qualified repository permission loss, and a status-alone purge mutation fails. |
-| 3 | check:ci +flow +mutation | `(cd workflow && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceReconstruction$' ./store/... > "$r" && grep -F -- '--- PASS: TestForgeServiceReconstruction ' "$r")` | exit 0; named PASS. Delete/restore disposable SQL: old incarnation is denied, unknown submitted effects remain held, authorized reconstruction restores useful scoped state and derived queries. Missing history never becomes zero budget or renewed permission. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeServiceCutoverInterlock$' ./internal/forgeservice/integration/... > "$r" && grep -F -- '--- PASS: TestForgeServiceCutoverInterlock ' "$r")` | exit 0; named PASS. Disposable inventory proves query/agent processes cannot reach publication credentials. Surviving direct publisher, unavailable R3/R4 evidence, unselected access lease/retention policy or missing provider capability holds write activation; permitted read-only mode remains usable. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/45` | exit 0; implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes. |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestServedReviewJourney$' ./internal/forgeservice/integration/... > "$o" && grep -F -- '--- PASS: TestServedReviewJourney ' "$o")` | exit 0; named PASS. Production supported clients traverse served queue/plan/context and role issue projections; scope loss/stale head/schema mismatch cannot idle or bypass effects, and duplicate enumeration is counted. |
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 7 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestServedPerformanceWorkloadAttribution$' ./internal/forgeservice/integration/... > "$out" && grep -F -- '--- PASS: TestServedPerformanceWorkloadAttribution ' "$out")` | exit 0; named PASS; matched CLI/service bursts retain decisions and authority, share scoped inventory and report versioned coverage without double-counting; stale fast answers and hidden minter children fail; same-scope coalesced waiters must not receive another caller's diagnostic link or work label in responses or metrics |
 
 ## Pre-mortem and detection
 

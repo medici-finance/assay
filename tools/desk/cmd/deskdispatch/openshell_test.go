@@ -79,7 +79,7 @@ func TestOpenShellCLI(t *testing.T) {
 		ran := false
 		env := dispatchCLI{handle: func(_ string, got dispatchOpts, _ string) error {
 			ran = true
-			_, _, err := pickupAdmit(got, got)
+			_, err := pickupAdmit(got, got)
 			return err
 		}}
 		code := parseDispatchCLI(append(args, extra...), env, cli.IO{Out: &out, Err: &out})
@@ -97,15 +97,15 @@ func TestOpenShellCLI(t *testing.T) {
 	check(false, append(both, "--kit", "review")...)
 	check(false, append(both, "--cross-repo")...)
 	check(true)
-	// A valid observation cannot discharge a context or consumer receipt hold.
+	// A valid observation cannot discharge a dropped flag or a consumer receipt hold.
 	o.contextReceipt = "missing-pair"
-	if _, _, err := pickupAdmit(o, o); err == nil || !strings.Contains(err.Error(), "--context-snapshot") {
+	if _, err := pickupAdmit(o, o); err == nil || !strings.Contains(err.Error(), "--context-snapshot") {
 		t.Fatalf("context gate: %v", err)
 	}
 	o.contextReceipt = ""
 	plantReceiptTree(t, o.root, true)
 	calls := useReceiptEligibility(t, `[{"id":"example-stream/12","handoffs":[{"producer":"example-stream/11","consumer":"example-stream/12","hold":"receipt-stale"}]}]`, nil)
-	if _, _, err := pickupAdmit(o, o); err == nil || !strings.Contains(err.Error(), "receipt-stale") || *calls != 1 {
+	if _, err := pickupAdmit(o, o); err == nil || !strings.Contains(err.Error(), "receipt-stale") || *calls != 1 {
 		t.Fatalf("receipt gate calls %d: %v", *calls, err)
 	}
 }
@@ -130,7 +130,7 @@ func TestOpenShellProof(t *testing.T) {
 		if err := os.WriteFile(o.openShellProof, []byte(bad), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := pickupAdmit(o, o); err == nil {
+		if _, err := pickupAdmit(o, o); err == nil {
 			t.Errorf("accepted %q -> %q", tc[0], tc[1])
 		}
 	}
