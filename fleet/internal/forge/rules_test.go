@@ -205,7 +205,7 @@ func TestFindPRTakesTheRightOne(t *testing.T) {
 	list := ""
 	s := newSays(t, func(*http.Request) (int, string) { return 200, "[" + list + "]" })
 	pr := func(n int, state, ref string) string {
-		return fmt.Sprintf(`{"number":%d,"state":%q,"head":{"ref":%q}}`, n, state, ref)
+		return fmt.Sprintf(`{"number":%d,"state":%q,"head":{"ref":%q,"repo":{"full_name":%q}}}`, n, state, ref, repo)
 	}
 	for _, c := range []struct {
 		list []string
@@ -215,6 +215,7 @@ func TestFindPRTakesTheRightOne(t *testing.T) {
 		{[]string{pr(3, "closed", "a"), pr(9, "closed", "a")}, 9},
 		{[]string{pr(9, "closed", "a"), pr(3, "open", "a")}, 3},
 		{[]string{pr(9, "open", "b")}, 0},
+		{[]string{strings.Replace(pr(9, "open", "a"), repo, "other/app", 1), pr(3, "closed", "a")}, 3},
 	} {
 		list = strings.Join(c.list, ",")
 		if n, err := s.forge().FindPR(t.Context(), repo, "a"); n != c.want || err != nil {
@@ -387,7 +388,7 @@ func TestWhatIsWritten(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/reviews"):
 			return 200, `{"id":1,"state":"APPROVED","commit_id":"` + strings.Repeat("c", 40) + `"}`
 		}
-		return 200, `{"number":5,"state":"open"}`
+		return 200, `{"number":5,"state":"open","head":{"ref":"a","sha":"` + strings.Repeat("c", 40) + `","repo":{"full_name":"` + repo + `"}}}`
 	})
 	f, ctx := s.forge(), t.Context()
 	if n, err := f.OpenPR(ctx, repo, "a", "title", "text"); n != 5 || err != nil {
@@ -398,6 +399,7 @@ func TestWhatIsWritten(t *testing.T) {
 	}
 	want := `POST /repos/acme/app/pulls {"base":"main","body":"text","draft":true,"head":"a","title":"title"}
 PATCH /repos/acme/app/pulls/5 {"state":"closed"}
+GET /repos/acme/app/pulls/5 
 POST /repos/acme/app/pulls/5/reviews {"body":"fine","commit_id":"` + strings.Repeat("c", 40) + `","event":"APPROVE"}`
 	if got := strings.Join(s.asked, "\n"); got != want {
 		t.Errorf("sent\n%s\nwant\n%s", got, want)
