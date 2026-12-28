@@ -264,6 +264,19 @@ func TestDeskreadNewKindsRoundTrip(t *testing.T) {
 		}
 	})
 
+	t.Run("changes in each state", func(t *testing.T) {
+		for word, want := range map[string]deskkit.ChangeStates{
+			"open": {Open: true}, "merged": {Merged: true}, "closed": {Closed: true},
+			"all": {Open: true, Merged: true, Closed: true},
+		} {
+			f := stubRec(t)
+			_, code, _ := runEnvelope(t, "changes", "--repo", "example-org/alpha", "--state", word)
+			if calls := f.recorded(); code != deskkit.ExitOK || len(calls) != 1 || calls[0].Detail != fmt.Sprintf("%+v", want) {
+				t.Errorf("%s: exit=%d calls=%+v, want %+v", word, code, calls, want)
+			}
+		}
+	})
+
 	t.Run("default-branch", func(t *testing.T) {
 		stubRec(t)
 		s, code, _ := rawOut("default-branch", "--repo", "example-org/alpha", "--repo", "example-org/locked")
@@ -400,7 +413,6 @@ func TestDeskreadNewKindsAddressingRefusals(t *testing.T) {
 		{"issue-list two --state", []string{"issue-list", "--repo", "example-org/alpha", "--state", "open", "--state", "all"}},
 		{"changes with no --state", []string{"changes", "--repo", "example-org/alpha"}},
 		{"changes unknown --state", []string{"changes", "--repo", "example-org/alpha", "--state", "bogus"}},
-		{"changes an issue state", []string{"changes", "--repo", "example-org/alpha", "--state", "open"}},
 		{"changes with --label", []string{"changes", "--repo", "example-org/alpha", "--state", "merged", "--label", "x"}},
 		{"changes with --change", []string{"changes", "--change", "example-org/alpha#1", "--state", "all"}},
 		{"default-branch with --state", []string{"default-branch", "--repo", "example-org/alpha", "--state", "all"}},

@@ -997,6 +997,12 @@ type OpenChange struct {
 	HeadCommittedAt string `json:",omitempty"`
 }
 
+// OpenChangesCeiling is the most open changes one walk of a repository reads, on every forge. It is
+// a safety bound far above any queue a repository should hold, not a page size: the walk ends where
+// the forge's list ends, and a repository with more than this is reported TruncatedAtCap. It is
+// stated here once; every reader and every message of the walk takes it from here (#6041).
+const OpenChangesCeiling = 1000
+
 // OpenChanges is the result of the bulk open-change read: the changes plus whether the forge
 // holds more than the cap, so the board can state a TRUNCATED population in-band
 // rather than printing a confident count over an unknown remainder (an absence that reads
@@ -1070,6 +1076,9 @@ type ChangeStates struct {
 	// a walk that cannot finish is an error. The forge filter matches the name alone, so a fork's
 	// same-named branch is included. ChangesOnBranch is the per-branch entry point.
 	HeadRef string
+	// LargePages starts a read of the recent-changes window at twice the usual page size. A page
+	// that is cut off is still asked for again at half the size. A backend may ignore it.
+	LargePages bool
 }
 
 // OpenAndMerged is the ChangeStates the represented-PR reconciliation uses: a brief is
@@ -1255,7 +1264,20 @@ type IssueStateEvent struct {
 	Kind      string // IssueEventClosed | IssueEventReopened
 	Actor     Account
 	CreatedAt string // RFC3339
+	// Reason is the forge's own word for why it was closed ("completed", "not_planned", ...), and
+	// Via what closed it. Both are empty where the forge does not say: could-not-check, never "by hand".
+	Reason string `json:",omitempty"`
+	Via    string `json:",omitempty"` // ClosedByHand | ClosedByCommit | ClosedByChange | ClosedByOther
 }
+
+// What closed an issue. A person who merges a change that names the issue is its closing actor
+// too, without having looked at the issue.
+const (
+	ClosedByHand   = "hand"
+	ClosedByCommit = "commit"
+	ClosedByChange = "change"
+	ClosedByOther  = "other"
+)
 
 // ClosingChange is one change the forge records as closing an issue. Repo is the change's OWN
 // `owner/name` (a change in another repository can close the issue, and a bare number would
@@ -1285,6 +1307,8 @@ type IssueStateHistory struct {
 type ChangeCommits struct {
 	SHAs     []string
 	Complete bool
+	// Commits says who made each of SHAs, in the same order.
+	Commits []CommitAccounts
 }
 
 // LabelHistory is IssueLabelHistory's (op 64) result: every label add and remove event of one
@@ -1335,6 +1359,7 @@ type RepoCommit struct {
 	Files          []ChangedFile `json:"-"`
 	FilesComplete  bool          `json:"-"` // a complete per-commit file read, including renames
 	SHA            string
+	Message        string // "" when the read did not carry it
 	CommittedDate  string // RFC3339, "" when the forge reported none
 	AuthorLogin    string // rendered account login, "" when unattributed / not resolved
 	CommitterLogin string // rendered account login, "" when unattributed / not resolved
@@ -1399,7 +1424,7 @@ func ParseTargetKind(s string) (TargetKind, error) {
 }
 
 // ChangeSearchResults is the result of an owner-wide open-change search: the rows plus whether
-// the read came back exactly at the page cap (TruncatedAtCap), so a caller can state a
+// there were more hits than it returned (TruncatedAtCap), so a caller can state a
 // possibly-incomplete reconciliation in-band rather than treating a capped read as complete.
 // Consumer: cmd/deskboard's cmdScope.
 type ChangeSearchResults struct {
@@ -1702,31 +1727,6 @@ type RunState struct {
 	Status     string
 	Conclusion string `json:",omitempty"`
 	URL        string `json:",omitempty"`
-}
-
-// WorkflowRunSubject is what one workflow run records about what it ran FOR: the triggering
-// event, the workflow file it executed, its title and the commit it ran at. A check run's
-// name and producer App say nothing about which change a by-SHA result judged; a consumer
-// that must bind a verdict to one change reads this (#4139 review S6). Every field is
-// forge-origin text; a renderer control-strips it.
-type WorkflowRunSubject struct {
-	Event string
-	// Path is the workflow file, any "@ref" suffix removed (".github/workflows/x.yml").
-	Path string
-	// DisplayTitle is the run's title: the workflow's run-name when it sets one.
-	DisplayTitle string
-	HeadSHA      string
-}
-
-// ReadWorkflowRunSubject reads what workflow run `run` ran for. It is not on Forge: only the
-// GitHub backend serves it, and on any other backend it is could-not-check — a consumer that
-// binds a verdict to its change must then refuse, never read the run as bound.
-func ReadWorkflowRunSubject(f Forge, repo ForgeRepo, run RunRef) (*WorkflowRunSubject, error) {
-	g, ok := backendOf(f).(*GitHubForge)
-	if !ok || g == nil {
-		return nil, Unverifiable("could-not-check: ReadWorkflowRunSubject is served only by the GitHub backend for "+repo.Slug(), nil)
-	}
-	return g.workflowRunSubject(repo, run)
 }
 
 // RunLogPart is one job's log text (RunLog). Name is the job (GitHub: the archive's whole-job

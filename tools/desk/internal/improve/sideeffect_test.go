@@ -67,7 +67,7 @@ func TestImprovePaneRefusesTheMeasuredWriteSideEffect(t *testing.T) {
 // the board.
 func TestImprovePaneStripGuardStillPermitsRealReads(t *testing.T) {
 	for _, argv := range [][]string{
-		{"statusgen", "--root", ".", "--json"},
+		{"statusgen", "export", "--root", "."},
 		{"statusgen", "--root", ".", "--dora", "--json"},
 		{"statusgen", "--root", ".", "--alarms"},
 		{"deskboard", "actions", "--json"},

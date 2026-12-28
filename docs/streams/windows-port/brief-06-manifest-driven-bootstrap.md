@@ -49,6 +49,118 @@ exec-tier-why: >-
   nothing and survive a happy-path test.
 version: 2
 id: 23362df7-69a4-4278-83e7-a5f5ed192927
+files:
+    - scripts/bootstrap-windows.ps1
+    - scripts/windows-bootstrap-hashcheck-smoke.ps1
+    - ci/staged-workflows/windows-ci-leg.yml
+checks:
+  - id: "1"
+    class: host
+    run: '{ grep -n ''Mandatory=$true'' scripts/bootstrap-windows.ps1 || [ $? -eq 1 ]; } | { grep Sha256 || [ $? -eq 1 ]; } | wc -l'
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — `-Sha256` is no longer a mandatory parameter. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it.'
+  - id: "2"
+    class: host
+    run: grep -c 'Mandatory=$true' scripts/bootstrap-windows.ps1
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: exactly one mandatory parameter remains (`-Tag`)
+  - id: "3"
+    class: host
+    run: grep -qF 'paired-versions.yaml' scripts/bootstrap-windows.ps1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the script names the committed manifest it resolves from
+  - id: "4"
+    class: host
+    run: 'awk ''/Get-FileHash/{h=NR} /REFUSED: sha256 mismatch/{r=NR} /Move-Item/{m=NR} END{print (h>0 && r>h && m>r) ? "ORDER-OK" : "ORDER-BROKEN"}'' scripts/bootstrap-windows.ps1'
+    expect:
+      - {kind: stdout, op: contains, value: ORDER-OK}
+    text: 'The verify-or-refuse survives and still precedes placement:'
+  - id: "5"
+    class: host
+    run: grep -niE '(^|[^a-z])latest([^a-z]|$)' scripts/bootstrap-windows.ps1 && echo USES-LATEST || echo NO-LATEST
+    expect:
+      - {kind: stdout, op: contains, value: NO-LATEST}
+    text: 'No floating ref is introduced:'
+  - id: "6"
+    class: host
+    run: grep -qF "SetEnvironmentVariable" scripts/bootstrap-windows.ps1 && grep -qiE "'User'|\"User\"" scripts/bootstrap-windows.ps1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'A user PATH write exists and is segment-guarded:'
+  - id: "7"
+    class: host
+    run: grep -coE 'throw \"REFUSED' scripts/bootstrap-windows.ps1
+    expect:
+      - {kind: stdout, op: contains, value: '>= 5'}
+    text: |-
+      Every resolution failure has its own refusal message (not one catch-all):
+      one per failure class named in Task 3 plus the download mismatch
+  - id: "8"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    target: '**Positive path, Windows runtime — retired (#4106, ruling A); native Windows execution is no longer CI-proven.** The `windows-bootstrap-smoke` job and its smoke script were removed with the rest of the native-Windows CI, so no workflow runs the bootstrap on a Windows runner: `grep -rlE ''windows-(latest|[0-9]+|11-arm)|runs-on:.*windows'' .github/workflows/ ci/staged-workflows/; echo "exit=$?"`'
+    text: no file listed. The untampered-run install at Windows runtime is could-not-check in CI; rows 1–7 and 15 still check the script's manifest resolution statically. A native run is an operator act on a Windows host, recorded in Evidence when it happens
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    target: '**NEGATIVE PATH — tampered manifest (the security row)** — the driver flips one hex character of the `windows-amd64` digest in a scratch copy of `paired-versions.yaml` and runs the bootstrap against it'
+    text: the bootstrap REFUSES with a `sha256 mismatch` message, exits non-zero, and `$Dest` contains no `statusgen*.exe`
+  - id: "10"
+    class: ci
+    tags: [mutation]
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    target: '**NEGATIVE PATH — absent platform line** — the driver removes the `windows-amd64:` line from a scratch copy and runs the bootstrap'
+    text: the bootstrap REFUSES naming the missing platform, exits non-zero, nothing downloaded, nothing placed
+  - id: "11"
+    class: ci
+    tags: [mutation]
+    target: '**NON-VACUITY for rows 9-10** — the same two tampered inputs, run against a copy of the bootstrap with the resolution-refusal lines removed, DO proceed'
+    text: the check-removed copy installs / attempts the download, proving rows 9-10 redden because of the guard and not an unrelated failure
+  - id: "12"
+    class: host
+    target: '**Fail-first for rows 9-11** — capture the row-9 assertion RED against the pre-change script (which has no manifest resolution to tamper with, so the driver''s new assertion cannot pass) or against a mutation of the new script with the refusal stubbed out'
+    text: the new assertion observed FAILING, pasted under `## Fail-first` in the PR body with the commit/mutation it ran against
+  - id: "13"
+    class: ci
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+    target: '**`-Sha256` override disagreement refuses** — `pwsh -File scripts/bootstrap-windows.ps1 -Tag <pinned> -Sha256 <64 hex that is not the manifest''s>`'
+    text: non-zero exit, a refusal naming BOTH the supplied and the manifest digest; nothing downloaded
+  - id: "14"
+    class: host
+    tags: [dereference]
+    run: statusgen --version
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **The binary is invocable by name after step 1** — on a native Windows host, after the bootstrap, [command] (bare name, PATH-resolved in a fresh shell). The CI Windows runner that ran this was retired (#4106, ruling A): native Windows execution is no longer CI-proven, so this is an operator run, recorded in Evidence when it happens
+      prints the pinned tag
+  - id: "15"
+    class: model
+    tags: [dereference]
+    run: line=$(grep -E '^[[:space:]]*windows-amd64:[[:space:]]+statusgen-windows-amd64\.exe' plugins/assay/paired-versions.yaml | head -1); echo "$line" | awk '{print $3, $4}'
+    text: |-
+      **Dereference the pin against the manifest** (catches a wrong-but-well-formed script): [command] then confirm the row-8 log printed the SAME tag and digest
+      the two agree exactly
+  - id: "16"
+    class: host
+    run: statusgen --root . --consumers windows-port/06
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Consumers routing corroborated by the diff (run on the implementer''s branch):'
+  - id: "17"
+    class: ci
+    run: statusgen --root . --lint
+    text: |-
+      Board lint stays clean:
+      `0` PROBLEMs
 ---
 
 # Brief 06 — Manifest-driven bootstrap
@@ -176,25 +288,6 @@ check before it ever reaches the download comparison. NONE is not the answer her
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `{ grep -n 'Mandatory=$true' scripts/bootstrap-windows.ps1 \|\| [ $? -eq 1 ]; } \| { grep Sha256 \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — `-Sha256` is no longer a mandatory parameter. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. | `check` |
-| 2 | `grep -c 'Mandatory=$true' scripts/bootstrap-windows.ps1` | `1` — exactly one mandatory parameter remains (`-Tag`) | `check` |
-| 3 | `grep -qF 'paired-versions.yaml' scripts/bootstrap-windows.ps1; echo $?` | `0` — the script names the committed manifest it resolves from | `check` |
-| 4 | The verify-or-refuse survives and still precedes placement: `awk '/Get-FileHash/{h=NR} /REFUSED: sha256 mismatch/{r=NR} /Move-Item/{m=NR} END{print (h>0 && r>h && m>r) ? "ORDER-OK" : "ORDER-BROKEN"}' scripts/bootstrap-windows.ps1` | `ORDER-OK` | `check` |
-| 5 | No floating ref is introduced: `grep -niE '(^\|[^a-z])latest([^a-z]\|$)' scripts/bootstrap-windows.ps1 && echo USES-LATEST \|\| echo NO-LATEST` | `NO-LATEST` | `check` |
-| 6 | A user PATH write exists and is segment-guarded: `grep -qF "SetEnvironmentVariable" scripts/bootstrap-windows.ps1 && grep -qiE "'User'\|\"User\"" scripts/bootstrap-windows.ps1; echo $?` | `0` | `check` |
-| 7 | Every resolution failure has its own refusal message (not one catch-all): `grep -coE 'throw \"REFUSED' scripts/bootstrap-windows.ps1` | `>= 5` — one per failure class named in Task 3 plus the download mismatch | `check` |
-| 8 | **Positive path, Windows runtime — retired (#4106, ruling A); native Windows execution is no longer CI-proven.** The `windows-bootstrap-smoke` job and its smoke script were removed with the rest of the native-Windows CI, so no workflow runs the bootstrap on a Windows runner: `grep -rlE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/ ci/staged-workflows/; echo "exit=$?"` | `exit=1` — no file listed. The untampered-run install at Windows runtime is could-not-check in CI; rows 1–7 and 15 still check the script's manifest resolution statically. A native run is an operator act on a Windows host, recorded in Evidence when it happens | `check` |
-| 9 | **NEGATIVE PATH — tampered manifest (the security row)** — the driver flips one hex character of the `windows-amd64` digest in a scratch copy of `paired-versions.yaml` and runs the bootstrap against it | the bootstrap REFUSES with a `sha256 mismatch` message, exits non-zero, and `$Dest` contains no `statusgen*.exe` | `check:ci +mutation` |
-| 10 | **NEGATIVE PATH — absent platform line** — the driver removes the `windows-amd64:` line from a scratch copy and runs the bootstrap | the bootstrap REFUSES naming the missing platform, exits non-zero, nothing downloaded, nothing placed | `check:ci +mutation` |
-| 11 | **NON-VACUITY for rows 9-10** — the same two tampered inputs, run against a copy of the bootstrap with the resolution-refusal lines removed, DO proceed | the check-removed copy installs / attempts the download, proving rows 9-10 redden because of the guard and not an unrelated failure | `check:ci +mutation` |
-| 12 | **Fail-first for rows 9-11** — capture the row-9 assertion RED against the pre-change script (which has no manifest resolution to tamper with, so the driver's new assertion cannot pass) or against a mutation of the new script with the refusal stubbed out | the new assertion observed FAILING, pasted under `## Fail-first` in the PR body with the commit/mutation it ran against | `check` |
-| 13 | **`-Sha256` override disagreement refuses** — `pwsh -File scripts/bootstrap-windows.ps1 -Tag <pinned> -Sha256 <64 hex that is not the manifest's>` | non-zero exit, a refusal naming BOTH the supplied and the manifest digest; nothing downloaded | `check:ci` |
-| 14 | **The binary is invocable by name after step 1** — on a native Windows host, after the bootstrap, `statusgen --version` (bare name, PATH-resolved in a fresh shell). The CI Windows runner that ran this was retired (#4106, ruling A): native Windows execution is no longer CI-proven, so this is an operator run, recorded in Evidence when it happens | prints the pinned tag; exit 0 | `check +dereference` |
-| 15 | **Dereference the pin against the manifest** (catches a wrong-but-well-formed script): `line=$(grep -E '^[[:space:]]*windows-amd64:[[:space:]]+statusgen-windows-amd64\.exe' plugins/assay/paired-versions.yaml \| head -1); echo "$line" \| awk '{print $3, $4}'` then confirm the row-8 log printed the SAME tag and digest | the two agree exactly | `gate:model +dereference` |
-| 16 | Consumers routing corroborated by the diff (run on the implementer's branch): `statusgen --root . --consumers windows-port/06; echo $?` | `0` | `check` |
-| 17 | Board lint stays clean: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -207,25 +300,6 @@ Runner is not the implementer (fresh dispatched verifier). This repo's default `
 `ugrep` shim that mishandles an unescaped `$` mid-pattern (rows 1-2 below); re-run with
 `/usr/bin/grep` to get the real counts — noted per-row.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `/usr/bin/grep -n 'Mandatory=$true' scripts/bootstrap-windows.ps1 \| /usr/bin/grep -c 'Sha256'` | `0` | `0` — exit 0 | 2026-09-15 | assay-verifier |
-| 2 | `/usr/bin/grep -c 'Mandatory=$true' scripts/bootstrap-windows.ps1` | `1` | `1` | 2026-09-15 | assay-verifier |
-| 3 | `/usr/bin/grep -qF 'paired-versions.yaml' scripts/bootstrap-windows.ps1; echo $?` | `0` | `0` | 2026-09-15 | assay-verifier |
-| 4 | `awk '/Get-FileHash/{h=NR} /REFUSED: sha256 mismatch/{r=NR} /Move-Item/{m=NR} END{print (h>0 && r>h && m>r) ? "ORDER-OK" : "ORDER-BROKEN"}' scripts/bootstrap-windows.ps1` | `ORDER-OK` | `ORDER-OK` | 2026-09-15 | assay-verifier |
-| 5 | `/usr/bin/grep -niE '(^\|[^a-z])latest([^a-z]\|$)' scripts/bootstrap-windows.ps1 && echo USES-LATEST \|\| echo NO-LATEST` | `NO-LATEST` | `NO-LATEST` | 2026-09-15 | assay-verifier |
-| 6 | `/usr/bin/grep -qF "SetEnvironmentVariable" scripts/bootstrap-windows.ps1 && /usr/bin/grep -qiE "'User'\|\"User\"" scripts/bootstrap-windows.ps1; echo $?` | `0` | `0` | 2026-09-15 | assay-verifier |
-| 7 | `/usr/bin/grep -coE 'throw "REFUSED' scripts/bootstrap-windows.ps1` | `>= 5` | `9` | 2026-09-15 | assay-verifier |
-| 8 | Positive path, Windows runtime — `windows-bootstrap-smoke` job at PR 893 head `cebf064` | green, sha printed matches manifest | **PASS** — job log: `resolved windows-amd64 from manifest: tag=v1.0.6 sha256=235e87d0c36e22f9798b7f9441fda8ec902a0cc2b5adf3f340ec5cf29f33916a`, `OK 2/6: tag+sha256 resolved from the manifest alone; statusgen-windows-amd64.exe and statusgen.exe installed`. Run https://github.com/medici-finance/assay/actions/runs/34651641255/job/103434914821 (windows-latest, conclusion success) | 2026-09-15 | assay-verifier (reading real CI run) |
-| 9 | Negative path — tampered manifest digest | REFUSES, sha256 mismatch, exits non-zero, nothing placed | **PASS** — same job log: `OK 3/6: tampered manifest digest REFUSED at the download hash mismatch; nothing installed` | 2026-09-15 | assay-verifier |
-| 10 | Negative path — absent platform line | REFUSES naming the platform, nothing downloaded/placed | **PASS** — same job log: `OK 4/6: absent platform line REFUSED naming windows-amd64; nothing downloaded or installed` | 2026-09-15 | assay-verifier |
-| 11 | Non-vacuity for rows 9-10 | check-removed copy installs on both tampered inputs | **PASS** — same job log: `OK 5/6: with the hash check removed, the tampered-manifest asset installs — assertion 3 is non-vacuous`; `OK 6/6: with the resolution guards removed, the absent-platform-line asset installs — assertion 4 is non-vacuous` | 2026-09-15 | assay-verifier |
-| 12 | Fail-first for rows 9-11 | new assertion observed FAILING against pre-change script or a stubbed mutation, pasted in PR body | **Substituted, not literally satisfied** — PR 893 body's `## Fail-first` records could-not-check locally (implementer had no Windows/pwsh runtime) and substitutes the committed non-vacuity control (assertions 5/6, same script) as the "committed mutation the reviewer/CI can re-run" alternative. That control DID execute for real on `windows-latest` at PR head (see row 11) and passed, which is stronger evidence than a pasted static red run would have been, but it is not the literal artifact row 12 asks for (a pasted FAILING run). Recorded as satisfied-by-equivalent, not a literal pass. | 2026-09-15 | assay-verifier |
-| 13 | `-Sha256` override disagreement refuses | non-zero exit, refusal naming both digests, nothing downloaded | **PASS** — same job log: `OK 1/6: disagreeing -Sha256 override REFUSED naming both digests; nothing downloaded` | 2026-09-15 | assay-verifier |
-| 14 | Bare-name `statusgen --version` after PATH write, Windows runner, fresh shell | prints pinned tag, exit 0 | **COULD-NOT-CHECK — apply-gated.** The exact assertion (`PATH="${userpath};${PATH}" statusgen --version`) exists only in the staged `ci/staged-workflows/windows-ci-leg.yml:167`; the LIVE `.github/workflows/windows-ci-leg.yml` still has the old pre-06 bash pre-extraction (confirmed by reading both files at merged main — no App credential can push a workflow-file change, per the brief's own ground rules) — so this literal row has not executed anywhere yet. Both of its preconditions ARE proven true on real `windows-latest` CI (job 103434914821): the verified asset was placed as `statusgen.exe` under `$Dest`, and `$Dest` was added to the user PATH (log lines `bootstrapped statusgen-windows-amd64.exe v1.0.6 sha256:235e87d0… -> C:\Users\runneradmin\AppData\Local\Temp\assay-smoke-…` and `added C:\Users\runneradmin\AppData\Local\Temp\assay-smoke-… to the user PATH`). Re-check once a maintainer promotes the staged workflow per `ci/staged-workflows/README.md`. | 2026-09-15 | assay-verifier |
-| 15 | Dereference the pin against the manifest: `line=$(grep -E '^[[:space:]]*windows-amd64:[[:space:]]+statusgen-windows-amd64\.exe' plugins/assay/paired-versions.yaml \| head -1); echo "$line" \| awk '{print $3, $4}'` vs row-8 log | agree exactly | **PASS** — manifest line 40 gives `v1.0.6 235e87d0c36e22f9798b7f9441fda8ec902a0cc2b5adf3f340ec5cf29f33916a`; row-8 log resolved `tag=v1.0.6 sha256=235e87d0c36e22f9798b7f9441fda8ec902a0cc2b5adf3f340ec5cf29f33916a` — exact match | 2026-09-15 | assay-verifier |
-| 16 | `statusgen --root . --consumers windows-port/06; echo $?` | `0` | `0` — "no brief files in the diff against 3f57c25a… — nothing to corroborate" (vacuous post-merge; the brief's own note says run on the implementer's branch, which no longer exists as an open diff) | 2026-09-15 | assay-verifier |
-| 17 | `statusgen --root . --lint` | `0` PROBLEMs | `0` PROBLEMs, `LINT: PASS`, exit 0 (NOTICEs only, unrelated to this brief) | 2026-09-15 | assay-verifier |
 
 **Independent risk-value re-derivation (beyond "a test passes"):** downloaded the real published
 release assets at `https://github.com/medici-finance/assay/releases/download/v1.0.6/statusgen-windows-amd64.exe`

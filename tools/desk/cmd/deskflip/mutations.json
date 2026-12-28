@@ -16,8 +16,8 @@
     {
       "name": "stop the changed-files walk after page one (the #208 defect, restated as a mutation)",
       "file": "internal/deskkit/forge_github.go",
-      "old": "\t\tif len(chunk) < forgeFilePerPage {\n\t\t\tbreak\n\t\t}\n\t}\n\treturn all, nil\n}\n\nfunc (g *GitHubForge) ChecksAtHead(",
-      "new": "\t\tbreak\n\t}\n\treturn all, nil\n}\n\nfunc (g *GitHubForge) ChecksAtHead("
+      "old": "\t\tif !goesOn(hdr, len(chunk), forgeFilePerPage) {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, cut(false)\n}\n\nfunc (g *GitHubForge) ChecksAtHead(",
+      "new": "\t\tif _ = hdr; true {\n\t\t\treturn all, nil\n\t\t}\n\t}\n\treturn nil, cut(false)\n}\n\nfunc (g *GitHubForge) ChecksAtHead("
     },
     {
       "name": "stop asking the forge to paginate (one default-sized page becomes the whole diff)",

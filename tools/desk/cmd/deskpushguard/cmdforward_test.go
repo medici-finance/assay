@@ -9,7 +9,7 @@ import (
 
 func TestPrePushCmdForwardsArgs(t *testing.T) {
 	dir := t.TempDir()
-	files, err := writeHooks(dir, "windows", false)
+	files, err := writeHooks(dir, "windows", testWinGuard, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestPrePushCmdForwardsArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), "deskpushguard.exe %*") {
+	if !strings.Contains(string(body), `deskpushguard.exe" %*`) {
 		t.Fatal("remote arguments not forwarded to guard")
 	}
 }

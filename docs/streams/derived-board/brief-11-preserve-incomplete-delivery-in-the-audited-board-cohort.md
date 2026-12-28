@@ -47,6 +47,108 @@ consumers:
   - "tools/desk/cmd/fanoutloop/represented.go: out-of-scope (separate delivery classifier; canonical S-delivery owner remains unknown)"
   - "tools/desk/cmd/deskdispatch/phantom.go: out-of-scope (separate delivery classifier remains outside this bounded repair)"
   - "tools/desk/cmd/desksupervise/reconcile.go: out-of-scope (separate delivery classifier remains outside this bounded repair)"
+files:
+    - docs/streams/statusgen/brief-26-extend-statusgen-phase-measurements-through-the-shared-performance-recorder.md
+    - statusgen/witnessadmission_test.go
+    - statusgen/boardcohort_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - statusgen/testdata/witness-admission/board-cohort.json
+    - statusgen/testdata/witness-admission/board-cohort-provenance.md
+    - changelog/audited-board-partial-delivery.md
+checks:
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: cd statusgen && GOWORK=off go test ./cli -run '^(TestOnlyWholeWorkMovesABrief)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOnlyWholeWorkMovesABrief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/the_same,_and_the_brief_is_silent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/nothing_but_parts \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part_by_its_title \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_record_of_a_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_new_word_in_the_brief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part,_a_mention_and_a_record \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/work,_then_a_record_of_a_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part,_then_the_rest \('}
+    text: On a small made-up board `reconcile --apply` leaves a brief whose only work is a declared part as it is and names no delivery; leaving the declaration out makes the same merge count as the whole; a whole delivery beside it still counts; every other cell of the table stays the same
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'p() { f="docs/streams/$1/brief-$2-*.md"; shift 2; for n; do grep -qE "in: \"?assay#$n\"?, covers: partial" $f || { echo "#$n is no declared part in $f"; exit 1; }; done; } && p statusgen 26 3759 && echo all-parts-declared && cd statusgen && GOWORK=off go test ./cli ./gate -run ''^(TestOnlyWholeWorkMovesABrief|TestACutOffListMovesNothing|TestAPartThatNobodyCanFind|TestAHistoryThatIsCutOff|TestAddedEventsMustMatchWhatHappened)$'' -count=1 -v'
+    expect:
+      - {kind: lines, op: contains, value: all-parts-declared}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOnlyWholeWorkMovesABrief \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestACutOffListMovesNothing \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAPartThatNobodyCanFind \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAHistoryThatIsCutOff \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAddedEventsMustMatchWhatHappened \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/no_word_on_what_a_merge_covers \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/one_that_is_a_part,_one_unsaid \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/no_such_name_for_a_merge \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_new_word_in_the_brief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part,_a_mention_and_a_record \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/all_of_it,_then_a_part \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/work,_then_a_record_of_a_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAddedEventsMustMatchWhatHappened/a_merge_nothing_ties_to_the_brief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAddedEventsMustMatchWhatHappened/a_delivery_under_the_wrong_pull_request \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAddedEventsMustMatchWhatHappened/a_delivery_that_has_not_landed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAddedEventsMustMatchWhatHappened/a_delivery_nobody_can_find \('}
+    text: 'A malformed or unresolved declaration, a history that was cut off, or a delivery that doesn''t fit its merge can''t move a brief: the answer is unknown or a refusal, and nothing is written. Later work on the page changes nothing either: a new word in the brief, a further part and a record of a run leave the state as it is. statusgen/26 still calls #3759 a part'
+  - id: "5"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && GOWORK=off go test ./cli -run '^(TestOnlyWholeWorkMovesABrief)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOnlyWholeWorkMovesABrief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/all_of_it,_then_a_part \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part,_then_the_rest \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/work,_then_a_record_of_a_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_record_of_a_run \('}
+    text: A whole delivery keeps the brief implemented, with that merge named, although a part and a failed run come later; a later merge with only a record of a run doesn't take its place
+  - id: "6"
+    class: ci
+    tags: [neighbour]
+    run: 'p() { f="docs/streams/$1/brief-$2-*.md"; shift 2; for n; do grep -qE "in: \"?assay#$n\"?, covers: partial" $f || { echo "#$n is no declared part in $f"; exit 1; }; done; } && p derived-board 07 735 736 945 1010 1194 && p harness-portability 13 621 3705 && p desk-supervision 08 1266 3239 && p desk-tools 34 2655 && echo all-parts-declared && cd statusgen && GOWORK=off go test ./cli ./gate -run ''^(TestOnlyWholeWorkMovesABrief|TestACutOffListMovesNothing|TestATieToAMergeIsNotTheDelivery)$'' -count=1 -v'
+    expect:
+      - {kind: lines, op: contains, value: all-parts-declared}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOnlyWholeWorkMovesABrief \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestACutOffListMovesNothing \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestATieToAMergeIsNotTheDelivery \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/the_same,_and_the_brief_is_silent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/nothing_but_parts \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part_by_its_title \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_record_of_a_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_new_word_in_the_brief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/a_part,_a_mention_and_a_record \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/work,_then_a_record_of_a_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyWholeWorkMovesABrief/work_on_another \('}
+    text: 'The neighbours still hold: declared parts are passed over, the ten merges that derived-board/07, harness-portability/13, desk-supervision/08 and desk-tools/34 call parts are still called that, a merge with only a record of a run is no delivery, and `reconcile --apply` writes only the row it proves, never a signed brief''s cells'
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: 'o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c ''import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact confirmation; real Git merge independently corroborates the fixture's delivery paths; semantic completeness still reviewed against the actual brief
+  - id: "8"
+    class: host
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief derived-board/11 --delivery 92315c7fa0f0b1e9a5e66a3c6dfdabc8a1d0cde7 --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7 > "$o" && cat "$o" && grep -Fx -- ''summary: 4 corroborated, 0 disproved, 13 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and exactly 4 corroborated, 0 disproved, 13 unchecked. The 13 unchecked routes remain explicit review obligations.
+  - id: "9"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: LINT PASS; no new PROBLEM or generated-cell write
 ---
 
 # Brief 11 — Preserve incomplete delivery in the audited board cohort
@@ -139,17 +241,6 @@ The supported #3759 declaration and production-owner regression stop the false p
 
 Run from the repository root. Named tests use hermetic fixtures. Worker receipts are recorded below; independent post-merge verification remains owed. Each command asserts a real PASS. The existing exact-class runner skips +qualified rows: a nonimplementer must explicitly execute every applicable command and record its output; parser enumeration is not execution. Unavailable Git objects/evidence are could-not-check. Semantic evidence adequacy requires independent review.
 
-| # | Command | Expect | Class |
-|---|---|---|---|
-| 1 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortSource$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortSource' "$o")` | exit 0; exactly ten pairs from the independently pinned board diff and review manifest, not declaration enumeration; source-bound #3759 test is red before metadata and green after; missing/extra pair fails with identity | check:ci +dereference +mutation |
-| 2 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFlow$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFlow' "$o")` | exit 0; actual trailer → admission → lifecycle → drift → isolated apply keeps statusgen/26 in-progress without completion witness or fallback; separate legitimate historical controls exercise backfill; omission mutation catches false implemented; protected cells unchanged | check:ci +flow |
-| 3 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortPlant$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortPlant' "$o")` | exit 0; committed older second-site candidate omitted from both expected/source records fails coverage naming its brief/PR; disabling the join makes the control fail; bypassed guard still leaves the real lower reader enforcing a declared partial | check:ci +mutation |
-| 4 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFloors$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFloors' "$o")` | exit 0; malformed/unresolved declaration, missing file evidence or mismatched provenance cannot produce a clean witness or apply; unknown/refusal and zero writes; pinned delivery snapshots preserve Task/Verify/Evidence bytes outside the entry/version; current reader accepts later comment/version/Evidence/additional-partial maintenance while retaining #3759 partial | check:ci +mutation |
-| 5 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFull$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFull' "$o")` | exit 0; actual evidenced #1196 full remains implemented despite later partial and VERIFY FAIL; Evidence-only #2295 cannot replace it; all nine bounded full dispositions retain their reviewed meaning and cache behavior | check:ci +neighbour |
-| 6 | `(cd statusgen && for t in TestRolloutSourceAdmission TestCISliceSourceAdmission TestOwedTaskSourceAdmission TestEvidenceAdmission TestAdmissionCacheAndDelivery TestPartialBackfillSkips TestPartialRegenDriftAgrees TestApplyReconcileWrites; do o=$(mktemp); go test . -run "^$t" -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- "--- PASS: $t" "$o"; r=$?; if test "$r" -ne 0; then exit "$r"; fi; done)` | exit 0; existing neighbors pass, including all five apply-prefix tests; no existing partial declaration or protected-cell floor weakened | check:ci +neighbour |
-| 7 | `o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c 'import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")' "$o"` | exit 0; exact confirmation; real Git merge independently corroborates the fixture's delivery paths; semantic completeness still reviewed against the actual brief | check +dereference |
-| 8 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief derived-board/11 --delivery 92315c7fa0f0b1e9a5e66a3c6dfdabc8a1d0cde7 --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7 > "$o" && cat "$o" && grep -Fx -- 'summary: 4 corroborated, 0 disproved, 13 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 4 corroborated, 0 disproved, 13 unchecked. The 13 unchecked routes remain explicit review obligations. | check |
-| 9 | `statusgen --root . --lint` | exit 0; LINT PASS; no new PROBLEM or generated-cell write | check |
 
 ## Pre-mortem
 
@@ -202,21 +293,8 @@ checks, not independent verification. Production Go is byte-identical to refresh
 statusgen/26 permits only its declaration and version increment. No generated
 board, Kubernetes deployment, Linux runtime or Windows qualification is claimed.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7 | `o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c 'import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")' "$o"` | pass exit=0 | sha256:ea0361a76ccf | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --consumers --brief derived-board/11 --delivery "$DELIVERY" --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7` | pass exit=0 | sha256:cba4c48dfef6 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --lint` | pass exit=0 | sha256:a621a2dd6336 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4297 run=21613db84b99d88311625b29f0df29fbbaf2a4115174aeeb2ebcfb5297598d5e source=385cb29e5682dcb9a886b298076f722b4823ec1b brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortSource$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortSource' "$o")` | pass exit=0 sandbox=container-netns | sha256:49fcd25d2085 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFlow$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFlow' "$o")` | pass exit=0 sandbox=container-netns | sha256:0f8345f9b70f | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortPlant$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortPlant' "$o")` | pass exit=0 sandbox=container-netns | sha256:f3afc71942ac | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFloors$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFloors' "$o")` | pass exit=0 sandbox=container-netns | sha256:bdced2cb7b29 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFull$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFull' "$o")` | pass exit=0 sandbox=container-netns | sha256:80712ec3294d | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && for t in TestRolloutSourceAdmission TestCISliceSourceAdmission TestOwedTaskSourceAdmission TestEvidenceAdmission TestAdmissionCacheAndDelivery TestPartialBackfillSkips TestPartialRegenDriftAgrees TestApplyReconcileWrites; do o=$(mktemp); go test . -run "^$t" -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- "--- PASS: $t" "$o"; r=$?; if test "$r" -ne 0; then exit "$r"; fi; done)` | pass exit=0 sandbox=container-netns | sha256:fef749e63ad8 | 2026-10-24 | assay-verifier-app[bot] @ 385cb29e5682 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:98685d6717c495aecd71bc3b8cb782aa9cc7dc0ac1332b029f60eb2c3a1c1104
 Container-Image: sha256:c2e32c7ff99f67951174e8ff835d928d8999b1bb2ecdc7c63d3775528178640e
 Verification-Attestation: medici-finance/assay#4297 run=21613db84b99d88311625b29f0df29fbbaf2a4115174aeeb2ebcfb5297598d5e source=385cb29e5682dcb9a886b298076f722b4823ec1b brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
@@ -268,24 +346,11 @@ Rows 1–6 (check:ci) ran inside the admission bracket in a network-off containe
 release-pinned verify-runner v1.0.60 image (linux/amd64, default seccomp profile). Rows 7–9
 need Git history and ran on the host through a separate, disjoint row selection.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortSource$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortSource' "$o")` | pass exit=0 sandbox=container-netns | sha256:c9a47c8b4c33 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFlow$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFlow' "$o")` | pass exit=0 sandbox=container-netns | sha256:6e8f3e09ced2 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortPlant$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortPlant' "$o")` | pass exit=0 sandbox=container-netns | sha256:5c4db3a937b3 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFloors$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFloors' "$o")` | pass exit=0 sandbox=container-netns | sha256:b845a443ab79 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFull$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFull' "$o")` | pass exit=0 sandbox=container-netns | sha256:89d08394f5e4 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && for t in TestRolloutSourceAdmission TestCISliceSourceAdmission TestOwedTaskSourceAdmission TestEvidenceAdmission TestAdmissionCacheAndDelivery TestPartialBackfillSkips TestPartialRegenDriftAgrees TestApplyReconcileWrites; do o=$(mktemp); go test . -run "^$t" -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- "--- PASS: $t" "$o"; r=$?; if test "$r" -ne 0; then exit "$r"; fi; done)` | pass exit=0 sandbox=container-netns | sha256:cc39e5338fd4 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:b794d4196a454f598ff2f6b699cb30567ba710597411964c2ced43dac67d7a2a
 Container-Image: sha256:4cb3f129e71ff220b62995c587fd4716e2c73c81267bc583df3f544f6fdd5ae3
 Verification-Attestation: medici-finance/assay#4443 run=a13ee6bc68911aae23ba022ab81a8b8772f74a113a9e5c768778c4fc8003edc9 source=0c3b558efec39c54781c270ef639fba38376ba8f brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=a13ee6bc68911aae23ba022ab81a8b8772f74a113a9e5c768778c4fc8003edc9 source=0c3b558efec39c54781c270ef639fba38376ba8f tree=sha256:b794d4196a454f598ff2f6b699cb30567ba710597411964c2ced43dac67d7a2a witness=sha256:24d0b9c9e19515099849cb441a8c6f32521dea0076cc391eb6ea8b24ece29579 opened=2026-10-25T19:37:00Z closed=2026-10-25T19:39:46Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7 | `o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c 'import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")' "$o"` | pass exit=0 | sha256:ea0361a76ccf | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --consumers --brief derived-board/11 --delivery "$DELIVERY" --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7` | pass exit=0 | sha256:cba4c48dfef6 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --lint` | pass exit=0 | sha256:2c2f6e9a64bc | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4443 run=a13ee6bc68911aae23ba022ab81a8b8772f74a113a9e5c768778c4fc8003edc9 source=0c3b558efec39c54781c270ef639fba38376ba8f brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 
 Key output lines. Row 7 printed `PR 3759: exact eleven delivery paths confirmed` (its output
@@ -327,24 +392,11 @@ release-pinned verify-runner v1.0.63 image (linux/amd64, default seccomp profile
 matches the release's verify-runner-image.txt, whose checksum matches checksums.txt).
 Rows 7–9 need Git history and ran on the host through a separate, disjoint row selection.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortSource$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortSource' "$o")` | pass exit=0 sandbox=container-netns | sha256:86fca6908a07 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFlow$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFlow' "$o")` | pass exit=0 sandbox=container-netns | sha256:c261d3b300ba | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortPlant$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortPlant' "$o")` | pass exit=0 sandbox=container-netns | sha256:63c50dc753a1 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFloors$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFloors' "$o")` | pass exit=0 sandbox=container-netns | sha256:36aaebd6896a | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFull$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFull' "$o")` | pass exit=0 sandbox=container-netns | sha256:5887f7967a67 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && for t in TestRolloutSourceAdmission TestCISliceSourceAdmission TestOwedTaskSourceAdmission TestEvidenceAdmission TestAdmissionCacheAndDelivery TestPartialBackfillSkips TestPartialRegenDriftAgrees TestApplyReconcileWrites; do o=$(mktemp); go test . -run "^$t" -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- "--- PASS: $t" "$o"; r=$?; if test "$r" -ne 0; then exit "$r"; fi; done)` | pass exit=0 sandbox=container-netns | sha256:9b5c2c1eecd5 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a284f4ec3df000d33368cb25837ba8237ac42a3d4307c251726ecf208aa795fd
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4576 run=ac9080ce58e2796bd38ccbc6b70392fd6ce0e89bff92b691ebfb41fce80f1e01 source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=ac9080ce58e2796bd38ccbc6b70392fd6ce0e89bff92b691ebfb41fce80f1e01 source=47ef38f961aa1006ff296034d118630efdc177cb tree=sha256:a284f4ec3df000d33368cb25837ba8237ac42a3d4307c251726ecf208aa795fd witness=sha256:46478b25f813730aad3ff01e64687e9acd0664fb28efe8e1e7af1518080845d3 opened=2026-10-27T01:28:15Z closed=2026-10-27T01:31:10Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7 | `o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c 'import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")' "$o"` | pass exit=0 | sha256:ea0361a76ccf | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --consumers --brief derived-board/11 --delivery "$DELIVERY" --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7` | pass exit=0 | sha256:249bf097816a | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --lint` | pass exit=0 | sha256:3409186eebac | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4576 run=ac9080ce58e2796bd38ccbc6b70392fd6ce0e89bff92b691ebfb41fce80f1e01 source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 
 Key output lines. Row 7 printed `PR 3759: exact eleven delivery paths confirmed` (its output
@@ -390,24 +442,11 @@ release-pinned verify-runner v1.0.69 image (linux/amd64, default seccomp profile
 matches the release's verify-runner-image.txt, whose checksum matches checksums.txt).
 Rows 7–9 need Git history and ran on the host through a separate, disjoint row selection.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortSource$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortSource' "$o")` | pass exit=0 sandbox=container-netns | sha256:442c42b9dce1 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFlow$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFlow' "$o")` | pass exit=0 sandbox=container-netns | sha256:947eae0d3e46 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortPlant$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortPlant' "$o")` | pass exit=0 sandbox=container-netns | sha256:e34c3841b4a8 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFloors$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFloors' "$o")` | pass exit=0 sandbox=container-netns | sha256:f9b3b19e3ba2 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFull$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFull' "$o")` | pass exit=0 sandbox=container-netns | sha256:ae22cc45ea1b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && for t in TestRolloutSourceAdmission TestCISliceSourceAdmission TestOwedTaskSourceAdmission TestEvidenceAdmission TestAdmissionCacheAndDelivery TestPartialBackfillSkips TestPartialRegenDriftAgrees TestApplyReconcileWrites; do o=$(mktemp); go test . -run "^$t" -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- "--- PASS: $t" "$o"; r=$?; if test "$r" -ne 0; then exit "$r"; fi; done)` | pass exit=0 sandbox=container-netns | sha256:ae961f6d7d75 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:1fa7c335e14f97410f83f6097187c9b4eac1863c016f6b59a1c87fd311a0d653
 Verification-Attestation: medici-finance/assay#5242 run=f8e20ec9687ac6bddf16d8639b3dd3848f64c4c6d91e07323ec71edc6cd50b2f source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=f8e20ec9687ac6bddf16d8639b3dd3848f64c4c6d91e07323ec71edc6cd50b2f source=2c6c21336a606e64df057294f21177f16db7b9f8 tree=sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c witness=sha256:96e96c5b67c6ff3e5a3e8fa1bb2aa8f5d1e28a895625704d99f70ca337d6de10 opened=2026-11-02T00:22:21Z closed=2026-11-02T00:26:59Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7 | `o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c 'import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")' "$o"` | pass exit=0 | sha256:ea0361a76ccf | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --consumers --brief derived-board/11 --delivery "$DELIVERY" --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7` | pass exit=0 | sha256:cad87f2a1f9c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --lint` | fail exit=1 | sha256:f4ed1f307883 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5242 run=f8e20ec9687ac6bddf16d8639b3dd3848f64c4c6d91e07323ec71edc6cd50b2f source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 
 Key output lines. Row 7 printed `PR 3759: exact eleven delivery paths confirmed`. Row 8 ran
@@ -465,21 +504,8 @@ a disjoint row selection. Rows 1–6 (check:ci) ran last, inside the admission b
 network-off container on the release-pinned verify-runner v1.0.98 image (linux/arm64), with
 a fresh module cache downloaded at bracket open and mounted read-only.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 7 | `o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c 'import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")' "$o"` | pass exit=0 | sha256:ea0361a76ccf | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 8 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief derived-board/11 --delivery 92315c7fa0f0b1e9a5e66a3c6dfdabc8a1d0cde7 --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7 > "$o" && cat "$o" && grep -Fx -- 'summary: 4 corroborated, 0 disproved, 13 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:c2bdb8bc1678 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 9 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:eef0308de5d3 pin=v1.0.98 cred=verifier-run-read cred-digest=sha256:b04fa6d41290 stamp=sha256:6292a040b10f21584d0e154a515c69df907aab17e8668270308b1cadaf17ebc4 | sha256:de55d54753ac | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
 Verification-Attestation: medici-finance/assay#8421 run=f22150d4ba420d3d870e03e226b1346d643be63b1e4e9f72e9fb8e00a08c98d9 source=76a42880d7402753e595157fde2d17fc79b3b292 brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortSource$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortSource' "$o")` | pass exit=0 sandbox=container-netns | sha256:cfda219dbcc5 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 2 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFlow$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFlow' "$o")` | pass exit=0 sandbox=container-netns | sha256:2106fd216c08 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 3 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortPlant$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortPlant' "$o")` | pass exit=0 sandbox=container-netns | sha256:da5e010f5f5e | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 4 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFloors$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFloors' "$o")` | pass exit=0 sandbox=container-netns | sha256:77ee00cb5903 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 5 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFull$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFull' "$o")` | pass exit=0 sandbox=container-netns | sha256:637f9486e824 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 6 | `(cd statusgen && for t in TestRolloutSourceAdmission TestCISliceSourceAdmission TestOwedTaskSourceAdmission TestEvidenceAdmission TestAdmissionCacheAndDelivery TestPartialBackfillSkips TestPartialRegenDriftAgrees TestApplyReconcileWrites; do o=$(mktemp); go test . -run "^$t" -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- "--- PASS: $t" "$o"; r=$?; if test "$r" -ne 0; then exit "$r"; fi; done)` | pass exit=0 sandbox=container-netns | sha256:6b08ded39811 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
 Tree-Digest: sha256:70334852ca81865d1f70d8d5af96b9453ef0be86959a37c1ea9e000de5a954ce
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -535,3 +561,10 @@ consequence:
 ## Review
 
 Gate model: all four risks are no for a reversible public source declaration and hermetic controls; no live operation, sensitive data, regulatory or irreversible change is authorized. Human merge remains required. Strong execution follows the cross-artifact flow and recurring class. The fixed cohort and per-member semantic dispositions require full independent review. This is the required bounded design amendment, not an implementation retry or a class-stop waiver.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The fixed list of old pull requests that this check works on was dropped. The check asked: The list holds exactly the ten pairs that were reviewed. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 3:** The fixed list of old pull requests that this check works on was dropped. The check asked: An older pull request left out of the list is noticed. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

@@ -29,6 +29,36 @@ exec-tier-why: "(a) a bounded prose amendment to two already-published skill bod
   grep-count and skillslint rather than by writing or changing any code."
 version: 1
 id: bcc85501-6c3b-49ed-84ee-8ee54cb8eaec
+files:
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - changelog/intake-desk-cross-repo-remote-verify.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/skillslint && go run . --root ../..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: SKILLSLINT/HIDDEN-CHARS/HOUSE-VALUES/GUARDRAILS/ENFORCEMENT-BLOCK all PASS
+  - id: "2"
+    class: host
+    run: grep -c -iE 'independent read' plugins/assay/skills/intake-desk/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "3"
+    class: host
+    run: grep -c -iE 'confirmed-current' plugins/assay/skills/verify-desk/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "4"
+    class: host
+    run: git diff origin/main --stat -- plugins/assay/skills/
+    text: only `plugins/assay/skills/intake-desk/SKILL.md` and `plugins/assay/skills/verify-desk/SKILL.md` touched
+  - id: "5"
+    class: host
+    run: test -s changelog/intake-desk-cross-repo-remote-verify.md && echo present
+    expect:
+      - {kind: stdout, op: contains, value: present}
 ---
 
 # Brief 20 — Cross-repo evidence binds to the remote, not a bare sibling checkout
@@ -79,13 +109,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/skillslint && go run . --root ../..; echo $?` | 0 — SKILLSLINT/HIDDEN-CHARS/HOUSE-VALUES/GUARDRAILS/ENFORCEMENT-BLOCK all PASS |
-| 2 | check | `grep -c -iE 'independent read' plugins/assay/skills/intake-desk/SKILL.md` | ≥ 1 |
-| 3 | check | `grep -c -iE 'confirmed-current' plugins/assay/skills/verify-desk/SKILL.md` | ≥ 1 |
-| 4 | check | `git diff origin/main --stat -- plugins/assay/skills/` | only `plugins/assay/skills/intake-desk/SKILL.md` and `plugins/assay/skills/verify-desk/SKILL.md` touched |
-| 5 | check | `test -s changelog/intake-desk-cross-repo-remote-verify.md && echo present` | `present` |
 
 Pre-mortem → detection map:
 
@@ -101,13 +124,6 @@ Pre-mortem → detection map:
 
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`). Frontmatter: `gate: model`, all risk `no`, `irreversible: no`. Implementing commit `9cce854`.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | tools/skillslint go run . --root ../.. | exit 0; the five named checks PASS | exit 0 — skillslint / hidden-chars / house-values / guardrails / enforcement-block all PASS (6 advisory context-bloat NOTICEs, exit stays 0) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | grep -c -iE 'independent read' plugins/assay/skills/intake-desk/SKILL.md | ≥1 | exit 0, count 1 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | grep -c -iE 'confirmed-current' plugins/assay/skills/verify-desk/SKILL.md | ≥1 | exit 0, count 1 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | git diff origin/main --stat plugins/assay/skills/ | only intake-desk + verify-desk SKILL.md touched | empty on merged main (HEAD==origin/main); intent cross-checked via git show 9cce854 — exactly intake-desk (+18) + verify-desk (+9), no other skill body | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | test -s changelog/intake-desk-cross-repo-remote-verify.md | present | exit 0, present (899 bytes, real content) | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: N/A — enumeration over commit 9cce854 (two skill-body prose edits + one changelog fragment) found no literal constant/bound/threshold; the additions are prose, the only literals are illustrative doc command strings, none inside a guard. Reversible prose amendment; irreversible:no.`
 

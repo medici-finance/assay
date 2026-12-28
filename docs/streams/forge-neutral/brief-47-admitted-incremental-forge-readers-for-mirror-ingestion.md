@@ -42,6 +42,147 @@ consumers:
   - "forgeread/mirror/, workflow/store/, conditional validator caching and populated mirror reader integration: follow-up forge-neutral/37"
   - "forgeclient/ trusted composition migration: follow-up desktools-v2/75"
   - "statusgen production readers: out-of-scope (no new link or online-read path here; synthetic version fixture named separately)"
+files:
+    - statusgen/forgeread_sdk_test.go
+    - forgeread/reader.go
+    - forgeread/adapters/updated.go
+    - forgeread/adapters/github/updated.go
+    - forgeread/adapters/gitlab/updated.go
+    - forgeread/adapters/
+    - tools/desk/internal/deskkit/mirrorsource.go
+    - tools/desk/internal/deskkit/mirrorsource_test.go
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_context.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forge_surface_deskread_test.go
+    - tools/desk/internal/deskkit/forge_gitlab_test.go
+    - tools/desk/internal/deskkit/forge_github_golden_test.go
+    - tools/desk/internal/deskkit/readonlyforge.go
+    - tools/desk/internal/deskkit/citransport_recorder_test.go
+    - tools/desk/internal/deskkit/outbound_test.go
+    - tools/desk/internal/deskkit/testdata/
+    - docs/streams/forge-gitlab/inventory.md
+    - forgeread/README.md
+    - changelog/forge-incremental-reads.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIncrementalPagination$'' ./adapters/... > "$o" && grep -E -- ''^ *--- PASS: TestIncrementalPagination[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIncrementalPagination \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalPagination/github/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalPagination/github/changes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalPagination/gitlab/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalPagination/gitlab/changes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalPagination/github/pulls-old-page \('}
+    text: Both providers' three-page controls include exact update-boundary records with correct kinds/state/order. Short page with More continues; ceiling/page-2 failure cannot report complete. Nonzero Since reports unsupported server filtering for GitHub pulls and supported bounds on the other three operations. Captured pulls requests assert sort=updated and direction=desc; omitting those parameters or changing to creation/ascending order fails a production-source mutation. A fully older second pulls page still advertising More stops after exactly two requests with complete in-range results under that ordering. Unsupported server filtering uses visible bounded fallback/refusal. Stopping at page 1 or ignoring More fails the oracle.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: page counts, request parameters and the boundary records on both providers.'
+      - 'Not run by this command: stopping at page 1, ignoring More, dropping or changing the sort parameters.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIncrementalUncertainty$'' ./adapters/... > "$o" && grep -E -- ''^ *--- PASS: TestIncrementalUncertainty[ /]'' "$o" && GOWORK=off go test -count=1 ./...)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIncrementalUncertainty \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread/adapters\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalUncertainty/github/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalUncertainty/github/changes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalUncertainty/gitlab/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalUncertainty/gitlab/changes \('}
+    text: Known-empty, incomplete, cancellation, malformed pages, provider refusal and unknown timestamps stay distinct. Conditional capability is explicitly unsupported while full reads occur. Nonempty page-limit or 8 MiB aggregate-budget overflow returns incomplete with zero watermark; byte-limit reason is explicit. Fabricated complete/conditional support fails; old OpenIssues/issue-state/root closure suites pass.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: each uncertain state and the zero watermark on overflow.'
+      - 'Not run by this command: fabricated complete or conditional support.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIncrementalReadComposition$'' ./internal/deskkit/... > "$o" && grep -E -- ''^ *--- PASS: TestIncrementalReadComposition[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIncrementalReadComposition \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadComposition/github/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadComposition/github/changes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadComposition/gitlab/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadComposition/gitlab/changes \('}
+    text: Typed MirrorReadSource consumes actual two Forge methods on both backends, delegating through adapters/Access with expected pages and normalized records. Failed/partial input stays uncertain. Removing delegation or bypassing the real source path fails its request/result oracle.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: delegation through the adapters on both backends.'
+      - 'Not run by this command: removing the delegation or bypassing the source path.'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestIncrementalReadLowerScope$'' ./internal/deskkit/... > "$o" && grep -E -- ''^ *--- PASS: TestIncrementalReadLowerScope[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIncrementalReadLowerScope \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadLowerScope/github/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadLowerScope/github/changes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadLowerScope/gitlab/issues \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestIncrementalReadLowerScope/gitlab/changes \('}
+    text: With the source caller check bypassed, A-only admitted transport refuses B before zero provider requests; valid A is a positive control for both providers. Removing the production lower scope check sends the canary request and fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: zero provider requests for the wrong repository, and the allowed one works.'
+      - 'Not run by this command: removing the lower scope check.'
+  - id: "5"
+    class: ci
+    tags: [mutation, dereference]
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run ''^(TestForgeGithubGolden|TestForgeGitlabCoverage|TestForgeGitlabGolden|TestForgeSurfaceUnchangedByDeskread|TestNoAmbientEnvTokenRead|TestAmbientTokenGuardCoversForgeread)$'' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e ''^ok'' -e FAIL -e ''^--- '' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestForgeGitlabCoverage (" "$o" && grep -q -F -e "--- PASS: TestForgeGithubGolden/incremental_changes (" "$o" && grep -q -F -e "--- PASS: TestForgeGithubGolden/incremental_issues (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/incremental_changes (" "$o" && grep -q -F -e "--- PASS: TestForgeGitlabGolden/incremental_issues (" "$o" && grep -q -F -e "--- PASS: TestForgeSurfaceUnchangedByDeskread (" "$o" && grep -q -F -e "--- PASS: TestNoAmbientEnvTokenRead (" "$o" && grep -q -F -e "--- PASS: TestAmbientTokenGuardCoversForgeread (" "$o" && for m in ChangesUpdatedSince IssuesUpdatedSince; do grep -q -E -e "^[[:space:]]+$m\(" internal/deskkit/forge.go || { echo "missing $m"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: All three named existing tests actually run/PASS. Frozen surface gains exactly the two methods and concrete inventory consumer. Third unregistered operation, missing inventory or adapter ambient-token plant fails. Extend existing guards if new composition files require coverage.
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/47 --delivery 16ead8da012b57e0865f354e55447f55ca7c5600 --base 192433c1578f4417137ab48670534405f4de25ca
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: The literal pins name the actual /47 mainline delivery and its first parent, fetched from main. Exit 0 corroborates the consumer declarations recorded at that immutable snapshot; unchecked exclusions remain reviewer obligations. This proves path routing, not newer Task/Verify semantics, independent acceptance or activation.
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReadOnlyForgeRefusesEveryWriteMethod$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestReadOnlyForgeRefusesEveryWriteMethod[ /]'' "$o" && GOWORK=off go test -count=1 -v -run ''^TestCITransportRefusesWriteMethods$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestCITransportRefusesWriteMethods[ /]'' "$o" && GOWORK=off go test -count=1 -v -run ''^TestOutboundForgeWrapsEveryWriteMethod$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestOutboundForgeWrapsEveryWriteMethod[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReadOnlyForgeRefusesEveryWriteMethod \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCITransportRefusesWriteMethods \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOutboundForgeWrapsEveryWriteMethod \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/ApplyLabels \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/CreateDraftChange \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/EditChange \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/EditComment \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/FileIssue \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/PostComment \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/PostCommentTyped \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/PostReview \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/refuses-before-delegate/WriteFile \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/ForgeFor-wraps-github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOutboundForgeWrapsEveryWriteMethod/ForgeFor-wraps-gitlab \('}
+    text: Existing read-only and CI write fences still refuse every write and outbound classification covers the new methods; each named test runs/PASS. Removing a write fence or misclassifying an added method fails its production-path control.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: every write refused, and the two new methods classified.'
+      - 'Not run by this command: removing a write fence or misclassifying a method.'
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off GOPROXY=off GOSUMDB=off go test ./wiring -run '^TestReaderSDKExternalConsumer$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReaderSDKExternalConsumer/a_consumer_builds_against_the_published_module_with_no_workspace \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReaderSDKExternalConsumer/omitting_the_module_publication_fails_the_build \('}
+    text: The isolated external-consumer fixture publishes the current source through its file proxy, builds without a workspace and prints the unchanged schema and API 1.2.0. A missing publication fails the build as a negative control; both named subtests pass. No import of the production reader changes
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: omitting those parameters or changing to creation/ascending order fails a production-source mutation. Stopping at page 1 or ignoring More fails the oracle. Check 2: Fabricated complete/conditional support fails. Check 3: Removing delegation or bypassing the real source path fails its request/result oracle. Check 4: Removing the production lower scope check sends the canary request and fails. Check 5: Third unregistered operation, missing inventory or adapter ambient-token plant fails. Check 7: Removing a write fence or misclassifying an added method fails its production-path control. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 47 — Admitted incremental forge readers for mirror ingestion
@@ -126,16 +267,6 @@ The two provider methods and their DTOs are an admitted read capability, not aut
 
 Named tests are planned deliverables; require exact PASS lines so missing/skipped tests fail. Fake transports exercise actual shipped adapter/backend code. Production-path mutations are restored before the final pass and their failure evidence is retained.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalPagination$' ./adapters/... > "$o" && grep -F -- '--- PASS: TestIncrementalPagination ' "$o")` | Both providers' three-page controls include exact update-boundary records with correct kinds/state/order. Short page with More continues; ceiling/page-2 failure cannot report complete. Nonzero Since reports unsupported server filtering for GitHub pulls and supported bounds on the other three operations. Captured pulls requests assert sort=updated and direction=desc; omitting those parameters or changing to creation/ascending order fails a production-source mutation. A fully older second pulls page still advertising More stops after exactly two requests with complete in-range results under that ordering. Unsupported server filtering uses visible bounded fallback/refusal. Stopping at page 1 or ignoring More fails the oracle. |
-| 2 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalUncertainty$' ./adapters/... > "$o" && grep -F -- '--- PASS: TestIncrementalUncertainty ' "$o" && GOWORK=off go test -count=1 ./...)` | Known-empty, incomplete, cancellation, malformed pages, provider refusal and unknown timestamps stay distinct. Conditional capability is explicitly unsupported while full reads occur. Nonempty page-limit or 8 MiB aggregate-budget overflow returns incomplete with zero watermark; byte-limit reason is explicit. Fabricated complete/conditional support fails; old OpenIssues/issue-state/root closure suites pass. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalReadComposition$' ./internal/deskkit/... > "$o" && grep -F -- '--- PASS: TestIncrementalReadComposition ' "$o")` | Typed MirrorReadSource consumes actual two Forge methods on both backends, delegating through adapters/Access with expected pages and normalized records. Failed/partial input stays uncertain. Removing delegation or bypassing the real source path fails its request/result oracle. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalReadLowerScope$' ./internal/deskkit/... > "$o" && grep -F -- '--- PASS: TestIncrementalReadLowerScope ' "$o")` | With the source caller check bypassed, A-only admitted transport refuses B before zero provider requests; valid A is a positive control for both providers. Removing the production lower scope check sends the canary request and fails. |
-| 5 | check:ci +mutation +dereference | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeSurfaceUnchangedByDeskread$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeSurfaceUnchangedByDeskread ' "$o" && GOWORK=off go test -count=1 -v -run '^TestForgeGitlabCoverage$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeGitlabCoverage ' "$o" && GOWORK=off go test -count=1 -v -run '^TestAmbientTokenGuardCoversForgeread$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestAmbientTokenGuardCoversForgeread ' "$o")` | All three named existing tests actually run/PASS. Frozen surface gains exactly the two methods and concrete inventory consumer. Third unregistered operation, missing inventory or adapter ambient-token plant fails. Extend existing guards if new composition files require coverage. |
-| 6 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/47 --delivery 16ead8da012b57e0865f354e55447f55ca7c5600 --base 192433c1578f4417137ab48670534405f4de25ca` | The literal pins name the actual /47 mainline delivery and its first parent, fetched from main. Exit 0 corroborates the consumer declarations recorded at that immutable snapshot; unchecked exclusions remain reviewer obligations. This proves path routing, not newer Task/Verify semantics, independent acceptance or activation. |
-| 7 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReadOnlyForgeRefusesEveryWriteMethod$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestReadOnlyForgeRefusesEveryWriteMethod ' "$o" && GOWORK=off go test -count=1 -v -run '^TestCITransportRefusesWriteMethods$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCITransportRefusesWriteMethods ' "$o" && GOWORK=off go test -count=1 -v -run '^TestOutboundForgeWrapsEveryWriteMethod$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestOutboundForgeWrapsEveryWriteMethod ' "$o")` | Existing read-only and CI write fences still refuse every write and outbound classification covers the new methods; each named test runs/PASS. Removing a write fence or misclassifying an added method fails its production-path control. |
-| 8 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off GOPROXY=off GOSUMDB=off go test -count=1 -v -run '^TestReaderSDKExternalConsumer$/^a_consumer_builds_against_the_published_module_with_no_workspace$' . > "$o" && grep -F -- '--- PASS: TestReaderSDKExternalConsumer/a_consumer_builds_against_the_published_module_with_no_workspace ' "$o" && GOWORK=off GOPROXY=off GOSUMDB=off go test -count=1 -v -run '^TestReaderSDKExternalConsumer$/^omitting_the_module_publication_fails_the_build$' . > "$o" && grep -F -- '--- PASS: TestReaderSDKExternalConsumer/omitting_the_module_publication_fails_the_build ' "$o")` | The isolated external-consumer fixture publishes current source through its file proxy, builds without a workspace and prints unchanged schema plus API1.2.0. Missing publication fails the build as a negative control; both named subtests run/PASS. No production online-reader/import change. |
 
 ## Evidence
 
@@ -149,15 +280,6 @@ Governing table: the current Verify table, brief version 10. The delivery held v
 
 Rows 1–5, 7 and 8 ran in one container-netns admission bracket: `--network none`, read-only root, and a module cache provisioned at bracket open for the admitted tree, run with `--fail-first --delivering-commit 16ead8da012b`. The closed witness follows verbatim. `statusgen verifyrun --bracket-digest` reports `verdict=match`.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalPagination$' ./adapters/... > "$o" && grep -F -- '--- PASS: TestIncrementalPagination ' "$o")` | pass exit=0 sandbox=container-netns | sha256:a96367a32915 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=192433c1578f unproven · head=1a259b85f7b5 |
-| 2 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalUncertainty$' ./adapters/... > "$o" && grep -F -- '--- PASS: TestIncrementalUncertainty ' "$o" && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:a6f9f627d06b | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=192433c1578f unproven · head=1a259b85f7b5 |
-| 3 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalReadComposition$' ./internal/deskkit/... > "$o" && grep -F -- '--- PASS: TestIncrementalReadComposition ' "$o")` | pass exit=0 sandbox=container-netns | sha256:13c69b6685de | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=192433c1578f unproven · head=1a259b85f7b5 |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestIncrementalReadLowerScope$' ./internal/deskkit/... > "$o" && grep -F -- '--- PASS: TestIncrementalReadLowerScope ' "$o")` | pass exit=0 sandbox=container-netns | sha256:1f7217c98059 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=192433c1578f unproven · head=1a259b85f7b5 |
-| 5 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeSurfaceUnchangedByDeskread$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeSurfaceUnchangedByDeskread ' "$o" && GOWORK=off go test -count=1 -v -run '^TestForgeGitlabCoverage$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeGitlabCoverage ' "$o" && GOWORK=off go test -count=1 -v -run '^TestAmbientTokenGuardCoversForgeread$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestAmbientTokenGuardCoversForgeread ' "$o")` | pass exit=0 sandbox=container-netns | sha256:032d3142d043 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=192433c1578f unproven · head=1a259b85f7b5 |
-| 7 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReadOnlyForgeRefusesEveryWriteMethod$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestReadOnlyForgeRefusesEveryWriteMethod ' "$o" && GOWORK=off go test -count=1 -v -run '^TestCITransportRefusesWriteMethods$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestCITransportRefusesWriteMethods ' "$o" && GOWORK=off go test -count=1 -v -run '^TestOutboundForgeWrapsEveryWriteMethod$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestOutboundForgeWrapsEveryWriteMethod ' "$o")` | pass exit=0 sandbox=container-netns | sha256:11de78a247b5 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=192433c1578f unproven · head=1a259b85f7b5 |
-| 8 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off GOPROXY=off GOSUMDB=off go test -count=1 -v -run '^TestReaderSDKExternalConsumer$/^a_consumer_builds_against_the_published_module_with_no_workspace$' . > "$o" && grep -F -- '--- PASS: TestReaderSDKExternalConsumer/a_consumer_builds_against_the_published_module_with_no_workspace ' "$o" && GOWORK=off GOPROXY=off GOSUMDB=off go test -count=1 -v -run '^TestReaderSDKExternalConsumer$/^omitting_the_module_publication_fails_the_build$' . > "$o" && grep -F -- '--- PASS: TestReaderSDKExternalConsumer/omitting_the_module_publication_fails_the_build ' "$o")` | pass exit=0 sandbox=container-netns | sha256:ca521d04c64e | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=192433c1578f green rc=0 · head=1a259b85f7b5 · delivering=16ead8da012b output=sha256:2d5b0d009b5c981f4041d1edfae46f85af4918c3bc2628e02408e0639835c43c log=row-000001.log |
 Tree-Digest: sha256:19179b2cba9b5a822c9cfdb867bd8fcbf7ae470db462e893cb8805b79cbe1453
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -166,9 +288,6 @@ Admission-Bracket: run=68657a9d2e826363be5eb558f9720d9248d2835213c549d70d2397977
 
 Row 6 runs on the host lane, because it dereferences repository objects:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `statusgen --root . --consumers --brief forge-neutral/47 --delivery 16ead8da012b57e0865f354e55447f55ca7c5600 --base 192433c1578f4417137ab48670534405f4de25ca` | could-not-run: the host `statusgen verifyrun --rows 6 --fail-first --delivering-commit 16ead8da012b` refused before any row ran (exit 2): "--delivering-commit … is refused: it cannot be read through the library read path (native discovery/config/shallow environment profile): GIT_CONFIG_COUNT is set in the environment, which selects a native Git profile the library does not qualify". This is the declared verifier Git environment, and it was not altered to get past the refusal (#6851). | none | 2026-11-18 | assay-verifier-app[bot] (observed the refusal; row not executed) (on-behalf-of human:ian) |
 
 Findings:
 

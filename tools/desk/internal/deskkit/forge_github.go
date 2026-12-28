@@ -3,6 +3,7 @@ package deskkit
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -13,9 +14,11 @@ import (
 	"fmt"
 	"github.com/medici-finance/assay/perfrec"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -122,7 +125,7 @@ func (g *GitHubForge) restClient() (*ghapi.RESTClient, error) {
 	rc, err := ghapi.NewRESTClient(ghapi.ClientOptions{
 		Host:      host,
 		AuthToken: g.Token,
-		Transport: capForgeBodies(observedTransport(countRoundTrips(transport), g.Observer, "provider", false)),
+		Transport: capForgeBodies(sameItemTransport{observedTransport(countRoundTrips(transport), g.Observer, "provider", false)}),
 		Timeout:   g.requestTimeout(),
 	})
 	if err != nil {
@@ -595,6 +598,18 @@ type ghTimelineWire struct {
 		Login string `json:"login"`
 		ID    int64  `json:"id"`
 	} `json:"actor"`
+	App json.RawMessage `json:"performed_via_github_app"` // null = no App acted; absent = not said
+}
+
+// labelVia reads whether an App did a label event under the account the event names.
+func labelVia(app json.RawMessage) string {
+	switch strings.TrimSpace(string(app)) {
+	case "":
+		return ""
+	case "null":
+		return LabelByHand
+	}
+	return LabelByApp
 }
 
 // Pagination constants — extracted from deskpost's github.go, byte-for-byte. GitHub's
@@ -615,6 +630,9 @@ func (g *GitHubForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 	path := fmt.Sprintf("/repos/%s/%s/pulls/%d", repo.Owner, repo.Name, number)
 	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
 		return nil, err
+	}
+	if w.Number != number {
+		return nil, answeredForAnother(path, w.Number)
 	}
 	return ghPullFromWire(w), nil
 }
@@ -670,6 +688,9 @@ func (g *GitHubForge) GetIssue(repo ForgeRepo, number int) (*Issue, error) {
 	path := fmt.Sprintf("/repos/%s/%s/issues/%d", repo.Owner, repo.Name, number)
 	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
 		return nil, err
+	}
+	if w.Number != number {
+		return nil, answeredForAnother(path, w.Number)
 	}
 	labels := make([]string, 0, len(w.Labels))
 	for _, l := range w.Labels {
@@ -739,7 +760,11 @@ func (g *GitHubForge) OpenChangeForBranch(repo ForgeRepo, branch string) (*PullR
 	path := fmt.Sprintf("/repos/%s/%s/pulls?head=%s&state=open&per_page=%d",
 		repo.Owner, repo.Name, url.QueryEscape(head), forgeFilePerPage)
 	var w []ghPullWire
-	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
+	hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &w)
+	if err != nil {
+		return nil, err
+	}
+	if err := cut(!hasNextLink(hdr)); err != nil {
 		return nil, err
 	}
 	switch len(w) {
@@ -808,27 +833,26 @@ func (g *GitHubForge) ListLabels(repo ForgeRepo) ([]string, error) {
 		var chunk []ghLabelWire
 		path := fmt.Sprintf("/repos/%s/%s/labels?per_page=%d&page=%d",
 			repo.Owner, repo.Name, forgeFilePerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		for _, l := range chunk {
 			all = append(all, l.Name)
 		}
-		if len(chunk) < forgeFilePerPage {
-			break
+		if !goesOn(hdr, len(chunk), forgeFilePerPage) {
+			return all, nil
 		}
 	}
-	return all, nil
+	return nil, cut(false)
 }
 
-// forgeIssuePerPage / forgeOpenChangesCap bound the two bulk board reads. The issue read
-// paginates to exhaustion (per_page=100); the open-change read is a bounded cursor walk of at
-// most forgeOpenChangesCap changes whose cap is reported (OpenChanges.Cap), so a forge holding
-// more than the cap signals a truncated population rather than a confident count over an
-// unknown remainder.
+// forgeIssuePerPage is the page of the bulk issue read, which paginates to exhaustion. The
+// open-change read is a cursor walk to the end of the list, bounded by OpenChangesCeiling and
+// reporting it (OpenChanges.Cap), so a forge holding more signals a truncated population rather
+// than a confident count over an unknown remainder.
 const (
-	forgeIssuePerPage   = 100
-	forgeOpenChangesCap = 100
+	forgeIssuePerPage = 100
 	// forgeOpenChangesPage / forgeOpenChangesMinPage / forgeOpenChangesRetries bound the
 	// open-change walk (#3096): pages of 25 changes, halved on a transient failure to a floor
 	// of 6, with at most 4 smaller retries across the whole walk. One unpaginated page of 100
@@ -837,6 +861,9 @@ const (
 	forgeOpenChangesPage    = 25
 	forgeOpenChangesMinPage = 6
 	forgeOpenChangesRetries = 4
+	// forgeOpenRowsPage is the page of the walk that asks for the row fields only: scalars, with
+	// no list per change, which the forge answers a hundred at a time (#6041).
+	forgeOpenRowsPage = 100
 	// forgeMaxIssuePages bounds the open-issue walk (the GitLab arm's gitlabMaxIssuePage
 	// twin): a forge still advertising more pages past it is a could-not-check, never a
 	// silently truncated listing.
@@ -884,12 +911,12 @@ const ghOpenChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$afte
 // ghOpenChangeRowsQuery is the open-change row read behind StandaloneChanges.OpenChangeRows. It
 // walks the SAME population as ghOpenChangesQuery — pullRequests(states:OPEN) ordered
 // CREATED_AT DESC through openChangesRead, so the cap and its truncation signal are shared —
-// but requests only the row fields: number, state, draft flag, head oid, base branch and the
-// author with its kind and numeric id. The board document's author carries no databaseId, and
+// but requests only the row fields: number, title, state, draft flag, update time, head oid, base
+// branch and the author with its kind and numeric id. The board document's author carries no databaseId, and
 // an automatic-review whitelist pins on the id, so the id is read through the concrete-type
 // fragments (the Actor interface has no databaseId), as ghListChangesQuery does. No rollup and
 // no per-change connection: one bounded read per page, no checks or actions scope.
-const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state isDraft author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid baseRefName}}}}`
+const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title state isDraft updatedAt author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid baseRefName}}}}`
 
 // ghListChangesQuery is the states-scoped, cursor-paginated changes read behind ListChanges.
 // `$head` is sent only for a read scoped to one head branch (ChangeStates.HeadRef); unsent, the
@@ -924,6 +951,13 @@ const ghReviewQueueReviewsSel = `reviews(first:100){pageInfo{hasNextPage} nodes{
 // the open-changes read's plus one nested connection per change (see the stream's query-cost
 // record).
 const ghReviewQueueQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){visibility pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title body state isDraft createdAt lastEditedAt updatedAt author{login __typename} mergeStateStatus mergeable headRefOid headRefName baseRefName reviews(first:100){pageInfo{hasNextPage} nodes{databaseId author{login __typename ...on User{databaseId} ...on Bot{databaseId}} state commit{oid} body submittedAt}} labels(first:100){nodes{name}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}}}}`
+
+// ghReviewQueueNodeSel is what the snapshot asks of one change, cut out of its document, so that
+// ghQueuedChangesQuery asks exactly the same of the changes it is given.
+var ghReviewQueueNodeSel = func() string {
+	_, sel, _ := strings.Cut(ghReviewQueueQuery, " nodes{")
+	return strings.TrimSuffix(sel, "}}}}")
+}()
 
 // forgeQueueReviewsCap is the per-change review bound of ghReviewQueueReviewsSel's first:.
 const forgeQueueReviewsCap = 100
@@ -1021,7 +1055,7 @@ type ghOpenChangesEnvelope struct {
 
 // openChangesRead walks one open-change document (ghOpenChangesQuery or ghReviewQueueQuery)
 // page by page through the shared pager (forgeread/adapters/pager) and returns its nodes, the
-// repository visibility and whether the forge holds more open changes than forgeOpenChangesCap.
+// repository visibility and whether the forge holds more open changes than OpenChangesCeiling.
 //
 // Each page is ONE POST; a change's head and its reviews still come from one node of one
 // response, so no change can straddle a push. The population is the union of the pages, newest
@@ -1034,7 +1068,7 @@ type ghOpenChangesEnvelope struct {
 // Authentication, permission, not-found and rate-limit answers and GraphQL-level errors are
 // never retried. Any failure fails the whole read could-not-check, exactly as the single-page
 // read always has: a partial page set is never mapped.
-func (g *GitHubForge) openChangesRead(repo ForgeRepo, query, what string) ([]ghOpenChangeNode, string, bool, error) {
+func (g *GitHubForge) openChangesRead(repo ForgeRepo, query, what string, page int) ([]ghOpenChangeNode, string, bool, error) {
 	visibility := ""
 	fetch := func(_ context.Context, req pager.Request) (pager.Page[ghOpenChangeNode], error) {
 		vars := map[string]any{"owner": repo.Owner, "name": repo.Name, "first": req.Size, "after": nil}
@@ -1059,8 +1093,8 @@ func (g *GitHubForge) openChangesRead(repo ForgeRepo, query, what string) ([]ghO
 		return pager.Page[ghOpenChangeNode]{Items: conn.Nodes, More: conn.PageInfo.HasNextPage, Next: conn.PageInfo.EndCursor}, nil
 	}
 	res, err := pager.Walk(context.Background(), pager.Policy{
-		PageSize: forgeOpenChangesPage, MinPageSize: forgeOpenChangesMinPage,
-		MaxItems: forgeOpenChangesCap, MaxRetries: forgeOpenChangesRetries,
+		PageSize: page, MinPageSize: forgeOpenChangesMinPage,
+		MaxItems: OpenChangesCeiling, MaxRetries: forgeOpenChangesRetries,
 		Classify: ghReadClass,
 	}, func(n ghOpenChangeNode) string { return strconv.Itoa(n.Number) }, fetch)
 	if err != nil {
@@ -1167,7 +1201,7 @@ func ghOpenChange(n ghOpenChangeNode) OpenChange {
 }
 
 func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangesQuery, "open-changes")
+	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangesQuery, "open-changes", forgeOpenChangesPage)
 	if err != nil {
 		return nil, err
 	}
@@ -1177,7 +1211,7 @@ func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 	}
 	return &OpenChanges{
 		Changes:        changes,
-		Cap:            forgeOpenChangesCap,
+		Cap:            OpenChangesCeiling,
 		TruncatedAtCap: truncated,
 	}, nil
 }
@@ -1187,7 +1221,7 @@ func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 // Author.Type is the actor's __typename (REST `user.type`: User, Bot, …), empty when the
 // author is null. Labels, rollup and edit times are not requested and stay empty.
 func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangeRowsQuery, "open-change-rows")
+	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangeRowsQuery, "open-change-rows", forgeOpenRowsPage)
 	if err != nil {
 		return nil, err
 	}
@@ -1199,7 +1233,7 @@ func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 		}
 		changes = append(changes, oc)
 	}
-	return &OpenChanges{Changes: changes, Cap: forgeOpenChangesCap, TruncatedAtCap: truncated}, nil
+	return &OpenChanges{Changes: changes, Cap: OpenChangesCeiling, TruncatedAtCap: truncated}, nil
 }
 
 // ReviewQueueSnapshot is ListOpenChanges and every change's ReviewsAtHead in the same paged
@@ -1221,47 +1255,52 @@ func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 // connection at all — comes back with ReviewsComplete=false and no reviews, and the caller
 // reads that one change with ReviewsAtHead.
 func (g *GitHubForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) {
-	nodes, visibility, truncated, err := g.openChangesRead(repo, ghReviewQueueQuery, "review-queue")
+	nodes, visibility, truncated, err := g.openChangesRead(repo, ghReviewQueueQuery, "review-queue", forgeOpenChangesPage)
 	if err != nil {
 		return nil, err
 	}
 	changes := make([]QueuedChange, 0, len(nodes))
 	for _, n := range nodes {
-		qc := QueuedChange{OpenChange: ghOpenChange(n)}
-		// A full contexts page could be truncated. Retain the prior wake baseline
-		// rather than paying for per-PR pagination or treating a prefix as complete.
-		if len(n.Commits.Nodes) == 1 {
-			c := n.Commits.Nodes[0].Commit
-			if c.Oid != "" && c.Oid == n.HeadRefOid {
-				qc.MonitorChecksComplete = c.StatusCheckRollup != nil && c.StatusCheckRollup.Contexts.Nodes != nil && len(c.StatusCheckRollup.Contexts.Nodes) < 100
-			}
-		}
-		if rv := n.Reviews; rv != nil && !rv.PageInfo.HasNextPage && len(rv.Nodes) <= forgeQueueReviewsCap {
-			qc.ReviewsComplete = true
-			for _, r := range rv.Nodes {
-				review := Review{
-					ID:          r.DatabaseID,
-					State:       r.State,
-					Body:        r.Body,
-					SubmittedAt: r.SubmittedAt,
-				}
-				if r.Author != nil {
-					review.Author = Account{Login: r.Author.renderedLogin(), ID: r.Author.DatabaseID}
-				}
-				if r.Commit != nil {
-					review.CommitID = r.Commit.Oid
-				}
-				qc.Reviews = append(qc.Reviews, review)
-			}
-		}
-		changes = append(changes, qc)
+		changes = append(changes, ghQueuedChange(n))
 	}
 	return &ReviewQueue{
 		Visibility:     visibility,
 		Changes:        changes,
-		Cap:            forgeOpenChangesCap,
+		Cap:            OpenChangesCeiling,
 		TruncatedAtCap: truncated,
 	}, nil
+}
+
+// ghQueuedChange maps one node of ghReviewQueueNodeSel to the seam's QueuedChange.
+func ghQueuedChange(n ghOpenChangeNode) QueuedChange {
+	qc := QueuedChange{OpenChange: ghOpenChange(n)}
+	// A full contexts page could be truncated. Retain the prior wake baseline
+	// rather than paying for per-PR pagination or treating a prefix as complete.
+	if len(n.Commits.Nodes) == 1 {
+		c := n.Commits.Nodes[0].Commit
+		if c.Oid != "" && c.Oid == n.HeadRefOid {
+			qc.MonitorChecksComplete = c.StatusCheckRollup != nil && c.StatusCheckRollup.Contexts.Nodes != nil && len(c.StatusCheckRollup.Contexts.Nodes) < 100
+		}
+	}
+	if rv := n.Reviews; rv != nil && !rv.PageInfo.HasNextPage && len(rv.Nodes) <= forgeQueueReviewsCap {
+		qc.ReviewsComplete = true
+		for _, r := range rv.Nodes {
+			review := Review{
+				ID:          r.DatabaseID,
+				State:       r.State,
+				Body:        r.Body,
+				SubmittedAt: r.SubmittedAt,
+			}
+			if r.Author != nil {
+				review.Author = Account{Login: r.Author.renderedLogin(), ID: r.Author.DatabaseID}
+			}
+			if r.Commit != nil {
+				review.CommitID = r.Commit.Oid
+			}
+			qc.Reviews = append(qc.Reviews, review)
+		}
+	}
+	return qc
 }
 
 // ghChangeStates maps a ChangeStates to the GraphQL PullRequestState enum values, in a stable
@@ -1357,7 +1396,10 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		MaxItems: forgeListChangesWindow, MaxRetries: forgeListChangesRetries,
 		Classify: ghReadClass,
 	}
-	pageCap := forgeListChangesWindow / forgeListChangesPage
+	if states.LargePages && states.HeadRef == "" {
+		policy.PageSize *= 2
+	}
+	pageCap := forgeListChangesWindow / policy.PageSize
 	if states.HeadRef != "" {
 		// One branch's changes are read whole: no item window, only the runaway bound.
 		policy.MaxItems, policy.MaxRequests = 0, forgeBranchChangesRequests
@@ -1417,7 +1459,7 @@ func (g *GitHubForge) sharedAccess() adapters.Access {
 		if err != nil {
 			return adapters.Page{}, err
 		}
-		return adapters.Page{Body: raw, More: hasNextLink(hdr)}, nil
+		return adapters.Page{Body: raw, More: goesOn(hdr, entries(raw), cmp.Or(queryInt(q, "per_page"), math.MaxInt))}, nil
 	}}
 }
 
@@ -1575,12 +1617,12 @@ func (g *GitHubForge) reviewPage(repo ForgeRepo, number, page int) ([]Review, ht
 func (g *GitHubForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error) {
 	var all []Review
 	for page := 1; ; page++ {
-		rows, _, err := g.reviewPage(repo, number, page)
+		rows, hdr, err := g.reviewPage(repo, number, page)
 		if err != nil {
 			return nil, err
 		}
 		all = append(all, rows...)
-		if len(rows) < forgeReviewPerPage {
+		if !goesOn(hdr, len(rows), forgeReviewPerPage) {
 			return all, nil
 		}
 	}
@@ -1593,7 +1635,7 @@ func (g *GitHubForge) inspectionReviewWindow(repo ForgeRepo, number int) ([]Revi
 	if err != nil {
 		return nil, "", err
 	}
-	if len(first) < forgeReviewPerPage && !hasNextLink(h) {
+	if !goesOn(h, len(first), forgeReviewPerPage) {
 		return first, "", nil
 	}
 	last := lastReviewPage(h)
@@ -1637,7 +1679,8 @@ func (g *GitHubForge) ListChangedFiles(repo ForgeRepo, number int) ([]ChangedFil
 		var chunk []ghFileWire
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/files?per_page=%d&page=%d",
 			repo.Owner, repo.Name, number, forgeFilePerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		for _, f := range chunk {
@@ -1654,11 +1697,11 @@ func (g *GitHubForge) ListChangedFiles(repo ForgeRepo, number int) ([]ChangedFil
 			}
 			all = append(all, cf)
 		}
-		if len(chunk) < forgeFilePerPage {
-			break
+		if !goesOn(hdr, len(chunk), forgeFilePerPage) {
+			return all, nil
 		}
 	}
-	return all, nil
+	return nil, cut(false)
 }
 
 func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, error) {
@@ -1668,7 +1711,8 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 		var cs ghCombinedStatusWire
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/status?per_page=%d&page=%d",
 			repo.Owner, repo.Name, sha, forgeCIPerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &cs); err != nil {
+		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &cs)
+		if err != nil {
 			return nil, err
 		}
 		if page == 1 {
@@ -1680,7 +1724,7 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 				State: s.State, Context: s.Context, CreatedAt: s.CreatedAt, URL: s.TargetURL,
 			})
 		}
-		if len(cs.Statuses) < forgeCIPerPage {
+		if !goesOn(hdr, len(cs.Statuses), forgeCIPerPage) {
 			break
 		}
 	}
@@ -1689,7 +1733,8 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 		var cr ghCheckRunsWire
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/check-runs?per_page=%d&page=%d",
 			repo.Owner, repo.Name, sha, forgeCIPerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &cr); err != nil {
+		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &cr)
+		if err != nil {
 			return nil, err
 		}
 		if page == 1 {
@@ -1717,7 +1762,7 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 				AppSlug: c.App.Slug,
 			})
 		}
-		if len(cr.CheckRuns) < forgeCIPerPage {
+		if !goesOn(hdr, len(cr.CheckRuns), forgeCIPerPage) {
 			break
 		}
 	}
@@ -1770,7 +1815,8 @@ func (g *GitHubForge) CheckSuitesAtHead(repo ForgeRepo, sha string) (*CheckSuite
 		var w ghCheckSuitesWire
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/check-suites?per_page=%d&page=%d",
 			repo.Owner, repo.Name, sha, forgeCIPerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
+		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &w)
+		if err != nil {
 			return nil, err
 		}
 		if page == 1 {
@@ -1782,7 +1828,7 @@ func (g *GitHubForge) CheckSuitesAtHead(repo ForgeRepo, sha string) (*CheckSuite
 				RunCount: cs.LatestCheckRunsCount, CreatedAt: cs.CreatedAt,
 			})
 		}
-		if len(w.CheckSuites) < forgeCIPerPage {
+		if !goesOn(hdr, len(w.CheckSuites), forgeCIPerPage) {
 			break
 		}
 	}
@@ -1908,7 +1954,7 @@ func (g *GitHubForge) rulesetRequiredContexts(repo ForgeRepo, branch string) ([]
 				ctxs = append(ctxs, c.Context)
 			}
 		}
-		if len(rules) < forgeCIPerPage && !hasNextLink(hdr) {
+		if !goesOn(hdr, len(rules), forgeCIPerPage) {
 			break
 		}
 	}
@@ -2141,16 +2187,17 @@ func (g *GitHubForge) labelTimeline(repo ForgeRepo, number int) ([]LabelEvent, b
 		var chunk []ghTimelineWire
 		path := fmt.Sprintf("/repos/%s/%s/issues/%d/timeline?per_page=%d&page=%d",
 			repo.Owner, repo.Name, number, forgeFilePerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
+		if err != nil {
 			return nil, false, err
 		}
 		for _, e := range chunk {
 			if e.Event != "labeled" && e.Event != "unlabeled" {
 				continue
 			}
-			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.Actor.Login, AppliedByID: e.Actor.ID, CreatedAt: e.CreatedAt, Removed: e.Event == "unlabeled"})
+			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.Actor.Login, AppliedByID: e.Actor.ID, CreatedAt: e.CreatedAt, Removed: e.Event == "unlabeled", Via: labelVia(e.App)})
 		}
-		if len(chunk) < forgeFilePerPage {
+		if !goesOn(hdr, len(chunk), forgeFilePerPage) {
 			return out, true, nil
 		}
 	}
@@ -2405,7 +2452,10 @@ func (g *GitHubForge) listCommentsPage(repo ForgeRepo, number int, kind TargetKi
 		next.hasNext = conn.Comments.PageInfo.HasNextPage
 		next.cursor = conn.Comments.PageInfo.EndCursor
 	}
-	nodes := conn.Comments.Nodes
+	return ghCommentsFromNodes(conn.Comments.Nodes), nil
+}
+
+func ghCommentsFromNodes(nodes []ghCommentNodeWire) []Comment {
 	res := make([]Comment, 0, len(nodes))
 	for _, n := range nodes {
 		// A GraphQL Bot actor carries the BARE slug as login; re-suffix it to "<slug>[bot]"
@@ -2428,7 +2478,7 @@ func (g *GitHubForge) listCommentsPage(repo ForgeRepo, number int, kind TargetKi
 			UpdatedAt:  n.UpdatedAt,
 		})
 	}
-	return res, nil
+	return res
 }
 
 func (g *GitHubForge) ListComments(repo ForgeRepo, number int) ([]Comment, error) {
@@ -2604,17 +2654,18 @@ func (g *GitHubForge) ghChangeLabels(repo ForgeRepo, number int) ([]string, erro
 		var chunk []ghLabelWire
 		path := fmt.Sprintf("/repos/%s/%s/issues/%d/labels?per_page=%d&page=%d",
 			repo.Owner, repo.Name, number, forgeFilePerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
+		if err != nil {
 			return nil, err
 		}
 		for _, l := range chunk {
 			all = append(all, l.Name)
 		}
-		if len(chunk) < forgeFilePerPage {
-			break
+		if !goesOn(hdr, len(chunk), forgeFilePerPage) {
+			return all, nil
 		}
 	}
-	return all, nil
+	return nil, cut(false)
 }
 
 func (g *GitHubForge) RepoVisibility(repo ForgeRepo) (string, error) {
@@ -2631,9 +2682,9 @@ func (g *GitHubForge) RepoVisibility(repo ForgeRepo) (string, error) {
 	return info.Visibility, nil
 }
 
-// forgeSearchPerPage bounds the owner-wide open-change search in one page; a read that comes
-// back exactly full is reported as possibly-truncated (ChangeSearchResults.TruncatedAtCap).
-const forgeSearchPerPage = 200
+// forgeSearchPerPage is the most a search gives in one page; more hits than that are reported
+// (ChangeSearchResults.TruncatedAtCap).
+const forgeSearchPerPage = 100
 
 // ghCommitWire is the /commits and /commits/{sha} read shape (only the fields consumed). The
 // top-level author/committer are the GitHub ACCOUNTS GitHub resolved the commit to (an identity
@@ -2651,6 +2702,7 @@ type ghCommitWire struct {
 		Login string `json:"login"`
 	} `json:"committer"`
 	Commit struct {
+		Message   string `json:"message"`
 		Committer struct {
 			Date string `json:"date"`
 		} `json:"committer"`
@@ -2658,7 +2710,7 @@ type ghCommitWire struct {
 }
 
 func (w ghCommitWire) toRepoCommit() RepoCommit {
-	rc := RepoCommit{SHA: w.SHA, CommittedDate: w.Commit.Committer.Date}
+	rc := RepoCommit{SHA: w.SHA, Message: w.Commit.Message, CommittedDate: w.Commit.Committer.Date}
 	if w.Parents != nil {
 		rc.Parents = []string{}
 		for _, p := range w.Parents {
@@ -2747,14 +2799,19 @@ func (g *GitHubForge) ListCommitChanges(repo ForgeRepo, sha string) ([]int, erro
 	}
 	path := fmt.Sprintf("/repos/%s/%s/commits/%s/pulls?per_page=%d", repo.Owner, repo.Name,
 		url.PathEscape(sha), forgeFileCommitsMax)
-	if err := g.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+	hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
+	if err != nil {
+		return nil, err
+	}
+	if err := cut(!goesOn(hdr, len(chunk), forgeFileCommitsMax)); err != nil {
 		return nil, err
 	}
 	out := make([]int, 0, len(chunk))
 	for _, c := range chunk {
-		if c.Number > 0 {
-			out = append(out, c.Number)
+		if c.Number <= 0 {
+			return nil, Unverifiable("could-not-check: a change behind commit "+sha+" of "+repo.Slug()+" came without its number", nil)
 		}
+		out = append(out, c.Number)
 	}
 	return out, nil
 }
@@ -2821,7 +2878,7 @@ func (g *GitHubForge) SearchOpenChanges(owner string) (*ChangeSearchResults, err
 	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
 		return nil, err
 	}
-	out := &ChangeSearchResults{Cap: forgeSearchPerPage, TruncatedAtCap: len(w.Items) >= forgeSearchPerPage}
+	out := &ChangeSearchResults{Cap: forgeSearchPerPage, TruncatedAtCap: w.IncompleteResults || w.TotalCount > len(w.Items)}
 	for _, it := range w.Items {
 		slug := ""
 		if i := strings.Index(it.RepositoryURL, "/repos/"); i >= 0 {
@@ -3886,29 +3943,6 @@ func (g *GitHubForge) ApproveGate(repo ForgeRepo, run RunRef, in ApproveGateInpu
 	}, nil)
 }
 
-// workflowRunSubject reads one workflow run (`GET /repos/{o}/{r}/actions/runs/{id}`) for what
-// it ran for: event, workflow path, display title and head SHA. Needs only `actions: read`.
-// A run whose fields the forge did not report comes back with them empty, which a binding
-// consumer reads as unbound.
-func (g *GitHubForge) workflowRunSubject(repo ForgeRepo, run RunRef) (*WorkflowRunSubject, error) {
-	id, err := ValidateRunID(run)
-	if err != nil {
-		return nil, err
-	}
-	var w struct {
-		Event        string `json:"event"`
-		Path         string `json:"path"`
-		DisplayTitle string `json:"display_title"`
-		HeadSHA      string `json:"head_sha"`
-	}
-	path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d", repo.Owner, repo.Name, id)
-	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
-		return nil, err
-	}
-	file, _, _ := strings.Cut(w.Path, "@")
-	return &WorkflowRunSubject{Event: w.Event, Path: file, DisplayTitle: w.DisplayTitle, HeadSHA: w.HeadSHA}, nil
-}
-
 // RunStatus reads one workflow run (`GET /repos/{o}/{r}/actions/runs/{id}`) and maps its
 // status into the forge-neutral vocabulary. GitHub's queued/requested/pending all read as
 // queued; waiting (a deployment gate) stays waiting. A status the mapping does not know is
@@ -4258,7 +4292,32 @@ func (g *GitHubForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 // ghIssueStateEventsQuery is op 56's ONE read of an issue: its close/reopen timeline and the
 // changes that close it, each connection sized with pageInfo. The Actor interface carries no
 // databaseId, so the id is read through the concrete-type fragments.
-const ghIssueStateEventsQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){timelineItems(first:100,itemTypes:[CLOSED_EVENT,REOPENED_EVENT]){pageInfo{hasNextPage} nodes{__typename ...on ClosedEvent{createdAt actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}} ...on ReopenedEvent{createdAt actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}} closedByPullRequestsReferences(first:100,includeClosedPrs:true){pageInfo{hasNextPage} nodes{number state merged repository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}}`
+const issueStatesSelection = `timelineItems(first:100,itemTypes:[CLOSED_EVENT,REOPENED_EVENT]){pageInfo{hasNextPage} nodes{__typename ...on ClosedEvent{createdAt stateReason closer{__typename} actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}} ...on ReopenedEvent{createdAt actor{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}} closedByPullRequestsReferences(first:100,includeClosedPrs:true){pageInfo{hasNextPage} nodes{number state merged repository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}`
+
+const ghIssueStateEventsQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){` + issueStatesSelection + `}}}`
+
+// ghClosedVia reads a close event's closer: null is a close by hand, and a read without the
+// field says nothing.
+func ghClosedVia(closer json.RawMessage) string {
+	if len(closer) == 0 {
+		return ""
+	}
+	var c *struct {
+		Typename string `json:"__typename"`
+	}
+	if json.Unmarshal(closer, &c) != nil {
+		return ""
+	}
+	switch {
+	case c == nil:
+		return ClosedByHand
+	case c.Typename == "Commit":
+		return ClosedByCommit
+	case c.Typename == "PullRequest":
+		return ClosedByChange
+	}
+	return ClosedByOther
+}
 
 // ghClosingMerged reads a closing change's merged state and FAILS CLOSED: true only for
 // merged==true with state MERGED, false only for merged==false with state OPEN or CLOSED. A
@@ -4277,33 +4336,37 @@ func ghClosingMerged(merged *bool, state string) (value, ok bool) {
 	return false, false
 }
 
+type ghIssueStatesWire struct {
+	TimelineItems struct {
+		PageInfo gqlPageInfo `json:"pageInfo"`
+		Nodes    []struct {
+			Typename  string          `json:"__typename"`
+			CreatedAt string          `json:"createdAt"`
+			Actor     *gqlActor       `json:"actor"`
+			Reason    string          `json:"stateReason"`
+			Closer    json.RawMessage `json:"closer"`
+		} `json:"nodes"`
+	} `json:"timelineItems"`
+	ClosedBy struct {
+		PageInfo gqlPageInfo `json:"pageInfo"`
+		Nodes    []struct {
+			Number     int     `json:"number"`
+			State      *string `json:"state"`
+			Merged     *bool   `json:"merged"`
+			Repository *struct {
+				NameWithOwner string `json:"nameWithOwner"`
+			} `json:"repository"`
+			Author *gqlActor `json:"author"`
+		} `json:"nodes"`
+	} `json:"closedByPullRequestsReferences"`
+}
+
 // IssueStateEvents is op 56 (forge-neutral brief 33) on GitHub.
 func (g *GitHubForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateHistory, error) {
 	var resp struct {
 		Data struct {
 			Repository *struct {
-				Issue *struct {
-					TimelineItems struct {
-						PageInfo gqlPageInfo `json:"pageInfo"`
-						Nodes    []struct {
-							Typename  string    `json:"__typename"`
-							CreatedAt string    `json:"createdAt"`
-							Actor     *gqlActor `json:"actor"`
-						} `json:"nodes"`
-					} `json:"timelineItems"`
-					ClosedBy struct {
-						PageInfo gqlPageInfo `json:"pageInfo"`
-						Nodes    []struct {
-							Number     int     `json:"number"`
-							State      *string `json:"state"`
-							Merged     *bool   `json:"merged"`
-							Repository *struct {
-								NameWithOwner string `json:"nameWithOwner"`
-							} `json:"repository"`
-							Author *gqlActor `json:"author"`
-						} `json:"nodes"`
-					} `json:"closedByPullRequestsReferences"`
-				} `json:"issue"`
+				Issue *ghIssueStatesWire `json:"issue"`
 			} `json:"repository"`
 		} `json:"data"`
 		Errors []struct {
@@ -4324,7 +4387,10 @@ func (g *GitHubForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 			"could-not-check: %s carries no issue at number %d, so its state history could not be read",
 			repo.Slug(), number), nil)
 	}
-	iss := resp.Data.Repository.Issue
+	return resp.Data.Repository.Issue.history(), nil
+}
+
+func (iss *ghIssueStatesWire) history() *IssueStateHistory {
 	out := &IssueStateHistory{
 		Events:         []IssueStateEvent{},
 		ClosingChanges: []ClosingChange{},
@@ -4343,7 +4409,8 @@ func (g *GitHubForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 			out.Complete = false
 			continue
 		}
-		out.Events = append(out.Events, IssueStateEvent{Kind: kind, Actor: gqlActorAccount(n.Actor), CreatedAt: n.CreatedAt})
+		out.Events = append(out.Events, IssueStateEvent{Kind: kind, Actor: gqlActorAccount(n.Actor), CreatedAt: n.CreatedAt,
+			Reason: strings.ToLower(n.Reason), Via: ghClosedVia(n.Closer)})
 	}
 	for _, n := range iss.ClosedBy.Nodes {
 		state := ""
@@ -4365,7 +4432,7 @@ func (g *GitHubForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 		}
 		out.ClosingChanges = append(out.ClosingChanges, cc)
 	}
-	return out, nil
+	return out
 }
 
 // forgeChangeCommitsMaxPages bounds op 57's walk. GitHub's pull-commits list stops at 250
@@ -4379,17 +4446,19 @@ const forgeChangeCommitsMaxPages = 3
 // 250-commit page is never read as the whole branch.
 func (g *GitHubForge) ListChangeCommits(repo ForgeRepo, number int) (*ChangeCommits, error) {
 	var pr struct {
+		Number  int  `json:"number"`
 		Commits *int `json:"commits"`
 	}
 	if err := g.doJSON(http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls/%d", repo.Owner, repo.Name, number), nil, &pr); err != nil {
 		return nil, err
 	}
-	out := &ChangeCommits{SHAs: []string{}}
+	if pr.Number != number {
+		return nil, Unverifiable(fmt.Sprintf("could-not-check: asked for change %d of %s, and the forge answered for %d", number, repo.Slug(), pr.Number), nil)
+	}
+	out := &ChangeCommits{SHAs: []string{}, Commits: []CommitAccounts{}}
 	more := false
 	for page := 1; page <= forgeChangeCommitsMaxPages; page++ {
-		var chunk []struct {
-			SHA string `json:"sha"`
-		}
+		var chunk []ghCommitAccountsWire
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/commits?per_page=%d&page=%d",
 			repo.Owner, repo.Name, number, forgeFilePerPage, page)
 		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
@@ -4397,15 +4466,23 @@ func (g *GitHubForge) ListChangeCommits(repo ForgeRepo, number int) (*ChangeComm
 			return nil, err
 		}
 		for _, c := range chunk {
-			out.SHAs = append(out.SHAs, c.SHA)
+			if !fullSHARe.MatchString(c.SHA) {
+				return nil, badChangeCommit(repo, number)
+			}
+			out.SHAs, out.Commits = append(out.SHAs, c.SHA), append(out.Commits, c.accounts())
 		}
-		more = len(chunk) == forgeFilePerPage || hasNextLink(hdr)
+		more = goesOn(hdr, len(chunk), forgeFilePerPage)
 		if !more {
 			break
 		}
 	}
-	out.Complete = !more && pr.Commits != nil && *pr.Commits == len(out.SHAs)
+	once := slices.Compact(slices.Sorted(slices.Values(out.SHAs)))
+	out.Complete = !more && pr.Commits != nil && *pr.Commits == len(out.SHAs) && len(once) == len(out.SHAs)
 	return out, nil
+}
+
+func badChangeCommit(repo ForgeRepo, number int) error {
+	return Unverifiable(fmt.Sprintf("could-not-check: a commit of change %d of %s came without its full SHA", number, repo.Slug()), nil)
 }
 
 // RepoDefaultBranch is op 58 (forge-neutral brief 33) on GitHub: GET /repos/{o}/{r}

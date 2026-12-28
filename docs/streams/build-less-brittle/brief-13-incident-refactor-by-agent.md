@@ -54,6 +54,96 @@ consumers:
   - "tools/desk/internal/testledger (Residue, DecisionBody, ResidueAsk, ParseResidue and ResidueReply, pure functions over an oracle file): fixed-here"
   - "the rehearsal record (two synthetic class issues, two closed draft PRs, one answered decision issue): fixed-here"
   - "installed deskdispatch binaries: out-of-scope (no kit text changes; the runbook is read from the tree at dispatch time)"
+files:
+    - docs/incident-refactor-run.md
+    - docs/refactor-oracle-template.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - tools/desk/internal/testledger/ledger.go
+    - tools/desk/internal/testledger/testdata/rehearsal/complete/
+    - tools/desk/internal/testledger/testdata/rehearsal/gap/
+    - docs/incident-refactor-rehearsal.md
+    - tools/desk/cmd/deskfile/residueask_test.go
+    - changelog/build-less-brittle-13.md
+    - tools/desk/internal/testledger/ledger_test.go
+checks:
+  - id: "1"
+    class: host
+    run: 'cd tools/desk && { go test ./internal/testledger/ -run TestResidueFixtures -count=1 -v; go test ./internal/testledger/ -run TestDecisionBodyShape -count=1 -v; go test ./internal/testledger/ -run TestResidueReplyIgnoresNonDriver -count=1 -v; } | grep -c -e ''^--- PASS: TestResidueFixtures '' -e ''^--- PASS: TestDecisionBodyShape '' -e ''^--- PASS: TestResidueReplyIgnoresNonDriver '''
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+    text: (each top-level test passes once; subtests are not counted; the third pins that a non-driver `residue:` reply is never applied)
+  - id: "2"
+    class: host
+    run: 'cd tools/desk && go test ./internal/testledger/ -run TestResidueFixtures -count=1 -v | grep -cE ''residue: complete=0 gap=1'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (the complete record has no unknown; the gap record has exactly one)
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && f=internal/testledger/testdata/rehearsal/complete/oracle.md && cp "$f" /tmp/bl13-o.bak && awk 'BEGIN{d=0} !d && / keep /{sub(/ keep /," unknown "); d=1} {print}' /tmp/bl13-o.bak > "$f" && go test ./internal/testledger/ -run TestResidueFixtures -count=1 > /tmp/bl13-mut.out 2>&1; rc=$?; cp /tmp/bl13-o.bak "$f"; test $rc -ne 0 && grep -c 'complete=1' /tmp/bl13-mut.out
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: '(mutation: one verdict flipped to unknown in the complete fixture is one residue, and the fixture test says so)'
+  - id: "4"
+    class: host
+    run: 'n=$(grep -oE ''^rehearsal-complete-pr: [0-9]+'' docs/incident-refactor-run.md | grep -oE ''[0-9]+''); test -n "$n" && gh pr view "$n" -R medici-finance/assay --json state,body -q ''"\(.state) \(.body | test("## Oracle")) \(.body | test(" keep "))"'''
+    expect:
+      - {kind: stdout, op: contains, value: CLOSED true true}
+    needs: [forge]
+    text: (the complete run produced a refactor PR with the triage table; it was closed, never merged)
+  - id: "5"
+    class: host
+    run: 'n=$(grep -oE ''^rehearsal-complete-pr: [0-9]+'' docs/incident-refactor-run.md | grep -oE ''[0-9]+''); test -n "$n" && gh pr view "$n" -R medici-finance/assay --json labels -q ''[.labels[].name] | map(select(. == "question" or . == "help wanted" or . == "needs-decision")) | length''; gh issue list -R medici-finance/assay --state all --label needs-decision --search ''rehearsal-complete in:body'' --json number -q ''map(select(.number != 8967)) | length'''
+    expect:
+      - {kind: stdout, op: ==, value: "0"}
+    needs: [forge]
+    text: then `0` (zero human asks on the complete record, in the tracked vocabulary)
+  - id: "6"
+    class: host
+    run: 'n=$(grep -oE ''^rehearsal-gap-issue: [0-9]+'' docs/incident-refactor-run.md | grep -oE ''[0-9]+''); gh issue list -R medici-finance/assay --state all --label needs-decision --search ''rehearsal-gap in:body'' --json number -q ''map(select(.number != 8967)) | length''; gh issue view "$n" -R medici-finance/assay --json body -q ''.body'' | grep -c ''^## Question'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    needs: [forge]
+    text: then `1` (exactly one decision issue with exactly one question for the gap record)
+  - id: "7"
+    class: host
+    env: service:rehearsal-driver:ASSAY_TEST_DRIVER_LOGIN
+    run: 'n=$(grep -oE ''^rehearsal-gap-issue: [0-9]+'' docs/incident-refactor-run.md | grep -oE ''[0-9]+''); p=$(grep -oE ''^rehearsal-gap-pr: [0-9]+'' docs/incident-refactor-run.md | grep -oE ''[0-9]+''); : "${ASSAY_TEST_DRIVER_LOGIN:?login name of the human who steered the rehearsal, as the project value names it}" && gh issue view "$n" -R medici-finance/assay --json comments -q ''[.comments[] | select(.author.login == env.ASSAY_TEST_DRIVER_LOGIN and (.body | startswith("residue: ")))] | length''; gh pr diff "$p" -R medici-finance/assay --name-only | grep -c -- ''-oracle.md'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '\A[1-9][0-9]*\n1\n?\z'}
+    needs: [forge]
+    text: ≥ `1`, then `1` (the driver's own login, exported as `DRIVER_LOGIN` from the project value, answered in the reply grammar; a `residue:` line from any other login is not counted; the gap PR carries its oracle)
+  - id: "8"
+    class: host
+    run: 'grep -c -e ''^## 6\. Residue'' -e ''Options are immutable'' -e ''residue: default'' docs/refactor-oracle-template.md'
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+  - id: "9"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/13$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && grep -c ''incident-refactor-run'' plugins/assay/skills/worker-desk/SKILL.md && test "$(git show "$tip:plugins/assay/skills/worker-desk/SKILL.md" | wc -l)" -le "$(git show "$base:plugins/assay/skills/worker-desk/SKILL.md" | wc -l)" && echo NET-OK'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ `1`, then `NET-OK`
+  - id: "10"
+    class: host
+    run: for g in 'weaken' 'consumer-facing' 'trust boundary'; do grep -ci "$g" docs/incident-refactor-run.md; done | grep -c '^[1-9]'
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+    text: '(the three hard gates are named; no fourth is introduced: `grep -c ''gate: human'' docs/incident-refactor-run.md` is the reviewer''s cross-check)'
+  - id: "11"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/13$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git diff --name-only "$base" "$tip" -- tools/desk | grep -v _test.go | grep -v ''^tools/desk/internal/testledger/'' | wc -l | tr -d '' '')" = 0 && echo NO-SHIPPED-CHANGE'
+    expect:
+      - {kind: stdout, op: contains, value: NO-SHIPPED-CHANGE}
+    text: (outside the test-only ledger package and its `testdata/rehearsal/` fixture module, no non-test file under `tools/desk` changed; base derived, never `HEAD~1`)
+  - id: "12"
+    class: host
+    run: 'd=; impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/13$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; b=$(git rev-parse "$base") && t=$(git rev-parse "$tip") && test "$b" != "$t" && d=$(mktemp -d "${TMPDIR:-/tmp}/bl13-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach "$t" && statusgen --consumers --root "$d" --brief build-less-brittle/13 --base "$b"; s=$?; test -n "$d" && rm -rf "$d"; exit $s'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '(no `consumers:` routing claim is disproved: the `consumers:` claims are judged against the delivering change itself, in a throwaway clone: after the merge, the first-parent commit on main carrying the `Brief: build-less-brittle/13` trailer (the net-weight rows resolve the same commit) diffed against its parent; before the merge, the PR head diffed against its merge-base; the implementer replaces each self-routed entry with `fixed-here` in the same change). A disproved claim fails the row and names the claim; an unresolvable delivering change fails the row rather than passing on an empty diff. Row re-authored 2026-10-06 (#1915): the unpinned form ran against merged main, where the brief is no longer in the diff, and reported COULD-NOT-CHECK; this form runs the same way before and after the merge (the #1908 pattern). Expect first re-written 2026-10-03 (#1862).'
 ---
 
 # Brief 13 — Incident-time refactor by an agent, with one human residue
@@ -211,40 +301,12 @@ typed decision. They read the PR and issue numbers from the runbook's rehearsal 
 (`rehearsal-complete-pr: <N>`, `rehearsal-gap-pr: <N>`, `rehearsal-gap-issue: <N>`, one per
 line), which step 6 writes and the Evidence repeats. Rows 8–10 are wiring and net ≤ 0 rows.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && { go test ./internal/testledger/ -run TestResidueFixtures -count=1 -v; go test ./internal/testledger/ -run TestDecisionBodyShape -count=1 -v; go test ./internal/testledger/ -run TestResidueReplyIgnoresNonDriver -count=1 -v; } \| grep -c -e '^--- PASS: TestResidueFixtures ' -e '^--- PASS: TestDecisionBodyShape ' -e '^--- PASS: TestResidueReplyIgnoresNonDriver '` | `3` (each top-level test passes once; subtests are not counted; the third pins that a non-driver `residue:` reply is never applied) | check |
-| 2 | `cd tools/desk && go test ./internal/testledger/ -run TestResidueFixtures -count=1 -v \| grep -cE 'residue: complete=0 gap=1'` | `1` (the complete record has no unknown; the gap record has exactly one) | check |
-| 3 | `cd tools/desk && f=internal/testledger/testdata/rehearsal/complete/oracle.md && cp "$f" /tmp/bl13-o.bak && awk 'BEGIN{d=0} !d && / keep /{sub(/ keep /," unknown "); d=1} {print}' /tmp/bl13-o.bak > "$f" && go test ./internal/testledger/ -run TestResidueFixtures -count=1 > /tmp/bl13-mut.out 2>&1; rc=$?; cp /tmp/bl13-o.bak "$f"; test $rc -ne 0 && grep -c 'complete=1' /tmp/bl13-mut.out` | `1` (mutation: one verdict flipped to unknown in the complete fixture is one residue, and the fixture test says so) | check +mutation |
-| 4 | `n=$(grep -oE '^rehearsal-complete-pr: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); test -n "$n" && gh pr view "$n" -R medici-finance/assay --json state,body -q '"\(.state) \(.body \| test("## Oracle")) \(.body \| test(" keep "))"'` | `CLOSED true true` (the complete run produced a refactor PR with the triage table; it was closed, never merged) | check |
-| 5 | `n=$(grep -oE '^rehearsal-complete-pr: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); test -n "$n" && gh pr view "$n" -R medici-finance/assay --json labels -q '[.labels[].name] \| map(select(. == "question" or . == "help wanted" or . == "needs-decision")) \| length'; gh issue list -R medici-finance/assay --state all --label needs-decision --search 'rehearsal-complete in:body' --json number -q 'map(select(.number != 8967)) \| length'` | `0`, then `0` (zero human asks on the complete record, in the tracked vocabulary) | check |
-| 6 | `n=$(grep -oE '^rehearsal-gap-issue: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); gh issue list -R medici-finance/assay --state all --label needs-decision --search 'rehearsal-gap in:body' --json number -q 'map(select(.number != 8967)) \| length'; gh issue view "$n" -R medici-finance/assay --json body -q '.body' \| grep -c '^## Question'` | `1`, then `1` (exactly one decision issue with exactly one question for the gap record) | check |
-| 7 | `n=$(grep -oE '^rehearsal-gap-issue: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); p=$(grep -oE '^rehearsal-gap-pr: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); test -n "$DRIVER_LOGIN" && gh issue view "$n" -R medici-finance/assay --json comments -q '[.comments[] \| select(.author.login == env.DRIVER_LOGIN and (.body \| startswith("residue: ")))] \| length'; gh pr diff "$p" -R medici-finance/assay --name-only \| grep -c -- '-oracle.md'` | ≥ `1`, then `1` (the driver's own login, exported as `DRIVER_LOGIN` from the project value, answered in the reply grammar; a `residue:` line from any other login is not counted; the gap PR carries its oracle) | check |
-| 8 | `grep -c -e '^## 6\. Residue' -e 'Options are immutable' -e 'residue: default' docs/refactor-oracle-template.md` | ≥ `3` | check |
-| 9 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/13$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && grep -c 'incident-refactor-run' plugins/assay/skills/worker-desk/SKILL.md && test "$(git show "$tip:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" && echo NET-OK` | ≥ `1`, then `NET-OK` | check |
-| 10 | `for g in 'weaken' 'consumer-facing' 'trust boundary'; do grep -ci "$g" docs/incident-refactor-run.md; done \| grep -c '^[1-9]'` | `3` (the three hard gates are named; no fourth is introduced: `grep -c 'gate: human' docs/incident-refactor-run.md` is the reviewer's cross-check) | check |
-| 11 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/13$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git diff --name-only "$base" "$tip" -- tools/desk \| grep -v _test.go \| grep -v '^tools/desk/internal/testledger/' \| wc -l \| tr -d ' ')" = 0 && echo NO-SHIPPED-CHANGE` | `NO-SHIPPED-CHANGE` (outside the test-only ledger package and its `testdata/rehearsal/` fixture module, no non-test file under `tools/desk` changed; base derived, never `HEAD~1`) | check |
-| 12 | `d=; impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/13$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; b=$(git rev-parse "$base") && t=$(git rev-parse "$tip") && test "$b" != "$t" && d=$(mktemp -d "${TMPDIR:-/tmp}/bl13-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach "$t" && statusgen --consumers --root "$d" --brief build-less-brittle/13 --base "$b"; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | exit 0 (no `consumers:` routing claim is disproved: the `consumers:` claims are judged against the delivering change itself, in a throwaway clone: after the merge, the first-parent commit on main carrying the `Brief: build-less-brittle/13` trailer (the net-weight rows resolve the same commit) diffed against its parent; before the merge, the PR head diffed against its merge-base; the implementer replaces each self-routed entry with `fixed-here` in the same change). A disproved claim fails the row and names the claim; an unresolvable delivering change fails the row rather than passing on an empty diff. Row re-authored 2026-10-06 (#1915): the unpinned form ran against merged main, where the brief is no longer in the diff, and reported COULD-NOT-CHECK; this form runs the same way before and after the merge (the #1908 pattern). Expect first re-written 2026-10-03 (#1862). | check |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code,
      output line(s) or hash, date, runner). "verified" requires a NON-implementer.
      Rows 4–7 also record <PR-C>, <PR-G>, <ISSUE-G> and the reply's URL. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && { go test ./internal/testledger/ -run TestResidueFixtures -count=1 -v; go test ./internal/testledger/ -run TestDecisionBodyShape -count=1 -v; go test ./internal/testledger/ -run TestResidueReplyIgnoresNonDriver -count=1 -v; } \| grep -c -e '^--- PASS: TestResidueFixtures ' -e '^--- PASS: TestDecisionBodyShape ' -e '^--- PASS: TestResidueReplyIgnoresNonDriver '` | pass exit=0 | `3` | 2026-12-22 | assay-worker-app[bot] @ 1641ca769105 (on-behalf-of human:ian) (implementer, self-run) |
-| 2 | `cd tools/desk && go test ./internal/testledger/ -run TestResidueFixtures -count=1 -v \| grep -cE 'residue: complete=0 gap=1'` | pass exit=0 | `1` | 2026-12-22 | assay-worker-app[bot] @ 1641ca769105 (on-behalf-of human:ian) (implementer, self-run) |
-| 3 | `cd tools/desk && f=internal/testledger/testdata/rehearsal/complete/oracle.md && cp "$f" /tmp/bl13-o.bak && awk 'BEGIN{d=0} !d && / keep /{sub(/ keep /," unknown "); d=1} {print}' /tmp/bl13-o.bak > "$f" && go test ./internal/testledger/ -run TestResidueFixtures -count=1 > /tmp/bl13-mut.out 2>&1; rc=$?; cp /tmp/bl13-o.bak "$f"; test $rc -ne 0 && grep -c 'complete=1' /tmp/bl13-mut.out` | pass exit=0 | `1`; the backup and output files were kept in owned scratch, and the fixture was restored | 2026-12-22 | assay-worker-app[bot] @ 1641ca769105 (on-behalf-of human:ian) (implementer, self-run) |
-| 4 | `n=$(grep -oE '^rehearsal-complete-pr: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); test -n "$n" && gh pr view "$n" -R medici-finance/assay --json state,body -q '"\(.state) \(.body \| test("## Oracle")) \(.body \| test(" keep "))"'` | pass exit=0 | `CLOSED true true` | 2026-12-22 | assay-worker-app[bot] @ 1641ca769105 (on-behalf-of human:ian) (implementer, self-run) |
-| 5 | `n=$(grep -oE '^rehearsal-complete-pr: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); test -n "$n" && gh pr view "$n" -R medici-finance/assay --json labels -q '[.labels[].name] \| map(select(. == "question" or . == "help wanted" or . == "needs-decision")) \| length'; gh issue list -R medici-finance/assay --state all --label needs-decision --search 'rehearsal-complete in:body' --json number -q 'map(select(.number != 8967)) \| length'` | pass exit=0 | `0`, then `0` | 2026-12-22 | assay-worker-app[bot] @ f694d9a247fa (on-behalf-of human:ian) (implementer, self-run) |
-| 6 | `n=$(grep -oE '^rehearsal-gap-issue: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); gh issue list -R medici-finance/assay --state all --label needs-decision --search 'rehearsal-gap in:body' --json number -q 'map(select(.number != 8967)) \| length'; gh issue view "$n" -R medici-finance/assay --json body -q '.body' \| grep -c '^## Question'` | pass exit=0 | `1`, then `1` | 2026-12-22 | assay-worker-app[bot] @ f694d9a247fa (on-behalf-of human:ian) (implementer, self-run) |
-| 7 | `n=$(grep -oE '^rehearsal-gap-issue: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); p=$(grep -oE '^rehearsal-gap-pr: [0-9]+' docs/incident-refactor-run.md \| grep -oE '[0-9]+'); test -n "$DRIVER_LOGIN" && gh issue view "$n" -R medici-finance/assay --json comments -q '[.comments[] \| select(.author.login == env.DRIVER_LOGIN and (.body \| startswith("residue: ")))] \| length'; gh pr diff "$p" -R medici-finance/assay --name-only \| grep -c -- '-oracle.md'` | pass exit=0 | `2`, then `1`: the driver posted the same reply twice | 2026-12-22 | assay-worker-app[bot] @ 1641ca769105 (on-behalf-of human:ian) (implementer, self-run) |
-| 8 | `grep -c -e '^## 6\. Residue' -e 'Options are immutable' -e 'residue: default' docs/refactor-oracle-template.md` | pass exit=0 | `3` | 2026-12-22 | assay-worker-app[bot] @ 1641ca769105 (on-behalf-of human:ian) (implementer, self-run) |
-| 9 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/13$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && grep -c 'incident-refactor-run' plugins/assay/skills/worker-desk/SKILL.md && test "$(git show "$tip:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/worker-desk/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | `1`, then `NET-OK` | 2026-12-22 | assay-worker-app[bot] @ f694d9a247fa (on-behalf-of human:ian) (implementer, self-run) |
-| 10 | `for g in 'weaken' 'consumer-facing' 'trust boundary'; do grep -ci "$g" docs/incident-refactor-run.md; done \| grep -c '^[1-9]'` | pass exit=0 | `3` | 2026-12-22 | assay-worker-app[bot] @ 1641ca769105 (on-behalf-of human:ian) (implementer, self-run) |
-| 11 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/13$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git diff --name-only "$base" "$tip" -- tools/desk \| grep -v _test.go \| grep -v '^tools/desk/internal/testledger/' \| wc -l \| tr -d ' ')" = 0 && echo NO-SHIPPED-CHANGE` | pass exit=0 | `NO-SHIPPED-CHANGE` | 2026-12-22 | assay-worker-app[bot] @ f694d9a247fa (on-behalf-of human:ian) (implementer, self-run) |
-| 12 | `d=; impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/13$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; b=$(git rev-parse "$base") && t=$(git rev-parse "$tip") && test "$b" != "$t" && d=$(mktemp -d "${TMPDIR:-/tmp}/bl13-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach "$t" && statusgen --consumers --root "$d" --brief build-less-brittle/13 --base "$b"; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 | `summary: 0 corroborated, 0 disproved, 7 unchecked`; unchecked is not a pass, so each claim is the reviewer's call | 2026-12-22 | assay-worker-app[bot] @ f694d9a247fa (on-behalf-of human:ian) (implementer, self-run) |
 
 Implementer self-run. It is not verification: a non-implementer still runs the table.
 

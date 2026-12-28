@@ -25,6 +25,29 @@ consumers:
   - "spec/brief-v1.md, brief schemas, statusgen/brieffile.go, statusgen/contexthandoff: follow-up statusgen/23"
   - "plugins/assay/skills/author-spec, plugins/assay/skills/author-brief: follow-up statusgen/21"
   - "statusgen/portfolio: follow-up statusgen/25"
+files:
+    - spec/brief-v1.md
+    - spec/context-handoff-v1.md
+    - schemas/context-handoff-v1.json
+    - schemas/amendment-manifest-v1.json
+    - statusgen/contexthandoff/
+    - statusgen/brieffile.go
+    - docs/context-handoff.md
+    - docs/contracts.md
+    - changelog/statusgen-23-portfolio.md
+checks:
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: |-
+      M=c2127697bfbee2dad0181347358021ebebf8afd0; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" | tar -x -C "$T" && cd "$T/statusgen" && export GOWORK=off || exit 1
+      go test . -run '^TestProductBindingCheckpointFlow$' -count=1 -v
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestProductBindingCheckpointFlow \('}
+    text: 'exit 0 and a named PASS of the test, in the program as delivered: real brief reader through resolver/CLI and disposition round trip retains historical evidence and rejects stale rebinding'
 ---
 
 # Brief 23 — Product target binding and context drift assessment
@@ -78,11 +101,6 @@ Run from the repository root after implementation. Each named test asserts the s
 behavior and includes the specified failing mutation. A missing test/package or absent
 named PASS fails the row; do not substitute a skipped or zero-test run.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingIndependentTargets$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingIndependentTargets " "$check_output")` | exit 0; named PASS; product target change preserves applicable architecture baseline and original binding; mutation: use one revision field for both |
-| 2 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingApprovalCoverage$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingApprovalCoverage " "$check_output")` | exit 0; named PASS; unapproved rival does not stale approved work; missing binding/secondary relationship is coverage unknown; mutation: treat absent binding as aligned |
-| 3 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingCheckpointFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductBindingCheckpointFlow " "$check_output")` | exit 0; named PASS; real brief reader through resolver/CLI and disposition round trip retains historical evidence and rejects stale rebinding; mutation: replace original selection revision |
 
 ## Evidence
 
@@ -96,11 +114,6 @@ Delivery: the work landed in the merge of medici-finance/assay#4502 (c2127697bfb
 
 Runner class: local container, `--network none`, default seccomp, image ghcr.io/medici-finance/verify-runner by digest sha256:c704b01c271a8b76c04afbcff6396f3bd88ea91d33a9cad56fccb9fadc12b219 (statusgen v1.0.62, go1.27.2, module cache baked into the image; no extra mount). Every row is check:ci and the darwin host has no `unshare --net`, so rows 1–3 ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host, `--sandbox=container-netns` in the container with the home bind-mounted read-only, `--close-bracket` on the host; `--bracket-digest` reports verdict=match. The Output digest is of each row's stdout (the grep's matched `--- PASS:` line); exit 0 means the named PASS line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingIndependentTargets$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingIndependentTargets " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:72adf0c79364 | 2026-10-26 | assay-verifier-app[bot] @ 125611dfbdfb (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingApprovalCoverage$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingApprovalCoverage " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:d05c3a9a82f5 | 2026-10-26 | assay-verifier-app[bot] @ 125611dfbdfb (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingCheckpointFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductBindingCheckpointFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:65da3e74f566 | 2026-10-26 | assay-verifier-app[bot] @ 125611dfbdfb (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:cbd1c5b5351629d37796916b6201ff92a07962078688c46fb7e7ecf60292dd0e
 Container-Image: sha256:c704b01c271a8b76c04afbcff6396f3bd88ea91d33a9cad56fccb9fadc12b219
 Verification-Attestation: medici-finance/assay#4515 run=df0b409c9b2e030dc7cfa929f38258bd2106078cc3c38daf388d8c5591eba5cc source=125611dfbdfb950cf09c003e941c48902803fb1f brief=docs/streams/statusgen/brief-23-product-target-binding-and-context-drift-assessment.md model=claude-opus-5-5 tier=strong
@@ -135,11 +148,6 @@ Runner class: local container, `--network none`, default seccomp, image ghcr.io/
 
 Discarded attempt, disclosed: a first container step inside the same bracket mounted the home at its host path; under that mount the container saw an empty directory, so verifyrun refused admission ("the mounted root ... digests to sha256:e3b0c442..., not the sha256:a284f4ec... the host recorded at the open step") and executed no row. The credited run below is the second container step, with the home mounted at /work.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingIndependentTargets$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingIndependentTargets " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:3fb3530a40dc | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingApprovalCoverage$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingApprovalCoverage " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:e233a36441a9 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingCheckpointFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductBindingCheckpointFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:df398f6028ff | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a284f4ec3df000d33368cb25837ba8237ac42a3d4307c251726ecf208aa795fd
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4573 run=07b29348a09ff04859dfd1d9c40bdabfa712d5866d4d9eb6dc290e2390d8e955 source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/statusgen/brief-23-product-target-binding-and-context-drift-assessment.md model=claude-opus-5-5 tier=strong
@@ -173,11 +181,6 @@ Runner: assay-verifier-app[bot], model claude-opus-5-5, admitted tier strong; in
 
 Runner class: local container on the OrbStack engine, `--network none`, `--user 501:20`, default seccomp, image ghcr.io/medici-finance/verify-runner:v1.0.66 by digest sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4 (arm64, module cache baked into the image), with the home bind-mounted read-only at /work. Every row is check:ci and the darwin host has no `unshare --net`, so rows 1–3 ran inside one closed admission bracket: `statusgen verifyrun --open-bracket` on the host (statusgen v1.0.69), `--sandbox=container-netns` in the container, `--close-bracket` on the host; `--bracket-digest` reports verdict=match. The Output digest is of each row's stdout (the grep's matched `--- PASS:` line); exit 0 means the named PASS line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingIndependentTargets$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingIndependentTargets " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:00b16e6e7d6c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingApprovalCoverage$" ./contexthandoff/ > "$check_output" && grep -F -- "--- PASS: TestProductBindingApprovalCoverage " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:c24da4fcb4a1 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductBindingCheckpointFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductBindingCheckpointFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:bd2723715591 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5284 run=2a9994cc5b65ea237bcaa25e35906887e36c4e4145f4c995dd38cb50b35b188f source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/statusgen/brief-23-product-target-binding-and-context-drift-assessment.md model=claude-opus-5-5 tier=strong
@@ -200,3 +203,10 @@ Verdict accounting: 3 required rows; 3 pass, witnessed in one closed bracket; 0 
 Gate: model; all risk answers no because this slice processes synthetic/explicit offline
 snapshots and makes no live policy, publication or deployment change. Review semantic
 compatibility and the real consumer flow; later live integration derives its own risk gate.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The context receipts that this check tests were dropped. The check asked: A changed product goal leaves the link to the architecture as it was. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 2:** The context receipts that this check tests were dropped. The check asked: A rival goal nobody approved doesn't make approved work out of date. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

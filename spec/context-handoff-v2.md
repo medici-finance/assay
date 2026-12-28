@@ -1,5 +1,8 @@
 # Context handoff v2
 
+**Retired.** No tool in this repository reads or writes this format any more. The text stays so that a
+record somebody kept can still be read; the code and fixtures it names are gone.
+
 `context-handoff-v2` is the seven-record [v1 contract](context-handoff-v1.md) with one
 versioned vocabulary addition: `impacts[].lifecycle` also accepts `withdrawn`.
 Its schema is [context-handoff-v2.json](../schemas/context-handoff-v2.json).

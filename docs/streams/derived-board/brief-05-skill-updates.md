@@ -24,6 +24,49 @@ consumers:
   - "private toolkit .claude/skills/{author-brief,worker-desk,pr-review-desk,verify-desk}/SKILL.md: follow-up derived-board/07 (overlay re-stage with the rollout)"
 version: 2
 id: ea11d1ed-a626-4e3b-801b-28495a41c072
+files:
+    - plugins/assay/skills/author-brief/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    run: 'grep -c ''Brief: <stream>/<NN>'' plugins/assay/skills/worker-desk/SKILL.md'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "2"
+    class: host
+    run: '! grep -n -E -e ''flips? the (brief.s )?row'' -e ''flips? its (brief.s )?row'' -e ''Board row — part of the deliverable'' plugins/assay/skills/worker-desk/SKILL.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the hand-flip instruction is gone)
+  - id: "3"
+    class: host
+    run: 'grep -c ''schema: brief-v2'' plugins/assay/skills/author-brief/SKILL.md'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+  - id: "4"
+    class: host
+    run: grep -c -E -e 'generated table' -e 'statusgen:briefs:begin' plugins/assay/skills/review-desk/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "5"
+    class: host
+    run: '! grep -n -i -E -e ''edit the (stream )?README.*verified'' -e ''edit the (stream )?README.*done'' plugins/assay/skills/verify-desk/SKILL.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "6"
+    class: host
+    run: '! grep -rn -E ''[a-z-]+#[0-9]{3,}'' plugins/assay/skills/author-brief/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '(self-contained: no private issue refs)'
+  - id: "7"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 05 — skill updates
@@ -54,15 +97,6 @@ facts:
    derived (so a reader of the first screen knows).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `grep -c 'Brief: <stream>/<NN>' plugins/assay/skills/worker-desk/SKILL.md` | ≥ 2 |
-| 2 | `! grep -n -E -e 'flips? the (brief.s )?row' -e 'flips? its (brief.s )?row' -e 'Board row — part of the deliverable' plugins/assay/skills/worker-desk/SKILL.md` | exit 0 (the hand-flip instruction is gone) |
-| 3 | `grep -c 'schema: brief-v2' plugins/assay/skills/author-brief/SKILL.md` | `1` |
-| 4 | `grep -c -E -e 'generated table' -e 'statusgen:briefs:begin' plugins/assay/skills/review-desk/SKILL.md` | ≥ 1 |
-| 5 | `! grep -n -i -E -e 'edit the (stream )?README.*verified' -e 'edit the (stream )?README.*done' plugins/assay/skills/verify-desk/SKILL.md` | exit 0 |
-| 6 | `! grep -rn -E '[a-z-]+#[0-9]{3,}' plugins/assay/skills/author-brief/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md` | exit 0 (self-contained: no private issue refs) |
-| 7 | `statusgen --root . --lint` | exit 0 |
 
 ## Evidence
 <!-- appended at implementation time -->
@@ -71,15 +105,6 @@ facts:
 
 Runner ≠ implementer. Own temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`); all rows runnable offline (no live/`gh`/cluster rows). The brief edits four skill Markdown files only: `plugins/assay/skills/author-brief/SKILL.md`, `plugins/assay/skills/worker-desk/SKILL.md`, `plugins/assay/skills/pr-review-desk/SKILL.md`, `plugins/assay/skills/verify-desk/SKILL.md`.
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `grep -c 'Brief: <stream>/<NN>' plugins/assay/skills/worker-desk/SKILL.md` | 0 | count = 3 (≥ 2) |
-| 2 | `! grep -nE 'flips? the (brief.s )?row\|…\|Board row — part of the deliverable' plugins/assay/skills/worker-desk/SKILL.md` | 0 | no match — the hand-flip instruction is gone |
-| 3 | `grep -c 'schema: brief-v2' plugins/assay/skills/author-brief/SKILL.md` | 0 | count = 1 |
-| 4 | `grep -c -E 'generated table\|statusgen:briefs:begin' plugins/assay/skills/pr-review-desk/SKILL.md` | 0 | count = 3 (≥ 1) |
-| 5 | `! grep -niE 'edit the (stream )?README.*verified\|…done' plugins/assay/skills/verify-desk/SKILL.md` | 0 | no match — the hand-edit instruction is gone |
-| 6 | `! grep -rnE '[a-z-]+#[0-9]{3,}' <the 4 SKILL.md files>` | 0 | no private issue refs (re-confirmed per-file, grep-shim guard) |
-| 7 | `statusgen --root . --lint` | 0 | `LINT: PASS` (NOTICEs only) |
 
 `RISK-VALUE: N/A` — the brief edits four skill Markdown files (documentation prose) only; no literal constant in any guard, no code path (gate:model, all-risk-no).
 

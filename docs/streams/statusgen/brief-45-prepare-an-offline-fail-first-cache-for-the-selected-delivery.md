@@ -27,6 +27,56 @@ consumers:
   - "statusgen verifyrun host open, ordinary container admission and fail-first execution, host close and bracket digest: fixed-here"
   - "deskevidence delivery PR corroboration in tools/desk and verifier pickup instructions in plugins/assay/skills/verify-desk: fixed-here"
   - "protected acceptance-transition execution and cross-repository version-2 admission: out-of-scope (those lanes have separate admission rules)"
+files:
+    - deskcore/attestation/
+    - forgeread/adapters/
+    - tools/desk/cmd/deskevidence/outcomejoin.go
+    - tools/desk/cmd/deskevidence/outcomejoin_test.go
+    - statusgen/containerbracket.go
+    - statusgen/containerhistory.go
+    - statusgen/modcachefresh.go
+    - statusgen/verifyrun.go
+    - statusgen/failfirst.go
+    - statusgen/basecache.go
+    - statusgen/basecache_test.go
+    - statusgen/testdata/basecache/
+    - statusgen/README.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - changelog/verifyrun-base-cache.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestBaseCacheRoundTrip$'' . 2>&1) && case "$out" in *''--- PASS: TestBaseCacheRoundTrip (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The real host prepares both pinned versions; the reference behavior passes at head, executes and goes red at the selected first parent, closes with a matching bound receipt and no row-time network. The same fixture with the prior binary cannot produce this witness.
+  - id: "2"
+    class: ci
+    tags: [dereference]
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestBaseCacheDelivery$'' . 2>&1) && case "$out" in *''--- PASS: TestBaseCacheDelivery (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Correct merged PR succeeds. An unrelated ancestor, a different repository or brief, an unmerged change, mismatched SHA, a missing explicit selection on a multi-delivery brief and a swapped receipt each refuse before new module egress or credit.
+  - id: "3"
+    class: ci
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestBaseCacheHistoricalRoots$'' . 2>&1) && case "$out" in *''--- PASS: TestBaseCacheHistoricalRoots (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: A missing historical manifest with the documented legacy shape succeeds. Missing required inputs, partial pairs, an out-of-tree replacement, unapproved historical dependency, changed pins or conflicting checksums refuse. The fixture records zero proxy requests when screening refuses.
+  - id: "4"
+    class: ci
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestBaseCacheRefusals$'' . 2>&1) && case "$out" in *''--- PASS: TestBaseCacheRefusals (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: A missing historical version yields unproven, green/green stays non-discriminating, an altered cache refuses, legacy head-only reads keep their meaning, and protected container fail-first still refuses before rows.
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: 'delivery=$(git log --first-parent --diff-filter=A --format=%H HEAD -- statusgen/basecache.go) && test "${#delivery}" -eq 40 && base=$(git rev-parse "$delivery^1") && out=$(statusgen --root . --consumers --brief statusgen/45 --delivery "$delivery" --base "$base" 2>&1) && echo "$out" && case "$out" in *''summary: ''[1-9]*'' corroborated, 0 disproved, ''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and a `summary:` line reporting at least one corroborated and zero disproved routes. The routing report evaluates the single first-parent change introducing the shared baseline-cache implementation and that commit''s actual first parent. Record each routed consumer and the unchecked count: prose entries, `out-of-scope` entries and entries unchanged since that first parent print UNCHECKED, which is the reviewer''s call and not a pass, so the implementing change must route at least one entry to a path its diff touches. Missing or multiple introduction commits refuse.'
 ---
 
 # Brief 45 — Prepare an offline fail-first cache for the selected delivery
@@ -77,13 +127,6 @@ Approve the bounded input to the networked preparation step. The recommended sco
 
 Run offline fixtures from the repository root. Check each named test actually ran. Keep authenticated production evidence and lifecycle writes with the independent verifier.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestBaseCacheRoundTrip$' . 2>&1) && case "$out" in *'--- PASS: TestBaseCacheRoundTrip ('*) true;; *) false;; esac` | Exit 0. The real host prepares both pinned versions; the reference behavior passes at head, executes and goes red at the selected first parent, closes with a matching bound receipt and no row-time network. The same fixture with the prior binary cannot produce this witness. |
-| 2 | check:ci +dereference | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestBaseCacheDelivery$' . 2>&1) && case "$out" in *'--- PASS: TestBaseCacheDelivery ('*) true;; *) false;; esac` | Exit 0. Correct merged PR succeeds. An unrelated ancestor, a different repository or brief, an unmerged change, mismatched SHA, a missing explicit selection on a multi-delivery brief and a swapped receipt each refuse before new module egress or credit. |
-| 3 | check:ci | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestBaseCacheHistoricalRoots$' . 2>&1) && case "$out" in *'--- PASS: TestBaseCacheHistoricalRoots ('*) true;; *) false;; esac` | Exit 0. A missing historical manifest with the documented legacy shape succeeds. Missing required inputs, partial pairs, an out-of-tree replacement, unapproved historical dependency, changed pins or conflicting checksums refuse. The fixture records zero proxy requests when screening refuses. |
-| 4 | check:ci | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestBaseCacheRefusals$' . 2>&1) && case "$out" in *'--- PASS: TestBaseCacheRefusals ('*) true;; *) false;; esac` | Exit 0. A missing historical version yields unproven, green/green stays non-discriminating, an altered cache refuses, legacy head-only reads keep their meaning, and protected container fail-first still refuses before rows. |
-| 5 | check:ci +flow | `delivery=$(git log --first-parent --diff-filter=A --format=%H HEAD -- statusgen/basecache.go) && test "${#delivery}" -eq 40 && base=$(git rev-parse "$delivery^1") && out=$(statusgen --root . --consumers --brief statusgen/45 --delivery "$delivery" --base "$base" 2>&1) && echo "$out" && case "$out" in *'summary: '[1-9]*' corroborated, 0 disproved, '*) true;; *) false;; esac` | Exit 0 and a `summary:` line reporting at least one corroborated and zero disproved routes. The routing report evaluates the single first-parent change introducing the shared baseline-cache implementation and that commit's actual first parent. Record each routed consumer and the unchecked count: prose entries, `out-of-scope` entries and entries unchanged since that first parent print UNCHECKED, which is the reviewer's call and not a pass, so the implementing change must route at least one entry to a path its diff touches. Missing or multiple introduction commits refuse. |
 
 ## Evidence
 

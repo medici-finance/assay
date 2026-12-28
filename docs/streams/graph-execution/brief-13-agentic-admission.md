@@ -32,6 +32,48 @@ consumers:
 - 'statusgen/assayscore.go: out-of-scope (formula and history unchanged)'
 version: 1
 id: 31e146c5-2294-437b-9314-55d1dbef8558
+files:
+    - spec/agentic-admission-v1.md
+    - schemas/agentic-assessment-v1.json
+    - tools/desk/internal/deskkit/admission.go
+    - tools/desk/internal/deskkit/admission_test.go
+    - tools/desk/internal/deskkit/testdata/admission/
+    - docs/enforcement-model.md
+    - changelog/graph-execution-13-agentic-admission.md
+holds:
+    - id: Q1
+      ask: 'Do you accept these limits for an agent assessment, for which no reason is given: name 256, operations 16, facts 32, hints 16, pattern file 1 MiB?'
+      why: 'input bounds 256 / 16 / 32 / 16 and a 1 MiB pattern cap | admission.go:332-336 | named, not derived: the spec and schema state the same numbers without a rationale; they fail closed'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^TestAgenticAdmission' ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionFixtures ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionPolicyValidation ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionRiskPins ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionMalformedInput ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionScopeBoundary ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionGateSeamBounds ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionSubjectNotEchoed ('}
+    text: output includes PASS for TestAgenticAdmission, with no [no tests to run] for its owning package
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionConfidenceCannotAuthorize" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestAgenticAdmissionConfidenceCannotAuthorize, with no [no tests to run] for its owning package
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionRiskInputUnion" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestAgenticAdmissionRiskInputUnion, with no [no tests to run] for its owning package
 ---
 
 # Brief 13 — Deterministic admission over facts and bounded probabilistic advice
@@ -92,11 +134,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmission" ./...` | exit 0; output includes PASS for TestAgenticAdmission, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionConfidenceCannotAuthorize" ./...` | exit 0; output includes PASS for TestAgenticAdmissionConfidenceCannotAuthorize, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionRiskInputUnion" ./...` | exit 0; output includes PASS for TestAgenticAdmissionRiskInputUnion, with no [no tests to run] for its owning package |
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
 
@@ -104,21 +141,11 @@ The flow row must call production contract code across the seam; isolated serial
 
 <!-- Independent verifier records command, exit, key output/digest, subject revision, environment and date. No implementation or execution evidence is asserted by this authoring change. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmission" ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 75fc02522bd9 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionConfidenceCannotAuthorize" ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 75fc02522bd9 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionRiskInputUnion" ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 75fc02522bd9 (on-behalf-of human:ian) (forge-identity) |
 
 ### Verification — graph-execution/13 — first independent pass, 2026-10-02
 
 **VERIFY: BLOCKED (witness owed) — rows 1 to 3 pass by hand at 75fc02522bd9 (contains the implementation, #2014), but all three are `check:ci` rows and no network-off witness has run, so this is not a pass verdict. Evidence only — the brief is `gate: human`, `regulatory: yes`; no status change is made here and no model signs it off.** Run by a non-implementer in an isolated worktree, with an isolated home directory for every Go command.
 
-| # | Command | Exit | Observed | Verdict | Runner |
-|---|---------|------|----------|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmission" ./...` | 0 | PASS for all 8 matched top-level tests (Fixtures, PolicyValidation, ConfidenceCannotAuthorize, RiskInputUnion, MalformedInput, ScopeBoundary, GateSeamBounds, SubjectNotEchoed); 69 subtest PASS lines, 0 FAIL; the owning package (internal/deskkit) prints `ok` with no no-tests marker | match | claude-sonnet-5-5-verifier @ 75fc02522bd9 (on-behalf-of human:ian) |
-| 2 | same, `-run "^TestAgenticAdmissionConfidenceCannotAuthorize"` | 0 | `--- PASS: TestAgenticAdmissionConfidenceCannotAuthorize`; owning package `ok`, no no-tests marker | match | claude-sonnet-5-5-verifier @ 75fc02522bd9 (on-behalf-of human:ian) |
-| 3 | same, `-run "^TestAgenticAdmissionRiskInputUnion"` | 0 | `--- PASS: TestAgenticAdmissionRiskInputUnion`; owning package `ok`, no no-tests marker | match | claude-sonnet-5-5-verifier @ 75fc02522bd9 (on-behalf-of human:ian) |
 
 **Mutation check (row 2).** Two production mutations were applied in turn to the advice fold in tools/desk/internal/deskkit/admission.go and then reverted: (a) let an advice label replace the cap unconditionally; (b) let it replace the cap only when its probability is at least 0.95. Row 2 went red both times (exit 1, admission_test.go:349, "widened \"supervised-agent\" to \"bounded-agent-work\""). After the revert the tree was clean and row 2 was green again. Both mutants were caught at the first fixture that tripped them; the missing-verifier fixture alone was not isolated.
 
@@ -149,21 +176,11 @@ Envelope: runner image ghcr.io/medici-finance/verify-runner:v1.0.67 at the diges
 
 Witness (closed bracket, `verdict=match`):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmission" ./...` | pass exit=0 sandbox=container-netns | sha256:4ebca3cc5c90 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionConfidenceCannotAuthorize" ./...` | pass exit=0 sandbox=container-netns | sha256:ec1910e8a605 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionRiskInputUnion" ./...` | pass exit=0 sandbox=container-netns | sha256:f05ed626d5eb | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:43331633ff79d183de9bb98544ed3f7f2af71a445a0b56b4bfb723059587daa8
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5040 run=c558c5a1c7063d103f3f034186b38f018f85d5f4beb397e75c663d888bcfd5ce source=0006683ef1c8dc7341d0c2e67a4cb6b566e7814e brief=docs/streams/graph-execution/brief-13-agentic-admission.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=c558c5a1c7063d103f3f034186b38f018f85d5f4beb397e75c663d888bcfd5ce source=0006683ef1c8dc7341d0c2e67a4cb6b566e7814e tree=sha256:43331633ff79d183de9bb98544ed3f7f2af71a445a0b56b4bfb723059587daa8 witness=sha256:e6d03e9b07c21b5995f11354dff14010e758a5b6df448f31bca10bc0e0d843a7 opened=2026-10-30T22:00:55Z closed=2026-10-30T22:13:21Z before=receipt after=check-verifier
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmission" ./...` | exit 0; PASS for TestAgenticAdmission tests; owning package has no no-tests marker | exit 0 in the witness above. Reading aid, supplemental copy of the same tree: 8 top-level PASS, 77 PASS lines in all, 0 FAIL, internal/deskkit prints `ok` | 2026-10-30 | claude-opus-5-5 verifier |
-| 2 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionConfidenceCannotAuthorize" ./...` | exit 0; PASS for the named test; owning package has no no-tests marker | exit 0 in the witness above. Supplemental copy: named test PASS, internal/deskkit prints `ok` | 2026-10-30 | claude-opus-5-5 verifier |
-| 3 | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionRiskInputUnion" ./...` | exit 0; PASS for the named test; owning package has no no-tests marker | exit 0 in the witness above. Supplemental copy: named test PASS, internal/deskkit prints `ok` | 2026-10-30 | claude-opus-5-5 verifier |
 
 The witness records exit codes and output hashes, not the PASS lines. The `Observed` details come from a separate supplemental run on a scratch copy of the source in the same envelope. They read the Expect column and carry no acceptance credit.
 

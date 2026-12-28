@@ -92,10 +92,8 @@ func TestDeskreadReviewsKind(t *testing.T) {
 }
 
 // regression: #7202
-// TestFlipFixtureBodies pins the note bodies statusgen's GitLab auto-flip fixtures
-// (statusgen/autoflip_gitlab_test.go) feed through a stub `reviews` read to the State the real
-// reduction gives them, so a fixture cannot claim a verdict the forge read would not report.
-// Keep the bodies byte-identical to that file's verdictBody and refusal cases.
+// TestFlipFixtureBodies pins the State that the real reduction gives to a note with a
+// verdict, which is what statusgen reads.
 func TestFlipFixtureBodies(t *testing.T) {
 	const head = "1111111111111111111111111111111111111111"
 	verdictBody := func(verdict string) string {

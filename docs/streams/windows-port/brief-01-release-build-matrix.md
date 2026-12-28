@@ -40,6 +40,69 @@ consumers:
   - "docs/adopting-assay.md: follow-up windows-port/05 (the adopter doc names the windows assets)"
 version: 1
 id: 6a4da201-5caa-420c-9494-fb1b21bd5f1b
+files:
+    - .github/workflows/release.yml
+    - examples/adopter-scaffold/.assay-versions
+checks:
+  - id: "1"
+    class: host
+    run: grep -cE -e 'GOOS=windows GOARCH=amd64 go build' -e 'GOOS=windows GOARCH=arm64 go build' .github/workflows/release.yml
+    expect:
+      - {kind: stdout, op: contains, value: '>= 2'}
+    text: |-
+      statusgen windows targets present in the build step:
+      (both arch lines)
+  - id: "2"
+    class: host
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    target: '`grep -c ''statusgen-windows-amd64[.]exe'' .github/workflows/release.yml && grep -c ''statusgen-windows-arm64[.]exe'' .github/workflows/release.yml` — the two statusgen assets carry the `.exe` suffix (`&&`, so a zero count on the first asset fails the row rather than being masked by the second)'
+    text: each `>= 1`
+  - id: "3"
+    class: host
+    run: grep -oE -e 'windows-amd64' -e 'windows-arm64' .github/workflows/release.yml | sort -u | wc -l
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: 'desk-tools loop includes both windows platforms:'
+  - id: "4"
+    class: host
+    run: for a in statusgen-windows-amd64.exe statusgen-windows-arm64.exe desk-tools-windows-amd64.tar.gz desk-tools-windows-arm64.tar.gz; do grep -qF "$a" .github/workflows/release.yml || { echo "MISSING $a"; exit 1; }; done; echo OK
+    expect:
+      - {kind: stdout, op: contains, value: OK}
+    text: 'Checksums step covers all four new assets:'
+  - id: 4a
+    class: host
+    run: grep -qF 'statusgen-windows-mips.exe' .github/workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '**Positive control for row 4** — a bogus asset name is absent:'
+  - id: "5"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '`cd statusgen && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-sg-amd64.exe . && GOOS=windows GOARCH=arm64 go build -o /tmp/wp01-sg-arm64.exe . && file /tmp/wp01-sg-amd64.exe` — **Dereferencing — the windows binaries actually cross-compile** (proves `windows-port/00`''s split really landed on this branch''s base, not just that YAML mentions the targets)'
+    text: '`file` output contains `PE32` / `MS Windows` (a real Windows PE executable was produced)'
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-dt2.exe ./cmd/deskpost && file /tmp/wp01-dt2.exe
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The row wants the output to show a Windows program, and the condition only asks for exit code 0, with which `file` ends for any file. That is put right in the next pull request.
+    text: |-
+      **Dereferencing — desk-tools cross-compiles for windows too**:
+      `file` output contains `PE32`/`MS Windows` (a representative desk verb cross-compiles to windows)
+  - id: "7"
+    class: host
+    run: grep -cE -e '^statusgen-windows-amd64 ' -e '^statusgen-windows-arm64 ' examples/adopter-scaffold/.assay-versions
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: 'Example pin file gained the two windows lines:'
+  - id: "8"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '`d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 744fcfc621ad && test "$(git -C "$d" diff --name-only 744fcfc621ad^ 744fcfc621ad -- .github/workflows/release.yml examples/adopter-scaffold/.assay-versions | grep -c .)" -eq 2 && statusgen --root "$d" --consumers --brief windows-port/01 --base 2f7ea5c64105^; rc=$?; rm -rf "$d"; exit $rc` — **Consumers routing corroborated by the diff**, pinned so it is not vacuous on merged main: a throwaway local clone is checked out at the implementing commit `744fcfc621ad` (which changes both `fixed-here` paths — asserted first), and `--consumers` judges the claims against the diff from before the brief wrote them (`2f7ea5c64105^`, the parent of the stream''s authoring commit) to that commit. The implementing commit does not itself touch the brief file, so a `--base 744fcfc621ad^` run cannot select it; offline, local clone only'
+    text: (`0` DISPROVED) — every `consumers:` claim this brief makes is proved by the branch's own diff (release.yml + the example pin changed here; the follow-up edges reference briefs that cite 01)
 ---
 
 # Brief 01 — Release build matrix: windows/amd64 + windows/arm64 + sha256s
@@ -152,17 +215,6 @@ Default if no answer: none — blocks until answered.
 
 > **2026-09-27:** Verify rows re-authored for witness executability (#1805); no semantic change — rows 2, 5 and 8 now open with their runnable command as the first code span; no status change.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | statusgen windows targets present in the build step: `grep -cE -e 'GOOS=windows GOARCH=amd64 go build' -e 'GOOS=windows GOARCH=arm64 go build' .github/workflows/release.yml` | `>= 2` (both arch lines) |
-| 2 | `grep -c 'statusgen-windows-amd64[.]exe' .github/workflows/release.yml && grep -c 'statusgen-windows-arm64[.]exe' .github/workflows/release.yml` — the two statusgen assets carry the `.exe` suffix (`&&`, so a zero count on the first asset fails the row rather than being masked by the second) | each `>= 1` |
-| 3 | desk-tools loop includes both windows platforms: `grep -oE -e 'windows-amd64' -e 'windows-arm64' .github/workflows/release.yml \| sort -u \| wc -l` | `2` |
-| 4 | Checksums step covers all four new assets: `for a in statusgen-windows-amd64.exe statusgen-windows-arm64.exe desk-tools-windows-amd64.tar.gz desk-tools-windows-arm64.tar.gz; do grep -qF "$a" .github/workflows/release.yml \|\| { echo "MISSING $a"; exit 1; }; done; echo OK` | `OK` |
-| 4a | **Positive control for row 4** — a bogus asset name is absent: `grep -qF 'statusgen-windows-mips.exe' .github/workflows/release.yml; echo $?` | `1` |
-| 5 | `cd statusgen && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-sg-amd64.exe . && GOOS=windows GOARCH=arm64 go build -o /tmp/wp01-sg-arm64.exe . && file /tmp/wp01-sg-amd64.exe` — **Dereferencing — the windows binaries actually cross-compile** (proves `windows-port/00`'s split really landed on this branch's base, not just that YAML mentions the targets) | exit 0; `file` output contains `PE32` / `MS Windows` (a real Windows PE executable was produced) |
-| 6 | **Dereferencing — desk-tools cross-compiles for windows too**: `cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-dt2.exe ./cmd/deskpost && file /tmp/wp01-dt2.exe` | exit 0; `file` output contains `PE32`/`MS Windows` (a representative desk verb cross-compiles to windows) |
-| 7 | Example pin file gained the two windows lines: `grep -cE -e '^statusgen-windows-amd64 ' -e '^statusgen-windows-arm64 ' examples/adopter-scaffold/.assay-versions` | `2` |
-| 8 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 744fcfc621ad && test "$(git -C "$d" diff --name-only 744fcfc621ad^ 744fcfc621ad -- .github/workflows/release.yml examples/adopter-scaffold/.assay-versions \| grep -c .)" -eq 2 && statusgen --root "$d" --consumers --brief windows-port/01 --base 2f7ea5c64105^; rc=$?; rm -rf "$d"; exit $rc` — **Consumers routing corroborated by the diff**, pinned so it is not vacuous on merged main: a throwaway local clone is checked out at the implementing commit `744fcfc621ad` (which changes both `fixed-here` paths — asserted first), and `--consumers` judges the claims against the diff from before the brief wrote them (`2f7ea5c64105^`, the parent of the stream's authoring commit) to that commit. The implementing commit does not itself touch the brief file, so a `--base 744fcfc621ad^` run cannot select it; offline, local clone only | exit 0 (`0` DISPROVED) — every `consumers:` claim this brief makes is proved by the branch's own diff (release.yml + the example pin changed here; the follow-up edges reference briefs that cite 01) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -170,24 +222,11 @@ Default if no answer: none — blocks until answered.
      "verified" status in the stream README requires this section filled
      by someone who did NOT implement. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
 
 ### Non-implementer verifier run — 2026-09-12 sonnet-5-verifier (verify-desk dispatch), FIRST verify pass — **VERIFY: FAIL**
 
 Runner ≠ implementer. Own temp worktree off origin/main, `KUBECONFIG=/dev/null`.
 
-| # | Command | Expect | Observed | Date / Runner |
-|---|---------|--------|----------|---------------|
-| 1 | grep for GOOS=windows GOARCH={amd64,arm64} go build in release.yml | >=2 | exit 0, count=4 | 2026-09-12 sonnet-5-verifier |
-| 2 | grep -c 'statusgen-windows-(amd64|arm64)[.]exe' release.yml | each >=1 | exit 0, 3 and 3 | 2026-09-12 sonnet-5-verifier |
-| 3 | grep -oE windows-(amd64|arm64) release.yml, unique count | 2 | exit 0, 2 | 2026-09-12 sonnet-5-verifier |
-| 4 | loop over 4 asset names, grep -qF each | OK | exit 0, OK | 2026-09-12 sonnet-5-verifier |
-| 4a | positive control, bogus statusgen-windows-mips.exe | 1 | exit 1 (absent, as expected) | 2026-09-12 sonnet-5-verifier |
-| 5 | cd statusgen && GOOS=windows GOARCH=amd64/arm64 go build | exit 0, PE32/MS Windows | exit 0, PE32+ executable (console) x86-64, for MS Windows | 2026-09-12 sonnet-5-verifier |
-| 6 | cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskpost | exit 0, PE32/MS Windows | exit 0, PE32+ executable (console) x86-64, for MS Windows | 2026-09-12 sonnet-5-verifier |
-| 7 | grep -cE for statusgen-windows-(amd64,arm64) in examples/adopter-scaffold/.assay-versions | 2 | **exit 0, count = 0 — FAIL.** Case-insensitive grep for windows on the whole file also returns nothing; the file has zero mention of Windows | 2026-09-12 sonnet-5-verifier |
-| 8 | statusgen --root . --consumers windows-port/01 | exit 0 | exit 0, but message is "no brief files in the diff — nothing to corroborate" (expected on a post-merge worktree with no local diff; meaningful only on the implementer's own branch) | 2026-09-12 sonnet-5-verifier |
 
 **Root cause of the row-7 failure — a real regression, not an unimplemented task.** This brief's own diff correctly added exactly the two illustrative pin lines row 7 checks for (statusgen-windows-amd64/-arm64, placeholder all-zero sha256, marked as harvested-from-release placeholders), and every other part of this brief's own diff is intact (rows 1-6, 4a all pass). A later, unrelated commit wholesale-rewrote examples/adopter-scaffold/.assay-versions to bump every pin to a newer umbrella version, and that rewrite silently dropped the two windows-port lines instead of carrying them forward — confirmed via git log -p, that commit is the last one to touch the file. The fix is a follow-up commit re-adding the two lines at the current pin version; a worker fix is already in flight for this (per the-desk relay).
 
@@ -198,16 +237,6 @@ Runner ≠ implementer. Own temp worktree off origin/main, `KUBECONFIG=/dev/null
 
 Runner: `claude-opus-4-8[1m]` (non-implementer). Merged main `6204bb4f1eacc0229f2a86c8e0dce59edabdd22a`. Offline (`KUBECONFIG=/dev/null`; build/grep only, no release run). gate: human, risk {irreversible: yes}.
 
-| # | Command | Expect | Observed (exit + key line) | Date | Runner |
-|---|---------|--------|----------------------------|------|--------|
-| 1 | grep -cE `GOOS=windows GOARCH={amd64,arm64} go build` release.yml | ≥2 | 0 → count=4 | 2026-09-22 | opus-4.8-verifier |
-| 2 | grep -c `statusgen-windows-{amd64,arm64}.exe` release.yml | each ≥1 | 0 → 3 and 3 | 2026-09-22 | opus-4.8-verifier |
-| 3 | grep -oE `windows-{amd64,arm64}` \| sort -u \| wc -l | 2 | 0 → 2 | 2026-09-22 | opus-4.8-verifier |
-| 4 | loop grep -qF over 4 windows asset names | OK | 0 → OK; (4a positive control: bogus `-mips.exe` absent → exit 1 as expected) | 2026-09-22 | opus-4.8-verifier |
-| 5 | `cd statusgen && GOOS=windows GOARCH=amd64/arm64 go build; file` | exit 0, PE32/MS Windows | 0 → amd64 `PE32+ (console) x86-64, MS Windows`; arm64 `PE32+ (console) Aarch64, MS Windows` | 2026-09-22 | opus-4.8-verifier |
-| 6 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskpost; file` | exit 0, PE32/MS Windows | 0 → `PE32+ (console) x86-64, MS Windows` | 2026-09-22 | opus-4.8-verifier |
-| 7 | grep -cE `^statusgen-windows-{amd64,arm64} ` examples/adopter-scaffold/.assay-versions | 2 | 0 → count=2 (2026-09-12 regression healed by #974, lines 23-24 present at pin v0.28.0) | 2026-09-22 | opus-4.8-verifier |
-| 8 | `statusgen --root . --consumers windows-port/01` | exit 0 | 0 → "no brief files in the diff against 6204bb4f — nothing to corroborate" (expected post-merge; meaningful only on the implementer branch) | 2026-09-22 | opus-4.8-verifier |
 
 Scope traceability: every Evidence row maps 1:1 to its Verify row. Checksum step (`sha256sum … > checksums.txt`) lists all four windows assets; asset-name spelling identical across build/checksum/upload/pin surfaces (rows 2,4,7). Rows 5/6 produce real Windows PE executables, proving windows-port/00's build-tag split landed on this base.
 
@@ -216,17 +245,6 @@ RISK-VALUE: N/A (for the true irreversible act) — the irreversible act is the 
 
 **VERIFY: PASS** — all 8 rows clean; rows 5/6 build real Windows PE executables; row 7 regression healed by #974. gate: human + irreversible: yes → a model records Evidence and does NOT sign off, and does NOT flip the verified cell. Status LEFT at `implemented`. Routed to the human publish-gate (decision issue #322): the go/no-go authorizes publishing the two Windows downloads under the existing pinned-hash contract AND landing the release.yml change by human hands (agent credentials lack workflow scope). On "go" the human lands; on "no" the windows-port stream stops.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -cE -e 'GOOS=windows GOARCH=amd64 go build' -e 'GOOS=windows GOARCH=arm64 go build' .github/workflows/release.yml` | pass exit=0 | sha256:7de1555df0c2 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `.exe` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:78190cea3904 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -oE -e 'windows-amd64' -e 'windows-arm64' .github/workflows/release.yml \| sort -u \| wc -l` | pass exit=0 | sha256:52dc20cec7d8 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `for a in statusgen-windows-amd64.exe statusgen-windows-arm64.exe desk-tools-windows-amd64.tar.gz desk-tools-windows-arm64.tar.gz; do grep -qF "$a" .github/workflows/release.yml \|\| { echo "MISSING $a"; exit 1; }; done; echo OK` | pass exit=0 | sha256:a12b7cb43c9d | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 4a | `grep -qF 'statusgen-windows-mips.exe' .github/workflows/release.yml; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `windows-port/00` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:058f0d65478b | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-dt2.exe ./cmd/deskpost && file /tmp/wp01-dt2.exe` | pass exit=0 | sha256:3e9d54d9e4f4 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -cE -e '^statusgen-windows-amd64 ' -e '^statusgen-windows-arm64 ' examples/adopter-scaffold/.assay-versions` | pass exit=0 | sha256:53c234e5e847 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `statusgen --root . --consumers windows-port/01; echo $?` | pass exit=0 | sha256:ecb46196e63e | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
 
 #### Witness notes — 2026-09-28 claude-opus-5-5 (verify-desk dispatch, non-implementer), third verify pass
 
@@ -274,33 +292,7 @@ Observations (not failures of this brief):
 
 Non-implementer re-verify on merged main dd1582b7a5f3ee59a550b7b2d73dc187cef451e5. gate: human — Evidence only; the brief stays implemented for the driver's sign-off card. First table: the `statusgen verifyrun` execution witness, landed verbatim. It ran on Linux (golang:1.25-bookworm pinned by digest, `--network none`, a full clone pinned to this SHA, statusgen built from the clone's own source). Second table: the hand run on the host (darwin/arm64, go1.27.1).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -cE -e 'GOOS=windows GOARCH=amd64 go build' -e 'GOOS=windows GOARCH=arm64 go build' .github/workflows/release.yml` | pass exit=0 | sha256:7de1555df0c2 | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c 'statusgen-windows-amd64[.]exe' .github/workflows/release.yml && grep -c 'statusgen-windows-arm64[.]exe' .github/workflows/release.yml` | pass exit=0 | sha256:9422b95a5e93 | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -oE -e 'windows-amd64' -e 'windows-arm64' .github/workflows/release.yml \| sort -u \| wc -l` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `for a in statusgen-windows-amd64.exe statusgen-windows-arm64.exe desk-tools-windows-amd64.tar.gz desk-tools-windows-arm64.tar.gz; do grep -qF "$a" .github/workflows/release.yml \|\| { echo "MISSING $a"; exit 1; }; done; echo OK` | pass exit=0 | sha256:a12b7cb43c9d | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 4a | `grep -qF 'statusgen-windows-mips.exe' .github/workflows/release.yml; echo $?` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-sg-amd64.exe . && GOOS=windows GOARCH=arm64 go build -o /tmp/wp01-sg-arm64.exe . && file /tmp/wp01-sg-amd64.exe` | pass exit=0 | sha256:d8193eb02688 | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-dt2.exe ./cmd/deskpost && file /tmp/wp01-dt2.exe` | pass exit=0 | sha256:c631241e0b69 | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -cE -e '^statusgen-windows-amd64 ' -e '^statusgen-windows-arm64 ' examples/adopter-scaffold/.assay-versions` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 744fcfc621ad && test "$(git -C "$d" diff --name-only 744fcfc621ad^ 744fcfc621ad -- .github/workflows/release.yml examples/adopter-scaffold/.assay-versions \| grep -c .)" -eq 2 && statusgen --root "$d" --consumers --brief windows-port/01 --base 2f7ea5c64105^; rc=$?; rm -rf "$d"; exit $rc` | pass exit=0 | sha256:c4f24a35780f | 2026-09-30 | assay-verifier-app[bot] @ dd1582b7a5f3 (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | grep -cE -e 'GOOS=windows GOARCH=amd64 go build' -e 'GOOS=windows GOARCH=arm64 go build' .github/workflows/release.yml | >= 2 | exit 0, output 4 (statusgen lines 1074-1075 and qualgen lines 1098-1099 both match). checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 2 | grep -c 'statusgen-windows-amd64[.]exe' .github/workflows/release.yml && grep -c 'statusgen-windows-arm64[.]exe' .github/workflows/release.yml | each >= 1 | exit 0, output 3 and 3 (build 1074/1075, checksum 1173/1174, upload 1381). checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 3 | grep -oE -e 'windows-amd64' -e 'windows-arm64' .github/workflows/release.yml \| sort -u \| wc -l | 2 | exit 0 (pipefail), output 2. The desk-tools loop at release.yml:1144 lists windows-amd64 and windows-arm64. checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 4 | for a in statusgen-windows-amd64.exe statusgen-windows-arm64.exe desk-tools-windows-amd64.tar.gz desk-tools-windows-arm64.tar.gz; do grep -qF "$a" .github/workflows/release.yml \|\| { echo "MISSING $a"; exit 1; }; done; echo OK | OK | exit 0, output OK. The Generate checksums step (release.yml:1169-1184) lists all four names. checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 4a | grep -qF 'statusgen-windows-mips.exe' .github/workflows/release.yml; echo $? | 1 | output 1 (the bogus name is absent, so row 4's grep can fail). checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 5 | cd statusgen && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-sg-amd64.exe . && GOOS=windows GOARCH=arm64 go build -o /tmp/wp01-sg-arm64.exe . && file /tmp/wp01-sg-amd64.exe | exit 0; PE32 / MS Windows | exit 0, "PE32+ executable (console) x86-64, for MS Windows". The arm64 build gives "PE32+ executable (console) Aarch64, for MS Windows". checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 6 | cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-dt2.exe ./cmd/deskpost && file /tmp/wp01-dt2.exe | exit 0; PE32 / MS Windows | exit 0, "PE32+ executable (console) x86-64, for MS Windows". checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 7 | grep -cE -e '^statusgen-windows-amd64 ' -e '^statusgen-windows-arm64 ' examples/adopter-scaffold/.assay-versions | 2 | exit 0, output 2 (lines 23-24, v0.28.0, fixture digests 64 x 'e' and 64 x 'f'). checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| 8 | d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 744fcfc621ad && test "$(git -C "$d" diff --name-only 744fcfc621ad^ 744fcfc621ad -- .github/workflows/release.yml examples/adopter-scaffold/.assay-versions \| grep -c .)" -eq 2 && statusgen --root "$d" --consumers --brief windows-port/01 --base 2f7ea5c64105^; rc=$?; rm -rf "$d"; exit $rc | exit 0, 0 DISPROVED | exit 0. Output: "summary: 5 corroborated, 0 disproved, 0 unchecked". All 5 consumers entries are CORROBORATED: release.yml and .assay-versions are fixed-here, and briefs 03 and 04 plus docs/adopting-assay.md are follow-ups. The row is not vacuous: the implementing commit touches both fixed-here paths (the test is -eq 2), and the base resolves to 031334633fe5. checked-clean | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ dd1582b7a5f3 (on-behalf-of human:ian) |
-| R1 | (beyond the table; read-only, verifier App token) gh release view v1.0.29 -R medici-finance/assay and gh api repos/medici-finance/assay/releases/tags/v1.0.29 | the windows assets are published and checksummed | Tag v1.0.29 (Latest, published 2026-09-28T15:45:45Z, not a draft or prerelease; the tag ref is an annotated tag object e8914d5085e7) has 18 assets. The windows assets are statusgen-windows-amd64.exe, statusgen-windows-arm64.exe, qualgen-windows-amd64.exe, qualgen-windows-arm64.exe, desk-tools-windows-amd64.tar.gz and desk-tools-windows-arm64.tar.gz. checksums.txt has 15 lines, including all 6 windows names. checked-clean | 2026-09-30 | claude-opus-5-5-verifier |
-| R2 | (beyond the table) gh release download v1.0.29 of checksums.txt and the 6 windows assets into scratch; grep windows checksums.txt \| shasum -a 256 -c | all OK | exit 0. All 6 windows assets report OK: each downloaded file's sha256 matches checksums.txt, and each also equals the API's server-side `digest` field. statusgen-windows-amd64.exe 6b8d7eda38a9…, statusgen-windows-arm64.exe 5059ccd54e25…, desk-tools-windows-amd64.tar.gz d2b4344a8805…, desk-tools-windows-arm64.tar.gz 0fbb57ac671f…, qualgen-windows-amd64.exe a38621eb8a33…, qualgen-windows-arm64.exe fde3a3bca68d…. file(1): the amd64 .exe files are PE32+ x86-64 and the arm64 .exe files are PE32+ Aarch64, all "for MS Windows". Each desk-tools windows tarball has 67 *.exe entries plus hooks/pre-push (for example ./deskpost.exe, PE32+ x86-64). checked-clean | 2026-09-30 | claude-opus-5-5-verifier |
-| R3 | (beyond the table) grep windows plugins/assay/paired-versions.yaml | the installer manifest pins the published digests | Lines 42-43 pin statusgen-windows-{amd64,arm64}.exe at v1.0.29, and lines 67-68 pin desk-tools-windows-{amd64,arm64}.tar.gz at v1.0.29. All four full 64-hex digests equal the v1.0.29 checksums.txt lines exactly. checked-clean | 2026-09-30 | claude-opus-5-5-verifier |
-| R4 | (beyond the table) gh api releases/tags/v1.0.28 and v1.0.27, windows asset names | same 6 windows assets | Both releases carry the same 6 windows asset names. checked-clean | 2026-09-30 | claude-opus-5-5-verifier |
 
 RISK-VALUE: DERIVED — asset names statusgen-windows-amd64.exe / statusgen-windows-arm64.exe @ .github/workflows/release.yml:1074-1075 — each is the existing statusgen-<GOOS>-<GOARCH> shape plus ".exe", which Windows needs to run a file as a program. The same spelling appears at every step: the checksum list (:1173-1174), the explicit upload list (:1381), the installer manifest (paired-versions.yaml:42-43) and the published v1.0.29 release. The downloaded bytes' sha256 equals checksums.txt, the API digest and the manifest pin, so every producer and consumer names the same bytes.
 RISK-VALUE: DERIVED — asset names desk-tools-windows-amd64.tar.gz / desk-tools-windows-arm64.tar.gz @ .github/workflows/release.yml:1183-1184 — these keep the existing desk-tools-$platform.tar.gz shape (:1160) with platform taken from the :1144 loop. The same names are in the upload list (:1385), paired-versions.yaml:67-68 and the published v1.0.29 release, and the sha256 matches on all four surfaces.

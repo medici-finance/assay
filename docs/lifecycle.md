@@ -11,37 +11,35 @@ todo → in-progress → implemented → verified → done
 
 - **todo** — authored, unclaimed, dependencies known.
 - **in-progress** — a session owns it and is implementing.
-- **implemented** — the implementer finished and filled the Evidence section with its own
-  run. Implementers STOP here. Reason: an implementer verifying their own work is the
+- **implemented** — the implementer finished, and a merged pull request that names the brief delivers
+  it. statusgen records that. Implementers STOP here. Reason: an implementer verifying their own work is the
   narrator grading their own exam.
-- **verified** — a **non-implementer** re-ran the Verify table on merged main and filled
-  the Evidence section (dated, with runner). Reason: independent re-execution is the check
+- **verified** — a **non-implementer** ran the brief's checks on merged main, and the record of that
+  run (`statusgen verifyrun`) has landed. Reason: independent re-execution is the check
   that "works on my machine / green in isolation" claims survive contact with main.
-  Since graph-execution/03, `verified` additionally requires the brief's evidence
-  **coverage** to be `released` (`statusgen --coverage`): every mandatory claim — its own
-  Verify rows, plus a bound workflow-pattern-v1 node's own mandatory evidence when one
-  applies — resolves `pass` at the item's revision. A claim that is missing, errored,
-  could-not-check, at the wrong revision, or an outright fail HOLDS coverage and demotes
-  `verified` the same way a stale witness version already does. The model-lane
-  `verified → done` auto-flip (`--auto-flip-model`) refuses on unreleased coverage before
-  it ever fetches a live review — the one place that flip re-checks the stamp it promotes.
+  Every check of the brief must have **passed with its present text**, in a run by an account
+  that did not write the delivery. A check that failed, was not run, could not be run, or was
+  edited since holds the brief. `statusgen verifyclosure --brief <stream>/<NN>` says whether a
+  brief is verified and may be, and what is missing (it replaces `--coverage`); a `done` brief that a
+  person signed off is accepted, and the checks that did not pass are named. The job that moves
+  briefs on (`--auto-flip-model`) asks the same question again before it moves one to `done`.
 - **done** — additionally carries the recorded review verdict. A `gate: human` brief needs
-  a review entry naming a human (`human:<name>`); a model sign-off does not close a
-  risk-flagged brief.
+  a person's own act on the forge, such as closing its sign-off card; a model sign-off does not
+  close a risk-flagged brief.
 
-Verified/Reviewed cells take dated entries (`2026-07-08 <tool>-verifier`, `human:<name>`),
-never a bare checkmark. Reason: an undated tick is unattributable and unauditable.
+The Verified and Reviewed cells name a date and an account, never a bare checkmark. statusgen writes
+them from the records; nobody types them. Reason: an undated tick is unattributable and unauditable.
 
 **Merging does not verify.** After a brief-PR merges it sits in the board's "awaiting
-verification" queue until someone dispatches a non-implementer to run the Verify table.
+verification" queue until someone dispatches a non-implementer to run its checks.
 Reason: an unwatched awaiting-queue is how briefs rot at `implemented` — verified is a
 distinct, owned step, not a side effect of merge.
 
 ## Review gates
 
-- Working diff (pre-PR) and open PRs get a review pass; the verdict is recorded in the
-  stream README table.
-- The **Verify table proves function** ("works?"); the **review proves quality**
+- Working diff (pre-PR) and open PRs get a review pass; the verdict is the review on
+  the forge, which statusgen reads.
+- The **checks prove function** ("works?"); the **review proves quality**
   ("well-built?"). Neither substitutes for the other. Reason: a change can pass every check
   and still be badly built, and vice versa.
 - In the `implementation-v1` workflow pattern (`spec/workflow-patterns/implementation-v1.yaml`,
@@ -54,33 +52,38 @@ distinct, owned step, not a side effect of merge.
 - A **workflow instance** (`spec/workflow-instance-v1.md`) binds that pattern to one work
   item in one Cell and pins the acceptance version the gates review against. A brief's
   `version:` bump makes an instance bound to the earlier version stale; it is superseded by a
-  new instance, never rewritten in place. `statusgen instance validate --file PATH --json`
-  checks one. Human decisions at a gate are recorded as references to external
+  new instance, never rewritten in place. `assay-workflow instance validate --file PATH
+  --json` checks one. Human decisions at a gate are recorded as references to external
   authenticated acts — the human acts in their own identity — never as a model role or a
   node with a token of its own.
 
 ## Verifier domain observations
 
-[`verification-domain-v1`](../spec/verification-domain-v1.md) supplies shared pure
-records for qualified work, a frozen candidate, its acceptance definition, required
-facts and reevaluation generation. `statusgen/domain.Assess` uses the existing
-eligibility and evidence-coverage evaluators. A missing fact holds; a candidate or
-generation mismatch is refused. A supported assessment grants no acceptance or write.
+[`verification-domain-v1`](../spec/verification-domain-v1.md) and
+[`evaluation-context-v1`](../spec/evaluation-context-v1.md) are formats. No program assesses
+a brief with the first yet, and none reads the second; the gate of statusgen judges a brief's
+checks.
+
+The first holds shared pure records for qualified work, a frozen candidate, its acceptance
+definition, required facts and reevaluation generation. For whoever writes an assessment, a
+missing fact holds, and a candidate or generation mismatch is refused. A supported assessment
+grants no acceptance or write.
 
 Bind/admit/execute/assess/decide/publish progress, execution outcome, acceptance,
 publication receipt and retirement are separate observations. Execution can succeed
 while acceptance is held; accepted work can await publication; Complete can retain a
 resource-retirement hold. Observation times and typed hold owners/events are explicit.
 This contract wires no runtime and changes no independent review, verification, human
-decision or publication gate. [`evaluation-context-v1`](../spec/evaluation-context-v1.md) adds complete explicit
-source/fact/dependency frontiers, evaluator/query/options/policy/environment identities,
-access epoch, generation, cutoff and lease/access expiry. Its fingerprint identifies
-immutable derivation, not authority. Pure applicability holds incomplete inputs and
-requires reevaluation when membership, epochs, policies or generations change, or at
-the earliest expiry even with unchanged source hashes. Current admission independently
-checks authorization and authority; offline computation retains its snapshot cutoff.
-Planned admission /14 consumes current context; store /19 preserves original bounds
-on reload rather than renewing them. No production gate cache is activated.
+decision or publication gate.
+
+The second adds complete explicit source/fact/dependency frontiers,
+evaluator/query/options/policy/environment identities, access epoch, generation, cutoff and
+lease/access expiry. It asks the same of any program that will implement it: the fingerprint
+identifies immutable derivation, not authority; incomplete inputs hold; a change of membership,
+epochs, policies or generations, or the earliest expiry, requires reevaluation even with
+unchanged source hashes; admission checks authorization and authority on its own; an offline
+computation keeps its snapshot cutoff. Planned admission /14 is to consume current context,
+and store /19 to preserve original bounds on reload rather than renew them.
 
 ## STATUS.md — a single-writer generated artifact
 
@@ -104,7 +107,7 @@ default to "the next brief in my stream" (the rabbit-hole reflex the system exis
 prevent). It weighs:
 
 - **Priority + staleness** — higher-priority streams and streams that have aged rise.
-- **A 2-per-stream cap** — no single stream floods the batch, so parallel work spreads.
+- **A cap of 4 per stream**, which a stream may set lower for itself — no single stream floods the batch, so parallel work spreads.
 - **Findings exclusion** — a brief with an unresolved finding against it is held out until
   the finding resolves (see `registers.md`).
 - **Claim exclusion** — a brief with an open branch against it on `origin` is already in
@@ -123,7 +126,8 @@ prevent). It weighs:
   consumer that can start from the producer's landed delivery before the producer is
   `verified`. This is an extra satisfaction path for that ONE `depends:` edge, not a new
   lifecycle state: the producer still moves `implemented` → `verified` → `done` as above. The
-  edge is satisfied by a `consumer-receipt-v1` record (`statusgen receipt`), derived from the
+  edge is satisfied by a consumer receipt, which `statusgen --eligibility --json` works out
+  each time (it replaces the `receipt` command), derived from the
   mainline landing commit of the delivering PR and the producer's contract Verify row,
   recorded by the id-pinned verifier at that commit, or at a later commit on main's
   first-parent chain up to the main head. Without a valid receipt the edge holds
@@ -140,15 +144,13 @@ another session already holds. The run then prints a `claim filtering UNAVAILABL
 stamps a **DEGRADED** banner into STATUS.md's Next-up section naming the cause. It still
 writes the board, because STATUS.md has a single writer and refusing to write leaves the
 previous board on main — equally a superset, but unlabelled. A caller that dispatches work
-from the board can demand the stronger guarantee with `--require-claims`, which exits 1 and
-writes nothing instead of degrading. The read's deadline defaults to 10s and is overridable
-with `STATUSGEN_REMOTE_TIMEOUT` (a Go duration) — but the timeout only sets how *often* the
-degraded path is taken, never whether it is announced.
+reads `claimsKnown` in the answer of `statusgen --next-up`: false means that claims were not
+read.
 
 Known limitation, stated honestly: `score = priority + staleness` rewards neglect regardless
-of *why* a stream aged, and any git touch resets a rival stream's staleness. A value/effort
-term is a candidate knob for a retro to add — the board is a heuristic scheduler, not an
-oracle.
+of *why* a stream aged, and any git touch resets a rival stream's staleness. The value of a
+brief and the number of briefs that wait on it count too. All weights are tunable heuristics,
+not measurements: the board is a heuristic scheduler, not an oracle.
 
 ## The honest claim about the board
 

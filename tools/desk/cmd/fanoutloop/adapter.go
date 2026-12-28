@@ -41,6 +41,7 @@ type FanoutLoop struct {
 	issueIndex     *deskkit.IssuePRIndex
 	issueBoardRepo string
 	issuePRHolds   []string
+	pass           *pass
 	Root           string // repo root the default board read scans (STATUS.md + brief files)
 	TargetSHA      string // merged-main SHA stamped onto every dispatched Item
 	// RunnerID is intentionally EMPTY for batch-fanout: authorship differs per worker (each draft
@@ -255,6 +256,8 @@ func (f *FanoutLoop) Name() string { return "worker-desk" }
 // `review-request` token belongs to the review loop, not here) and anything already handed off.
 // It adds NO scoring pass of its own — the order it returns is the order the boards agreed on.
 func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
+	f.pass = newPass(f.Root, f.TargetSHA) // the board is read once, and never from an earlier pass
+	defer func() { f.pass = nil }()
 	// Reset the plan diagnostics up front so a re-poll never reports a stale run's landed/held state.
 	f.mu.Lock()
 	f.landedUnreconciled = nil
@@ -607,7 +610,7 @@ func (f *FanoutLoop) boardSource() ([]BoardRow, error) {
 	if f.Board != nil {
 		return f.Board()
 	}
-	return readNextUp(f.Root, f.TargetSHA)
+	return f.thisPass().next()
 }
 
 func (f *FanoutLoop) orphanSource() ([]OrphanPR, error) {
@@ -621,7 +624,16 @@ func (f *FanoutLoop) reworkSource() ([]BoardRow, error) {
 	if f.Rework != nil {
 		return f.Rework()
 	}
-	return readAwaitingRework(f.Root)
+	return f.thisPass().rework()
+}
+
+// thisPass is the one that SelectQueue has under way. Whoever asks outside of it gets an answer of
+// their own, which nobody keeps.
+func (f *FanoutLoop) thisPass() *pass {
+	if f.pass == nil {
+		return newPass(f.Root, f.TargetSHA)
+	}
+	return f.pass
 }
 
 // repairSource returns the ASSIGNABLE repair obligations as rework items, evaluated against this

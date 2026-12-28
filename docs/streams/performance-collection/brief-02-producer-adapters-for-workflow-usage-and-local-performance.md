@@ -55,6 +55,93 @@ consumers:
   - "docs/streams/graph-execution/brief-26-shared-loop-admin.md: follow-up performance-collection/02"
   - "tools/desk/internal/deskkit/audit.go: out-of-scope (required audit and budget authority unchanged)"
   - "perfdata/adapters/phasecost_test.go: follow-up performance-collection/02"
+files:
+    - perfdata/adapters/
+    - perfdata/cmd/perfdata/
+    - perfdata/testdata/sources/
+    - loopadmin/runner/client.go
+    - loopadmin/runner/telemetry.go
+    - loopadmin/runner/telemetry_test.go
+    - loopadmin/go.mod
+    - loopadmin/go.sum
+    - tools/desk/internal/deskkit/dispatchrecord.go
+    - tools/desk/internal/deskkit/perfexport.go
+    - tools/desk/internal/deskkit/perfexport_test.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/performance-collection.md
+    - docs/contracts.md
+    - docs/streams/graph-execution/brief-26-shared-loop-admin.md
+    - changelog/performance-collection-02.md
+    - perfdata/adapters/phasecost_test.go
+    - perfdata/adapters/cellstart_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProducerLocalFlow$'' ./... > "$o" && grep -F -- ''--- PASS: TestProducerLocalFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Dispatch, runner usage and imported historian data reach the same local report with DB/API absent; consent-off leaves optional storage untouched.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestUsageAndIdentity$'' ./adapters/... > "$o" && grep -F -- ''--- PASS: TestUsageAndIdentity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Redispatch has a new attempt; repeated cumulative polls count once; shared sessions, unknown costs, clock skew and mapping-epoch changes cannot create false joins. A profile-version change keeps distinct profile identities rather than merging them, and a cross-profile duplicate of one usage record is counted once.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestImportsAndCoverage$'' ./adapters/... > "$o" && grep -F -- ''--- PASS: TestImportsAndCoverage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Legacy perf-v1 fixture, incomplete history, manual effort, late CI and evidence invalidation import preserve basis and cutoff; missing source is visibly unavailable.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestObserverAuthority$'' ./runner/... > "$o" && grep -F -- ''--- PASS: TestObserverAuthority '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Runner sink failures and callbacks cannot alter fencing, cancellation, limits or acceptance; callbacks cannot block under the client lock.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/02
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestOperatingReportSourceCoverage$'' ./... > "$o" && grep -F -- ''--- PASS: TestOperatingReportSourceCoverage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named test runs and passes, including the negative cases in Task 8. Imported totals and coverage reach the local report output unchanged, with unknown and unsupported fields kept distinct from zero.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPhaseProducerFlow$'' ./... > "$o" && grep -F -- ''--- PASS: TestPhaseProducerFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real adapter fixtures reconstruct nested work without double count; old perf-v1 yields unknown fields. Consent-off, drop/slow sink and missing children preserve domain results and expose coverage. Required CI evidence and operational budget accounting are identical with the optional sink on, off, dropped or slow.
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerformanceInstrumentVersionImport$'' ./adapters/... > "$out" && grep -F -- ''--- PASS: TestPerformanceInstrumentVersionImport '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; legacy and successor desk/statusgen fixtures preserve boundary, nullable coverage and stable import identity; mixed-version naive totals and absent-to-zero plants fail
+  - id: "9"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCellStartSourceCoverage$'' ./... > "$o" && grep -F -- ''--- PASS: TestCellStartSourceCoverage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Versioned up/role/start fixtures preserve one shared cost, overlapping intervals, failure/unknown coverage and distinct measured/installed versions. Mutation: use launch-request time as confirmed start or fill missing phases with zero; test fails.'
+  - id: F2
+    class: model
+    target: 'Do checks 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 8: mixed-version naive totals and absent-to-zero plants fail. Check 9: Mutation: use launch-request time as confirmed start or fill missing phases with zero; test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 02 — Producer adapters for workflow, usage and local performance
@@ -195,17 +282,6 @@ Each command requires the named PASS line, so a missing test cannot pass through
 "no tests to run" behavior. Each test also includes the planted failing control stated
 below, exercising production code rather than an independently reimplemented checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestProducerLocalFlow$' ./... > "$o" && grep -F -- '--- PASS: TestProducerLocalFlow ' "$o")` | exit 0; named PASS. Dispatch, runner usage and imported historian data reach the same local report with DB/API absent; consent-off leaves optional storage untouched. |
-| 2 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestUsageAndIdentity$' ./adapters/... > "$o" && grep -F -- '--- PASS: TestUsageAndIdentity ' "$o")` | exit 0; named PASS. Redispatch has a new attempt; repeated cumulative polls count once; shared sessions, unknown costs, clock skew and mapping-epoch changes cannot create false joins. A profile-version change keeps distinct profile identities rather than merging them, and a cross-profile duplicate of one usage record is counted once. |
-| 3 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestImportsAndCoverage$' ./adapters/... > "$o" && grep -F -- '--- PASS: TestImportsAndCoverage ' "$o")` | exit 0; named PASS. Legacy perf-v1 fixture, incomplete history, manual effort, late CI and evidence invalidation import preserve basis and cutoff; missing source is visibly unavailable. |
-| 4 | check:ci +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestObserverAuthority$' ./runner/... > "$o" && grep -F -- '--- PASS: TestObserverAuthority ' "$o")` | exit 0; named PASS. Runner sink failures and callbacks cannot alter fencing, cancellation, limits or acceptance; callbacks cannot block under the client lock. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/02` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
-| 6 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestOperatingReportSourceCoverage$' ./... > "$o" && grep -F -- '--- PASS: TestOperatingReportSourceCoverage ' "$o")` | exit 0; named test runs and passes, including the negative cases in Task 8. Imported totals and coverage reach the local report output unchanged, with unknown and unsupported fields kept distinct from zero. |
-| 7 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPhaseProducerFlow$' ./... > "$o" && grep -F -- '--- PASS: TestPhaseProducerFlow ' "$o")` | exit 0; named PASS. Real adapter fixtures reconstruct nested work without double count; old perf-v1 yields unknown fields. Consent-off, drop/slow sink and missing children preserve domain results and expose coverage. Required CI evidence and operational budget accounting are identical with the optional sink on, off, dropped or slow. |
-| 8 | check:ci +flow +mutation | `(cd perfdata && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerformanceInstrumentVersionImport$' ./adapters/... > "$out" && grep -F -- '--- PASS: TestPerformanceInstrumentVersionImport ' "$out")` | exit 0; named PASS; legacy and successor desk/statusgen fixtures preserve boundary, nullable coverage and stable import identity; mixed-version naive totals and absent-to-zero plants fail |
-| 9 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCellStartSourceCoverage$' ./... > "$o" && grep -F -- '--- PASS: TestCellStartSourceCoverage ' "$o")` | exit 0; named PASS. Versioned up/role/start fixtures preserve one shared cost, overlapping intervals, failure/unknown coverage and distinct measured/installed versions. Mutation: use launch-request time as confirmed start or fill missing phases with zero; test fails. |
 
 ## Pre-mortem and detection
 

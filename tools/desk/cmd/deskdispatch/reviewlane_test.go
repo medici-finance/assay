@@ -67,9 +67,9 @@ var reviewObligations = []obligation{
 	{2, "is an automatic blocker", bothLanes},
 	{2, "Do NOT approve over red CI whatever local verification shows.", bothLanes},
 	{2, "**Stub-validation trap.**", bothLanes},
-	{2, "**Brief lifecycle preflight.**", []string{laneC}},
-	{2, "a successful `lifecycle-preflight` check at the current head", []string{laneC}},
-	{2, "Missing, stale, skipped or unreadable evidence is could-not-check", []string{laneC}},
+	{2, "**The proposed delivery.**", []string{laneC}},
+	{2, "`statusgen --decision-gate --pr <N>`", []string{laneC}},
+	{2, "An answer that is missing, stale or could not be read is", []string{laneC}},
 	{2, "statusgen owns lifecycle policy", []string{laneC}},
 
 	{3, "**Trigger** (each where the repository carries its instrument", []string{laneC}},
