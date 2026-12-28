@@ -34,12 +34,18 @@ type Place struct {
 	Dir  string
 }
 
+// Access is what the train may use for one repository: a token that is good for nothing else, and
+// the forge as that token sees it.
+type Access struct {
+	Forge deskkit.TrainForge
+	Token string
+}
+
 // Follower carries a published release into every place, and says in one issue what it needs a
 // person for.
 type Follower struct {
-	Forge  deskkit.TrainForge
+	Access map[deskkit.ForgeRepo]Access
 	Git    func(deskkit.ForgeRepo) string // the address that a clone is fetched from and pushed to
-	Token  string
 	Get    deskkit.Fetcher
 	Root   releaseattest.Root
 	Home   deskkit.ForgeRepo // publishes the releases
@@ -53,6 +59,15 @@ type Follower struct {
 
 // Run does one round. An error means that the round itself could not be done.
 func (f *Follower) Run() error {
+	all := []deskkit.ForgeRepo{f.Home, f.House}
+	for _, p := range f.Places {
+		all = append(all, p.Repo)
+	}
+	for _, r := range all {
+		if f.Access[r].Token == "" {
+			return fmt.Errorf("there is no token for %s", r.Slug())
+		}
+	}
 	rel, err := repin.Latest(f.Get, f.Root)
 	if err != nil {
 		return err
@@ -90,20 +105,21 @@ func (f *Follower) Check(p Place, number int, head string) (repin.Change, error)
 }
 
 func (f *Follower) site(repo *gitcore.Repo, at deskkit.ForgeRepo) (*repin.Site, error) {
-	main, err := f.Forge.RepoDefaultBranch(at)
+	with := f.Access[at]
+	main, err := with.Forge.RepoDefaultBranch(at)
 	return &repin.Site{Repo: repo, Main: main, Get: f.Get, Root: f.Root,
 		Fetch: func(specs ...string) error {
-			return repo.Fetch(gitcore.FetchOpts{URL: f.Git(at), RefSpecs: specs, Auth: gitcore.BasicAuth(f.Token)})
+			return repo.Fetch(gitcore.FetchOpts{URL: f.Git(at), RefSpecs: specs, Auth: gitcore.BasicAuth(with.Token)})
 		},
 		Status: func(commit, context string) (string, string, error) {
-			return f.Forge.CommitStatusBy(at, commit, context)
+			return with.Forge.CommitStatusBy(at, commit, context)
 		}}, err
 }
 
 // pin makes, renews or leaves the pull request of one place. The sentence is for a person, the
 // error for the log: it means that the forge did not answer.
 func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
-	slug := p.Repo.Slug()
+	slug, with := p.Repo.Slug(), f.Access[p.Repo]
 	repo, err := gitcore.Open(p.Dir)
 	if err != nil {
 		return "", err
@@ -112,7 +128,7 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	open, err := f.Forge.OpenChangeForBranch(p.Repo, repin.Branch)
+	open, err := with.Forge.OpenChangeForBranch(p.Repo, repin.Branch)
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +142,7 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 	case errors.Is(err, repin.ErrDone):
 		f.Log("%s pins %s.", slug, rel.Tag)
 		if open != nil {
-			return "", f.Forge.CloseIssueTyped(p.Repo, open.Number, deskkit.TargetChange, "")
+			return "", with.Forge.CloseIssueTyped(p.Repo, open.Number, deskkit.TargetChange, "")
 		}
 		return "", nil
 	case errors.Is(err, repin.ErrNotYet):
@@ -148,12 +164,12 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 				return fmt.Sprintf("Somebody else has pushed to %s. The train leaves it alone from here, so a person has to finish it.", open.URL), nil
 			}
 		}
-		if err := repo.Push(gitcore.PushOpts{URL: f.Git(p.Repo), RefSpecs: []string{c.Head + ":refs/heads/" + repin.Branch}, Auth: gitcore.BasicAuth(f.Token), Force: true}); err != nil {
+		if err := repo.Push(gitcore.PushOpts{URL: f.Git(p.Repo), RefSpecs: []string{c.Head + ":refs/heads/" + repin.Branch}, Auth: gitcore.BasicAuth(with.Token), Force: true}); err != nil {
 			return "", err
 		}
 	}
 	if open == nil {
-		made, err := deskkit.CreateHeldDraftChange(f.Forge, p.Repo, deskkit.DraftChangeInput{Title: c.Title, Body: c.Body, Head: repin.Branch, Base: site.Main})
+		made, err := deskkit.CreateHeldDraftChange(with.Forge, p.Repo, deskkit.DraftChangeInput{Title: c.Title, Body: c.Body, Head: repin.Branch, Base: site.Main})
 		if err != nil {
 			return "", err
 		}
@@ -161,12 +177,12 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 		return "", nil
 	}
 	if c.Head != head {
-		if err := f.Forge.EditChange(p.Repo, open.Number, deskkit.EditChangeInput{Title: c.Title, Body: c.Body}); err != nil {
+		if err := with.Forge.EditChange(p.Repo, open.Number, deskkit.EditChangeInput{Title: c.Title, Body: c.Body}); err != nil {
 			return "", err
 		}
 		f.Log("%s: made %s again.", slug, open.URL)
 		if !open.Draft {
-			return "", f.Forge.ConvertToDraft(open.NodeID)
+			return "", with.Forge.ConvertToDraft(open.NodeID)
 		}
 	} else if open.Draft {
 		if s, err := f.ready(p.Repo, open); err != nil || s != "" {
@@ -182,7 +198,8 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 // ready takes the pull request out of its draft when it is approved and green at its head, under the
 // rules of the desks' own flip. The job that merges looks at the reviews themselves.
 func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (string, error) {
-	reviews, err := f.Forge.ReviewsAtHead(repo, pull.Number)
+	forge := f.Access[repo].Forge
+	reviews, err := forge.ReviewsAtHead(repo, pull.Number)
 	if err != nil {
 		return "", err
 	}
@@ -190,7 +207,7 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 		f.Log("%s waits for its review.", pull.URL)
 		return "", nil
 	}
-	checks, err := f.Forge.ChecksAtHead(repo, pull.HeadSHA)
+	checks, err := forge.ChecksAtHead(repo, pull.HeadSHA)
 	if err != nil {
 		return "", err
 	}
@@ -198,7 +215,7 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 		f.Log("%s waits for its checks: %s.", pull.URL, why)
 		return "", nil
 	}
-	said, err := f.Forge.ListCommentsTyped(repo, pull.Number, deskkit.TargetChange)
+	said, err := forge.ListCommentsTyped(repo, pull.Number, deskkit.TargetChange)
 	if err != nil {
 		return "", err
 	}
@@ -207,11 +224,11 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 	}) {
 		return fmt.Sprintf("GitHub does not let %s merge, though it is approved and green. Its last comment says why.", pull.URL), nil
 	}
-	if err := deskkit.HoldUntilGate(pull.Body, repo, f.Forge); err != nil {
+	if err := deskkit.HoldUntilGate(pull.Body, repo, forge); err != nil {
 		f.Log("%s stays a draft: %v", pull.URL, err)
 		return "", nil
 	}
-	if err := f.Forge.MarkReadyForReview(pull.NodeID); err != nil {
+	if err := forge.MarkReadyForReview(pull.NodeID); err != nil {
 		return "", err
 	}
 	f.Log("%s is approved and green, and no draft any more.", pull.URL)
@@ -220,21 +237,22 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 
 // readyBackstop makes it a draft again when GitHub says that it cannot be merged.
 func (f *Follower) readyBackstop(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) string {
+	forge := f.Access[repo].Forge
 	out := deskkit.ReadyBackstop{
 		Repo: repo.Slug(), Number: pull.Number, HeadSHA: pull.HeadSHA,
 		ReadState: func() (string, bool, error) {
-			p, err := f.Forge.GetPullRequest(repo, pull.Number)
+			p, err := forge.GetPullRequest(repo, pull.Number)
 			if err != nil {
 				return "", false, err
 			}
 			return p.MergeStateStatus, p.Draft, nil
 		},
-		ConvertToDraft: func() error { return f.Forge.ConvertToDraft(pull.NodeID) },
+		ConvertToDraft: func() error { return forge.ConvertToDraft(pull.NodeID) },
 		Comment: func(body string) error {
-			_, err := f.Forge.PostCommentTyped(repo, pull.Number, deskkit.TargetChange, body)
+			_, err := forge.PostCommentTyped(repo, pull.Number, deskkit.TargetChange, body)
 			return err
 		},
-		Requirements: func() (*deskkit.MergeRequirements, error) { return f.Forge.MergeRequirements(repo, pull.Number) },
+		Requirements: func() (*deskkit.MergeRequirements, error) { return forge.MergeRequirements(repo, pull.Number) },
 		Deadline:     deskkit.ReadyBackstopDeadline, Interval: deskkit.ReadyBackstopInterval, Sleep: f.Sleep,
 	}.Run()
 	if out.Notice != "" {
@@ -249,7 +267,7 @@ func (f *Follower) readyBackstop(repo deskkit.ForgeRepo, pull *deskkit.PullReque
 // runs says what stopped in the workflows before the pull requests.
 func (f *Follower) runs() ([]string, error) {
 	var needs []string
-	starts, err := f.Forge.WorkflowRuns(f.Home, trainWorkflow)
+	starts, err := f.Access[f.Home].Forge.WorkflowRuns(f.Home, trainWorkflow)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +281,7 @@ func (f *Follower) runs() ([]string, error) {
 		}
 		needs = append(needs, s...)
 	}
-	releases, err := f.Forge.WorkflowRuns(f.Home, ReleaseWorkflow)
+	releases, err := f.Access[f.Home].Forge.WorkflowRuns(f.Home, ReleaseWorkflow)
 	if err != nil || len(releases) == 0 {
 		return needs, err
 	}
@@ -278,7 +296,7 @@ func (f *Follower) runs() ([]string, error) {
 	if last.Status == "completed" && last.Conclusion == "success" {
 		return needs, nil
 	}
-	smokes, err := f.Forge.WorkflowRuns(f.House, smokeWorkflow)
+	smokes, err := f.Access[f.House].Forge.WorkflowRuns(f.House, smokeWorkflow)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +320,7 @@ func fine(r deskkit.WorkflowRun) bool {
 // stopped returns the sentences that a run left for a person, or one of its own when it failed
 // without any.
 func (f *Follower) stopped(repo deskkit.ForgeRepo, r deskkit.WorkflowRun, what string) ([]string, error) {
-	said, err := f.Forge.RunNotices(repo, r.ID, Notice)
+	said, err := f.Access[repo].Forge.RunNotices(repo, r.ID, Notice)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +338,8 @@ func (f *Follower) tell(needs []string) error {
 	for _, n := range needs {
 		f.Log("needs a person: %s", n)
 	}
-	all, err := f.Forge.ListOpenIssues(f.House)
+	house := f.Access[f.House].Forge
+	all, err := house.ListOpenIssues(f.House)
 	if err != nil {
 		return err
 	}
@@ -329,21 +348,21 @@ func (f *Follower) tell(needs []string) error {
 		if i < 0 {
 			return nil
 		}
-		return f.Forge.CloseIssue(f.House, all[i].Number, "completed")
+		return house.CloseIssue(f.House, all[i].Number, "completed")
 	}
 	body := "- " + strings.Join(needs, "\n- ") + "\n\nThis issue closes by itself when nothing of it is left."
 	if f.Tell != "" {
 		body += " @" + f.Tell
 	}
 	if i < 0 {
-		_, err := f.Forge.FileIssue(f.House, deskkit.IssueInput{Title: IssueTitle, Body: body})
+		_, err := house.FileIssue(f.House, deskkit.IssueInput{Title: IssueTitle, Body: body})
 		return err
 	}
-	was, err := f.Forge.GetIssueTyped(f.House, all[i].Number, deskkit.TargetIssue)
+	was, err := house.GetIssueTyped(f.House, all[i].Number, deskkit.TargetIssue)
 	if err != nil || was.Body == body {
 		return err
 	}
-	if err := f.Forge.SetIssueBody(f.House, was.Number, body); err != nil {
+	if err := house.SetIssueBody(f.House, was.Number, body); err != nil {
 		return err
 	}
 	// A comment sends a message, a changed text doesn't.
@@ -356,6 +375,6 @@ func (f *Follower) tell(needs []string) error {
 	if len(fresh) == 0 {
 		return nil
 	}
-	_, err = f.Forge.PostCommentTyped(f.House, was.Number, deskkit.TargetIssue, "New: "+strings.Join(fresh, "\n"))
+	_, err = house.PostCommentTyped(f.House, was.Number, deskkit.TargetIssue, "New: "+strings.Join(fresh, "\n"))
 	return err
 }

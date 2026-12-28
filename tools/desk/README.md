@@ -3952,7 +3952,10 @@ approved and green at its head, and becomes one again when it is made again or G
 merge. When somebody else has pushed to that
 branch, it leaves the branch alone. It keeps one issue in the house, "The release train needs you",
 with one sentence for each thing that needs a person, and closes it when nothing does.
-Its token is that of an App; that of a person is refused.
+Its tokens are those of an App; that of a person is refused. `DESKTRAIN_TOKEN` holds one line
+`<owner/name>=<token>` for assay, for the house and for each place, so that no token reaches further
+than its own repository. Each needs to write contents and pull requests where it is a place. Only the
+token of the house needs to write issues.
 
 **`check`** builds the same commit again from the release and the merge base. Exit 0: head is that commit, and
 main has not changed anything that it touches. Exit 5: it isn't, and standard output says why.

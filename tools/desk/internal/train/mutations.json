@@ -196,8 +196,8 @@
     {
       "name": "a hold in its text is not read",
       "file": "internal/train/follow.go",
-      "old": "if err := deskkit.HoldUntilGate(pull.Body, repo, f.Forge); err != nil {",
-      "new": "if err := deskkit.HoldUntilGate(\"\", repo, f.Forge); err != nil {"
+      "old": "if err := deskkit.HoldUntilGate(pull.Body, repo, forge); err != nil {",
+      "new": "if err := deskkit.HoldUntilGate(\"\", repo, forge); err != nil {"
     },
     {
       "name": "what GitHub says after the draft is not read",
@@ -210,6 +210,48 @@
       "file": "internal/train/follow.go",
       "old": "\t\tif !open.Draft {",
       "new": "\t\tif false {"
+    },
+    {
+      "name": "git uses the token of another repository",
+      "file": "internal/train/follow.go",
+      "old": "gitcore.BasicAuth(with.Token)})",
+      "new": "gitcore.BasicAuth(f.Access[f.House].Token)})"
+    },
+    {
+      "name": "git pushes with the token of another repository",
+      "file": "internal/train/follow.go",
+      "old": "gitcore.BasicAuth(with.Token), Force",
+      "new": "gitcore.BasicAuth(f.Access[f.House].Token), Force"
+    },
+    {
+      "name": "the place is asked with the token of the house",
+      "file": "internal/train/follow.go",
+      "old": "slug, with := p.Repo.Slug(), f.Access[p.Repo]",
+      "new": "slug, with := p.Repo.Slug(), f.Access[f.House]"
+    },
+    {
+      "name": "the pull request leaves its draft with the token of the house",
+      "file": "internal/train/follow.go",
+      "old": "\tforge := f.Access[repo].Forge\n\treviews",
+      "new": "\tforge := f.Access[f.House].Forge\n\treviews"
+    },
+    {
+      "name": "a missing token goes unnoticed",
+      "file": "internal/train/follow.go",
+      "old": "if f.Access[r].Token == \"\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "a second token for a repository replaces the first",
+      "file": "cmd/desktrain/main.go",
+      "old": " || all[repo].Token != \"\"",
+      "new": ""
+    },
+    {
+      "name": "a wrong token is shown",
+      "file": "cmd/desktrain/main.go",
+      "old": "%s is not one more owner/name=token\", i+1, tokenEnv)",
+      "new": "%s is not one more owner/name=token: %s\", i+1, tokenEnv, line)"
     }
   ]
 }

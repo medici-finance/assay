@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -162,5 +163,31 @@ func TestCommandLine(t *testing.T) {
 		if code := execute(args, &out, &out, s.d); code != deskkit.ExitRefused || s.calls != 0 {
 			t.Errorf("%v: exit %d after %d calls: %s", args, code, s.calls, &out)
 		}
+	}
+}
+
+// Each repository has a token of its own. What is wrong with them is said without showing one.
+func TestFollowTakesOneTokenForEachRepository(t *testing.T) {
+	const good = "medici-finance/assay=ghs_a\no/r=ghs_r\n"
+	for name, c := range map[string]struct{ tokens, want string }{
+		"all of them":           {good, "down"},
+		"none":                  {"", "line 1 of DESKTRAIN_TOKEN"},
+		"one for everything":    {"ghs_secret", "line 1 of DESKTRAIN_TOKEN"},
+		"one is not there":      {"medici-finance/assay=ghs_a\n", "no token for o/r"},
+		"one came out empty":    {"medici-finance/assay=ghs_a\no/r=\n", "line 2 of DESKTRAIN_TOKEN: "},
+		"that of a person":      {"medici-finance/assay=ghs_a\no/r=ghp_secret\n", "never with that of a person"},
+		"two for one":           {good + "o/r=ghs_secret\n", "line 3 of DESKTRAIN_TOKEN"},
+		"a line without a name": {good + "=ghs_secret\n", "line 3 of DESKTRAIN_TOKEN"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStation(t)
+			s.d.token = c.tokens
+			s.d.get = func(string) ([]byte, error) { return nil, errors.New("down") }
+			var out, errs bytes.Buffer
+			code := execute([]string{"follow", "--house", "o/r", "--place", "o/r=" + s.root}, &out, &errs, s.d)
+			if code != deskkit.ExitUnverifiable || s.calls != 0 || !strings.Contains(errs.String(), c.want) || strings.Contains(errs.String()+out.String(), "secret") {
+				t.Errorf("exit %d after %d calls, want %q: %s%s", code, s.calls, c.want, &out, &errs)
+			}
+		})
 	}
 }

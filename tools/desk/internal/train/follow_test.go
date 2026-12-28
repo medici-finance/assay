@@ -60,6 +60,14 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 			in, _ = obj(string(raw)).(map[string]any)
 		}
 		p := r.URL.Path
+		// Every repository is asked with its own token. A query names none, and is about the pull request.
+		of := "place"
+		if part := strings.Split(p, "/"); len(part) > 3 && part[1] == "repos" {
+			of = part[3]
+		}
+		if got := strings.TrimPrefix(r.Header.Get("Authorization"), "token "); got != "ghs_"+of {
+			t.Errorf("%s %s came with %q", r.Method, p, got)
+		}
 		if r.Method != http.MethodGet {
 			name := r.Method + " " + p
 			if h.refuse != "" && strings.Contains(name, h.refuse) {
@@ -165,13 +173,18 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 	return h
 }
 
-func (h *hub) forge(t *testing.T) deskkit.TrainForge {
+// access holds a token for each repository of o, with the repository's name in it.
+func access(t *testing.T, names ...string) map[deskkit.ForgeRepo]Access {
 	t.Helper()
-	f, err := deskkit.ReleaseTrainForge("ghs_test")
-	if err != nil {
-		t.Fatal(err)
+	all := map[deskkit.ForgeRepo]Access{}
+	for _, name := range names {
+		f, err := deskkit.ReleaseTrainForge("ghs_" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all[deskkit.ForgeRepo{Owner: "o", Name: name}] = Access{f, "ghs_" + name}
 	}
-	return f
+	return all
 }
 
 func git(t *testing.T, f *gittest.Fixture, args ...string) string {
@@ -229,7 +242,7 @@ func newRound(t *testing.T) *round {
 	w := repintest.Publish(t, repintest.Release{Tag: "v1.0.1"})
 	place := deskkit.ForgeRepo{Owner: "o", Name: "place"}
 	return &round{h, &Follower{
-		Forge: h.forge(t), Sleep: func(time.Duration) {}, Git: func(deskkit.ForgeRepo) string { return forge.Dir }, Token: "t",
+		Access: access(t, "home", "house", "place"), Sleep: func(time.Duration) {}, Git: func(deskkit.ForgeRepo) string { return forge.Dir },
 		Get: w.Get, Root: w.Root, Home: deskkit.ForgeRepo{Owner: "o", Name: "home"}, House: deskkit.ForgeRepo{Owner: "o", Name: "house"},
 		Places: []Place{{place, gittest.NewFixture(t).Dir}}, Tell: "driver", Now: time.Now(), Log: t.Logf,
 	}}
@@ -284,6 +297,31 @@ func TestFollowCarriesARelease(t *testing.T) {
 	r.run(t)
 	if r.pull != nil || r.issue() != "" {
 		t.Errorf("after the merge: pull request %v, issue %q", r.pull, r.issue())
+	}
+}
+
+// A token that is good for one repository is used for that one alone, by git too. The small GitHub
+// looks at the token of every other request.
+func TestFollowKeepsTheTokensApart(t *testing.T) {
+	r := newRound(t)
+	git(t, r.git, "config", "http.receivepack", "true")
+	wire := gittest.RoleHTTP(t, filepath.Dir(r.git.Dir), "ghs_place")
+	r.f.Git = func(at deskkit.ForgeRepo) string {
+		if at.Name != "place" {
+			t.Errorf("git went to %s", at.Slug())
+		}
+		return "https://github.com/" + filepath.Base(r.git.Dir) + "/.git"
+	}
+	r.run(t)
+	if r.pull == nil || git(t, r.git, "show", repin.Branch+":pin") != "v1.0.1" || wire.Requests.Load() < 4 {
+		t.Errorf("pull request %v after %d requests of git", r.pull, wire.Requests.Load())
+	}
+	for _, name := range []string{"home", "house", "place"} {
+		r := newRound(t)
+		delete(r.f.Access, deskkit.ForgeRepo{Owner: "o", Name: name})
+		if err := r.f.Run(); err == nil || !strings.Contains(err.Error(), "no token for o/"+name) || len(r.writes) != 0 {
+			t.Errorf("without a token for %s: %v, writes %v", name, err, r.writes)
+		}
 	}
 }
 
@@ -488,8 +526,8 @@ func TestRead(t *testing.T) {
 	h.checks[id["fix"]] = "[" + ran("completed", "success", "2026-01-02T00:00:00Z", "github-actions") + "," + ran("completed", "failure", "2026-01-01T00:00:00Z", "github-actions") + "," + ran("completed", "failure", "2026-01-03T00:00:00Z", "other") + "]"
 	h.labels = `[{"number": 31, "pull_request": {"merged_at": "2026-01-01T00:00:00Z"}}, {"number": 32, "pull_request": {"merged_at": null}}, {"number": 33}]`
 	repo := open(t, f)
-	forge := h.forge(t)
 	home := deskkit.ForgeRepo{Owner: "o", Name: "home"}
+	forge := access(t, "home")[home].Forge
 	now := time.Now().Add(3 * time.Hour)
 	facts, err := Read(repo, forge, home, "v1.0.1", now)
 	if err != nil {

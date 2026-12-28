@@ -10,7 +10,8 @@
 // It approves nothing and merges nothing. A person approves the release, and the job that merges
 // (tools/evidence-automerge) asks check first.
 //
-// The token comes from DESKTRAIN_TOKEN and from nowhere else.
+// The token comes from DESKTRAIN_TOKEN and from nowhere else. For follow that holds one token for
+// each repository, so that none of them reaches further than its own.
 package main
 
 import (
@@ -55,7 +56,8 @@ const rootLong = `desktrain runs the release train of assay.
 
 orders-check is the program tools/desk/internal/orders/check. It reads the standing orders with
 GITHUB_REPOSITORY and ASSAY_BLESS_LOGIN from the workflow.
-The token comes from ` + tokenEnv + `.
+The token comes from ` + tokenEnv + `. For follow it holds one line for each repository, assay and
+the house included: <owner/name>=<token>. Only the house's needs to write issues.
 
 exit: 0 done, or nothing to do; 5 refused (check: not that commit; or a bad command line);
 6 could not be checked`
@@ -145,7 +147,7 @@ func newTree(stdout, stderr io.Writer, d deps) *cobra.Command {
 			}
 			f.Places = append(f.Places, train.Place{Repo: repo, Dir: dir})
 		}
-		if f.Forge, err = deskkit.ReleaseTrainForge(d.token); err != nil {
+		if f.Access, err = d.tokens(); err != nil {
 			return could(stderr, err)
 		}
 		return could(stderr, f.Run())
@@ -171,9 +173,11 @@ func newTree(stdout, stderr io.Writer, d deps) *cobra.Command {
 			return could(stderr, fmt.Errorf("--pr %d --head %q is not a number and a full commit id", number, head))
 		}
 		f := d.follower()
-		if f.Forge, err = deskkit.ReleaseTrainForge(d.token); err != nil {
+		with, err := access(d.token)
+		if err != nil {
 			return could(stderr, err)
 		}
+		f.Access = map[deskkit.ForgeRepo]train.Access{repo: with}
 		c, err := f.Check(train.Place{Repo: repo, Dir: v.String("root")}, number, head)
 		if errors.Is(err, repin.ErrDiffers) || errors.Is(err, repin.ErrDone) || errors.Is(err, repin.ErrNotYet) {
 			_, _ = fmt.Fprintln(stdout, err)
@@ -189,7 +193,29 @@ func newTree(stdout, stderr io.Writer, d deps) *cobra.Command {
 }
 
 func (d deps) follower() train.Follower {
-	return train.Follower{Git: d.git, Token: d.token, Get: d.get, Root: d.root}
+	return train.Follower{Git: d.git, Get: d.get, Root: d.root}
+}
+
+// tokens reads the lines owner/name=token. A line that is wrong is named by its number, because it
+// may hold a token.
+func (d deps) tokens() (map[deskkit.ForgeRepo]train.Access, error) {
+	all := map[deskkit.ForgeRepo]train.Access{}
+	for i, line := range strings.Split(strings.TrimSpace(d.token), "\n") {
+		slug, token, ok := strings.Cut(strings.TrimSpace(line), "=")
+		repo, err := repoOf(slug)
+		if !ok || err != nil || all[repo].Token != "" {
+			return nil, fmt.Errorf("line %d of %s is not one more owner/name=token", i+1, tokenEnv)
+		}
+		if all[repo], err = access(token); err != nil {
+			return nil, fmt.Errorf("line %d of %s: %w", i+1, tokenEnv, err)
+		}
+	}
+	return all, nil
+}
+
+func access(token string) (train.Access, error) {
+	forge, err := deskkit.ReleaseTrainForge(token)
+	return train.Access{Forge: forge, Token: token}, err
 }
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
