@@ -353,3 +353,24 @@ func TestPRMarkSettles(t *testing.T) {
 		}
 	}
 }
+
+// PRs that stay unreadable have their turn like any other, and do not hold the cycle for ever.
+func TestPRLongQueueUnreadableTakesTurns(t *testing.T) {
+	w := newPRWorld(t, repoT)
+	w.queue(repoT, 300)
+	w.poll(repoT)
+	w.fake.broken = map[int]bool{}
+	for i := range prDetailPerCycle {
+		w.fake.broken[i+1] = true
+		w.prs[repoT][i].UpdatedAt = "2026-12-02T00:00:00Z"
+	}
+	w.prs[repoT][299].MergeStateStatus = "DIRTY" // the light list does not show it
+	want := "PR-EVENT: " + repoT + "#300 merge-state CLEAN -> DIRTY"
+	const cycles = 300 / prTurnPerCycle
+	for cycle := 1; cycle <= cycles; cycle++ {
+		if lines, _, _ := w.poll(repoT); slices.Contains(lines, want) {
+			return
+		}
+	}
+	t.Errorf("%d cycles and #300 was not read: the unreadable PRs hold every place", cycles)
+}
