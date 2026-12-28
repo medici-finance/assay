@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/04",
+  "at": "2026-12-28T09:21:55Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "8cde2ab428f9ed385e82e755ec5ebf1bb970a117",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:8c9defbdb42956ab7fd42e512bad68721a7ffaf56d6d187b4a63da7e1b0a8670",
+        "sandbox": "none"
+      },
+      {
+        "id": "3",
+        "hash": "6b25949fadc4dfc5e379496000ddd7dc5043ffb4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e5aec7c4838934b0ec07e7dc316683366f0c56eb51c9cf464bdfd0739125d60d",
+        "sandbox": "none"
+      },
+      {
+        "id": "6",
+        "hash": "3ed0393e1ae5627a0e202869c4241e13d09a52d5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1aeecc495d0a918f8d4109c1e96f4d6b432afbc4fc4bf6b39842fe475a36efd5",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "fcb01cbe2e8e0d318bf3b90c9c052e82c8297f8a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "sandbox": "none"
+      },
+      {
+        "id": "8",
+        "hash": "e0cc916af00d2311efe397d98f96391d693c836a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4eff2db4bada317fd099671a040fa9fe488186f2b7729f52463202065730cd78",
+        "sandbox": "none"
+      },
+      {
+        "id": "9",
+        "hash": "09315fc610d255f57982fdfce88414b57d80bb8e",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:669d34cba806d099abbbe30bbc510a7f6f68c8046922b285fe51d78bb38b9f83",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T09:20:21Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
