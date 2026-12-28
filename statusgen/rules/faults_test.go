@@ -375,6 +375,7 @@ var everySayingOfStates = []saying{
 	{"a question after a run that passed", false, forAPerson("alpha/03", as), "decision-unfiled alpha/03 decision-issue | the sign-off card is missing"},
 	{"a question after a failure that stands", false, forAPerson("alpha/03", failedAt(4, "x/a.go")), "decision-unfiled alpha/03 decision-issue | open the issue"},
 	{"a question after a check failed", false, forAPerson("alpha/03", calledPass(4, "x/a.go")), "decision-unfiled alpha/03 decision-issue | open the issue"},
+	{"a question after a check failed, now stale", false, forAPerson("alpha/03", calledPass(6, "x/a.go")), "decision-unfiled alpha/03 decision-issue | on 2026-10-26 and aaa changed"},
 	{"a question after a stale failure", false, forAPerson("alpha/03", failedAt(6, "x/a.go")), "decision-unfiled alpha/03 decision-issue | on 2026-10-26 and aaa changed"},
 	{"a stale failure of an issue", false, both(forAPerson("alpha/03", failedAt(4, "x/a.go")), on1("alpha/03", func(b *tree.Brief) { b.Issues = []string{"12"} }), func(t *tree.Tree) {
 		t.Git.Commits = []*tree.Commit{{Hash: "d", Subject: "count again (#120)", At: ago(1), Code: true}, {Hash: "c", Subject: "tell of #12", At: ago(1)}, {Hash: "bbb", Subject: "mend #12", At: ago(2), Code: true}}

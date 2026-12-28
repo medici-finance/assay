@@ -423,6 +423,7 @@ func intakeQueue(b *Board, w *md) {
 var actText = map[string]string{
 	actMend:          "mend what made checks %s fail: the work, or the check where it asks for the wrong thing",
 	actRepeat:        "run checks %s again: the last answer was a failure, and no check says so as it is written now",
+	actRepeatThere:   "run where it can: `%s`; the last answer was a failure, and no check says so as it is written now",
 	actRead:          "mend the record: %s",
 	actWitness:       "run checks %s again with a witness before sign-off",
 	actCard:          "close the sign-off card",

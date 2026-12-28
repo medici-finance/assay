@@ -501,6 +501,8 @@ func TestBuckets(t *testing.T) {
 		{"failed, and nobody knows the kind of its issue", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("unknown", "o/r#3"))}, "desk-actionable|verify-desk|judge"},
 		{"failed, and the rest needs a cluster", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), checks(ci, kube)}, "implementer rework|worker|mend-failure"},
 		{"failed, and the check was edited since", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), edited}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, and what replaced the check needs a cluster", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), checks(kube)}, "environment-blocked|operator|repeat-failed-check"},
+		{"failed, and was held after an edit", fact.Implemented, []func(*tree.Brief){checks(ci), ran(2, fact.Fail, nil), edited, ran(1, fact.Held, nil)}, "environment-blocked|operator|repeat-failed-check"},
 		{"failed without saying where, and on hold", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), calledFail, onHold}, "desk-actionable|verify-desk|repeat-failed-run"},
 		{"called a pass over a failed check, no blocker", fact.Verified, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), calledPass}, "implementer rework|worker|mend-failure"},
 		{"waits on a person", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "environment-blocked|operator|read-human-action"},
@@ -566,6 +568,8 @@ func TestABlockerStands(t *testing.T) {
 		{"it still fails", "environment|o/r#3|run checks 2 again", []func(*tree.Brief){run(3, f, at, tool, p, f), run(2, p, nil, table), run(1, f, nil, table, p, f)}},
 		{"at a signature, the witness comes after", "environment|o/r#3|run checks 1, 2 again with a witness", []func(*tree.Brief){signed, run(1, p, at, tool, p, p)}},
 		{"a hold that nobody explained", "explain-hold||", []func(*tree.Brief){run(1, h, nil, tool, p, p)}},
+		{"a failure of the whole run", "repeat-failed-run|1, 2|", []func(*tree.Brief){run(1, f, nil, tool, p, p)}},
+		{"a failure of the run beside a check not run", "repeat-failed-run|2|", []func(*tree.Brief){run(1, f, nil, tool, p)}},
 		{"a failure that nobody explained", "mend-failure|2|", []func(*tree.Brief){run(2, p, nil, tool, p, p), run(1, h, nil, tool, p, f)}},
 	} {
 		w := Build(world(stream("a", "P1", brief("a/01", fact.Implemented, 1, append([]func(*tree.Brief){checks(one, two)}, c.with...)...))), Options{}).Waiting[0]
@@ -1186,6 +1190,7 @@ func TestAReviewDoesNotHideAFailure(t *testing.T) {
 		{actGate, ran(1, fact.Pass, nil), []gate.Reason{word}},
 		{actMend, func(b *tree.Brief) { ran(1, fact.Fail, nil)(b); partly(b) }, []gate.Reason{word}},
 		{actRead, ran(1, fact.Pass, nil), []gate.Reason{word, gap}},
+		{actGate, ran(1, fact.Pass, nil), []gate.Reason{word, {Code: "unreadable", Owner: "operator", Detail: "an entry", Result: fact.Unknown}}}, // which is not the brief
 	} {
 		br := brief("a/01", fact.Verified, 3, checks(one, two), c.with)
 		br.State = fact.Reduce(br.Checks, br.Events)

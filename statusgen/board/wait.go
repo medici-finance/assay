@@ -183,6 +183,9 @@ func (w *waiting) held() string {
 	return ""
 }
 
+// elsewhere is what has to run in another place than here.
+func (w *waiting) elsewhere() string { return cmp.Or(w.place(), w.held()) }
+
 // unattended: the verify runner can answer it with nobody watching.
 func unattended(c fact.Check) bool {
 	return (c.Class == "ci" || c.Class == "host") && c.Run != "" &&
@@ -247,6 +250,7 @@ const (
 	actLift        = "lift-hold"
 	actMend        = "mend-failure"
 	actRepeat      = "repeat-failed-run"
+	actRepeatThere = "repeat-failed-check"
 	actRead        = "mend-record"
 	actWitness     = "gather-witness"
 	actCard        = "close-card"
@@ -284,6 +288,7 @@ var bucketRows = []bucketRow{
 	{func(w *waiting) bool { return w.yes }, HumanGate, "driver", actSign, nil},
 	{func(w *waiting) bool { return w.unblocked() && len(w.failed) > 0 }, Rework, "worker", actMend, (*waiting).failures},
 	{func(w *waiting) bool { return w.unread != "" }, Unchecked, "verify-desk", actRead, func(w *waiting) string { return w.unread }},
+	{func(w *waiting) bool { return w.unblocked() && w.verdict == fact.Fail && w.elsewhere() != "" }, EnvBlocked, "operator", actRepeatThere, (*waiting).elsewhere},
 	{func(w *waiting) bool { return w.unblocked() && w.verdict == fact.Fail }, Desk, "verify-desk", actRepeat, (*waiting).toRepeat},
 	{func(w *waiting) bool {
 		return len(w.holds) > len(tree.OnCard(w.holds)) && len(w.unrun)+len(w.failed) == 0 && w.blocker == nil
@@ -292,7 +297,7 @@ var bucketRows = []bucketRow{
 	}},
 	{func(w *waiting) bool {
 		return w.signs() && w.status == fact.Implemented && len(w.gaps) > 0 &&
-			w.place() == "" && w.held() == "" && w.b.BlockedBy != "env" && w.blocker == nil
+			w.elsewhere() == "" && w.b.BlockedBy != "env" && w.blocker == nil
 	}, Desk, "verify-desk", actWitness, func(w *waiting) string { return strings.Join(w.gaps, ", ") }},
 	{func(w *waiting) bool {
 		return w.blockedBy("implementation", "check-definition") && issueRef(w.blocker.Ref)
