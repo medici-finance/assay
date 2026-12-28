@@ -2,9 +2,10 @@ package main
 
 // merge.go: `deskinbox merge`, the one list from which the driver merges.
 //
-// It shows every open pull request that the review desk released and that nothing holds, he says which
-// ones, and they are merged one after another. It runs under his own login, never a desk's: a desk
-// session, an App token and any login other than the roster's blessing authority are refused.
+// It shows the open pull requests that the review desk released and that nothing holds, he says which
+// ones, and they are merged one after another. The others are counted by what they wait for, with their
+// numbers. It runs under his own login, never a desk's: a desk session, an App token and any login
+// other than the roster's blessing authority are refused.
 //
 // Whatever could not be read counts as not ready. GitHub lets an administrator's merge through where a
 // branch rule would stop it, so mergeReady demands GitHub's own CLEAN right before each merge, and the
@@ -37,6 +38,8 @@ import (
 	"golang.org/x/term"
 
 	"github.com/medici-finance/assay/deskcore/riskpath"
+	standing "github.com/medici-finance/assay/statusgen/orders"
+	"github.com/medici-finance/assay/statusgen/workref/trailers"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/orders"
 	"github.com/medici-finance/assay/tools/desk/internal/reviewflow"
@@ -56,6 +59,7 @@ type merger struct {
 	in       *bufio.Reader
 	out      io.Writer
 	terminal bool
+	width    int // columns of the terminal
 	pause    func(time.Duration)
 	held     *orders.List // the driver's standing orders
 	heldAt   string       // the last change of each folder of orders that held was read at
@@ -86,7 +90,8 @@ type mergeList[T any] struct {
 }
 
 type mergeCheck struct {
-	Typename string
+	Typename   string
+	DatabaseID int64
 	deskkit.CheckRun
 	deskkit.StatusContext
 }
@@ -97,6 +102,7 @@ type mergeFile struct{ Path, ChangeType string }
 type mergePull struct {
 	Number, Additions, Deletions, ChangedFiles int
 	Title, Body, State, CreatedAt              string
+	LastEditedAt                               string
 	BaseRefName, HeadRefName, HeadRefOid       string
 	Mergeable, MergeStateStatus                string
 	IsDraft, IsCrossRepository                 bool
@@ -120,12 +126,14 @@ type mergePull struct {
 		}
 	}]
 
-	repo   string
-	marks  []string // why it is risky
-	number int      // its place in the list
+	repo     string
+	marks    []string // why it is risky
+	byPerson bool     // approved, but not by the review desk
+	waits    string   // why it is not ready
+	number   int      // its place in the list
 }
 
-const mergeFields = `fragment F on PullRequest{number title body state isDraft createdAt isCrossRepository baseRefName headRefName headRefOid mergeable mergeStateStatus additions deletions changedFiles author{login typename:__typename} labels(first:100){pageInfo{hasNextPage} nodes{name}} reviews(first:100){pageInfo{hasNextPage} nodes{state body submittedAt author{login typename:__typename ...on User{databaseId}} commit{oid}}} files(first:100){pageInfo{hasNextPage} nodes{path changeType}} commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){totalCount nodes{status conclusion app{slug} checkRuns(filterBy:{checkType:LATEST}){totalCount}}} statusCheckRollup{contexts(first:100){totalCount nodes{typename:__typename ...on CheckRun{name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}`
+const mergeFields = `fragment F on PullRequest{number title body state isDraft createdAt lastEditedAt isCrossRepository baseRefName headRefName headRefOid mergeable mergeStateStatus additions deletions changedFiles author{login typename:__typename} labels(first:100){pageInfo{hasNextPage} nodes{name}} reviews(first:100){pageInfo{hasNextPage} nodes{state body submittedAt author{login typename:__typename ...on User{databaseId}} commit{oid}}} files(first:100){pageInfo{hasNextPage} nodes{path changeType}} commits(last:1){nodes{commit{oid committedDate checkSuites(first:100){totalCount nodes{status conclusion app{slug} checkRuns(filterBy:{checkType:LATEST}){totalCount}}} statusCheckRollup{contexts(first:100){totalCount nodes{typename:__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}`
 
 const mergeOpenQuery = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft}}}}`
 
@@ -276,6 +284,67 @@ func (p *mergePull) filesWhole() bool {
 		})
 }
 
+// orderNames are the names by which an order could hold p: its number, its issue and its brief. A brief of
+// another repository is looked for wherever an order holds a brief, because its short name for that
+// repository is not told here. vague: a brief is held somewhere, and which one p names is unreadable.
+// An `Authors:` line is no such name, since writing a brief is not the work that it describes.
+func (m *merger) orderNames(p *mergePull) (names []string, vague bool) {
+	names = orders.Items(p.repo, "", strconv.Itoa(p.Number))
+	var homes []string // of the held briefs
+	for _, o := range m.held.Orders {
+		for _, item := range o.Items {
+			if repo, _, brief := strings.Cut(item, ":"); brief && o.Kind == standing.Hold && !o.Ended {
+				homes = append(homes, repo)
+			}
+		}
+	}
+	for _, t := range trailers.Scan([]byte(p.Body)) {
+		stream, nn, ok := deskkit.SplitBriefTrailer(t.Value)
+		in := []string{p.repo}
+		switch t.Kind {
+		case deskkit.TrailerIssue:
+			names = append(names, orders.Items(cmp.Or(t.Repo, p.repo), "", t.Value)...)
+			continue
+		case deskkit.TrailerCrossRepoBrief:
+			_, stream, nn, ok = deskkit.SplitCrossRepoBriefTrailer(t.Value)
+			in = homes
+		case deskkit.TrailerBrief:
+			if strings.Count(t.Value, ":") > 1 { // it names a repository, too
+				in = append(in, homes...)
+			}
+		default:
+			continue
+		}
+		vague = vague || !ok && len(homes) > 0
+		for _, repo := range in {
+			names = append(names, orders.Items(repo, stream+"/"+nn)...)
+		}
+	}
+	return names, vague
+}
+
+// mergeHeld says whether an order holds p. Orders are read only from the roster's repositories, so for a
+// name in another one it is enough that no order has it.
+func (m *merger) mergeHeld(p *mergePull) string {
+	names, vague := m.orderNames(p)
+	unread := false
+	for _, name := range names {
+		err := m.held.Hold("", name)
+		if deskkit.IsRefused(err) {
+			return "held by a standing order"
+		}
+		repo, _, _ := strings.Cut(strings.Replace(name, "#", ":", 1), ":")
+		unread = unread || err != nil && slices.ContainsFunc(deskkit.AllowedRepos(), func(r string) bool { return strings.EqualFold(r, repo) })
+	}
+	switch {
+	case unread:
+		return "held, because not all standing orders could be read"
+	case vague:
+		return "naming a brief in a way that can't be read, while an order holds one"
+	}
+	return ""
+}
+
 // mergeReady says why p can't be merged now, or "".
 func (m *merger) mergeReady(r mergeRepo, p *mergePull) string {
 	switch {
@@ -291,10 +360,8 @@ func (m *merger) mergeReady(r mergeRepo, p *mergePull) string {
 	case !r.MergeCommitAllowed:
 		return "in a repository that takes no merge commits"
 	}
-	if err := m.held.Hold("", fmt.Sprintf("%s#%d", p.repo, p.Number)); deskkit.IsRefused(err) {
-		return "held by a standing order"
-	} else if err != nil {
-		return "held, because not all standing orders could be read"
+	if why := m.mergeHeld(p); why != "" {
+		return why
 	}
 	owner, name, _ := strings.Cut(p.repo, "/")
 	if deskkit.HoldUntilGate(p.Body, deskkit.ForgeRepo{Owner: owner, Name: name}, m) != nil {
@@ -387,6 +454,7 @@ func (m *merger) readOrders() {
 	o := orders.Options{Driver: deskkit.IsBlessAuthorityIDStrict, Version: deskkit.ReleaseTagOrDev(), Now: time.Now(), Strict: true,
 		Forge: func(deskkit.ForgeRepo) (orders.Forge, error) { return m, nil }}
 	var stops []string
+	var never []deskkit.RootConfig
 	at := "read"
 	for _, repo := range deskkit.AllowedRepos() {
 		owner, name, _ := strings.Cut(repo, "/")
@@ -396,6 +464,7 @@ func (m *merger) readOrders() {
 		case err != nil:
 			stops = append(stops, fmt.Sprintf("the orders of %s could not be read: %v", repo, err))
 		case root == "" && len(last) == 0:
+			never = append(never, deskkit.RootConfig{Repo: repo})
 		case root == "":
 			stops = append(stops, fmt.Sprintf("the orders of %s could not be read: %s names no clone of it", repo, deskkit.RootsEnv))
 		default:
@@ -406,61 +475,73 @@ func (m *merger) readOrders() {
 	if len(stops) > 0 || at != m.heldAt || len(m.held.Stops) > 0 {
 		m.held, m.heldAt = orders.Load(o), at
 		m.held.Stops = append(m.held.Stops, stops...)
+		m.held.Roots = append(m.held.Roots, never...)
 	}
 }
 
-// mergeReviewed wants an approval of exactly this commit, by the reviewer App or by a listed person who
-// did not write it, no request for changes left, and the security review where the rules ask for one.
+// mergeReviewed wants what the review desk releases by (deskflip): the reviewer App's approval of exactly
+// this commit, no request for changes left, and its security review where the rules ask for one. An
+// approval by a listed person who did not write it is enough to be listed, but gives p a mark.
 func (m *merger) mergeReviewed(p *mergePull) string {
 	const asked = "with a request for changes"
 	head := p.HeadRefOid
 	made := deskkit.ParseCommitDate(p.Commits.Nodes[0].Commit.CommittedDate)
-	reviewer, _ := deskkit.RoleAppLogin("reviewer")
-	if reviewer == "" {
+	login, _ := deskkit.RoleAppLogin("reviewer")
+	if login == "" || made.IsZero() {
 		return whyUnread
 	}
-	approved, secure, failed := false, false, false
+	reviewer := deskkit.Account{Login: login}
+	person := false
 	last := map[string]string{}
+	var reviews []deskkit.Review
 	var declared []deskkit.DeskDecidedReview
 	for _, v := range p.Reviews.Nodes {
 		who, commit := v.Author.login(), v.Commit.Oid
-		app := deskkit.SameActor(who, reviewer)
+		reviews = append(reviews, deskkit.Review{Author: deskkit.Account{Login: who}, State: v.State, CommitID: commit, Body: v.Body, SubmittedAt: v.SubmittedAt})
 		declared = append(declared, deskkit.DeskDecidedReview{Login: who, State: v.State, CommitID: commit, Body: v.Body})
-		fail, pass := deskkit.HasSecurityReviewFail(v.Body), deskkit.HasSecurityReviewPass(v.Body)
-		// GitHub can move an old review onto a new commit; one from before the commit says nothing about it.
-		here := commit == head && !deskkit.ReviewPredatesHead(v.SubmittedAt, made)
-		if app && fail {
-			failed, secure = true, false // stands on any commit until a pass at this one
-		} else if app && pass && here && deskkit.SecurityPassStateStands(v.State) {
-			failed, secure = false, true
+		if v.State == "CHANGES_REQUESTED" || v.State == "APPROVED" {
+			last[who] = v.State
 		}
-		switch v.State {
-		case "CHANGES_REQUESTED":
-			if app && commit == head {
-				return asked // only a new commit answers it, not a second look at the same one
-			}
-			last[who] = v.State
-		case "APPROVED":
-			last[who] = v.State
-			person := deskkit.IsTrustedHumanLogin(who) && v.Author.DatabaseID != 0 && deskkit.TrustedAuthorID(who, v.Author.DatabaseID)
-			if here && !fail && !pass && (app || person) && !deskkit.SameActor(who, p.Author.login()) {
-				approved = true
-			}
+		if v.State == "APPROVED" && commit == head && !deskkit.ReviewPredatesHead(v.SubmittedAt, made) && !deskkit.SameActor(who, p.Author.login()) &&
+			deskkit.IsTrustedHumanLogin(who) && v.Author.DatabaseID != 0 && deskkit.TrustedAuthorID(who, v.Author.DatabaseID) {
+			person = true
 		}
 	}
 	for _, state := range last {
-		if state == "CHANGES_REQUESTED" {
+		if state == "CHANGES_REQUESTED" { // GitHub counts it until the same account approves
 			return asked
 		}
 	}
+	// GitHub can move an old review onto a new commit; one from before the commit says nothing about it.
+	reviews, err := deskkit.WithoutStaleGrants(reviews, reviewer, head, func() (time.Time, error) { return made, nil }, nil)
+	if err != nil {
+		return whyUnread
+	}
+	live := deskkit.LiveBody{Body: p.Body, EditedAt: func() (string, error) { return p.LastEditedAt, nil }}
+	runs := func() (all []deskkit.CheckRun, err error) {
+		contexts := p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts
+		if contexts.TotalCount != len(contexts.Nodes) {
+			err = errors.New("not all checks could be read")
+		}
+		for _, c := range contexts.Nodes {
+			c.ID = strconv.FormatInt(c.DatabaseID, 10)
+			all = append(all, c.CheckRun)
+		}
+		return all, err
+	}
+	verdict, err := deskkit.ReduceCodeVerdict(reviews, reviewer, head, deskkit.ClearedAtHead(reviews, reviewer, head, live, runs))
+	secure := deskkit.ReduceSecurityVerdict(reviews, reviewer, head).Verdict
+	p.byPerson = verdict != deskkit.AppVerdictApproved
 	switch {
-	case !approved:
+	case err != nil:
+		return asked // at this very commit, and nothing has answered it
+	case p.byPerson && !person:
 		return "not approved at the current commit"
-	case failed:
+	case secure == deskkit.SecurityFail:
 		return "stopped by the security review"
-	case !secure && m.mergeNeedsSecurity(p):
+	case secure != deskkit.SecurityPass && m.mergeNeedsSecurity(p):
 		return "without a passed security review of the current commit"
-	case deskkit.DeskDecidedRefusal(p.Number, p.labels(), p.Body, declared, reviewer, head) != "":
+	case deskkit.DeskDecidedRefusal(p.Number, p.labels(), p.Body, declared, login, head) != "":
 		return "with a decision that is not written down properly"
 	}
 	return ""
@@ -563,6 +644,9 @@ func (m *merger) mark(r mergeRepo, p *mergePull) {
 		if !slices.Contains(p.marks, why) {
 			p.marks = append(p.marks, why)
 		}
+	}
+	if p.byPerson {
+		add("is approved by a person, not by the review desk")
 	}
 	globs, known := p.surfaces(r)
 	if !known && p.kind() != "Evidence" {
@@ -674,22 +758,20 @@ func (m *merger) open(repo string) (numbers []int, drafts int, err error) {
 	}
 }
 
-// collect reads the repositories: what is ready, how many wait for which reason, and what is unread.
-func (m *merger) collect(repos []string) (ready []*mergePull, waits map[string]int, unread []string) {
+// collect reads the repositories: what is ready, what waits for which reason, and what is unread. A draft
+// is one of many that the review desk still has, so those are only counted.
+func (m *merger) collect(repos []string) (ready, waiting []*mergePull, drafts int, unread []string) {
 	var mu sync.Mutex
 	var parts []mergePart
-	waits = map[string]int{}
 	each(repos, func(repo string) {
-		numbers, drafts, err := m.open(repo)
+		numbers, n, err := m.open(repo)
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
 			unread = append(unread, fmt.Sprintf("Could not be read: %s (%v).", repo, err))
 			return
 		}
-		if drafts > 0 {
-			waits[whyDraft] += drafts
-		}
+		drafts += n
 		for part := range slices.Chunk(numbers, mergeBatch) {
 			parts = append(parts, mergePart{repo, part})
 		}
@@ -712,12 +794,14 @@ func (m *merger) collect(repos []string) (ready []*mergePull, waits map[string]i
 				switch {
 				case why == "":
 					ready = append(ready, pulls[n])
+				case why == whyDraft:
+					drafts++
 				case (err != nil || why == whyUnsettled) && round < 3:
 					// GitHub works out conflicts only when asked. And one unreadable pull request must not
 					// take its neighbours along, so from here on each is asked for alone.
 					again = append(again, mergePart{part.repo, []int{n}})
 				default:
-					waits[why]++
+					waiting = append(waiting, &mergePull{repo: part.repo, Number: n, waits: why})
 				}
 				mu.Unlock()
 			}
@@ -729,25 +813,93 @@ func (m *merger) collect(repos []string) (ready []*mergePull, waits map[string]i
 			slices.Index(mergeKinds, x.kind())-slices.Index(mergeKinds, y.kind()),
 			strings.Compare(x.CreatedAt, y.CreatedAt), x.Number-y.Number)
 	})
-	return ready, waits, unread
+	return ready, waiting, drafts, unread
 }
 
-// foreign makes one line of a text that somebody else wrote. Nothing in it can move the cursor, start a
-// line, hide, or turn the direction of what is around it.
+// plain is what may be printed of a text that somebody else wrote: ASCII, and the letters, digits and signs
+// that always show something and always take one or two columns. What is not named here is left out, so
+// nothing in it can move the cursor, look blank, or turn the direction of what is around it.
+func plain(r rune) bool {
+	switch {
+	case r <= unicode.MaxLatin1, r >= 0x2010 && r <= 0x2027, r >= 0x2030 && r <= 0x205e, r >= 0x20a0 && r <= 0x20bf, r >= 0x2190 && r <= 0x22ff:
+		return unicode.IsPrint(r)
+	case r >= 0xac00 && r <= 0xd7a3: // Hangul syllables; the script also has letters that look blank
+		return true
+	}
+	return unicode.IsLetter(r) && unicode.In(r, unicode.Latin, unicode.Greek, unicode.Cyrillic, unicode.Han, unicode.Hiragana, unicode.Katakana)
+}
+
+// columns is the most that r can take on a terminal.
+func columns(r rune) int {
+	if r < unicode.MaxASCII {
+		return 1
+	}
+	return 2
+}
+
+// foreign makes one line of at most so many columns of a text that somebody else wrote.
 func foreign(s string, most int) string {
-	r := []rune(strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
+	r := []rune(strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		} else if plain(r) {
 			return r
 		}
 		return -1
-	}, strings.Join(strings.Fields(s), " ")))
-	if len(r) > most {
-		r = append(r[:most-3], []rune("...")...)
+	}, s)), " "))
+	for used, cut, i := 0, 0, 0; i < len(r); i++ {
+		if used += columns(r[i]); used <= most-3 {
+			cut = i + 1
+		}
+		if used > most {
+			return string(r[:cut]) + "..."
+		}
 	}
-	return "\u2068" + string(r) + "\u2069"
+	return string(r)
 }
 
-func (p *mergePull) sentence() string {
+// terminalWidth is that of the terminal, else what COLUMNS says, else 80.
+func terminalWidth() int {
+	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
+		return w
+	}
+	if w, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && w > 0 {
+		return w
+	}
+	return 80
+}
+
+// say prints lines and breaks the long ones itself, so that the terminal does not: what goes on starts
+// with a bar, and none of it can pass for a line of its own.
+func (m *merger) say(format string, args ...any) {
+	for line := range strings.Lines(fmt.Sprintf(format, args...)) {
+		text := strings.TrimRight(line, "\n")
+		bar := text[:len(text)-len(strings.TrimLeft(text, " "))] + "  | "
+		room := max(m.width, 40) - 1 // the last column stays free: some terminals wrap already there
+		used, space := 0, -1
+		var out, rest []rune
+		for rest = []rune(text); len(rest) > 0; {
+			if used += columns(rest[0]); used > room {
+				if space > len([]rune(bar)) {
+					rest = append(slices.Clone(out[space+1:]), rest...)
+					out = out[:space]
+				}
+				_, _ = fmt.Fprintln(m.out, string(out))
+				out, space, used = []rune(bar), -1, len(bar)
+				continue
+			}
+			if rest[0] == ' ' && len(out) > len(bar) {
+				space = len(out)
+			}
+			out, rest = append(out, rest[0]), rest[1:]
+		}
+		_, _ = fmt.Fprint(m.out, string(out), line[len(text):])
+	}
+}
+
+func (p *mergePull) name() string { return fmt.Sprintf("%s#%d", p.repo, p.Number) }
+
+func (p *mergePull) sentence(most int) string {
 	if p.kind() == "Evidence" && strings.HasPrefix(p.Title, "Evidence: docs/streams/") {
 		// The files say which runs they are, not the title.
 		var runs []string
@@ -755,15 +907,16 @@ func (p *mergePull) sentence() string {
 			run := mergeRecord.FindStringSubmatch(f)
 			runs = append(runs, run[1]+"/"+run[2])
 		}
-		return "Record of a verification run of " + strings.Join(slices.Compact(runs), ", ")
+		return foreign("Record of a verification run of "+strings.Join(slices.Compact(runs), ", "), most)
 	}
-	return foreign(p.Title, 110)
+	return foreign(p.Title, most)
 }
 
-// list prints all repositories and returns what can be merged, in the printed order.
+// list prints all repositories and returns what can be merged, in the printed order. blind: something
+// could not be read.
 func (m *merger) list(repos []string) (ready []*mergePull, blind bool) {
 	m.readOrders()
-	ready, waits, unread := m.collect(repos)
+	ready, waiting, drafts, unread := m.collect(repos)
 	for _, why := range m.held.Stops {
 		unread = append(unread, "Nothing is offered while a standing order could be missing: "+foreign(why, 400)+".")
 	}
@@ -772,32 +925,45 @@ func (m *merger) list(repos []string) (ready []*mergePull, blind bool) {
 		p.number = i + 1
 		if p.repo != repo {
 			repo, kind = p.repo, ""
-			_, _ = fmt.Fprintf(m.out, "\n%s\n", repo)
+			m.say("\n%s\n", repo)
 		}
 		if p.kind() != kind {
 			kind = p.kind()
-			_, _ = fmt.Fprintf(m.out, "  %s\n", kind)
+			m.say("  %s\n", kind)
 		}
-		sign, why := " ", ""
+		sign := " "
 		if len(p.marks) > 0 {
-			sign, why = "!", "\n                 ! "+strings.Join(p.marks, "; ")
+			sign = "!"
 		}
-		_, _ = fmt.Fprintf(m.out, "  %s%4d  #%-6d %s%s\n", sign, p.number, p.Number, p.sentence(), why)
+		start := fmt.Sprintf("  %s%4d  #%-6d ", sign, p.number, p.Number)
+		m.say("%s%s\n", start, p.sentence(max(m.width-1-len(start), 20)))
+		if len(p.marks) > 0 {
+			m.say("                 ! %s\n", strings.Join(p.marks, "; "))
+		}
 	}
 	if len(ready) == 0 {
-		_, _ = fmt.Fprintln(m.out, "Nothing is ready to merge.")
+		m.say("Nothing is ready to merge.\n")
 	}
-	var lines []string
-	for _, why := range slices.SortedFunc(maps.Keys(waits), func(a, b string) int { return cmp.Or(waits[b]-waits[a], strings.Compare(a, b)) }) {
-		lines = append(lines, fmt.Sprintf("%d %s", waits[why], why))
+	if len(waiting)+drafts > 0 {
+		m.say("\nWaiting:\n")
 	}
-	if len(lines) > 0 {
-		_, _ = fmt.Fprintf(m.out, "\nWaiting: %s.\n", strings.Join(lines, "; "))
+	slices.SortFunc(waiting, func(x, y *mergePull) int {
+		return cmp.Or(slices.Index(repos, x.repo)-slices.Index(repos, y.repo), x.Number-y.Number)
+	})
+	names := map[string][]string{}
+	for _, p := range waiting {
+		names[p.waits] = append(names[p.waits], p.name())
+	}
+	for _, why := range slices.SortedFunc(maps.Keys(names), func(a, b string) int { return cmp.Or(len(names[b])-len(names[a]), strings.Compare(a, b)) }) {
+		m.say("  %d %s: %s\n", len(names[why]), why, strings.Join(names[why], ", "))
+	}
+	if drafts > 0 {
+		m.say("  %d %s\n", drafts, whyDraft)
 	}
 	for _, line := range unread {
-		_, _ = fmt.Fprintln(m.out, line)
+		m.say("%s\n", line)
 	}
-	return ready, len(unread) > 0
+	return ready, len(unread)+len(names[whyUnread]) > 0
 }
 
 // choose reads an answer such as "all except 3 7" or "1 4 6-9 12". A marked one is only taken by its own
@@ -886,7 +1052,7 @@ func (m *merger) mergeOne(p *mergePull) (string, error) {
 		switch {
 		case status == http.StatusOK && err == nil && said.Merged:
 			return "", nil
-		case status < 400 || status >= 500:
+		case status < 400 || status == http.StatusRequestTimeout || status >= 500:
 			return "", errUnclear
 		case status == http.StatusTooManyRequests || strings.Contains(strings.ToLower(message), "rate limit"):
 			return "", errors.New("GitHub asks for a break (rate limit); this one was not merged")
@@ -918,13 +1084,13 @@ func (m *merger) run(repos []string) int {
 	if len(ready) == 0 || !m.terminal {
 		return code
 	}
-	_, _ = fmt.Fprint(m.out, "\nWhich ones? `all`, `all except 3 7`, or numbers such as `1 4 6-9`.\n"+
-		"One marked with ! is only merged if you type its own number, for example `all 12 except 3`.\n")
+	m.say("%s", "\nWhich ones? `all`, `all except 3 7`, or numbers such as `1 4 6-9`.\n"+
+		"One marked with ! is only merged if you type its own number, for example\n`all 12 except 3`.\n")
 	var chosen []*mergePull
 	for {
 		answer := m.question("Enter alone merges nothing: ")
 		if answer == "" {
-			_, _ = fmt.Fprintln(m.out, "Nothing merged.")
+			m.say("Nothing merged.\n")
 			return code
 		}
 		var err error
@@ -933,39 +1099,42 @@ func (m *merger) run(repos []string) int {
 		} else if err == nil {
 			err = errors.New("that names none")
 		}
-		_, _ = fmt.Fprintf(m.out, "Not understood: %v.\n", err)
+		m.say("Not understood: %v.\n", err)
 	}
 	marked := 0
+	var names []string
 	for _, p := range chosen {
+		names = append(names, p.name())
 		if len(p.marks) > 0 {
 			marked++
 		}
 	}
+	m.say("%s\n", strings.Join(names, ", "))
 	if a := strings.ToLower(m.question(fmt.Sprintf("Merge %d of %d, %d of them marked with !? [y/N] ", len(chosen), len(ready), marked))); a != "y" && a != "yes" {
-		_, _ = fmt.Fprintln(m.out, "Nothing merged.")
+		m.say("Nothing merged.\n")
 		return code
 	}
 	merged, skipped, left := 0, 0, ""
 	for i, p := range chosen {
-		name := fmt.Sprintf("%s#%d", p.repo, p.Number)
+		name := p.name()
 		why, err := m.mergeOne(p)
 		if err != nil {
-			_, _ = fmt.Fprintf(m.out, "\nStopped at %s: %v. Merged before it: %d. Left out: %d. Not tried: %d.\n%s", name, err, merged, skipped, len(chosen)-i-1, left)
+			m.say("\nStopped at %s: %v. Merged before it: %d. Left out: %d. Not tried: %d.\n%s", name, err, merged, skipped, len(chosen)-i-1, left)
 			if errors.Is(err, errUnclear) {
-				_, _ = fmt.Fprintf(m.out, "It may or may not be merged. Look at https://github.com/%s/pull/%d before you start again.\n", p.repo, p.Number)
+				m.say("It may or may not be merged. Look at https://github.com/%s/pull/%d before you start again.\n", p.repo, p.Number)
 			}
 			return deskkit.ExitUnverifiable
 		}
 		if why != "" {
 			left += "  " + name + ": " + why + "\n"
 			skipped++
-			_, _ = fmt.Fprintf(m.out, "%d/%d  left out  %s\n", i+1, len(chosen), name)
+			m.say("%d/%d  left out  %s\n", i+1, len(chosen), name)
 			continue
 		}
 		merged++
-		_, _ = fmt.Fprintf(m.out, "%d/%d  merged    %s\n", i+1, len(chosen), name)
+		m.say("%d/%d  merged    %s\n", i+1, len(chosen), name)
 	}
-	_, _ = fmt.Fprintf(m.out, "\nMerged: %d. Left out: %d.\n%s", merged, skipped, left)
+	m.say("\nMerged: %d. Left out: %d.\n%s", merged, skipped, left)
 	if skipped > 0 && code == deskkit.ExitOK {
 		return deskkit.ExitRefused
 	}
@@ -981,7 +1150,31 @@ func driverLogin() (string, error) {
 var mergeToken = driverLogin
 
 // agentSigns are the variables that show a desk, an agent or a workflow.
-var agentSigns = []string{"DESK_LOOP", "DESK_SESSION", "CLAUDE_SESSION_ID", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "CURSOR_AGENT", "GITHUB_ACTIONS"}
+var agentSigns = []string{"DESK_LOOP", "DESK_SESSION", "AI_AGENT", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "CURSOR_AGENT", "GITHUB_ACTIONS"}
+
+// processes lists this machine's processes with number, parent and program. "" where ps can't say it.
+var processes = func() string {
+	out, _ := exec.Command("ps", "-axo", "pid=,ppid=,comm=").Output()
+	return string(out)
+}
+
+// agentAbove names the agent's program that this one was started by, directly or through others.
+func agentAbove() string {
+	parent, program := map[string]string{}, map[string]string{}
+	for line := range strings.Lines(processes()) {
+		if f := strings.Fields(line); len(f) > 2 {
+			parent[f[0]], program[f[0]] = f[1], filepath.Base(strings.Join(f[2:], " "))
+		}
+	}
+	pid := strconv.Itoa(os.Getpid())
+	for range 100 { // the list isn't of one moment, so it could go in a circle
+		pid = parent[pid]
+		if slices.Contains([]string{"claude", "codex", "cursor-agent"}, program[pid]) {
+			return program[pid]
+		}
+	}
+	return ""
+}
 
 // admitDriver returns a token only to the driver at his own terminal.
 func admitDriver() (string, error) {
@@ -989,6 +1182,9 @@ func admitDriver() (string, error) {
 		if os.Getenv(key) != "" {
 			return "", deskkit.Refused("this is for the driver's own terminal, and " + key + " is set here")
 		}
+	}
+	if agent := agentAbove(); agent != "" {
+		return "", deskkit.Refused("this is for the driver's own terminal, and " + agent + " has started it")
 	}
 	token, err := mergeToken()
 	if err != nil || token == "" {
@@ -1011,10 +1207,11 @@ func newMergeCommand(out, stderr io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "merge [owner/repo ...]",
 		Short: "list what the review desk released, and merge what the driver picks",
-		Long: "For the driver, in his own terminal and with his own `gh` login. Shows every pull request that is\n" +
-			"approved at its current commit, green and free of conflicts, asks which ones to merge, asks once\n" +
-			"more, and merges them one by one. Each is read again right before; one that changed is left out.\n" +
-			"Without repositories it takes those of the roster. If the input or output is no terminal, it only lists.",
+		Long: "For the driver, in his own terminal and with his own `gh` login. Shows the pull requests that the\n" +
+			"review desk released at their current commit, that are green and free of conflicts, and that no order\n" +
+			"holds; names what the others wait for; asks which ones to merge, asks once more, and merges them one\n" +
+			"by one. Each is read again right before; one that changed is left out. Without repositories it takes\n" +
+			"those of the roster. If the input or output is no terminal, it only lists.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, repos []string) error {
 			deskkit.PerfCommand(perfVerbs, "merge")
@@ -1049,7 +1246,7 @@ func mergeCommand(out, stderr io.Writer, repos []string) int {
 		_, _ = fmt.Fprintln(stderr, "deskinbox merge:", err)
 		return deskkit.ExitCodeOf(err)
 	}
-	m := &merger{token: token, in: bufio.NewReader(os.Stdin), out: out, pause: time.Sleep,
+	m := &merger{token: token, in: bufio.NewReader(os.Stdin), out: out, pause: time.Sleep, width: terminalWidth(),
 		terminal: term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))}
 	return m.run(repos)
 }

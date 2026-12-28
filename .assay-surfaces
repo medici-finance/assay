@@ -7,9 +7,9 @@
 #   - A PR is labelled `surface:core` when ANY changed path matches ANY glob here, and
 #     `surface:std` otherwise. A repo with NO .assay-surfaces file is labelled with neither
 #     (three-state: "no declared surfaces" is never guessed as std).
-#   - The label is ADVISORY — a merge-queue triage aid for the single human merge gate. It
-#     GATES NOTHING. (The fail-closed security gate is a separate, compiled+env mechanism;
-#     this file is not that.)
+#   - The label only ever adds care. A pull request that has it is released only with a passed
+#     security review, and the auto-merge lane does not take one that touches a place named here.
+#     Its absence waives nothing: the compiled risk paths and the roster decide on their own.
 #
 # GLOB SYNTAX (a small, gitignore-flavoured subset — see deskkit.MatchSurfaceGlob)
 #   *   matches any run of characters within one path segment (e.g. *guard* matches
@@ -56,10 +56,12 @@ loopadmin/**
 deskcore/**
 deskd/**
 gitcore/**
+gitquiet/**
 forgeread/**
 comms/**
 workspace/**
 perfrec/**
+perfdata/**
 
 # What builds and ships.
 Makefile
@@ -67,12 +69,17 @@ Makefile
 images/**
 containers/**
 components/**
+migrations/**
 providers/**
 schemas/**
 scripts/**
 
 # What the checks are told.
+test/**
+tests/**
+fixtures/**
 topology.yaml
+freshness.yaml
 cellconfig/**
 .gitleaks.toml
 .leakshape-allow.yaml
