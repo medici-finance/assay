@@ -19,3 +19,9 @@ The [implementation decision](https://github.com/medici-finance/assay/issues/834
 limits the mechanism to the [reviewed design](../../proposals/forge-neutral-51-acceptance/README.md).
 [Implementation brief](../statusgen/brief-51-prospective-acceptance-for-the-read-through-coordinator.md).
 The three prospective acceptance rulings remain separate.
+
+## Change of 2026-12-26
+
+[A later decision](https://github.com/medici-finance/assay/issues/9050#issuecomment-8081554770) changes one point. The sign-off card of forge-neutral/51 asks
+about the adoption rulings, in place of a check by the program, and the brief is finished only
+with the answer there. The conditions themselves stay.

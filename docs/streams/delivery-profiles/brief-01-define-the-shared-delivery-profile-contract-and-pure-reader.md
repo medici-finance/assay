@@ -33,6 +33,55 @@ consumers:
   - "tools/desk/internal/cellapi/: follow-up delivery-profiles/04 if selected by the delivered R7 owner"
   - "public thin cockpit: follow-up delivery-profiles/05"
   - "milestone acceptance adapters: out-of-scope (milestone-support/06 owns acceptance; profile decoding grants no authority and does not modify that adapter)"
+files:
+    - spec/delivery-profile-v1.md
+    - schemas/delivery-profile-v1.json
+    - loopadmin/deliveryprofile/
+    - loopadmin/testdata/deliveryprofiles/
+    - loopadmin/go.mod
+    - docs/contracts.md
+    - docs/library-first.md
+    - docs/delivery-profiles.md
+    - changelog/delivery-profiles-01.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileDecode$'' ./deliveryprofile/... > "$out" && grep -F -- ''--- PASS: TestProfileDecode '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Strict production decoding rejects an unknown mode and missing component; planted ignore-mode mutation fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileContract$'' ./deliveryprofile/... > "$out" && grep -F -- ''--- PASS: TestProfileContract '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Connections and evidence bind one profile/scenario subject; changed digest or execution-profile confusion fails.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileImport$'' ./deliveryprofile/... > "$out" && grep -F -- ''--- PASS: TestProfileImport '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Temporary external consumer plus actual delivered service import use the public package, with dependency closure and no private/internal import.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief delivery-profiles/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment.
+    unmatched:
+      - Whether each out-of-scope reason holds (reviewer).
+      - 'Entries whose site is prose, not a path, always print UNCHECKED; the reviewer checks them: the public thin cockpit.'
+      - The tool prints UNCHECKED for every entry the branch leaves word for word, so the change must reword at least one entry with a path (for example to `fixed-here`), or this fails; a branch that does not touch the brief file gets exit 2.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: planted ignore-mode mutation fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 01 — Define the shared delivery-profile contract and pure reader
@@ -101,12 +150,6 @@ must exercise the production seam and fail under the specified wrong-but-plausib
 mutation. Implement executable mutation recipes under the selected module's testdata,
 record actual commands/digests and restore each mutation before the next check.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileDecode$' ./deliveryprofile/... > "$out" && grep -F -- '--- PASS: TestProfileDecode ' "$out")` | exit 0 and named PASS. Strict production decoding rejects an unknown mode and missing component; planted ignore-mode mutation fails. |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileContract$' ./deliveryprofile/... > "$out" && grep -F -- '--- PASS: TestProfileContract ' "$out")` | exit 0 and named PASS. Connections and evidence bind one profile/scenario subject; changed digest or execution-profile confusion fails. |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileImport$' ./deliveryprofile/... > "$out" && grep -F -- '--- PASS: TestProfileImport ' "$out")` | exit 0 and named PASS. Temporary external consumer plus actual delivered service import use the public package, with dependency closure and no private/internal import. |
-| 4 | check:ci +dereference | `statusgen --root . --consumers --brief delivery-profiles/01` | pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment. |
 
 ## Pre-mortem
 

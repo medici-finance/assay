@@ -34,6 +34,138 @@ consumers:
   - "tools/desk/cmd/cellctl (new upgrade verb): follow-up desk-containers/23 (this brief)"
   - "docs/cellctl.md: follow-up desk-containers/23 (this brief)"
   - "the console cockpit (an 'update available' affordance over `upgrade --plan`): out-of-scope (the console cockpit lives in a separate repository; follow-up PR there)"
+files:
+    - tools/desk/cmd/cellctl/upgrade.go
+    - tools/desk/cmd/cellctl/cobra.go
+    - plugins/assay/paired-versions.yaml
+    - docs/cellctl.md
+    - changelog/desk-containers-23-upgrade.md
+    - tools/desk/cmd/cellctl/upgrade_test.go
+checks:
+  - id: "1"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePlan' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: the plan lists versions, asset hashes, the roles to restart, and the other cells sharing the binaries
+  - id: "2"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeShaMismatchStops' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a fixture asset with a wrong sha256 stops before any binary is replaced and before any restart
+  - id: "3"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeVersionVerifyGatesRestart' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: when post-install `--version` reports the old tag, restart is never called
+  - id: 3a
+    class: host
+    tags: [mutation, risk-bearing]
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeRefusesLiveSharedCells' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: with a second fixture cell holding a live desk lease, `upgrade <cell>` apply refuses `shared-cells-live` naming that cell, and no binary is replaced; a mutant that only warns fails
+  - id: 3b
+    class: host
+    tags: [risk-bearing]
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSharedCellsDrainedOrIncluded' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: the same apply proceeds when the other cell has no live desks, and with `--cells <other>` it drains and rolling-restarts the other cell after the target
+  - id: 3c
+    class: host
+    tags: [risk-bearing]
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSharedCellCameUpAfterPlan' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a cell with no live desks at plan time that has one at apply time makes the apply refuse (re-measured, not taken from the plan)
+  - id: 3d
+    class: host
+    tags: [risk-bearing]
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeUnknownLivenessRefuses' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: another cell whose liveness probe returns could-not-check makes apply refuse `shared-cells-live`
+  - id: 3e
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeCellsScoped' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`--cells other` puts `other` in the plan''s `cells` and in the confirm text; a plan edited to act on a cell absent from `cells` is refused, and nothing is installed'
+  - id: 3f
+    class: host
+    tags: [mutation]
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePinsFromFetchedRef' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a pin file edited in the working tree, and a local `origin/main` moved to a commit with different pins, both leave the hashes used unchanged (they come from the ref fetched in this run); a mutant reading either fails
+  - id: 3g
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePluginPinnedOrRefused' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a plugin bundle whose digest mismatches the pin is refused before replacing the installed plugin; a pin file without a plugin `digest` refuses the plugin step unless `--skip-plugin` is given
+  - id: 3h
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeRestoreOnFailure' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a failure at the version-verify step restores the previous binaries and plugin; the result reports the restored versions and no restart ran
+  - id: "4"
+    class: model
+    tags: [flow, dereference]
+    target: 'On a disposable house cell pinned one release back: `cellctl upgrade <cell> --plan` for the plan id, then `cellctl upgrade <cell> --apply <plan-id>` on a TTY, typing the plan''s confirm code'
+    text: |-
+      What to look at: On a disposable house cell pinned one release back run `cellctl upgrade <cell> --plan`, then `--apply <plan-id>` with the confirm code. Pass: every desk tool reports the target version; all roles come back up through a rolling restart; `cellctl version` before and after is recorded.
+      every desk tool reports the target version; all roles return up through a rolling restart; record the before and after `cellctl version`
+  - id: 3i
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeApplyRefusesOffTTY' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`upgrade --apply <plan-id>` with stdin or stdout not a TTY is refused `not-interactive`: nothing installed, no restart'
+  - id: 3j
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestBareUpgradeChangesNothing' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: bare `upgrade <cell>` on a pseudo-terminal and off one installs nothing, restarts nothing, writes no plan and prints no plan id (installed versions, `run/plans/` and file-tree snapshot unchanged)
+  - id: 5j
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeEmitsCellOpV1' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`upgrade --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb''s adoption of the desk-containers/15 contract'
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 5a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/23
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestUpgradeDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestUpgradeDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestUpgradeDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Upgrade preserves paused instance and partial replacement history and refuses a shared-binary swap beneath a draining predecessor. Mutation: restart every role member or ignore the draining old binary makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: an upgrade keeps a paused instance and partial replacement history and refuses a shared-binary swap beneath a draining predecessor'
+      - 'Mutation, not run by this command: restart every role member, or ignore the draining old binary; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: restart every role member or ignore the draining old binary makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 3a and 3f catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3a: a mutant that only warns fails. Check 3f: a mutant reading either fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 23 — `cellctl upgrade <cell>`
@@ -79,26 +211,6 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 - **Instance amendment:** Apply upgrade to desired population through the qualified lifecycle owner, preserving intentionally paused peers and draining predecessors. Reuse /19 overlap only when the execution/profile and binary installation permit it; keep refusal of unsafe shared-binary swaps under live desks and existing migration/rollback gates. Track partial instance progress rather than one success per role.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePlan' -count=1 -v` | `--- PASS` — the plan lists versions, asset hashes, the roles to restart, and the other cells sharing the binaries |
-| 2 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeShaMismatchStops' -count=1 -v` | `--- PASS` — a fixture asset with a wrong sha256 stops before any binary is replaced and before any restart |
-| 3 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeVersionVerifyGatesRestart' -count=1 -v` | `--- PASS` — when post-install `--version` reports the old tag, restart is never called |
-| 3a | check +mutation | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeRefusesLiveSharedCells' -count=1 -v` | `--- PASS` — with a second fixture cell holding a live desk lease, `upgrade <cell>` apply refuses `shared-cells-live` naming that cell, and no binary is replaced; a mutant that only warns fails |
-| 3b | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSharedCellsDrainedOrIncluded' -count=1 -v` | `--- PASS` — the same apply proceeds when the other cell has no live desks, and with `--cells <other>` it drains and rolling-restarts the other cell after the target |
-| 3c | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSharedCellCameUpAfterPlan' -count=1 -v` | `--- PASS` — a cell with no live desks at plan time that has one at apply time makes the apply refuse (re-measured, not taken from the plan) |
-| 3d | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeUnknownLivenessRefuses' -count=1 -v` | `--- PASS` — another cell whose liveness probe returns could-not-check makes apply refuse `shared-cells-live` |
-| 3e | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeCellsScoped' -count=1 -v` | `--- PASS` — `--cells other` puts `other` in the plan's `cells` and in the confirm text; a plan edited to act on a cell absent from `cells` is refused, and nothing is installed |
-| 3f | check +mutation | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePinsFromFetchedRef' -count=1 -v` | `--- PASS` — a pin file edited in the working tree, and a local `origin/main` moved to a commit with different pins, both leave the hashes used unchanged (they come from the ref fetched in this run); a mutant reading either fails |
-| 3g | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePluginPinnedOrRefused' -count=1 -v` | `--- PASS` — a plugin bundle whose digest mismatches the pin is refused before replacing the installed plugin; a pin file without a plugin `digest` refuses the plugin step unless `--skip-plugin` is given |
-| 3h | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeRestoreOnFailure' -count=1 -v` | `--- PASS` — a failure at the version-verify step restores the previous binaries and plugin; the result reports the restored versions and no restart ran |
-| 4 | gate:model +flow +dereference | On a disposable house cell pinned one release back: `cellctl upgrade <cell> --plan` for the plan id, then `cellctl upgrade <cell> --apply <plan-id>` on a TTY, typing the plan's confirm code | every desk tool reports the target version; all roles return up through a rolling restart; record the before and after `cellctl version` |
-| 3i | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeApplyRefusesOffTTY' -count=1 -v` | `--- PASS` — `upgrade --apply <plan-id>` with stdin or stdout not a TTY is refused `not-interactive`: nothing installed, no restart |
-| 3j | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestBareUpgradeChangesNothing' -count=1 -v` | `--- PASS` — bare `upgrade <cell>` on a pseudo-terminal and off one installs nothing, restarts nothing, writes no plan and prints no plan id (installed versions, `run/plans/` and file-tree snapshot unchanged) |
-| 5j | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeEmitsCellOpV1' -count=1 -v` | `--- PASS` — `upgrade --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb's adoption of the desk-containers/15 contract |
-| 5 | check | `statusgen --root . --lint` | exit 0 |
-| 5a | check | `statusgen --root . --consumers --brief desk-containers/23` | exit 0 — the `consumers:` routing holds against the branch diff |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestUpgradeDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestUpgradeDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Upgrade preserves paused instance and partial replacement history and refuses a shared-binary swap beneath a draining predecessor. Mutation: restart every role member or ignore the draining old binary makes the test fail. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

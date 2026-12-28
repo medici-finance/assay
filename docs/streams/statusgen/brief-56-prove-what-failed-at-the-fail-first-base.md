@@ -56,6 +56,70 @@ consumers:
   - "docs/protected-paths.md: follow-up statusgen/56 (only if ruling 1 widens R-original-table-closure)"
   - "docs/contracts.md: follow-up statusgen/56 (extend S-evidence-coverage; amend R-original-table-closure only under ruling 1)"
   - "existing Verify tables, marked or not: out-of-scope (each amendment needs separate review and landed approval)"
+files:
+    - statusgen/failfirst.go
+    - statusgen/failfirst_absent.go
+    - statusgen/verifyrun.go
+    - statusgen/consumerdelivery.go
+    - statusgen/hostbaseline.go
+    - statusgen/containerbracket.go
+    - statusgen/evaluation/selectedclosure.go
+    - statusgen/witnessgate.go
+    - statusgen/protectedbaseline.go
+    - statusgen/heldscope.go
+    - statusgen/acceptanceadoption.go
+    - statusgen/acceptancecontrols.go
+    - statusgen/controlpairs.go
+    - statusgen/protectedclosure.go
+    - statusgen/evaluation/coverage.go
+    - statusgen/evaluation/failfirstproof_test.go
+    - statusgen/failfirstproof_test.go
+    - docs/contracts.md
+    - docs/protected-paths.md
+    - docs/witness-readers.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test ./evaluation -count=1 -v -run ''^TestFailFirstProofMatrix$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstProofMatrix '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exercise all four incident groups and all four subject states, including unavailable setup, absent subject, prior green and an executed mismatch
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstRefusalGuard$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstRefusalGuard '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: plant a second false red at an independent witness import site and reject it. Cover raw consumer exit 2, explicit unavailable exit 2, a genuine unrelated assertion with exit 2, missing script exit 127, empty selection exit 0 and exact named Go PASS
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstCustody$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstCustody '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: reject a swapped runner, an escaped path, a missing control and a forged output digest
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstDC26$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstDC26 '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: run all eight DC/26 cases through synthetic base, delivery and closure. Keep row 10 unchanged and hold on incomplete evidence
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstRangeAndPreservation$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstRangeAndPreservation '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: require the selected policy on each proof, a rejected planted route or parity fault, the clean rerun and rejection of wrong pins, inert faults, unapproved substitutes and approval below the ruled bar. Repeat on a marked and an unmarked table. On both, reject an approval from an App, an agent or an unmapped account, an edited approval, an approval for another row, a single run, two runs by one model, two runs with no strong model and a run admitted before the approval. With no bar ruled, both tables hold. Under ruling 2, neither replacement earns credit
+  - id: "6"
+    class: ci
+    tags: [flow, neighbour]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstClosureAgreement$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstClosureAgreement '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: round-trip host and container observations through import, lint, brief-info and selected flip. Reject stale approvals and replays. Every reader listed in `consumers:` returns the same result. Preserve closed history, the coordinator results, protected and cross-repository controls
 ---
 
 # Brief 56 — Prove what failed at the fail-first base
@@ -217,14 +281,6 @@ Use synthetic reproductions of desk-containers/26 at `bfcfe9a6f0f56673b7590ee257
 | 11a | Use the exact pair above. Distinguish an unavailable range from the controlled loss of one consumer declaration. Require a separately approved amendment before changing any pin. The controlled comparison earns credit only under ruling 1, once the bar for unmarked tables is met. |
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +dereference | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test ./evaluation -count=1 -v -run '^TestFailFirstProofMatrix$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstProofMatrix ' "$out"` | exit 0 — exercise all four incident groups and all four subject states, including unavailable setup, absent subject, prior green and an executed mismatch |
-| 2 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstRefusalGuard$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstRefusalGuard ' "$out"` | exit 0 — plant a second false red at an independent witness import site and reject it. Cover raw consumer exit 2, explicit unavailable exit 2, a genuine unrelated assertion with exit 2, missing script exit 127, empty selection exit 0 and exact named Go PASS |
-| 3 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstCustody$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstCustody ' "$out"` | exit 0 — reject a swapped runner, an escaped path, a missing control and a forged output digest |
-| 4 | check:ci +flow | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstDC26$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstDC26 ' "$out"` | exit 0 — run all eight DC/26 cases through synthetic base, delivery and closure. Keep row 10 unchanged and hold on incomplete evidence |
-| 5 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstRangeAndPreservation$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstRangeAndPreservation ' "$out"` | exit 0 — require the selected policy on each proof, a rejected planted route or parity fault, the clean rerun and rejection of wrong pins, inert faults, unapproved substitutes and approval below the ruled bar. Repeat on a marked and an unmarked table. On both, reject an approval from an App, an agent or an unmapped account, an edited approval, an approval for another row, a single run, two runs by one model, two runs with no strong model and a run admitted before the approval. With no bar ruled, both tables hold. Under ruling 2, neither replacement earns credit |
-| 6 | check:ci +flow +neighbour | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstClosureAgreement$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstClosureAgreement ' "$out"` | exit 0 — round-trip host and container observations through import, lint, brief-info and selected flip. Reject stale approvals and replays. Every reader listed in `consumers:` returns the same result. Preserve closed history, the coordinator results, protected and cross-repository controls |
 
 ## Evidence
 <!-- Independent verifier appends evidence after delivery. -->

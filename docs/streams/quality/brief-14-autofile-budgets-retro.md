@@ -23,6 +23,47 @@ sources:
   - "docs/streams/quality/spec.md §3.2 — three-state instrument invariant; §10 honest-claims"
 version: 1
 id: 64eacba0-4543-46b1-94af-d6860e3bfe8e
+files:
+    - qualgen/consumers/autofile.go
+    - qualgen/consumers/autofile_test.go
+    - qualgen/filer/filer.go
+    - qualgen/filer/githubadapter.go
+    - qualgen/filer/githubadapter_test.go
+    - qualgen/consumers/budgets.go
+    - qualgen/consumers/budgets_test.go
+    - qualgen/consumers/retro.go
+    - qualgen/consumers/retro_test.go
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./consumers/ ./filer/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./consumers/ ./filer/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: autofile, budgets, retro, and reference-filer tests pass
+  - id: 3 (DEREFERENCE)
+    class: host
+    run: cd qualgen && go test ./consumers/ -run TestAutofile_AboveThresholdFilesExactlyOne -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fixture: a hotspot above threshold routed through the GitHub reference filer in DRY-RUN produces EXACTLY ONE item (count == 1, asserted), and its composed body references that hotspot''s file path (proves the filer dereferenced the right hotspot, not merely that some item was produced)'
+  - id: 4 (budget/negative)
+    class: host
+    run: cd qualgen && go test ./consumers/ -run TestAutofile_OverBudgetDegradesToDryRun -v && go test ./consumers/ -run TestBudgets_RefusesUnderTwoWindows -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: over-budget filing degrades to dry-run/logged (nothing filed); a budget with <2 measured windows is refused as could-not-measure, never armed at zero
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./consumers/ -run TestRetro_EmitsFourInputSet -v && grep -c -e churn -e 'gate.yield' -e ledger -e budget consumers/retro.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "4"}
+    text: retro output carries all four inputs (churn trend, gate yield, per-stage ledger, budget status); count ≥ 4
 ---
 
 # Brief 14 — auto-filed refactor + error-budgets + RETRO feed
@@ -77,13 +118,6 @@ facts:
    yield, per-stage ledger, budget status) as generated/logged output only.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./consumers/ ./filer/` | exit 0 |
-| 2 | `cd qualgen && go test ./consumers/ ./filer/` | exit 0; autofile, budgets, retro, and reference-filer tests pass |
-| 3 (DEREFERENCE) | `cd qualgen && go test ./consumers/ -run TestAutofile_AboveThresholdFilesExactlyOne -v` | exit 0 — fixture: a hotspot above threshold routed through the GitHub reference filer in DRY-RUN produces EXACTLY ONE item (count == 1, asserted), and its composed body references that hotspot's file path (proves the filer dereferenced the right hotspot, not merely that some item was produced) |
-| 4 (budget/negative) | `cd qualgen && go test ./consumers/ -run TestAutofile_OverBudgetDegradesToDryRun -v && go test ./consumers/ -run TestBudgets_RefusesUnderTwoWindows -v` | exit 0 — over-budget filing degrades to dry-run/logged (nothing filed); a budget with <2 measured windows is refused as could-not-measure, never armed at zero |
-| 5 | `cd qualgen && go test ./consumers/ -run TestRetro_EmitsFourInputSet -v && grep -c -e churn -e 'gate.yield' -e ledger -e budget consumers/retro.go` | exit 0; retro output carries all four inputs (churn trend, gate yield, per-stage ledger, budget status); count ≥ 4 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -92,13 +126,6 @@ facts:
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | cd qualgen && go build ./... && go vet ./consumers/ ./filer/ | 0 | clean build + vet, no output | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | cd qualgen && go test ./consumers/ ./filer/ | 0 | ok consumers 0.826s; ok filer 1.603s | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | cd qualgen && go test ./consumers/ -run TestAutofile_AboveThresholdFilesExactlyOne -v | 0 | PASS — exactly one item filed, body references the hotspot path | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | cd qualgen && go test ./consumers/ -run TestAutofile_OverBudgetDegradesToDryRun -v && go test ./consumers/ -run TestBudgets_RefusesUnderTwoWindows -v | 0 | both PASS — over-budget degrades to dry-run; under two windows refused | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | cd qualgen && go test ./consumers/ -run TestRetro_EmitsFourInputSet -v && grep -c -e churn -e gate.yield -e ledger -e budget consumers/retro.go | 0 | PASS; grep count 15 (>=4) | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 5 Verify rows offline-clean; none unrun.
 

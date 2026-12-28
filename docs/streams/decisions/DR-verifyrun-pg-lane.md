@@ -74,14 +74,19 @@ The rulings, quoted as written:
 
 **D7 extension for graph-execution/41.** The driver
 [approved the execution design](https://github.com/medici-finance/assay/issues/8271#issuecomment-7962166099)
-for verifyrun-services/05. Link 2 adds only Env cells. Rows 1, 2, 4, 5 and 8 each
-get a fresh disposable PostgreSQL server. Row 7 uses `tree` and keeps the DSN
-unset. The same-repository witness Job compares all seven original obligations
-at the delivery parent and head with separate instances and retained output.
-An unavailable service leaves the comparison unproven. Run the supplemental
-runtime-grants check at head and require its separate result without giving it
-acceptance credit. The [amendment](https://github.com/medici-finance/assay/issues/9588)
-still requires exact human approval and fresh independent verification.
+for verifyrun-services/05. Checks 1, 2, 4, 5 and 8 use disposable PostgreSQL.
+Check 7 runs with the DSN unset. The container must compare the seven original
+obligations at the delivery parent and head, retain the results and use a fresh
+instance for each database execution. An unavailable service leaves the
+comparison unproven. The supplemental runtime grants check needs a separate
+result at head and earns no acceptance credit.
+
+The [records conversion](https://github.com/medici-finance/assay/pull/9787)
+already declared the service on these five checks. Its runner treats check 8
+as an ordinary check of a risk-bearing brief. The execution design does not
+authorize an exception to the current gate. Keep the [amendment](https://github.com/medici-finance/assay/issues/9588)
+open until that difference is resolved. Approval of the landed change and
+fresh independent verification remain separate requirements.
 
 **Not decided here.** The span-lines evidence format
 ([docs/proposals/verifyrun-service-evidence-span-lines/README.md](../../proposals/verifyrun-service-evidence-span-lines/README.md))

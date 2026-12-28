@@ -63,8 +63,8 @@ an ancestor of it and it is an ancestor of the main head, on main's first-parent
 on a merged side branch does not count. A row at the landing commit is preferred; without one,
 the row at the most recent mainline commit stands; a failing row recorded after the chosen one
 beats it.
-`statusgen receipt --producer <id> --consumer <id>` then derives a read-only `consumer-receipt-v1`
-record. It holds the delivering PR, the landing commit and that commit's first parent, the
+`statusgen --eligibility --consumer-receipts --forge --json` then derives a read-only `consumer-receipt-v1`
+record for each producer and consumer. It holds the delivering PR, the landing commit and that commit's first parent, the
 contract result from that Evidence row, the main head it was derived against, and a digest. A
 result from any other identity or subject, or one supplied by a caller, is ignored.
 

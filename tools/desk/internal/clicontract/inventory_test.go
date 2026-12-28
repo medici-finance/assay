@@ -162,7 +162,7 @@ func hasRow(reg *Registry, p string) bool {
 
 var testNameRE = regexp.MustCompile(`\bTest[A-Z][A-Za-z0-9_]*`)
 
-// checkOwnTestNames asserts every test named in desktools-v2/15's Verify section is
+// checkOwnTestNames asserts every test named in desktools-v2/15's checks is
 // declared in the packages that brief delivers, so no row selects an empty set.
 func checkOwnTestNames(t *testing.T, fsys fs.FS) {
 	t.Helper()
@@ -170,17 +170,12 @@ func checkOwnTestNames(t *testing.T, fsys fs.FS) {
 	if err != nil || b == nil {
 		t.Fatalf("desktools-v2/15 brief not found: %v", err)
 	}
-	i := strings.Index(b.Text, "## Verify")
-	j := strings.Index(b.Text, "## Pre-mortem")
-	if i < 0 || j < i {
-		t.Fatal("desktools-v2/15 has no Verify section")
-	}
 	names := map[string]bool{}
-	for _, n := range testNameRE.FindAllString(b.Text[i:j], -1) {
+	for _, n := range testNameRE.FindAllString(b.Checks, -1) {
 		names[n] = true
 	}
 	if len(names) == 0 {
-		t.Fatal("desktools-v2/15 Verify rows name no tests")
+		t.Fatal("desktools-v2/15 has no check that names a test")
 	}
 	declared := map[string]bool{}
 	for _, dir := range []string{"tools/desk/internal/cli", "tools/desk/internal/clicontract"} {
@@ -190,7 +185,7 @@ func checkOwnTestNames(t *testing.T, fsys fs.FS) {
 	}
 	for n := range names {
 		if !declared[n] {
-			t.Errorf("desktools-v2/15 Verify names %s, which no test file declares", n)
+			t.Errorf("desktools-v2/15 has a check that names %s, which no test file declares", n)
 		}
 	}
 }
@@ -355,11 +350,14 @@ func TestCLIRoutingMutations(t *testing.T) {
 		{name: "empty-test-selector",
 			files: map[string]string{child.File: child.Text + "\n| 99 | check | `cd tools/desk && go test -count=1 -run '' ./x` | exit 0 |\n"},
 			want:  "owner " + victimOwner + " has an empty or non-test -run selector"},
+		{name: "empty-test-selector-in-checks",
+			files: map[string]string{child.File: strings.Replace(child.Text, "\nchecks:\n", "\nchecks:\n  - id: \"99\"\n    run: 'cd tools/desk && go test -count=1 -run '''' ./x'\n", 1)},
+			want:  "owner " + victimOwner + " has an empty or non-test -run selector"},
 		{name: "owner-without-cli-test",
 			// Keep valid anchored selectors, but select only non-CLI tests. This must
 			// fail the owner coverage check, not the malformed-selector check above.
 			files: map[string]string{child.File: strings.ReplaceAll(child.Text, "TestCLI", "TestOther")},
-			want:  "owner " + victimOwner + " selects no TestCLI test in its Verify rows"},
+			want:  "owner " + victimOwner + " selects no TestCLI test in its checks"},
 	}
 	if len(cases) == 0 {
 		t.Fatal("no mutation cases")

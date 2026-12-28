@@ -50,6 +50,101 @@ consumers:
   - "tools/desk/README.md § allowed repos, § standing per-repo authorization: follow-up in this brief's own Task step 5."
 version: 1
 id: 9d346af4-6df6-45cc-9f3e-4e983ee5ad0e
+files:
+    - tools/desk/internal/deskkit/repovis.go
+    - tools/desk/internal/deskkit/publicbless.go
+    - tools/desk/internal/deskkit/repovis_test.go
+    - tools/desk/cmd/deskpost/comment.go
+    - tools/desk/cmd/deskpost/review.go
+    - tools/desk/cmd/deskpost/ready.go
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskpr/edit.go
+    - tools/desk/cmd/deskreply/exec.go
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/cmd/deskrelease/cut.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every call site compiles against the narrowed signature
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateListedPublicPasses$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a listed `:public` repo passes for create-, comment- and verdict-shaped calls
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskpr/ -run '^TestBriefCarryingCreateOnListedPublicRepoPassesGate$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the create path no longer refuses for want of an issue number
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: unlisted, pattern-only and unconfigured all refuse with exit 5'
+  - id: "5"
+    class: ci
+    tags: [risk-bearing]
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateRosterDriftRefuses$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: live `public` against a `:private` entry refuses; the stale claim never authorizes
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGatePrivateAndUnreadable$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: private passes, unreadable and unrecognised visibility exit 6
+  - id: "7"
+    class: ci
+    run: grep -rn -e 'publicRepoBlessed' -e 'PublicBlessSentinelName' -e 'public-app-ok' -e 'IssueReactions' -e '+1 gate' -e '+1-gate' -e 'public-repo +1' tools/desk/cmd/deskpost/ tools/desk/cmd/deskpr/ tools/desk/cmd/deskreply/ tools/desk/cmd/deskevidence/ tools/desk/cmd/deskrelease/ tools/desk/internal/deskkit/repovis.go tools/desk/internal/deskkit/repovis_test.go > /tmp/b18-residual.out; test ! -s /tmp/b18-residual.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the retired sentinel, the retired `+1` gate''s reaction read and its "+1 gate" wording leave no reference behind on the public-repo write gate''s path: deskpost, every `PublicRepoGate` caller (deskpr, deskreply, deskevidence, deskrelease) and the gate itself (`repovis.go`)'
+  - id: "8"
+    class: ci
+    tags: [risk-bearing]
+    run: cd tools/desk && export PYTHONDONTWRITEBYTECODE=1 && D=$(mktemp -d) && go test -count=1 -timeout 4m -v -run '^(TestPublicRepoGateListedPublicPasses|TestPublicRepoGateUnlistedPublicRefuses|TestPublicRepoGateRosterDriftRefuses|TestPublicRepoGatePrivateAndUnreadable|TestFetchRepoVisibility|TestForgeRepoInfoFetcherDelegatesToResolvedForge|TestForgeRepoInfoFetcherDrivesPublicRepoGateOnGitLab|TestIsBlessAuthorityIDStrictRejectsZero|TestGateInternalToken|TestGateExposureRank|TestGateRefusalNamesGatedVerbs|TestHTTPRepoVisibilityHappyPath|TestHTTPRepoVisibilityFailsClosed|TestHTTPRepoVisibilityErrorReachesTheGateAsExit6|TestHTTPGateEndToEndOverHTTP|TestRepoVisibility)$' ./internal/deskkit > "$D/k.txt" 2>&1 && go test -count=1 -timeout 4m ./cmd/deskpost && go test -count=1 -timeout 8m ./cmd/deskpr && go test -count=1 -timeout 4m ./cmd/deskreply && go test -count=1 -timeout 10m ./cmd/deskevidence && go test -count=1 -timeout 4m ./cmd/deskrelease && p=$(grep -c '^--- PASS' "$D/k.txt") && echo "pass=$p" && [ "$p" -ge 16 ]
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "16"}
+    text: '`pass` ≥ 16 — every named gate test in `internal/deskkit` (the gate, the configured visibility lookup it reads, its live-visibility reads and its refusal wording) ran and passed, and every call site''s own package passes in full: deskpost, deskpr, deskreply, deskevidence, deskrelease'
+  - id: "9"
+    class: ci
+    run: gofmt -l tools/desk/internal/deskkit tools/desk/cmd > /tmp/b18-fmt.out; test ! -s /tmp/b18-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "10"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`LINT: PASS`, repo-wide. A rule-51 row (docs/brief-rules.md rule 51): credited when the verifier''s `verifyrun --rule51 --acceptance-forge` run finds the forge form of the lint clean at the pinned revision'
+  - id: "11"
+    class: host
+    tags: [mutation, risk-bearing]
+    run: (F=internal/deskkit/repovis.go; T=$(mktemp -d) && trap 'rm -rf "$T"' 0 && mkdir "$T/m" && git archive HEAD | tar -x -C "$T/m" && cd "$T/m/tools/desk" && t() { GOWORK=off go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1 -v; } && t > "$T/one" 2>&1; echo "unmutated rc=$?"; grep -E '^--- ' "$T/one"; cp "$F" "$T/keep"; sed 's/if configured != VisibilityPrivate && liveRank > 0 && entryRank >= liveRank {/if configured != VisibilityPrivate \&\& liveRank > 0 \&\& (entryRank >= liveRank || true) {/' "$T/keep" > "$F"; [ "$(diff "$T/keep" "$F" | grep -c '^>')" -eq 1 ] && GOWORK=off go build ./internal/deskkit/ || { echo 'setup failed'; exit 3; }; echo 'mutant builds'; t > "$T/two" 2>&1; echo "mutant rc=$?"; grep -E '^ *--- FAIL' "$T/two"; cp "$T/keep" "$F"; t > "$T/three" 2>&1; echo "restored rc=$?")
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: unmutated rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPublicRepoGateUnlistedPublicRefuses \('}
+      - {kind: lines, op: contains, value: mutant builds}
+      - {kind: lines, op: contains, value: mutant rc=1}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- FAIL: TestPublicRepoGateUnlistedPublicRefuses/unlisted \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- FAIL: TestPublicRepoGateUnlistedPublicRefuses/pattern_only \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- FAIL: TestPublicRepoGateUnlistedPublicRefuses/unconfigured_set \('}
+      - {kind: lines, op: contains, value: restored rc=0}
+    text: |-
+      `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the public-repo write gate this brief adds.** In `PublicRepoGate` (`tools/desk/internal/deskkit/repovis.go`), the public/internal arm authorizes through the rank comparison `entryRank >= liveRank` in `if configured != VisibilityPrivate && liveRank > 0 && entryRank >= liveRank {`. Change that comparison to `(entryRank >= liveRank || true)` — the fail-open shape in which every live-public/internal repo passes unless its entry is `:private`, whether or not the allowed-repos set lists it — then run the command above; restore the file and re-run it. Keep `entryRank` in the mutant: replacing the comparison or the whole condition with a bare `true` leaves a variable unused, the package fails to build, and that exit 1 proves nothing
+      on the unmutated tree (the run the execution witness makes); exit **1** on the mutant with a `--- FAIL` line for each of the three subtests (unlisted, pattern_only, unconfigured_set each return nil instead of Refused/exit 5) — a build failure is not a caught mutant; exit **0** again after restoring. This is the row that proves the single control the design rests on reddens when the guarded thing is broken, rather than passing because nothing exercises it
+    unmatched:
+      - That each subtest failed because nil came back instead of Refused with exit 5.
 ---
 
 # Brief 18 — Public-repo write gate: allowed-repos `:public` replaces the per-item `+1`
@@ -177,19 +272,6 @@ outside every ref the tools evaluate, so no pull request can add its own reposit
 
 > **2026-11-24:** Rows 8, 10 and 11 re-shaped so a verifier run can pass them; no deliverable change, no Evidence row touched, no status change. Row 8 no longer runs the whole `tools/desk` suite, which timed out under host load. It runs 16 named tests in `internal/deskkit` (the gate, the configured visibility lookup it reads, its live-visibility reads and its refusal wording) and the full packages of the five call sites, each `go test` with its own `-timeout`, under `PYTHONDONTWRITEBYTECODE=1`, and asserts `pass` ≥ 16, with every step joined by `&&`, so a failing package or a filter that matches nothing cannot pass. Row 10 drops the `; echo $?` that made the row exit 0 whatever the lint found, and is now exactly the repo-wide lint form rule 51 credits through the verifier's `--rule51 --acceptance-forge` lane. The offline lint is red on other briefs' acceptance transitions, so the bare form cannot pass alone. Row 11's mutation target `== VisibilityPublic` no longer exists in `PublicRepoGate`; the authorization is now the rank comparison `entryRank >= liveRank`, and the row mutates that comparison in a form that still compiles. No row runs Python; row 8 sets `PYTHONDONTWRITEBYTECODE=1` so no `__pycache__` is left in the tree if a package it runs ever does. Row 5 is unchanged.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 — every call site compiles against the narrowed signature |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateListedPublicPasses$' -count=1` | exit 0 — a listed `:public` repo passes for create-, comment- and verdict-shaped calls |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskpr/ -run '^TestBriefCarryingCreateOnListedPublicRepoPassesGate$' -count=1` | exit 0 — the create path no longer refuses for want of an issue number |
-| 4 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1` | exit 0 — the NEGATIVE control: unlisted, pattern-only and unconfigured all refuse with exit 5 |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateRosterDriftRefuses$' -count=1` | exit 0 — live `public` against a `:private` entry refuses; the stale claim never authorizes |
-| 6 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGatePrivateAndUnreadable$' -count=1` | exit 0 — private passes, unreadable and unrecognised visibility exit 6 |
-| 7 | check:ci | `grep -rn -e 'publicRepoBlessed' -e 'PublicBlessSentinelName' -e 'public-app-ok' -e 'IssueReactions' -e '+1 gate' -e '+1-gate' -e 'public-repo +1' tools/desk/cmd/deskpost/ tools/desk/cmd/deskpr/ tools/desk/cmd/deskreply/ tools/desk/cmd/deskevidence/ tools/desk/cmd/deskrelease/ tools/desk/internal/deskkit/repovis.go tools/desk/internal/deskkit/repovis_test.go > /tmp/b18-residual.out; test ! -s /tmp/b18-residual.out` | exit 0 — the retired sentinel, the retired `+1` gate's reaction read and its "+1 gate" wording leave no reference behind on the public-repo write gate's path: deskpost, every `PublicRepoGate` caller (deskpr, deskreply, deskevidence, deskrelease) and the gate itself (`repovis.go`) |
-| 8 | check:ci | `cd tools/desk && export PYTHONDONTWRITEBYTECODE=1 && D=$(mktemp -d) && go test -count=1 -timeout 4m -v -run '^(TestPublicRepoGateListedPublicPasses\|TestPublicRepoGateUnlistedPublicRefuses\|TestPublicRepoGateRosterDriftRefuses\|TestPublicRepoGatePrivateAndUnreadable\|TestFetchRepoVisibility\|TestForgeRepoInfoFetcherDelegatesToResolvedForge\|TestForgeRepoInfoFetcherDrivesPublicRepoGateOnGitLab\|TestIsBlessAuthorityIDStrictRejectsZero\|TestGateInternalToken\|TestGateExposureRank\|TestGateRefusalNamesGatedVerbs\|TestHTTPRepoVisibilityHappyPath\|TestHTTPRepoVisibilityFailsClosed\|TestHTTPRepoVisibilityErrorReachesTheGateAsExit6\|TestHTTPGateEndToEndOverHTTP\|TestRepoVisibility)$' ./internal/deskkit > "$D/k.txt" 2>&1 && go test -count=1 -timeout 4m ./cmd/deskpost && go test -count=1 -timeout 8m ./cmd/deskpr && go test -count=1 -timeout 4m ./cmd/deskreply && go test -count=1 -timeout 10m ./cmd/deskevidence && go test -count=1 -timeout 4m ./cmd/deskrelease && p=$(grep -c '^--- PASS' "$D/k.txt") && echo "pass=$p" && [ "$p" -ge 16 ]` | exit 0, `pass` ≥ 16 — every named gate test in `internal/deskkit` (the gate, the configured visibility lookup it reads, its live-visibility reads and its refusal wording) ran and passed, and every call site's own package passes in full: deskpost, deskpr, deskreply, deskevidence, deskrelease |
-| 9 | check:ci | `gofmt -l tools/desk/internal/deskkit tools/desk/cmd > /tmp/b18-fmt.out; test ! -s /tmp/b18-fmt.out` | exit 0 |
-| 10 | check:ci | `cd statusgen && go run . --root .. --lint` | exit 0 — `LINT: PASS`, repo-wide. A rule-51 row (docs/brief-rules.md rule 51): credited when the verifier's `verifyrun --rule51 --acceptance-forge` run finds the forge form of the lint clean at the pinned revision |
-| 11 | check +mutation | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the public-repo write gate this brief adds.** In `PublicRepoGate` (`tools/desk/internal/deskkit/repovis.go`), the public/internal arm authorizes through the rank comparison `entryRank >= liveRank` in `if configured != VisibilityPrivate && liveRank > 0 && entryRank >= liveRank {`. Change that comparison to `(entryRank >= liveRank \|\| true)` — the fail-open shape in which every live-public/internal repo passes unless its entry is `:private`, whether or not the allowed-repos set lists it — then run the command above; restore the file and re-run it. Keep `entryRank` in the mutant: replacing the comparison or the whole condition with a bare `true` leaves a variable unused, the package fails to build, and that exit 1 proves nothing | exit 0 on the unmutated tree (the run the execution witness makes); exit **1** on the mutant with a `--- FAIL` line for each of the three subtests (unlisted, pattern_only, unconfigured_set each return nil instead of Refused/exit 5) — a build failure is not a caught mutant; exit **0** again after restoring. This is the row that proves the single control the design rests on reddens when the guarded thing is broken, rather than passing because nothing exercises it |
 
 Pre-mortem → detection map:
 
@@ -211,35 +293,9 @@ Pre-mortem → detection map:
 ### Verification — 2026-09-25 (assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian))
 
 Non-implementer pass against merged main 893cd6114b0382a1f71e6ef763c6601a5e19d270 (implementing merge d739495fc, #812). Execution witness first (statusgen verifyrun, rows verbatim), then the direct re-run of every row on the same tree.
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateListedPublicPasses$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskpr/ -run '^TestBriefCarryingCreateOnListedPublicRepoPassesGate$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateRosterDriftRefuses$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGatePrivateAndUnreadable$' -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -rn -e 'publicRepoBlessed' -e 'PublicBlessSentinelName' -e 'public-app-ok' -e 'IssueReactions' tools/ > /tmp/b18-residual.out; test ! -s /tmp/b18-residual.out` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `gofmt -l tools/desk/internal/deskkit tools/desk/cmd > /tmp/b18-fmt.out; test ! -s /tmp/b18-fmt.out` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd statusgen && go run . --root .. --lint; echo $?` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `PublicRepoGate` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:dbb1360f5a1e | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
 
 The witness above is the tool's own record: every check:ci row is could-not-run because the hermetic runner needs Linux `unshare --net` and this host is darwin; its row 11 took the first backticked span of a prose mutation row (the identifier PublicRepoGate) as the command, hence exit 127. Every row was therefore also executed directly, non-hermetic (network not isolated), at the same head:
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | cd tools/desk && go build ./... && go vet ./... | exit 0 | exit 0, no output — every call site compiles against the three-argument gate | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateListedPublicPasses$' -count=1 -v | exit 0 | exit 0 — --- PASS: TestPublicRepoGateListedPublicPasses, subtests public_create, public_comment, public_verdict, internal_listed_public_passes, public_recased_still_passes | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | cd tools/desk && go test ./cmd/deskpr/ -run '^TestBriefCarryingCreateOnListedPublicRepoPassesGate$' -count=1 -v | exit 0 | exit 0 — --- PASS: TestBriefCarryingCreateOnListedPublicRepoPassesGate (5.56s) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1 -v | exit 0 | exit 0 — --- PASS: TestPublicRepoGateUnlistedPublicRefuses, subtests unlisted, pattern_only, unconfigured_set | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateRosterDriftRefuses$' -count=1 -v | exit 0 | exit 0 — --- PASS: TestPublicRepoGateRosterDriftRefuses (configured :private, live public, Refused exit 5) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGatePrivateAndUnreadable$' -count=1 -v | exit 0 | exit 0 — --- PASS: TestPublicRepoGatePrivateAndUnreadable, subtests private_passes, private_case_and_whitespace, visibility_read_error_exit6, visibility_empty_exit6, visibility_unrecognised_exit6 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | grep -rn -e 'publicRepoBlessed' -e 'PublicBlessSentinelName' -e 'public-app-ok' -e 'IssueReactions' tools/ > /tmp/b18-residual.out; test ! -s /tmp/b18-residual.out | exit 0 | FAIL exit 1 — 17 residual lines, all IssueReactions (sentinel names: zero hits). Two are a residual of the retired reactions probe itself: tools/desk/cmd/deskpost/forgeclient.go:28 still documents the embedded fetcher as "RepoVisibility / IssueReactions — the public-repo +1 gate's surface", and forgeclient.go:323 keeps a forgeBackend IssueReactions method with no non-test caller. Both were present at the implementing merge d739495fc. The other 14 are the Forge interface's IssueReactions (forge.go:1412, forge_github.go, forge_gitlab.go and their tests), which the implementing commit message retains on purpose as the separate admission surface; the row's grep is wider than Task 1's scope there | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | cd tools/desk && go test ./... -count=1 | exit 0 | FAIL exit 1 — 83 packages ok, 2 FAIL: cmd/commsloop (TestRunDoesNotBusySpinOnEmptyQueue: loopengine.Run did not stop within deadline) and internal/loopengine (6 tests, engine did not stop within deadline). Both re-run in isolation: go test ./cmd/commsloop/ ./internal/loopengine/ -count=1 exit 0. Load-induced timing class, #612; neither package is touched by this brief. Every brief-18 package is ok: internal/deskkit, cmd/deskpr, cmd/deskpost, cmd/deskreply, cmd/deskevidence, cmd/deskrelease | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | gofmt -l tools/desk/internal/deskkit tools/desk/cmd > /tmp/b18-fmt.out; test ! -s /tmp/b18-fmt.out | exit 0 | FAIL exit 1 — 7 files listed (deskkit forge_writefile_test.go and repairobligation.go; cmd deskboard classdegrade_test.go and inventory_test.go, deskclose authority.go, deskmigrate deskmigrate_test.go, deskrebaseline main.go), none touched by the implementing merge; gofmt -l over the brief's own surviving Go files exits 0 with no output. The row was already red at d739495fc (8 unformatted files under the same dirs), so it scopes directories, not the brief's diff | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 | cd statusgen && go run . --root .. --lint; echo $? | 0 | exit 0 — LINT: PASS then 0; zero lines begin with PROBLEM | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 11 | mutate repovis.go:123 to if true {, then cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1 -v; restore and re-run | exit 1 on the mutant, exit 0 restored | mutant exit 1 — all three subtests FAIL: unlisted, pattern_only, unconfigured_set each "got <nil>, want Refused/exit 5"; restored (git diff clean) exit 0, ok | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Tally: 8 of 11 rows pass on the direct run (1, 2, 3, 4, 5, 6, 10, 11); rows 7, 8, 9 fail. Row 7 is partly an implementation residual (the deskpost forgeBackend IssueReactions method and its "+1 gate" comment) and partly a check that is wider than Task 1; rows 8 and 9 fail outside this brief's code (#612 flake, gofmt drift across the whole directory).
 
@@ -261,19 +317,6 @@ Verification-Attestation: medici-finance/assay#3163 run=9186c84622c86f843efca0fb
 
 Non-implementer re-verification against merged main c3db7cca008e9dc17b3d0e7462c4a366706f699a, after the fixes for the 2026-09-25 rows 7-9 (984c3f36b, f73ec32ea, 625ef0de3). Every row ran directly in a clean environment (env -i): go1.27.2 darwin/arm64, git 2.56.0, a throwaway HOME with no desk config or roster, a short TMPDIR, KUBECONFIG=/dev/null, and the real GOCACHE/GOMODCACHE passed explicitly. Row 11's mutation ran on a git-archive copy of the same commit, outside the home, so the home tree was never mutated.
 
-| # | Command | Expected | Observed (exit + key output) | Date / Runner |
-|---|---------|----------|------------------------------|---------------|
-| 1 | cd tools/desk && go build ./... && go vet ./... | exit 0 | exit 0, no output | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 2 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateListedPublicPasses$' -count=1 | exit 0 | exit 0 — ok deskkit; with -v: PASS subtests public_create, public_comment, public_verdict, internal_listed_public_passes, public_recased_still_passes | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 3 | cd tools/desk && go test ./cmd/deskpr/ -run '^TestBriefCarryingCreateOnListedPublicRepoPassesGate$' -count=1 | exit 0 | exit 0 — ok cmd/deskpr; with -v: PASS TestBriefCarryingCreateOnListedPublicRepoPassesGate (0.52s) | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 4 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1 | exit 0 | exit 0 — ok deskkit; with -v: PASS subtests unlisted, pattern_only, unconfigured_set | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 5 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateRosterDriftRefuses$' -count=1 | exit 0 | exit 0 — ok deskkit; with -v: PASS TestPublicRepoGateRosterDriftRefuses | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 6 | cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGatePrivateAndUnreadable$' -count=1 | exit 0 | exit 0 — ok deskkit; with -v: PASS subtests private_passes, private_case_and_whitespace, visibility_read_error_exit6, visibility_empty_exit6, visibility_unrecognised_exit6 | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 7 | grep -rn -e 'publicRepoBlessed' -e 'PublicBlessSentinelName' -e 'public-app-ok' -e 'IssueReactions' -e '+1 gate' -e '+1-gate' -e 'public-repo +1' tools/desk/cmd/deskpost/ tools/desk/cmd/deskpr/ tools/desk/cmd/deskreply/ tools/desk/cmd/deskevidence/ tools/desk/cmd/deskrelease/ tools/desk/internal/deskkit/repovis.go tools/desk/internal/deskkit/repovis_test.go > /tmp/b18-residual.out; test ! -s /tmp/b18-residual.out | exit 0 | exit 0 — residual file 0 bytes (grep resolved to BSD grep 2.6.0; the same pattern set through /usr/bin/grep also matches 0 lines) | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 8 | cd tools/desk && go test ./... -count=1 | exit 0 | exit 0 — 112 packages ok, zero FAIL lines (throwaway HOME, GIT_CONFIG_GLOBAL unset). An earlier run in this session, with GIT_CONFIG_GLOBAL pointed at an empty file in the throwaway dir, exited 1: 5 packages and 210 tests failed, with 375 "update aborted by the reference-transaction hook" lines. Cause: deskwt TestMaintenanceHookPolicy (configured-global and global-path cases) runs git config --global, and its withEnv fixture isolates HOME only. An inherited GIT_CONFIG_GLOBAL outranks HOME, so the throwaway file received core.hooksPath and a hook.maintenance-fixture reference-transaction entry pointing at a since-deleted temp script, and every later git fixture aborted. That is environment class for this row. The test-isolation gap is a separate defect in deskwt, outside this brief's surface | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 9 | gofmt -l tools/desk/internal/deskkit tools/desk/cmd > /tmp/b18-fmt.out; test ! -s /tmp/b18-fmt.out | exit 0 | exit 0 — gofmt lists nothing (output file 0 bytes) | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 10 | cd statusgen && go run . --root .. --lint; echo $? | 0 | exit 0 — LINT: PASS then 0 (NOTICE lines only, for other streams) | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 11 | in repovis.go line 123 change if RepoVisibility(owner+"/"+repo) == VisibilityPublic { to if true {, run cd tools/desk && go test ./internal/deskkit/ -run '^TestPublicRepoGateUnlistedPublicRefuses$' -count=1, restore, re-run | exit 0 unmutated; exit 1 on the mutant with all three subtests failing; exit 0 restored | unmutated exit 0 (on the copy and in the home); mutant exit 1 — FAIL unlisted, pattern_only, unconfigured_set; restored (sha256 dd6401ac3445 equal to the attested file) exit 0 | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
 
 Tally: 11 of 11 rows pass. The 2026-09-25 failures on rows 7, 8 and 9 no longer reproduce at this commit.
 

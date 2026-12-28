@@ -65,7 +65,7 @@
       "name": "allow by (path, shape) only, ignoring the listed values (a real identity rides in beside an example)",
       "file": "internal/deskkit/leakshape.go",
       "old": "\t\t\tallowed[allowKey{e.Path, e.Shape, d}] = true\n\t\t}\n\t}\n\n\trecord := func(rel string, line int, shape LeakShape, value string) {\n\t\tk := allowKey{rel, string(shape), ShapeValueDigest(value)}\n",
-      "new": "\t\t\tallowed[allowKey{e.Path, e.Shape, \"\"}] = true\n\t\t}\n\t}\n\n\trecord := func(rel string, line int, shape LeakShape, value string) {\n\t\tk := allowKey{rel, string(shape), \"\"}\n"
+      "new": "\t\t\tallowed[allowKey{e.Path, e.Shape, d[:0]}] = true\n\t\t}\n\t}\n\n\trecord := func(rel string, line int, shape LeakShape, value string) {\n\t\tk := allowKey{rel, string(shape), \"\"}\n"
     },
     {
       "name": "exempt the allow file from the sweep (a value written into it in the clear rides through)",

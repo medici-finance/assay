@@ -32,6 +32,38 @@ consumers:
 - 'statusgen/assuranceexperiment.go: follow-up graph-execution/18'
 version: 1
 id: 3cb66385-8999-438e-8ac6-d0709f92a0b9
+files:
+    - workflow/internalreview/
+    - workflow/testdata/internalreview/
+    - spec/workflow-patterns/prepublication-v1.yaml
+    - spec/workflow-pattern-v1.md
+    - workflow/README.md
+    - changelog/graph-execution-24-internal-specialist-pattern.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestInternalReviewFindingAndBudget$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInternalReviewFindingAndBudget " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; all findings/attempt costs survive; exhaustion holds; mutation: reset the attempt budget on each repair round — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestInternalReviewSelfApprovalDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInternalReviewSelfApprovalDenied " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; implementer-produced verdict cannot satisfy independent review; mutation: drop the distinct-actor check on the review verdict — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd workflow && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestInternalReviewSupersededDecision$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInternalReviewSupersededDecision " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; changed question or candidate invalidates prior answer/verdict; mutation: keep a prior verdict valid after the candidate changes — the named test must fail'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: reset the attempt budget on each repair round — the named test must fail. Check 2: mutation: drop the distinct-actor check on the review verdict — the named test must fail. Check 3: mutation: keep a prior verdict valid after the candidate changes — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 24 — Versioned author implement review pattern with bounded repair
@@ -72,11 +104,6 @@ Pinned instance/attempt/subject and actor capability enter; typed state, evidenc
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInternalReviewFindingAndBudget$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInternalReviewFindingAndBudget " "$routing_out")` | exit 0; named PASS; all findings/attempt costs survive; exhaustion holds; mutation: reset the attempt budget on each repair round — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInternalReviewSelfApprovalDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInternalReviewSelfApprovalDenied " "$routing_out")` | exit 0; named PASS; implementer-produced verdict cannot satisfy independent review; mutation: drop the distinct-actor check on the review verdict — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestInternalReviewSupersededDecision$" ./... > "$routing_out" && grep -q -- "--- PASS: TestInternalReviewSupersededDecision " "$routing_out")` | exit 0; named PASS; changed question or candidate invalidates prior answer/verdict; mutation: keep a prior verdict valid after the candidate changes — the named test must fail |
 
 ## Pre-mortem and dispatch checks
 

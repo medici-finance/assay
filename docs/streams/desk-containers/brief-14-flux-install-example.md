@@ -25,6 +25,80 @@ sources:
 domain: complicated
 consumers:
   - "docs/docker.md (Kubernetes section gains a one-line pointer to docs/install-flux.md, next to brief 13's Argo CD pointer): follow-up desk-containers/14 (this brief; flips to fixed-here when the implementation edits the path)"
+files:
+    - examples/gitops/flux/overlay/kustomization.yaml
+    - examples/gitops/flux/gitrepository.yaml
+    - examples/gitops/flux/kustomization.yaml
+    - docs/install-flux.md
+    - docs/docker.md
+    - changelog/desk-containers-14-flux-example.md
+checks:
+  - id: "1"
+    class: host
+    run: sh examples/gitops/check.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both the Argo CD and the Flux overlays build against this tree
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' examples/gitops/flux/gitrepository.yaml examples/gitops/flux/kustomization.yaml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both resources validate against Flux's published CRD schema
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: flux build kustomization assay --path examples/gitops/flux/overlay --kustomization-file examples/gitops/flux/kustomization.yaml --dry-run > /dev/null
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [network]
+    text: the Flux CLI itself accepts the Kustomization. The remote base is fetched, so the pinned tag must exist; before the first release that ships the base, could-not-check.
+  - id: "4"
+    class: host
+    run: 'grep -c -e ''ref=main'' -e ''ref=HEAD'' -e ''branch: main'' examples/gitops/flux/overlay/kustomization.yaml examples/gitops/flux/gitrepository.yaml; test $? -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the upstream base never tracks a moving branch. The adopter's own repo MAY track a branch, and the doc says so.
+  - id: "5"
+    class: host
+    run: grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find examples/gitops/flux -type f) docs/install-flux.md; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no credential-shaped value
+  - id: "6"
+    class: host
+    tags: [neighbour]
+    run: grep -h 'containers/k8s?ref=' examples/gitops/argocd/overlay/kustomization.yaml examples/gitops/flux/overlay/kustomization.yaml | sort -u | wc -l
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: both examples name the identical remote base line, so the two install paths cannot drift
+  - id: "7"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: including link checks on the new doc and pointer
+  - id: 7a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/14
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: "8"
+    class: model
+    tags: [flow]
+    target: 'In a throwaway `kind` cluster: `flux install` at the version the doc names, create the two Secrets with fake values, point a GitRepository at a local git server or a public test repo holding the example overlay, apply the Kustomization, wait for reconciliation'
+    text: |-
+      What to look at: In a throwaway `kind` cluster: `flux install` at the version the doc names, both Secrets with fake values, a GitRepository on a local git server or public test repository holding the example overlay, apply the Kustomization, wait. Pass: `flux get kustomizations` shows Ready=True and the namespace holds five CronJobs; both outputs are recorded. No docker: could not check.
+      `flux get kustomizations` reports Ready=True and the namespace holds five CronJobs. Record both outputs. No docker → could-not-check.
+  - id: "9"
+    class: model
+    tags: [dereference]
+    target: Follow `docs/install-flux.md` (planned) literally, as a reader, against the row-8 cluster
+    text: |-
+      What to look at: Follow `docs/install-flux.md` literally against the row 8 cluster. Pass: every command in it runs as written and no step needs knowledge the doc does not give; any such step is quoted and fails the row.
+      every command in the doc runs as written. A step that needs knowledge not in the doc is a failure, quoted in Evidence.
 ---
 
 # Brief 14 — Flux install example
@@ -58,18 +132,6 @@ facts:
 3. Add the pointer line to `docs/docker.md`, and write the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `sh examples/gitops/check.sh` | exit 0 — both the Argo CD and the Flux overlays build against this tree |
-| 2 | check +dereference | `kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' examples/gitops/flux/gitrepository.yaml examples/gitops/flux/kustomization.yaml` | exit 0 — both resources validate against Flux's published CRD schema |
-| 3 | check +dereference | `flux build kustomization assay --path examples/gitops/flux/overlay --kustomization-file examples/gitops/flux/kustomization.yaml --dry-run > /dev/null` | exit 0 — the Flux CLI itself accepts the Kustomization. The remote base is fetched, so the pinned tag must exist; before the first release that ships the base, could-not-check. |
-| 4 | check | `grep -c -e 'ref=main' -e 'ref=HEAD' -e 'branch: main' examples/gitops/flux/overlay/kustomization.yaml examples/gitops/flux/gitrepository.yaml; test $? -eq 1` | exit 0 — the upstream base never tracks a moving branch. The adopter's own repo MAY track a branch, and the doc says so. |
-| 5 | check | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find examples/gitops/flux -type f) docs/install-flux.md; test $? -eq 1` | exit 0 — no credential-shaped value |
-| 6 | check +neighbour | `grep -h 'containers/k8s?ref=' examples/gitops/argocd/overlay/kustomization.yaml examples/gitops/flux/overlay/kustomization.yaml \| sort -u \| wc -l` | 1 — both examples name the identical remote base line, so the two install paths cannot drift |
-| 7 | check | `statusgen --root . --lint` | exit 0 — including link checks on the new doc and pointer |
-| 7a | check | `statusgen --root . --consumers --brief desk-containers/14` | exit 0 — the `consumers:` routing holds against the branch diff |
-| 8 | gate:model +flow | In a throwaway `kind` cluster: `flux install` at the version the doc names, create the two Secrets with fake values, point a GitRepository at a local git server or a public test repo holding the example overlay, apply the Kustomization, wait for reconciliation | `flux get kustomizations` reports Ready=True and the namespace holds five CronJobs. Record both outputs. No docker → could-not-check. |
-| 9 | gate:model +dereference | Follow `docs/install-flux.md` (planned) literally, as a reader, against the row-8 cluster | every command in the doc runs as written. A step that needs knowledge not in the doc is a failure, quoted in Evidence. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

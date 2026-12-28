@@ -6,4 +6,4 @@ module_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$module_root"
 export GOWORK=off GOPROXY=off GOSUMDB=off KUBECONFIG=/dev/null
 
-go test . -run '^(TestClaimBridgeFlow|TestDeskClaimsNoFallback|TestRoleClaimsPartial)$' -count=1 -timeout=60s -v
+go test ./cli -run '^(TestRoleClaims|TestClaimBridge)$' -count=1 -timeout=60s -v

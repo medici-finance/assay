@@ -36,6 +36,89 @@ consumers:
   - "tools/desk/cmd/deskroster, deskpushguard, repohardenguard, deskadvisory, deskdigest, deskdisposition, deskmerge, deskdispatch: out-of-scope (each remaining permit row is either an ambient-credential custody decision or an operation with no enumerated Forge method and no settled GitLab mapping; each is its own follow-up brief, named in the stream README)"
 version: 2
 id: 1fd2a256-e5e2-4434-8002-95e702c65ec4
+files:
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/cmd/issueboard/board.go
+    - tools/desk/cmd/scanloop/trust.go
+    - tools/desk/cmd/scanloop/lane.go
+    - tools/desk/internal/forgeban/allowlist.go
+    - docs/streams/forge-gitlab/inventory.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskboard/... ./cmd/issueboard/... ./cmd/scanloop/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all three suites green
+  - id: 3a
+    class: host
+    run: cd tools/desk && go test -list '.*' ./cmd/deskboard/... ./cmd/issueboard/... ./cmd/scanloop/... | grep -c '^Test'
+    text: ≥ the baseline of 385** measured on `f0be382` (re-measured on this brief's base). The migration RETOOLS test transports; it does not delete coverage, so the count never drops.
+  - id: 3b
+    class: host
+    target: 'reviewed diff: every `*_test.go` hunk under the three cmds is a transport-shim retool — the PATH-shim `gh` fakes / `ghRun`/`ghTrustProbe.run` overrides swapped for `forgeFor`/fake-Forge seams, one moved query-balance guard, and two relocated backend-behaviour assertions. No assertion weakened, no expected value changed, no negative-path test dropped. **Intent: "tests were retooled to the new seam, not edited to pass."** The reviewer signs 3b.'
+  - id: "4"
+    class: host
+    run: grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go
+    expect:
+      - {kind: stdout, op: contains, value: = 13}
+    text: shows `= 13`
+  - id: "5"
+    class: host
+    tags: [risk-bearing]
+    run: cd tools/desk && go test ./internal/forgeban/... -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the ratchet passes at 13, and the thirteen surviving permit rows each still match a live call site
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "7"
+    class: host
+    run: test -d tools/desk/cmd/issueboard -a -d tools/desk/cmd/scanloop && { grep -rn -e '"gh"' tools/desk/cmd/issueboard tools/desk/cmd/scanloop --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — issueboard and scanloop carry NO `gh` literal (migrated fully); an independent cross-check of row 6 by a different instrument. deskboard is EXCLUDED here because its narrowed `ghRun` is expected to remain (row 7b). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: 7b
+    class: host
+    run: grep -r '"gh"' tools/desk/cmd/deskboard --include='*.go' | grep -v _test.go | wc -l
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: prints `1` — exactly ONE `gh` literal remains in `cmd/deskboard`, and it is `board.go`'s `ghRun`, the choke point of the five peripheral read categories the narrowed permit row names and forge-neutral/12 retires.
+  - id: "8"
+    class: host
+    run: grep -c 'RealExec' tools/desk/internal/forgeban/allowlist.go
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+      - {kind: exit, op: ==, value: "1"}
+    text: 'exit 1 (grep exits 1 when nothing matches); output is `0` — the `scanloop/lane.go::RealExec` unresolved-argv row is GONE from the ledger (its argv[0] now resolves to a compile-time constant via literal-argv dispatch), not merely permitted. Corroborated by row 5: the forgeban suite fails on a stale ledger row. Expect re-written 2026-10-03 (#1862).'
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskboard/... -run 'TestOutOfInstallationRepoIsCouldNotCheck|TestOtherReadErrorsStillFailTheRunClosed' -count=1 -v
+    text: 'negative path**: a repo the resolved forge cannot read appears as an explicit could-not-check row, NOT an omitted row and NOT an empty result (asserted on the JSON coverage output, so a shorter list fails); and a NON-out-of-installation read error (a 401) still fails the whole run closed.'
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./cmd/issueboard/... -run TestEmptyVersusUnreadable -count=1 -v
+    text: 'negative path**: a genuinely empty issue list and an unreadable one produce different exit codes and different output; the test fails if they are indistinguishable'
+  - id: "11"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestReadOpsBothBackends|TestForgeGitlabGolden|TestForgeGitlabCoverage' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the four newly enumerated read ops run the same scenario names against both backends: GitHub returns the typed result, GitLab returns could-not-check-with-gap; and every op is tabulated in the committed inventory (`TestForgeGitlabCoverage`).'
+  - id: "12"
+    class: host
+    run: statusgen --root . --consumers --brief forge-neutral/06
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
 ---
 
 # Brief 06 — Read verbs on the seam
@@ -136,22 +219,6 @@ facts:
    ratchet's meaning.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | `cd tools/desk && go test ./cmd/deskboard/... ./cmd/issueboard/... ./cmd/scanloop/... -count=1` | exit 0 — all three suites green |
-| 3a | `cd tools/desk && go test -list '.*' ./cmd/deskboard/... ./cmd/issueboard/... ./cmd/scanloop/... \| grep -c '^Test'` | **≥ the baseline of 385** measured on `f0be382` (re-measured on this brief's base). The migration RETOOLS test transports; it does not delete coverage, so the count never drops. |
-| 3b | reviewed diff: every `*_test.go` hunk under the three cmds is a transport-shim retool — the PATH-shim `gh` fakes / `ghRun`/`ghTrustProbe.run` overrides swapped for `forgeFor`/fake-Forge seams, one moved query-balance guard, and two relocated backend-behaviour assertions. No assertion weakened, no expected value changed, no negative-path test dropped. **Intent: "tests were retooled to the new seam, not edited to pass."** The reviewer signs 3b. |
-| 4 | `grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go` | shows `= 13` |
-| 5 | `cd tools/desk && go test ./internal/forgeban/... -count=1 -v` | exit 0 — the ratchet passes at 13, and the thirteen surviving permit rows each still match a live call site |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1 -v` | exit 0 |
-| 7 | `test -d tools/desk/cmd/issueboard -a -d tools/desk/cmd/scanloop && { grep -rn -e '"gh"' tools/desk/cmd/issueboard tools/desk/cmd/scanloop --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — issueboard and scanloop carry NO `gh` literal (migrated fully); an independent cross-check of row 6 by a different instrument. deskboard is EXCLUDED here because its narrowed `ghRun` is expected to remain (row 7b). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 7b | `grep -r '"gh"' tools/desk/cmd/deskboard --include='*.go' \| grep -v _test.go \| wc -l` | prints `1` — exactly ONE `gh` literal remains in `cmd/deskboard`, and it is `board.go`'s `ghRun`, the choke point of the five peripheral read categories the narrowed permit row names and forge-neutral/12 retires. |
-| 8 | `grep -c 'RealExec' tools/desk/internal/forgeban/allowlist.go` | exit 1 (grep exits 1 when nothing matches); output is `0` — the `scanloop/lane.go::RealExec` unresolved-argv row is GONE from the ledger (its argv[0] now resolves to a compile-time constant via literal-argv dispatch), not merely permitted. Corroborated by row 5: the forgeban suite fails on a stale ledger row. Expect re-written 2026-10-03 (#1862). |
-| 9 | `cd tools/desk && go test ./cmd/deskboard/... -run 'TestOutOfInstallationRepoIsCouldNotCheck\|TestOtherReadErrorsStillFailTheRunClosed' -count=1 -v` | **negative path**: a repo the resolved forge cannot read appears as an explicit could-not-check row, NOT an omitted row and NOT an empty result (asserted on the JSON coverage output, so a shorter list fails); and a NON-out-of-installation read error (a 401) still fails the whole run closed. |
-| 10 | `cd tools/desk && go test ./cmd/issueboard/... -run TestEmptyVersusUnreadable -count=1 -v` | **negative path**: a genuinely empty issue list and an unreadable one produce different exit codes and different output; the test fails if they are indistinguishable |
-| 11 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestReadOpsBothBackends\|TestForgeGitlabGolden\|TestForgeGitlabCoverage' -count=1 -v` | exit 0 — the four newly enumerated read ops run the same scenario names against both backends: GitHub returns the typed result, GitLab returns could-not-check-with-gap; and every op is tabulated in the committed inventory (`TestForgeGitlabCoverage`). |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/06` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
 
 ## Pre-mortem → detection map
 
@@ -176,22 +243,6 @@ facts:
 
 Target: merged `origin/main` @ `48b978bb08c468fec52c015d280285698fc362bd` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer (fn/06 landed `84ef71ac`, parent `f0be382` = the 3a baseline). gate: model, risk all=no.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `go build ./... && go test ./...` | 0 | build ok; every package `ok` | PASS |
-| 2 | `go test ./cmd/deskboard/... ./cmd/issueboard/... ./cmd/scanloop/...` | 0 | all three suites `ok` | PASS |
-| 3a | `go test -list '.*' … \| grep -c '^Test'` | — | `398` ≥ baseline 385 (coverage not deleted) | PASS |
-| 3b | reviewed test diff (fn/06 @ 84ef71ac) | — | transport-shim retool: PATH-shim `gh` fakes / `ghTrustProbe` overrides swapped for a `fakeForge` via `forgeFor`; read-count guards preserved (trusted author = 1 GetIssue / 0 trust reads; untrusted = 1+1); 11 `*_test.go`, +556/−414; no assertion weakened, no negative-path dropped | PASS |
-| 4 | `grep -n allowedInvocationCeiling internal/forgeban/allowlist.go` | — | ACTUAL `= 9` @ :64 (brief's "13" is point-in-time — fn/06 landed 16→13, later fn/12/13 ratcheted to 9) | PASS |
-| 5 | `go test ./internal/forgeban/... -v` | 0 | ratchet green at ceiling 9; each surviving permit row matches a live call site | PASS |
-| 6 | `TestNoForgeCLIShellout` + `TestForgeNoPassthrough` | 0 | both green; diagnostic "13 shipped call sites across 9 registered declarations, ceiling 9" | PASS |
-| 7 | `grep '"gh"' cmd/issueboard cmd/scanloop non-test \| wc -l` | — | `0` — both migrated fully | PASS |
-| 7b | `grep '"gh"' cmd/deskboard non-test \| wc -l` | — | ACTUAL `0` (brief expects 1). fn/06 narrowed to exactly 1 (`board.go::ghRun`); fn/12 (PR #633) retired that last choke point → 0. Further narrowing, not re-widening | PASS |
-| 8 | `grep -c RealExec internal/forgeban/allowlist.go` | — | `0` — the scanloop RealExec unresolved-argv ledger row is GONE (argv now a compile-time constant) | PASS |
-| 9 | `TestOutOfInstallationRepoIsCouldNotCheck\|TestOtherReadErrorsStillFailTheRunClosed` (deskboard, negative) | 0 | unreadable repo → explicit could-not-check ROW (asserted on JSON coverage, not omitted/empty); non-out-of-installation 401 fails the run CLOSED | PASS |
-| 10 | `TestEmptyVersusUnreadable` (issueboard, negative) | 0 | empty vs unreadable → different exit codes + output | PASS |
-| 11 | `TestReadOpsBothBackends\|TestForgeGitlabGolden\|TestForgeGitlabCoverage` | 0 | four new read ops, same scenario names, github typed / gitlab could-not-check-with-gap; ops tabulated in the inventory (ListOpenChanges op23 tabulated per-change "degraded", not in the both-backends scenario list — expected, not a gap) | PASS |
-| 12 | `statusgen --root . --consumers --brief forge-neutral/06` | — | COULD-NOT-CHECK — offline verifier shared-home writeguard (statusgen writes STATUS.md) + statusgen v1.0.6 brief-v2 gap. Consumers hand-corroborated from the fn/06 diff (below) | COULD-NOT-CHECK |
 
 Row 12 manual corroboration (fn/06 diff @ 84ef71ac): `tools/desk/cmd/deskboard/board.go`, `tools/desk/cmd/issueboard/board.go`+new `forge.go`, `scanloop/{lane,trust,run}.go`+new `forge.go` (full migrations), `allowlist.go` (16→13, three rows removed), `tools/desk/internal/deskkit/forge.go`+`forge_github.go`+`forge_gitlab.go` (four typed ops + Issue.Title), `inventory.md` ops 23–26 tabulated — every `consumers:` claim matches the diff.
 

@@ -110,12 +110,12 @@ suppress a reclaim on the other. The full framing is at the top of `desk-supervi
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Observable probes + the `desksupervise` observer — liveness that bites](brief-01-observable-probes-and-observer.md) | 0 | M | done | 2026-09-04 opus-4.8[1m]-verifier | 2026-09-04 assay-reviewer-app[bot] (approved PR #411 @ ee156917abb50f02d5a92649a8bccf563d22474f) |
-| 02 | [Per-run stop signal — `STOP.run.<key>` flag + desk-window stop on observer signal](brief-02-run-stop-signal.md) | 1 | M | done | 2026-09-06 opus-4.8[1m]-verifier | 2026-09-07 assay-reviewer-app[bot] (approved PR #561 @ 311bb7ccad3e6e59c92f40556fae3b3bb915ec8a) |
+| 02 | [Per-run stop signal — `STOP.run.<key>` flag + desk-window stop on observer signal](brief-02-run-stop-signal.md) | 1 | M | done | 2026-09-07 unknown @ 67abbacc7631 | 2026-09-07 assay-reviewer-app[bot] (approved PR #561 @ 311bb7ccad3e6e59c92f40556fae3b3bb915ec8a) |
 | 03 | [Eligibility reconciliation — stop a run whose item became ineligible](brief-03-eligibility-reconcile.md) | 2 | M | done | 2026-09-11 sonnet-5-verifier | 2026-09-12 assay-reviewer-app[bot] (approved PR #910 @ 53b198c801cc5f21d6644edd39c7e63f16dad727) |
 | 04 | [Lifecycle hooks — after-create / before-run / after-run / before-remove from config home](brief-04-lifecycle-hooks.md) | 1 | M | implemented | — | — |
 | 05 | [Per-class concurrency reservation — fresh / resume / rework caps in the planner](brief-05-per-class-caps.md) | 0 | S | done | 2026-09-04 opus-4.8[1m]-verifier | 2026-09-04 assay-reviewer-app[bot] (approved PR #412 @ 4db07e12b5f6821104244d0386f062851144b7bb) |
 | 06 | [Workpad — one upserted progress comment per PR](brief-06-workpad.md) | 0 | M | done | 2026-09-11 sonnet-5-verifier | 2026-09-12 assay-reviewer-app[bot] (approved PR #913 @ 01843e69cf9de3799d79ecf3182e03323dc8f0e6) |
-| 07 | [Runtime snapshot — `desksupervise status` for operators and the console](brief-07-runtime-snapshot.md) | 1 | M | done | 2026-09-06 opus-4.8[1m]-verifier | 2026-09-07 assay-reviewer-app[bot] (approved PR #352 @ 496796982b573be17a032163cd3f6423e58be239) |
+| 07 | [Runtime snapshot — `desksupervise status` for operators and the console](brief-07-runtime-snapshot.md) | 1 | M | done | 2026-09-07 unknown @ 5d20ff973d27 | 2026-09-07 assay-reviewer-app[bot] (approved PR #352 @ 496796982b573be17a032163cd3f6423e58be239) |
 | 08 | [Objectives over transitions — measure an objective-style worker kit with skillbench](brief-08-objectives-over-transitions.md) | 1 | M | implemented | — | — |
 | 09 | [Per-push CI fan-out — trigger selection so a docs-only push stops paying for a Go build](brief-09-ci-fanout-per-push.md) | 0 | S | implemented | — | — |
 | 10 | [Confirm or repair the workflow App wiring — one identity holding workflows:write, installed and scope-proven](brief-10-workflow-app-wiring.md) | 0 | M | blocked | — | — |
@@ -124,25 +124,25 @@ suppress a reclaim on the other. The full framing is at the top of `desk-supervi
 | 13 | [Worker-operations vitals — the self-report resource block](brief-13-worker-operations-vitals.md) | 2 | M | implemented | — | — |
 | 14 | [Budget-driven recycle — retire a healthy worker before it degrades](brief-14-budget-driven-recycle.md) | 3 | M | todo | — | — |
 | 15 | [Local supervisor host + multi-cell vitals aggregation](brief-15-local-supervisor-host-and-aggregation.md) | 4 | M | todo | — | — |
-| 16 | [Verification wake conditions — stop repeating unchanged blocked checks](brief-16-verification-wake-conditions.md) | 0 | M | done | 2026-09-30 assay-verifier-app[bot] @ 35496323b8fc (claude-opus-5-5) | 2026-09-30 assay-reviewer-app[bot] (approved PR #1396 @ e78d34ef8482d8daa0423f231fda1a06f6e3b959) |
-| 17 | [Verification failures create durable worker repair obligations](brief-17-verification-repair-obligations.md) | 1 | M | done | 2026-10-19 assay-verifier-app[bot] @ 2f44050f8a70 (claude-opus-5-5) | 2026-11-02 assay-reviewer-app[bot] (approved PR #1399 @ 91112873ba7911ffc3bf06f8845088aa5df29f01) |
-| 18 | [Enforce repair reservations at worker dispatch](brief-18-repair-admission.md) | 2 | M | verified | 2026-10-20 assay-verifier-app[bot] @ b73d90d774fc (claude-opus-5-5) | — |
-| 19 | [Persist review findings and apply the existing round cap across sessions](brief-19-review-finding-continuity.md) | 0 | M | verified | 2026-10-04 assay-verifier-app[bot] @ 70deba75a577 (claude-opus-5-5) | — |
+| 16 | [Verification wake conditions — stop repeating unchanged blocked checks](brief-16-verification-wake-conditions.md) | 0 | M | done | 2026-11-04 assay-verifier-app[bot] @ 9e3e4c359cfd (claude-opus-5-5) | 2026-09-30 assay-reviewer-app[bot] (approved PR #1396 @ e78d34ef8482d8daa0423f231fda1a06f6e3b959) |
+| 17 | [Verification failures create durable worker repair obligations](brief-17-verification-repair-obligations.md) | 1 | M | done | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336a60 (claude-opus-5-5) | 2026-11-02 assay-reviewer-app[bot] (approved PR #1399 @ 91112873ba7911ffc3bf06f8845088aa5df29f01) |
+| 18 | [Enforce repair reservations at worker dispatch](brief-18-repair-admission.md) | 2 | M | verified | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336a60 (claude-opus-5-5) | — |
+| 19 | [Persist review findings and apply the existing round cap across sessions](brief-19-review-finding-continuity.md) | 0 | M | verified | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336a60 (claude-opus-5-5) | — |
 | 20 | [Review scope and first-pass completeness](brief-20-review-scope-and-first-pass.md) | 0 | M | implemented | — | — |
 | 21 | [Reverify changed external prerequisites without a synthetic push](brief-21-external-prerequisite-reverification.md) | 1 | M | implemented | — | — |
-| 22 | [Configure provider, model and effort per cell role](brief-22-cell-model-policy.md) | 0 | M | done | 2026-10-20 assay-verifier-app[bot] @ b73d90d774fc (claude-opus-5-5) | 2026-10-20 assay-reviewer-app[bot] (approved PR #1388 @ 81e625c97dfdee520b4ee2e2cbc2cb4d2398461e) |
+| 22 | [Configure provider, model and effort per cell role](brief-22-cell-model-policy.md) | 0 | M | done | 2026-10-20 assay-verifier-app[bot] @ b73d90d774fc | 2026-10-20 assay-reviewer-app[bot] (approved PR #1388 @ 81e625c97dfdee520b4ee2e2cbc2cb4d2398461e) |
 | 23 | [Evidence lands on main behind a file-scoped gatekeeper — validator workflow + lander App](brief-23-evidence-lander-gatekeeper.md) | 2 | L | todo | — | — |
 | 24 | [One file per verify outcome — retire the shared appended outcomes log](brief-24-per-file-verify-outcomes.md) | 0 | L | implemented | — | — |
 | 25 | [Carry a correctness approval across a merge of main that leaves the PR's diff byte-identical](brief-25-approval-carry-across-no-diff-merge.md) | 1 | L | todo | — | — |
 | 26 | [Land one verify tick's Evidence-only outcomes in one Evidence PR](brief-26-batched-evidence-landing-per-tick.md) | 1 | L | todo | — | — |
-| 27 | [Verify-outcome records carry join keys — delivering PRs, verifier tier and timing, per-row results — and every failure a blocker kind](brief-27-verify-outcome-join-keys.md) | 0 | L | verified | 2026-10-19 assay-verifier-app[bot] @ 8eb028b49bc5 (claude-opus-5-5) | — |
+| 27 | [Verify-outcome records carry join keys — delivering PRs, verifier tier and timing, per-row results — and every failure a blocker kind](brief-27-verify-outcome-join-keys.md) | 0 | L | verified | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336a60 (claude-opus-5-5) | — |
 | 28 | [Dispatch record — one line per dispatch joining brief, PR, session and model tier](brief-28-dispatch-record.md) | 0 | M | implemented | — | — |
 | 29 | [Decide journal as structured records, with observed outcomes joined later](brief-29-structured-decide-journal.md) | 1 | M | todo | — | — |
 | 30 | [Review round record — per-round timing, reviewer tier and finding transitions](brief-30-review-round-record.md) | 1 | M | todo | — | — |
 | 31 | [Persist CI check results the desk tools already read](brief-31-ci-check-history.md) | 0 | M | implemented | — | — |
 | 32 | [Human decision record — options, recommended default, the pick and the latency](brief-32-human-decision-record.md) | 0 | M | implemented | — | — |
 | 33 | [Intake exit record — every triaged item lands one structured disposition](brief-33-intake-exit-record.md) | 0 | L | implemented | — | — |
-| 34 | [Worker usage counts at claim release — counts only, never transcripts](brief-34-worker-usage-counts.md) | 1 | M | done | 2026-11-16 assay-verifier-app[bot] @ 35ddd8767418 (model verifier) | 2026-11-25 assay-reviewer-app[bot] (approved PR #4135 @ 83fcd65cb253152093ca04db89406087d1bb226b) |
+| 34 | [Worker usage counts at claim release — counts only, never transcripts](brief-34-worker-usage-counts.md) | 1 | M | done | 2026-11-25 assay-verifier-app[bot] @ 2fcfb752bbb8 (claude-opus-5-5) | 2026-11-25 assay-reviewer-app[bot] (approved PR #4135 @ 83fcd65cb253152093ca04db89406087d1bb226b) |
 | 35 | [Records and retention page lists every analysis record and what is never recorded](brief-35-records-and-retention-page.md) | 2 | S | todo | — | — |
 | 36 | [Directory scope keys in outcome records carry a trailing slash; readers accept both forms](brief-36-directory-scope-keys-carry-a-trailing-slash.md) | 0 | M | implemented | — | — |
 | 37 | [Verification re-runs as waste — every attempt on the outcome record, joined to measured cost](brief-37-verification-reruns-as-waste.md) | 0 | L | implemented | — | — |

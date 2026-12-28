@@ -144,7 +144,7 @@ func cmdOutcomeRecordRemove(oldPath, newerPath, repoSlug, owner, name, branch, r
 	if werr := ac.enterWriteWindow(toolName, repoSlug, 0); werr != nil {
 		return werr
 	}
-	res, werr := fg.WriteFile(fr, deskkit.WriteFileInput{
+	res, werr := landWrite(fg, fr, deskkit.WriteFileInput{
 		File:         oldPath,
 		Branch:       branch,
 		Delete:       true,

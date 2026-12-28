@@ -35,6 +35,92 @@ consumers:
 - "loopadmin/experiments/pirunner/: out-of-scope (consume agent-execution/10's comparator and fixtures unchanged; any missing reusable seam is reported, not replaced with a second Pi baseline)"
 - "loopadmin/runner, supervisor and localharness: out-of-scope (existing graph-execution/20, /26 and /22 retain contracts and production launch ownership)"
 - "managed PostgreSQL, provider executors and Cell API: out-of-scope (R2/R4/R7 and agent-execution/03-04 retain integration and qualification)"
+files:
+    - loopadmin/experiments/vercelharness/adapter.go
+    - loopadmin/experiments/vercelharness/evaluation_test.go
+    - loopadmin/experiments/vercelharness/node/
+    - loopadmin/testdata/vercelharness/
+    - docs/reports/agent-execution/vercel-durable-harness-evaluation.md
+    - loopadmin/README.md
+    - ci/staged-workflows/loopadmin.yml
+    - changelog/agent-execution-11-vercel-evaluation.md
+checks:
+  - id: "1"
+    class: ci
+    run: npm --prefix loopadmin/experiments/vercelharness/node run build
+    expect:
+      - {kind: stdout, op: contains, value: tsc}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; pinned compiler builds the checked public-API bridge; output contains `tsc`; no downloads
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationContract$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationContract " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationRecovery$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationRecovery " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationFencing$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationFencing " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationAuthorityEffects$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationAuthorityEffects " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationObserverStop$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationObserverStop " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "7"
+    class: ci
+    tags: [flow]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationComparison$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationComparison " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "8"
+    class: ci
+    tags: [flow, dereference]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationEvidence$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationEvidence " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "9"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && vercel_out=$(mktemp) && trap ''rm -f "$vercel_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationNegativeControls$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationNegativeControls " "$vercel_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases
+  - id: "10"
+    class: ci
+    run: statusgen --consumers --brief agent-execution/11 --base $(git merge-base refs/remotes/origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation routing corroborated; out-of-scope judgments remain reviewer-owned; retain delivery base for post-merge verification
+  - id: "11"
+    class: ci
+    tags: [neighbour]
+    run: (cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output names `github.com/medici-finance/assay/loopadmin/runner/conformance`; existing suite remains green
 ---
 
 # Brief 11 — Evaluate Vercel durable-harness hosting against the Pi runner baseline
@@ -125,19 +211,6 @@ Record **local safety/compatibility**, **incremental simplification**, and **man
 
 All new tests/paths below are implementation deliverables, not evidence from authoring. Run at repository root in the pre-staged network-off Linux environment. Missing build/runtime/test selection must fail; do not skip. Record commands, exits, subject/image/dependency hashes, counts and unknowns. GO requires rows 1-9 and the mandatory corpus to pass; a reported no-go/unknown preserves actual failures/unrun coverage for independent review. Row 11 is an unchanged-neighbor check, not execution of the Pi pilot.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `npm --prefix loopadmin/experiments/vercelharness/node run build` | exit 0; pinned compiler builds the checked public-API bridge; output contains `tsc`; no downloads |
-| 2 | check:ci +flow | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationContract$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationContract " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 3 | check:ci +flow | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationRecovery$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationRecovery " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 4 | check:ci +flow +mutation | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationFencing$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationFencing " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 5 | check:ci +flow +mutation | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationAuthorityEffects$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationAuthorityEffects " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 6 | check:ci +flow | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationObserverStop$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationObserverStop " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 7 | check:ci +flow | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationComparison$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationComparison " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 8 | check:ci +flow +dereference | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationEvidence$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationEvidence " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 9 | check:ci +flow +mutation | `(cd loopadmin && vercel_out=$(mktemp) && trap 'rm -f "$vercel_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestVercelEvaluationNegativeControls$" ./experiments/vercelharness > "$vercel_out" 2>&1 && grep -F -- "--- PASS: TestVercelEvaluationNegativeControls " "$vercel_out")` | exit 0; exact named PASS; corresponding corpus group exercised the real public integration; no absent/skipped cases |
-| 10 | check:ci | `statusgen --consumers --brief agent-execution/11 --base $(git merge-base refs/remotes/origin/main HEAD)` | exit 0; implementation routing corroborated; out-of-scope judgments remain reviewer-owned; retain delivery base for post-merge verification |
-| 11 | check:ci +neighbour | `(cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance)` | exit 0; output names `github.com/medici-finance/assay/loopadmin/runner/conformance`; existing suite remains green |
 
 ## Pre-mortem, dependency routing and implementation pickup
 

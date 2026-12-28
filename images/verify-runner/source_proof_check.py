@@ -59,9 +59,6 @@ def probe(helper, witness):
         brief.parent.mkdir(parents=True)
         brief.write_text('## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n'
                          '| 1 | check | `true` | exit 0 |\n| 2 | check:ci | `true` | exit 0 |\n')
-        journal = root / 'docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md'
-        journal.parent.mkdir()
-        journal.write_bytes(brief.read_bytes())
         (root / 'payload.txt').write_text('fixture payload')
         git('add', '.')
         git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid',
@@ -103,12 +100,10 @@ def probe(helper, witness):
 # Never execute a network command, even when a candidate bypasses argv guards.
 timeout() { printf 'timeout\n' >> "$VR_TEST_NETWORK"; return 1; }
 getent() { printf 'getent\n' >> "$VR_TEST_NETWORK"; return 1; }
-statusgen() {
-  if [ "$1" = __verifyrun-netns ]; then shift 2; "$@"; return $?; fi
-  printf '%s\n' "$@" > "$VR_TEST_ARGS"
-  printf 'check\ncheck:ci\n' > "$VR_TEST_ROWS"
-  printf '%s\n%s\n' "${ASSAY_DELIVERY_SHA-unset}" "${ASSAY_DELIVERY_BASE_SHA-unset}" > "$VR_TEST_DELIVERY"
-}
+# The run enters its namespace through python3 -I -c <code> <outer id> <command...>.
+python3() { shift 4; "$@"; }
+# There is no real statusgen here: only record that the run came to it.
+statusgen() { printf 'check\ncheck:ci\n' > "$VR_TEST_ROWS"; }
 readlink() { [ "$1" = /proc/self/ns/net ] || return 1; printf 'net:[123]\n'; }
 # The witness starts its children through env -i; keep them on the seams above.
 env() {
@@ -125,13 +120,11 @@ env() {
                 raise RuntimeError('invalid probe candidate: ' + parsed.stderr.decode())
         admit = base / 'admit'
         admit.mkdir()
-        (admit / 'receipt.json').write_text('{}')
-        (admit / 'image-digest').write_text('sha256:' + 'a' * 64)
+        order = admit / 'order.json'
+        order.write_text(json.dumps({'brief': 'proof/01', 'commit': sha}))
         runenv = dict(env, PATH='/usr/bin:/bin', BASH_ENV=str(seams), VR_CACHE_DIR=str(base / 'cache'),
                       VR_ADMISSION_DIR=str(admit), VR_SCRATCH_DIR=str(base), VR_TEST_WORK_VOLUME=str(base / 'work'),
-                      VR_TEST_ROWS=str(marker), VR_TEST_ARGS=str(base / 'args'), VR_TEST_DELIVERY=str(base / 'delivery'),
-                      VR_TEST_NETWORK=str(network),
-                      ASSAY_DELIVERY_SHA='ambient-poison', ASSAY_DELIVERY_BASE_SHA='ambient-poison')
+                      VR_TEST_ROWS=str(marker), VR_TEST_NETWORK=str(network))
         # Seed into a fresh checkout beneath a work volume before exercising the
         # same source and admission checks the witness container uses.
         root = base / 'work' / 'checkout'
@@ -167,22 +160,18 @@ env() {
                     require(result.stderr.startswith(b'usage: '), 'usage:' + case)
             return result
         run()
-        require((base / 'delivery').read_text() == 'unset\nunset\n', 'delivery:ambient')
-        head, parent = 'b' * 40, 'c' * 40
-        for flags, expected in [(['--delivery-sha=' + head], head + '\nunset\n'),
-                                (['--delivery-base-sha=' + parent], 'unset\n' + parent + '\n'),
-                                (['--delivery-sha=' + head, '--delivery-base-sha=' + parent], head + '\n' + parent + '\n')]:
-            run(flags)
-            require((base / 'delivery').read_text() == expected, 'delivery:' + ('head' if flags[0].startswith('--delivery-sha') else 'base'))
-        for flags in (['--sha=' + sha], ['--source-proof'], ['--unknown'], ['--delivery-sha=x']):
+        for flags in (['--sha=' + sha], ['--source-proof'], ['--unknown'], ['--delivery-sha=' + sha]):
             run(flags, good=False, case='argv', usage=True)
+        # An order for the older commit too, so that only the source proof can refuse it.
+        ordered = order.read_text()
+        order.write_text(json.dumps({'brief': 'proof/01', 'commit': older}))
         run(source=older, good=False, case='requested-sha')
+        order.write_text(ordered)
         run(source=sha[:39], good=False, case='malformed-sha', usage=True)
         for key in ('seed', 'seed-probe', 'probe'):
             run(key=key, good=False, case='seed-flags', usage=True)
         run(source=False, good=False, case='no-sha', usage=True)
-        run(['--delivery-sha=' + head], source=False, proof=False,
-            good=False, case='delivery-without-proof', usage=True)
+        run(proof=False, good=False, case='sha-without-proof', usage=True)
         pristine = brief.read_bytes()
         brief.write_bytes(pristine + b'changed\n')
         run(good=False, case='bytes')
@@ -195,32 +184,12 @@ env() {
         run(good=False, case='missing')
         (root / 'payload.txt').write_text('current fixture payload')
         run() # restored source really reaches the row seam again
-        # Exercise the actual image's profile selection. The row seam records
-        # arguments only. Native admission independently checks the whole plan.
-        key = 'graph-execution/41'
-        delivery = 'c390a492abceafc7b6d8ac993296216cbf3ca8c5'
-        first = '802417f24038d39f96854886bfaf1fa852e76304'
-        def receipt(cache=first, **changes):
-            plan = dict(source=sha, source_record='fixture', delivery=delivery, delivery_parent=first)
-            plan.update(changes)
-            (admit / 'receipt.json').write_text(json.dumps(
-                {'acceptance': plan, 'module_cache': {'base': cache}}))
-        receipt()
-        run(key=key)
-        args = (base / 'args').read_text().splitlines()
-        require(args[-9:] == ['--service-lane', 'witness-job', '--fail-first', '--base', first,
-                              '--delivering-commit', delivery, '--base-log', '/tmp/verify-parent-output'],
-                'journal:comparison')
-        run(key=key, source=False, proof=False, good=False, case='journal-proof')
-        for flag in ('--delivery-sha=' + delivery, '--delivery-base-sha=' + first):
-            run([flag], key=key, good=False, case='journal-override')
-        for name, value in [('cache', None), ('cache', parent), ('source', older),
-                            ('source_record', ''), ('delivery', head), ('delivery_parent', parent)]:
-            receipt(**{name: value})
-            run(key=key, good=False, case='journal-' + name)
-        # Source proof supplies no admission; the existing receipt gate remains required.
-        (admit / 'receipt.json').unlink()
-        run(good=False, case='receipt')
+        # The source proof stands in for no order, and an order serves its own brief and commit only.
+        for case, other in (('order-brief', {'brief': 'proof/02', 'commit': sha}), ('order-commit', {'brief': 'proof/01', 'commit': older})):
+            order.write_text(json.dumps(other))
+            run(good=False, case=case)
+        order.unlink()
+        run(good=False, case='order')
     return 'SOURCE-PROOF PASS'
 
 

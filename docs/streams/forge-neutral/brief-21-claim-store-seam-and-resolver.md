@@ -47,6 +47,119 @@ consumers:
   - "tools/dispatch-claim.sh in consumer repositories: out-of-scope (the legacy script speaks the forge store only, is reached solely when the Go claim tool is absent, and leaves with that store)"
 version: 2
 id: f354fb2d-860e-474d-8a44-fbebeb942739
+files:
+    - tools/desk/internal/deskkit/claimstore.go
+    - tools/desk/internal/deskkit/claimstore_test.go
+    - tools/desk/internal/deskkit/claimstore_conformance_test.go
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - tools/desk/cmd/deskclaim-ref/claim.go
+    - tools/desk/cmd/deskclaim-ref/gogit.go
+    - tools/desk/cmd/deskclaim-ref/main.go
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/internal/deskkit/mutations.json
+    - tools/desk/README.md
+holds:
+    - id: Q1
+      ask: The removal notice may go out naming the placeholder "N+1" instead of a real version, because no release check stops it. Do you accept that?
+      why: 'ClaimStoreLegacyRemovalRelease = "N+1" @ tools/desk/internal/deskkit/claimstore.go:126: what sets this constant at the release-N cut, and should the release tooling refuse a cut while it still reads "N+1"? Without that, the removal NOTICE could ship naming a non-release.'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStore' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests: unset → legacy + NOTICE; `forge-ref` explicit → refused printing `file` and `service`; unknown value → refused; `file`/`service` (valid, not shipped) → the legacy resolution under a NOTICE naming the configured store and the release that ships it (version 2; spec V8, release-N half)'
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStoreNeverFallsBack' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an explicit store this build ships whose precondition fails is exit 6, and the resolved name is never another store; a valid store this build does not ship resolves to the legacy store with its NOTICE (version 2)
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for s in file service; do m=$(mktemp) && jq -e --arg re '^claimstore-unmet-precondition-falls-through$' --arg t "go test ./internal/deskkit/ -run '^TestResolveClaimStoreNeverFallsBack$/^${s}_shipped_but_its_precondition_fails$' -count=1" '.mutations |= map(select(.name|test($re))) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' internal/deskkit/mutations.json > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?s)(positive control CAUGHT.*){2}'}
+      - {kind: stdout, op: regex, value: '(?s)(\nTotals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){2}'}
+    text: |-
+      the `mutations.json` entry named `claimstore-unmet-precondition-falls-through`
+      row 3 goes RED — in version 2, its two "shipped but its precondition fails" subtests
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the shared table passes for the forge store (spec V1)
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskdispatch/ -run 'TestDispatchRefusesBeforeWorktreeOnStoreRefusal' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'zero child processes, no worktree, no token minted, for every value that does not resolve (version 2: an unshipped `file` / `service` resolves, and row 12 covers it)'
+  - id: "7"
+    class: ci
+    tags: [neighbour]
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test ./cmd/deskclaim-ref/ -count=1 -timeout 170s -v > "$o" 2>&1; s=$?; grep -e ''^ok'' -e FAIL "$o"; test $s -eq 0 && test "$(grep -c -e ''^--- PASS: '' "$o")" -ge 20'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the existing suite passes unchanged (wire format and `show`/`list` parity)
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./internal/forgeban/ -count=1 -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: 'cd tools/desk && d=$(mktemp -d) && go build -o "$d/t" ./cmd/deskclaim-ref && { "$d/t" --help > "$d/h" 2>&1; test -s "$d/h"; } && { grep -oE ''ASSAY_CLAIM_[A-Z_]*[A-Z]'' README.md | sort -u; grep -E ''^NOTICE: ASSAY_CLAIM_STORE is unset'' README.md; echo ''file | service''; } > "$d/k" && n=0 && bad=0 && while IFS= read -r x; do n=$((n+1)); grep -qF -e "$x" "$d/h" || { echo "MISSING $x"; bad=$((bad+1)); }; done < "$d/k" && grep -c ''^NOTICE: ASSAY_CLAIM_STORE is unset'' "$d/k" && echo "checked=$n missing=$bad"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: "1"}
+      - {kind: stdout, op: regex, value: '(?m)^checked=([5-9]|[1-9][0-9]+) missing=0$'}
+      - {kind: stdout, op: excludes, value: MISSING}
+    text: |-
+      and compare with the keys, the two valid values and the removal NOTICE text quoted in `tools/desk/README.md`
+      every key name, both values and the NOTICE line in the README appear verbatim in the tool's real output
+  - id: "10"
+    class: host
+    run: git merge-base --is-ancestor 5aa382100ef921c2d90588f5717589dc62614cc6 HEAD && statusgen --root . --consumers --brief forge-neutral/21 --delivery 5aa382100ef921c2d90588f5717589dc62614cc6 --base 17e884ab0b0c7c1e85501e85517725116dfdc8ac
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+  - id: "11"
+    class: ci
+    run: 'cd tools/desk && out=$(go test ./internal/deskkit/ -run ''^(TestResolveClaimStoreNeverFallsBack|TestClaimSingleHostNoEffect|TestLegacyNoticeSaysSetNow)$'' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf ''%s\n'' "$out" | grep -c -e ''^--- PASS: TestResolveClaimStoreNeverFallsBack ('' -e ''^--- PASS: TestClaimSingleHostNoEffect ('' -e ''^--- PASS: TestLegacyNoticeSaysSetNow (''); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 3 ]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: rc=0 pass=3}
+    text: exit 0; prints `rc=0 pass=3` — unshipped → legacy + NOTICE with provenance; `ASSAY_CLAIM_SINGLE_HOST=yes` changes nothing while unset/unshipped; the unset-key NOTICE says set now, takes effect on upgrade (version 2)
+  - id: "12"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && out=$(go test ./cmd/deskdispatch/ -run ''^TestDispatchUnshippedFallback$'' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf ''%s\n'' "$out" | grep -c ''^--- PASS: TestDispatchUnshippedFallback (''); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: rc=0 pass=1}
+    text: 'exit 0; prints `rc=0 pass=1` — `deskdispatch` with `ASSAY_CLAIM_STORE=file` (and `service`) no longer exits 6: the claim is taken through the legacy claim tool, one credential is minted, the step line names `forge-ref (legacy)`, and the unshipped NOTICE is printed (version 2)'
+  - id: "13"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && out=$(go test ./cmd/deskclaim-ref/ -run ''^TestClaimToolUnshippedFallback$'' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf ''%s\n'' "$out" | grep -c ''^--- PASS: TestClaimToolUnshippedFallback (''); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: rc=0 pass=1}
+    text: exit 0; prints `rc=0 pass=1` — the claim tool with an unshipped store acquires on the forge store and prints the NOTICE naming the configured store last (version 2)
 ---
 
 # Brief 21 — Claim store seam and resolver
@@ -184,21 +297,6 @@ Default if no answer: none — blocks until answered.
    script's scope.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStore' -count=1 -timeout 120s -v` | exit 0; subtests: unset → legacy + NOTICE; `forge-ref` explicit → refused printing `file` and `service`; unknown value → refused; `file`/`service` (valid, not shipped) → the legacy resolution under a NOTICE naming the configured store and the release that ships it (version 2; spec V8, release-N half) |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStoreNeverFallsBack' -count=1 -timeout 120s` | exit 0 — an explicit store this build ships whose precondition fails is exit 6, and the resolved name is never another store; a valid store this build does not ship resolves to the legacy store with its NOTICE (version 2) |
-| 4 | check:ci +mutation | the `mutations.json` entry named `claimstore-unmet-precondition-falls-through` | row 3 goes RED — in version 2, its two "shipped but its precondition fails" subtests |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s` | exit 0 — the shared table passes for the forge store (spec V1) |
-| 6 | check:ci +flow | `cd tools/desk && go test ./cmd/deskdispatch/ -run 'TestDispatchRefusesBeforeWorktreeOnStoreRefusal' -count=1 -timeout 120s` | exit 0 — zero child processes, no worktree, no token minted, for every value that does not resolve (version 2: an unshipped `file` / `service` resolves, and row 12 covers it) |
-| 7 | check:ci +neighbour | `cd tools/desk && go test ./cmd/deskclaim-ref/ -count=1 -timeout 300s` | exit 0 — the existing suite passes unchanged (wire format and `show`/`list` parity) |
-| 8 | check:ci | `cd tools/desk && go test ./internal/forgeban/ -count=1 -timeout 300s` | exit 0 |
-| 9 | check +dereference | `cd tools/desk && go build -o /tmp/deskclaim-ref-fn21 ./cmd/deskclaim-ref && /tmp/deskclaim-ref-fn21 --help` and compare with the keys, the two valid values and the removal NOTICE text quoted in `tools/desk/README.md` | every key name, both values and the NOTICE line in the README appear verbatim in the tool's real output |
-| 10 | check | `(cd statusgen && go build -o /tmp/statusgen-fn21 .) && /tmp/statusgen-fn21 --root . --consumers --brief forge-neutral/21` | exit 0 |
-| 11 | check:ci | `cd tools/desk && out=$(go test ./internal/deskkit/ -run '^(TestResolveClaimStoreNeverFallsBack\|TestClaimSingleHostNoEffect\|TestLegacyNoticeSaysSetNow)$' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf '%s\n' "$out" \| grep -c -e '^--- PASS: TestResolveClaimStoreNeverFallsBack (' -e '^--- PASS: TestClaimSingleHostNoEffect (' -e '^--- PASS: TestLegacyNoticeSaysSetNow ('); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 3 ]` | exit 0; prints `rc=0 pass=3` — unshipped → legacy + NOTICE with provenance; `ASSAY_CLAIM_SINGLE_HOST=yes` changes nothing while unset/unshipped; the unset-key NOTICE says set now, takes effect on upgrade (version 2) |
-| 12 | check:ci +flow | `cd tools/desk && out=$(go test ./cmd/deskdispatch/ -run '^TestDispatchUnshippedFallback$' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf '%s\n' "$out" \| grep -c '^--- PASS: TestDispatchUnshippedFallback ('); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]` | exit 0; prints `rc=0 pass=1` — `deskdispatch` with `ASSAY_CLAIM_STORE=file` (and `service`) no longer exits 6: the claim is taken through the legacy claim tool, one credential is minted, the step line names `forge-ref (legacy)`, and the unshipped NOTICE is printed (version 2) |
-| 13 | check:ci +neighbour | `cd tools/desk && out=$(go test ./cmd/deskclaim-ref/ -run '^TestClaimToolUnshippedFallback$' -count=1 -timeout 300s -v 2>&1); rc=$?; n=$(printf '%s\n' "$out" \| grep -c '^--- PASS: TestClaimToolUnshippedFallback ('); echo "rc=$rc pass=$n"; [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]` | exit 0; prints `rc=0 pass=1` — the claim tool with an unshipped store acquires on the forge store and prints the NOTICE naming the configured store last (version 2) |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |
@@ -223,18 +321,6 @@ Default if no answer: none — blocks until answered.
 
 Execution witness — statusgen verifyrun, appended verbatim:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStore' -count=1 -timeout 120s -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestResolveClaimStoreNeverFallsBack' -count=1 -timeout 120s` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `mutations.json` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./cmd/deskdispatch/ -run 'TestDispatchRefusesBeforeWorktreeOnStoreRefusal' -count=1 -timeout 120s` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./cmd/deskclaim-ref/ -count=1 -timeout 300s` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./internal/forgeban/ -count=1 -timeout 300s` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go build -o /tmp/deskclaim-ref-fn21 ./cmd/deskclaim-ref && /tmp/deskclaim-ref-fn21 --help` | pass exit=0 | sha256:76d6f6357bd3 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `(cd statusgen && go build -o /tmp/statusgen-fn21 .) && /tmp/statusgen-fn21 --root . --consumers --brief forge-neutral/21` | fail exit=2 | sha256:44b9349a51e0 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
 
 #### Direct runs and risk-value review — 2026-09-25 (assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) (forge-identity))
 
@@ -244,17 +330,6 @@ NOT hermetically (network available, Go module proxy disabled with GOPROXY=off, 
 These rows are supplementary evidence; the hermetic re-execution of rows 2–8 on a Linux runner
 is still owed and is what the witness rows record.
 
-| # | Command | Expected | Observed (exit + key line) | Date / runner |
-|---|---------|----------|----------------------------|---------------|
-| 2 | go test ./internal/deskkit/ -run 'TestResolveClaimStore' -count=1 -timeout 120s -v (in tools/desk) | exit 0; unset → legacy + NOTICE; forge-ref explicit refused; unknown refused; file/service refused naming the shipping release | exit 0 — `--- PASS: TestResolveClaimStore`, 13/13 subtests PASS incl. unset_key_resolves_to_the_legacy_forge-ref_store_with_the_removal_NOTICE, forge-ref_set_explicitly_is_refused_printing_file_and_service, an_unknown_value_is_refused_printing_file_and_service, file_and_service_are_valid_but_refused_naming_the_release_that_ships_them, no_exported_symbol_and_no_flag_accepts_a_store_choice | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]), host, non-hermetic |
-| 3 | go test ./internal/deskkit/ -run 'TestResolveClaimStoreNeverFallsBack' -count=1 -timeout 120s | exit 0 | exit 0 — ok .../tools/desk/internal/deskkit; 4/4 subtests PASS (file/service not shipped; file/service shipped but precondition fails) | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]), host, non-hermetic |
-| 4 | mutation claimstore-unmet-precondition-falls-through (mutations.json old→new applied by hand, 1 match), then row 3 | row 3 goes RED | exit 1 — `--- FAIL: TestResolveClaimStoreNeverFallsBack`, all 4 subtests FAIL, FAIL .../tools/desk/internal/deskkit; source restored byte-for-byte afterwards and row 3 re-ran exit 0 (`ok`) | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]), host, non-hermetic |
-| 5 | go test ./internal/deskkit/ -run 'TestClaimStoreConformance' -count=1 -timeout 300s | exit 0 | exit 0 — `ok`; forge-ref (in-memory double): 8/8 conformance cases PASS | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]), host, non-hermetic |
-| 6 | go test ./cmd/deskdispatch/ -run 'TestDispatchRefusesBeforeWorktreeOnStoreRefusal' -count=1 -timeout 120s | exit 0 | exit 0 — ok .../tools/desk/cmd/deskdispatch; 5/5 subtests PASS | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]), host, non-hermetic |
-| 7 | go test ./cmd/deskclaim-ref/ -count=1 -timeout 300s | exit 0 | exit 0 — ok .../tools/desk/cmd/deskclaim-ref | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]), host, non-hermetic |
-| 8 | go test ./internal/forgeban/ -count=1 -timeout 300s | exit 0 | exit 0 — ok .../tools/desk/internal/forgeban | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]), host, non-hermetic |
-| 9 | deskclaim-ref --help compared with the tools/desk README claim-store section | every key, both values and the NOTICE line verbatim | exit 0 — ASSAY_CLAIM_STORE, ASSAY_CLAIM_DIR, ASSAY_CLAIM_SINGLE_HOST, `file`, `service` all present; the README NOTICE line matches the help output verbatim (fixed-string match count 1) | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]) |
-| 10 | statusgen --root . --consumers --brief assay:assay:forge-neutral:21 --base 17e884ab0b0c at the squash merge 5aa382100ef9 (#1562) | exit 0 | exit 0 — `summary: 4 corroborated, 0 disproved, 3 unchecked`; the 3 UNCHECKED are the follow-up / out-of-scope entries (forge-neutral/22, forge-neutral/32, the legacy dispatch-claim script). The witness row 10 exit 2 is statusgen's COULD-NOT-CHECK on merged main ("not in the diff against 89042b8f…"), a limitation of running the consumers gate after merge, not a disproved claim | 2026-09-25 assay-verifier-app[bot] (claude-opus-5-5[1m]) |
 
 **Side finding (brief prose only).** The brief's Context facts say "Exit codes: 5 refused, 6
 unverifiable". The implementation makes every resolver refusal exit 6, which is what the spec

@@ -85,7 +85,7 @@ func consumerInventory(tree fs.FS) ([]string, error) {
 // regression: #3752
 func TestWritePolicyConsumers(t *testing.T) {
 	root := filepath.Clean(filepath.Join("..", "..", "..", ".."))
-	want := []string{"tools/desk/cmd/writeguard/guard.go", "tools/desk/cmd/writeguard/observe.go"}
+	want := []string{"tools/desk/cmd/writeguard/guard.go", "tools/desk/cmd/writeguard/observe.go", "tools/desk/cmd/writeguard/strongmodels.go"}
 	got, err := consumerInventory(os.DirFS(root))
 	if err != nil {
 		t.Fatal(err)

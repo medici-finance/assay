@@ -19,6 +19,43 @@ exec-tier-why: "Cross-profile evidence, algorithm and authority judgments requir
 domain: "complicated"
 outcome: "none"
 consumers: ["tools/desk/internal/reviewprofile/performance.go: follow-up review-profiles/02", "tools/desk/internal/reviewprofile/performance_test.go: follow-up review-profiles/02", "tools/desk/cmd/deskdispatch/references/performance-review.md: follow-up review-profiles/02", "tools/desk/internal/reviewprofile/testdata/performance/: follow-up review-profiles/02"]
+files:
+    - tools/desk/internal/reviewprofile/performance.go
+    - tools/desk/internal/reviewprofile/performance_test.go
+    - tools/desk/cmd/deskdispatch/references/performance-review.md
+    - tools/desk/internal/reviewprofile/testdata/performance/
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestPerformanceProfile$'' ./internal/reviewprofile > "$o" && grep -F -- ''--- PASS: TestPerformanceProfile '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPerformanceProfile \('}
+    text: Detects planted repeated scans and locks across I/O; retains justified simple algorithms; rejects skipped required behaviour and contaminated benchmark comparisons.
+    unmatched:
+      - 'Only inside the test, not in its output: the planted scans found, simple algorithms kept, contaminated comparisons refused.'
+      - 'Only inside the test: locks held across I/O are found, and skipped required behaviour is refused.'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/arch\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/deskkit\s'}
+    text: Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass.
+    unmatched:
+      - 'That no existing test was weakened or removed to pass: the reviewer reads the diff of the test files.'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief review-profiles/02
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the brief's routing claims are corroborated against the implementation diff, including each changed consumer.
+  - id: F1
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: it detects planted repeated scans and locks across I/O, and rejects skipped required behaviour and contaminated benchmark comparisons. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 02 — Implement the evidence-led performance profile
@@ -70,11 +107,6 @@ Versioned, scoped inputs and exact source revisions → explained assessment wit
 
 The named tests below are implementation deliverables, not claims that they exist today. Each must contain positive, negative and flow assertions described in Task; an empty test selection is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestPerformanceProfile$' ./internal/reviewprofile > "$o" && grep -F -- '--- PASS: TestPerformanceProfile ' "$o")` | Detects planted repeated scans and locks across I/O; retains justified simple algorithms; rejects skipped required behaviour and contaminated benchmark comparisons. |
-| 2 | check:ci | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief review-profiles/02` | exit 0; the brief's routing claims are corroborated against the implementation diff, including each changed consumer. |
 
 ## Definition of done
 

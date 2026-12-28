@@ -441,7 +441,7 @@ const (
 
 // placeholderNameRe matches a placeholder filename: issue-<NN>.md, optionally
 // prefixed by a <repo-slug>- for a foreign-repo issue (e.g. agents-issue-21.md).
-// Capture group 1 is the issue number. Mirrors tools/statusgen/placeholder.go's
+// Capture group 1 is the issue number. Mirrors statusgen's
 // placeholderNameRe exactly.
 var placeholderNameRe = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*-)?issue-([0-9]+)\.md$`)
 
@@ -463,7 +463,7 @@ func parseFrontmatter(path string) (map[string]string, error) {
 	closed := false
 	for _, ln := range lines[1:] {
 		t := strings.TrimSpace(ln)
-		if t == "---" {
+		if strings.TrimRight(ln, " \t") == "---" {
 			closed = true
 			break
 		}
@@ -543,7 +543,7 @@ func loadPlaceholders(root string) ([]placeholderRow, error) {
 
 // intakeRow is the parsed frontmatter of one docs/streams/intake entry, restricted to
 // disposition: new (or empty, which defaults to new — mirrors
-// tools/statusgen/intake_alarm.go's intakeAlarm rule exactly).
+// statusgen's intake alarm exactly).
 type intakeRow struct {
 	Path    string
 	ID      string

@@ -191,16 +191,22 @@ func pruneOutcomeDirs(dir string, cutoff time.Time) {
 	}
 }
 
+// approvalFlag permits deskevidence to ask GitHub; no other forge knows it.
+func approvalFlag(plan dispatchPlan) string {
+	if plan.outcomeTarget.Kind == deskkit.ForgeGitHub {
+		return " --acceptance-forge"
+	}
+	return ""
+}
+
 // writeOutcomeRecordLine names the outcome directory and the exact landing command. Only the
 // verifier assignment calls it, and only when a directory was resolved.
 func writeOutcomeRecordLine(b *strings.Builder, plan dispatchPlan, home string) {
 	if plan.outcomePath == "" {
 		return
 	}
-	approvalFlag := ""
 	flipRecipe := ""
 	if plan.outcomeTarget.Kind == deskkit.ForgeGitHub {
-		approvalFlag = " --acceptance-forge"
 		flipRecipe = "For a strict PASS on a reversible model-gated brief at implemented, land Evidence first, " +
 			"put the full admitted observation SHA in source_sha, and add --flip-verified to the command above. " +
 			"It lands the verified status row and its record in one commit on the same branch.\n\n"
@@ -217,5 +223,5 @@ func writeOutcomeRecordLine(b *strings.Builder, plan dispatchPlan, home string) 
 		"It supplies no approval and does not repair unknown repository authority. "+
 		"Other forges retain the ordinary landing command; unsupported GitHub approval reads remain held. "+
 		"Retain every refusal; do not retry with stripped Git configuration, another origin or a stored human login.\n\n",
-		plan.outcomePath, home, plan.outcomeTarget.Repo.Slug(), deskkit.ShellSingleQuote(filepath.Join(plan.outcomePath, "<file>.json")), deskkit.ShellSingleQuote(home), approvalFlag, flipRecipe)
+		plan.outcomePath, home, plan.outcomeTarget.Repo.Slug(), deskkit.ShellSingleQuote(filepath.Join(plan.outcomePath, "<file>.json")), deskkit.ShellSingleQuote(home), approvalFlag(plan), flipRecipe)
 }

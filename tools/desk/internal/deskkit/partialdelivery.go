@@ -13,7 +13,7 @@ import (
 
 // partialdelivery.go — a MERGED PR the brief's own `delivery:` list declares `covers: partial` is
 // work in progress, not the brief's delivery (#6751). statusgen reads it that way
-// (statusgen/briefdelivery.go): the merged trailer PR is marked Partial, it is never the witness that
+// (statusgen): the merged trailer PR is marked Partial, it is never the witness that
 // the brief is implemented, and the row stays on Next-up. The desk's represented reconciliation
 // (fanoutloop's landed-unreconciled routing, deskdispatch's phantom check) keyed on the `Brief:`
 // trailer alone, so the same row read as delivered there and was never dispatched. This file is the

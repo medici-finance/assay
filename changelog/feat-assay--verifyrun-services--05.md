@@ -1,2 +1,2 @@
 ### Fixed
-- The protected witness Job can run graph-execution/41 against disposable PostgreSQL after approval. It compares all seven original checks and reports runtime grants separately without awarding extra acceptance credit.
+- The Kubernetes verifier can run host checks that declare disposable PostgreSQL when the order grants the database address and the pod supplies a fresh server for each execution.

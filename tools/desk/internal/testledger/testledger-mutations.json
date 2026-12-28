@@ -23,7 +23,7 @@
       "name": "hash the raw body bytes (comments and layout count)",
       "file": "internal/testledger/ledger.go",
       "old": "return hex.EncodeToString(h.Sum(nil))[:16]",
-      "new": "return fmt.Sprintf(\"%x\", sha256.Sum256(body))[:16]"
+      "new": "raw := sha256.Sum256(body)\n\treturn hex.EncodeToString(raw[:])[:16]"
     },
     {
       "name": "count TestMain as a test",
@@ -41,7 +41,7 @@
       "name": "ignore go test's naming rule (Testhelper counts)",
       "file": "internal/testledger/ledger.go",
       "old": "return !unicode.IsLower(r)",
-      "new": "return true"
+      "new": "return true || !unicode.IsLower(r)"
     },
     {
       "name": "read no tag",
@@ -65,7 +65,7 @@
       "name": "match a test name inside a longer identifier",
       "file": "internal/testledger/ledger.go",
       "old": "if !identRune(before) && !identRune(after) {",
-      "new": "if true {"
+      "new": "if true || !identRune(before) && !identRune(after) {"
     },
     {
       "name": "read rows outside the Verify section",

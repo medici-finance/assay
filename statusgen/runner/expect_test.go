@@ -1,0 +1,228 @@
+package runner
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/medici-finance/assay/statusgen/fact"
+)
+
+func TestMatchers(t *testing.T) {
+	tree := t.TempDir()
+	for name, body := range map[string]string{"a": "same\n", "b": "same\n", "c": "other\n"} {
+		if err := os.WriteFile(filepath.Join(tree, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/etc/passwd", filepath.Join(tree, "out")); err != nil {
+		t.Fatal(err)
+	}
+	const sameSum = "sha256:05c3d3b87fc8b6bdd3b2b9e0ffbd2f1c0ea8b1a4f1cd0bcb7dbd6c5a3f2b6d1b"
+	x := func(kind, op, path, value string) fact.Expect {
+		return fact.Expect{Kind: kind, Op: op, Path: path, Value: value}
+	}
+	const p, f, u = fact.Pass, fact.Fail, fact.Unknown
+	for _, c := range []struct {
+		exit        int
+		out, errOut string
+		x           fact.Expect
+		want        fact.Result
+	}{
+		{0, "", "", x("exit", "", "", "0"), p},
+		{1, "", "", x("exit", "==", "", "0"), f},
+		{2, "", "", x("exit", ">=", "", "1"), p},
+		{0, "", "", x("exit", ">=", "", "1"), f},
+		{2, "", "", x("exit", "<=", "", "1"), f},
+
+		{0, " a b \n", "", x("stdout", "==", "", "a b"), p},
+		{0, "a b\nc\n", "", x("stdout", "==", "", "a b"), f},
+		{0, "", "", x("stdout", "==", "", ""), p},
+		{0, "x", "", x("stdout", "==", "", ""), f},
+		{0, "abc", "", x("stdout", "contains", "", "b"), p},
+		{0, "", "abc", x("stdout", "contains", "", "b"), f},
+		{0, "", "abc", x("stderr", "contains", "", "b"), p},
+		{0, "", "abc", x("output", "contains", "", "b"), p},
+		{0, "abc", "", x("stdout", "excludes", "", "b"), f},
+		{0, "abc", "", x("stdout", "excludes", "", "d"), p},
+		{0, "a1\nb2\n", "", x("stdout", "regex", "", `(?m)^b\d$`), p},
+		{0, "a1\n", "", x("stdout", "regex", "", `(?m)^b\d$`), f},
+		{0, "x\nfile.go:12\n\n", "", x("stdout", ">=", "", "12"), p},
+		{0, "12\n3\n", "", x("stdout", ">=", "", "12"), f},
+		{0, "3\n", "", x("stdout", "<=", "", "3"), p},
+		{0, "no number\n", "", x("stdout", ">=", "", "1"), u},
+		{0, "99999999999999999999999\n", "", x("stdout", ">=", "", "1"), u},
+		{1, "abc", "", x("stdout", "contains", "", "b"), f}, // exit 0 is implied
+
+		{0, "a\n\nb\n", "", x("lines", "==", "", "2"), p},
+		{0, "a\n\nb\n", "", x("lines", ">=", "", "3"), f},
+		{0, "a\nrc=0\n", "", x("lines", "contains", "", "rc=0"), p},
+		{0, "xrc=0\n", "", x("lines", "contains", "", "rc=0"), f},
+		{0, "xrc=0\n", "", x("lines", "excludes", "", "rc=0"), p},
+		{0, "", "a\n", x("lines", "==", "stderr", "1"), p},
+		{0, "a", "", x("lines", "==", "nowhere", "1"), u},
+
+		{0, `{"a":{"b":[1,{"c":"v"}]}}`, "", x("jsonpath", "==", "$.a.b[1].c", "v"), p},
+		{0, `{"a":{"b":[1,2]}}`, "", x("jsonpath", ">=", "a.b[1]", "2"), p},
+		{0, `{"a":[1,2]}`, "", x("jsonpath", "==", "a", "[1,2]"), p},
+		{0, `{"a":1}`, "", x("jsonpath", "==", "a", "2"), f},
+		{0, `{"a":1}`, "", x("jsonpath", "==", "b", "2"), u},
+		{0, `not json`, "", x("jsonpath", "==", "a", "2"), u},
+		{0, `{"a":1} trailing`, "", x("jsonpath", "==", "a", "1"), u},
+
+		{0, "", "", x("digest", "==", "", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), p},
+		{0, "x", "", x("digest", "==", "", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), f},
+		{0, "", "", x("digest", "==", "a", sameSum), f},
+		{0, "", "", x("digest", "==", "missing", sameSum), u},
+		{0, "", "", x("digest", "==", "out", sameSum), u}, // a link out of the tree
+		{0, "", "", x("compare", "==", "a", "b"), p},
+		{0, "", "", x("compare", "==", "a", "c"), f},
+		{0, "", "", x("compare", "==", "a", "../a"), u},
+	} {
+		e := evidence{Outcome: Outcome{Exit: c.exit, Stdout: []byte(c.out), Stderr: []byte(c.errOut)}, tree: tree}
+		if err := Validate(one("1", "ci", "true", c.x)); err != nil {
+			t.Errorf("%+v: %v", c.x, err)
+		}
+		if got, why := judge([]fact.Expect{c.x}, e); got != c.want {
+			t.Errorf("%+v on exit %d %q %q: got %v (%s), want %v", c.x, c.exit, c.out, c.errOut, got, why, c.want)
+		}
+	}
+}
+
+func TestSeveralMatchers(t *testing.T) {
+	x := func(kind, op, value string) fact.Expect { return fact.Expect{Kind: kind, Op: op, Value: value} }
+	held := x("exit", "unknown", "4")
+	for _, c := range []struct {
+		exit int
+		out  string
+		xs   []fact.Expect
+		want fact.Result
+	}{
+		{0, "a", []fact.Expect{x("exit", "", "0"), x("stdout", "contains", "a"), x("stdout", "contains", "b")}, fact.Fail},
+		{0, "a", []fact.Expect{x("stdout", ">=", "1"), x("stdout", "contains", "b")}, fact.Fail}, // a known failure outranks an unreadable part
+		{0, "a", []fact.Expect{x("stdout", "contains", "a"), x("stdout", ">=", "1")}, fact.Unknown},
+		{4, "", []fact.Expect{x("exit", "", "0"), held}, fact.Unknown},
+		{3, "", []fact.Expect{x("exit", "", "0"), held}, fact.Fail},
+		{0, "", []fact.Expect{x("exit", "", "0"), held}, fact.Pass},
+		{4, "", []fact.Expect{x("exit", "", "4"), held}, fact.Unknown},
+	} {
+		if got, why := judge(c.xs, evidence{Outcome: Outcome{Exit: c.exit, Stdout: []byte(c.out)}}); got != c.want {
+			t.Errorf("%+v on exit %d %q: got %v (%s), want %v", c.xs, c.exit, c.out, got, why, c.want)
+		}
+	}
+}
+
+func TestValidateRefuses(t *testing.T) {
+	for _, x := range []fact.Expect{
+		{Kind: "vibes", Value: "good"},
+		{Kind: "exit", Op: "contains", Value: "0"},
+		{Kind: "exit", Value: "zero"},
+		{Kind: "exit", Op: "unknown", Value: "4"}, // alone it never says what passes
+		{Kind: "exit", Value: "99999999999999999999"},
+		{Kind: "stdout", Op: ">=", Value: "many"},
+		{Kind: "stdout", Op: "contains"}, // everything contains nothing
+		{Kind: "stdout", Op: "regex", Value: "("},
+		{Kind: "lines", Value: "text"},
+		{Kind: "digest", Op: ">=", Value: "1"},
+	} {
+		if Validate(one("1", "ci", "true", x)) == nil {
+			t.Errorf("%+v was accepted", x)
+		}
+	}
+	c := one("1", "ci", "  ")
+	if Validate(c) == nil {
+		t.Error("an empty command was accepted")
+	}
+	c = one("1", "ci", "true")
+	c.Needs = []string{"luck"}
+	if Validate(c) == nil {
+		t.Error("a need nobody can grant was accepted")
+	}
+	for limit, ok := range map[string]bool{"": true, "5m": true, "45m": true, "46m": false, "0s": false, "-5m": false, "35": false, "soon": false} {
+		c := one("1", "ci", "true")
+		c.Timeout = limit
+		if err := Validate(c); (err == nil) != ok {
+			t.Errorf("timeout %q: %v", limit, err)
+		}
+	}
+	c = one("1", "ci", "dir")
+	c.Tags = []string{"shell:zsh"}
+	if Validate(c) == nil {
+		t.Error("a check for another shell was accepted")
+	}
+}
+
+func TestVacuousGoTest(t *testing.T) {
+	for out, want := range map[string]bool{
+		"ok  \tm/a\t0.003s [no tests to run]\n":                                                           true,
+		"testing: warning: no tests to run\nPASS\nok  \tm/a\t0.003s [no tests to run]\n":                  true,
+		"?   \tm/a\t[no test files]\n":                                                                    true,
+		"ok  \tm/a\t0.003s [no tests to run]\nok  \tm/b\t1.2s\n":                                          false,
+		"?   \tm/a\t[no test files]\nok  \tm/b\t(cached)\n":                                               false,
+		"ok  \tm/a\t0.003s\tcoverage: 80.0% of statements\nok  \tm/b\t0.1s [no tests to run]\n":           false,
+		"ok  \tm/a\t0.003s\tcoverage: 0.0% of statements [no tests to run]\n":                             true,
+		"=== RUN   TestX\n--- PASS: TestX (0.00s)\nPASS\nok  \tm/a\t0.003s\n?   \tm/b\t[no test files]\n": false,
+		"built\n": false,
+	} {
+		if got := ranNoTests("go test -run 'TestX|TestY' ./...", Outcome{Stdout: []byte(out)}); got != want {
+			t.Errorf("%q: got %v", out, got)
+		}
+	}
+}
+
+func TestVacuousGoTestBesideARealOne(t *testing.T) {
+	const (
+		none = "testing: warning: no tests to run\nPASS\nok  \tm/b\t0.003s [no tests to run]\n"
+		a    = "=== RUN   TestA\n--- PASS: TestA (0.00s)\nPASS\nok  \tm/a\t0.003s\n"
+		b    = "--- PASS: TestB (0.00s)\n    --- PASS: TestB/one (0.00s)\nPASS\nok  \tm/a\t0.003s\n"
+	)
+	for _, c := range []struct {
+		run, out string
+		want     bool
+	}{
+		{`go test -v -run '^TestA$' ./a && go test -v -run '^TestB$' ./b`, a + none, true},
+		{`go test -v -run '^TestA$' ./a && go test -v -run '^TestB$' ./b`, a + b, false},
+		{`go test -v -run=TestA ./... && go -C x test -v -run "TestB/one" ./...`, a + none + b + none, false},
+		{`go test -v -run TestA ./... ./b`, a + none, false},
+		{`go test -run TestA ./a && go test -run TestB ./b`, "ok  \tm/a\t0.1s\nok  \tm/b\t0.1s [no tests to run]\n", true},
+		{`go test -run '^$' ./... && go test -v -run TestA ./a`, none + a, false},
+		{`for t in TestA TestB; do go test -v -run "^$t$" ./a; done`, a + none, true},
+		{`for t in TestA TestB; do go test -v -run $t ./a; done`, a + none, true},
+		{`for t in TestA TestB; do go test -v -run $t ./a; done`, a + b, false},
+		{`go test -run '(' ./a; go test ./b`, a + none, true},
+	} {
+		if got := ranNoTests(c.run, Outcome{Stdout: []byte(c.out)}); got != c.want {
+			t.Errorf("%s: got %v", c.run, got)
+		}
+	}
+}
+
+func TestModuleGapIsNotAFailure(t *testing.T) {
+	c := one("1", "ci", "go test ./...")
+	e := evidence{Outcome: Outcome{Exit: 1, Stderr: []byte("m.go:3:8: module lookup disabled by GOPROXY=off")}}
+	if got := decide(c, e, true, []string{"tools/x: 403"}, false); got.result != fact.Unknown {
+		t.Errorf("with a gap: %v", got.result)
+	}
+	if got := decide(c, e, true, nil, false); got.result != fact.Fail {
+		t.Errorf("without a gap the missing requirement is the work's own: %v", got.result)
+	}
+}
+
+func TestWhatASandboxLacksIsNotAFailure(t *testing.T) {
+	c := one("1", "ci", "./ask.sh")
+	for said, inside := range map[string]fact.Result{
+		"curl: (6) Could not resolve host: a.test":                         fact.Unknown,
+		"cat: /opt/tools/list: No such file or directory":                  fact.Unknown,
+		"FileNotFoundError: [Errno 2] No such file or directory: '/opt/x'": fact.Unknown,
+		"cat: docs/opt/list: No such file or directory":                    fact.Fail,
+		"dial tcp 127.0.0.1:80: connect: connection refused":               fact.Fail,
+	} {
+		e := evidence{Outcome: Outcome{Exit: 6, Stderr: []byte(said)}}
+		if got := decide(c, e, true, nil, false); got.result != inside {
+			t.Errorf("%s: %v in a sandbox", said, got.result)
+		}
+		if got := decide(c, e, false, nil, false); got.result != fact.Fail {
+			t.Errorf("%s: %v on the machine itself", said, got.result)
+		}
+	}
+}

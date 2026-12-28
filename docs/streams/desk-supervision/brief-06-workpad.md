@@ -30,6 +30,68 @@ consumers:
   - "plugins/assay/skills/pr-review-desk/SKILL.md (reviewer reads the workpad's acceptance list): out-of-scope (advisory reading; no reviewer rule changes)"
 version: 1
 id: f800d926-c99d-4c19-9cda-1759ed81895e
+files:
+    - tools/desk/internal/deskkit/workpad.go
+    - tools/desk/internal/deskkit/workpad_test.go
+    - tools/desk/cmd/deskreply/main.go
+    - tools/desk/cmd/deskdispatch/references/common-clauses.md
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Workpad' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadUpsertIsIdempotent -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadUpsertIsIdempotent'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestWorkpadUpsertIsIdempotent`'
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadNeverEditsForeignMarker -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadNeverEditsForeignMarker'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestWorkpadNeverEditsForeignMarker`'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadBodycheckRefuses -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadBodycheckRefuses'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestWorkpadBodycheckRefuses`'
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestWorkpadStampHasNoPath -v -count=1
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadStampHasNoPath'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `--- PASS: TestWorkpadStampHasNoPath`'
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOWORK=off go build ./cmd/deskreply && ./deskreply --help
+    expect:
+      - {kind: stdout, op: contains, value: --workpad}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `--workpad`
+  - id: "7"
+    class: host
+    run: grep -c 'workpad' tools/desk/cmd/deskdispatch/references/common-clauses.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: output is `1` or more
+  - id: "8"
+    class: host
+    run: statusgen --root . --consumers --brief desk-supervision/06
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
 ---
 
 # Brief 06 — Workpad
@@ -81,16 +143,6 @@ facts:
    refusal on the workpad body exits 5 with nothing posted; the stamp never contains `/`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Workpad' -count=1` | exit 0; output contains `ok` |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadUpsertIsIdempotent -v -count=1` | exit 0; output contains `--- PASS: TestWorkpadUpsertIsIdempotent` |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadNeverEditsForeignMarker -v -count=1` | exit 0; output contains `--- PASS: TestWorkpadNeverEditsForeignMarker` |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadBodycheckRefuses -v -count=1` | exit 0; output contains `--- PASS: TestWorkpadBodycheckRefuses` |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestWorkpadStampHasNoPath -v -count=1` | exit 0; output contains `--- PASS: TestWorkpadStampHasNoPath` |
-| 6 | `cd tools/desk && GOWORK=off go build ./cmd/deskreply && ./deskreply --help` | exit 0; output contains `--workpad` |
-| 7 | `grep -c 'workpad' tools/desk/cmd/deskdispatch/references/common-clauses.md` | output is `1` or more |
-| 8 | `statusgen --root . --consumers --brief desk-supervision/06` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "two workers each create a workpad and the PR has two" → row 2;
 "a human writes the marker and the bot overwrites their comment" → row 3; "the stamp leaks
@@ -103,16 +155,6 @@ worker to use it" → row 7.
      "verified" status in the stream README requires this section filled
      by someone who did NOT implement. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Workpad' -count=1` | 0 | `ok  	github.com/medici-finance/assay/tools/desk/internal/deskkit` | 2026-09-02 | sonnet-5-worker |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadUpsertIsIdempotent -v -count=1` | 0 | `--- PASS: TestWorkpadUpsertIsIdempotent` | 2026-09-02 | sonnet-5-worker |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadNeverEditsForeignMarker -v -count=1` | 0 | `--- PASS: TestWorkpadNeverEditsForeignMarker` | 2026-09-02 | sonnet-5-worker |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadBodycheckRefuses -v -count=1` | 0 | `--- PASS: TestWorkpadBodycheckRefuses` | 2026-09-02 | sonnet-5-worker |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestWorkpadStampHasNoPath -v -count=1` | 0 | `--- PASS: TestWorkpadStampHasNoPath` | 2026-09-02 | sonnet-5-worker |
-| 6 | `cd tools/desk && GOWORK=off go build ./cmd/deskreply && ./deskreply --help` | 0 | help text contains `--workpad` (3 occurrences) | 2026-09-02 | sonnet-5-worker |
-| 7 | `grep -c 'workpad' tools/desk/cmd/deskdispatch/references/common-clauses.md` | 0 | `5` | 2026-09-02 | sonnet-5-worker |
-| 8 | `statusgen --root . --consumers --brief desk-supervision/06` | see Notes | see Notes | 2026-09-02 | sonnet-5-worker |
 
 Notes on row 8, both runs: BEFORE this Evidence edit landed in the diff, `--consumers`
 reported `COULD-NOT-CHECK: desk-supervision/06 is not in the diff` (exit 2) — the brief's
@@ -133,16 +175,6 @@ no `DISPROVED`); UNCHECKED is a could-not-check, reported as itself rather than 
 
 Pin: `medici-finance/assay` main `86c7d62c8081189147baf37424b602f907b139aa` (git rev-parse == gh api commits/main). Fresh clone. `gate: model`, `risk {all no}`, `irreversible: no`.
 
-| # | Result |
-|---|---|
-| 1 | PASS — `ok`, 10 subtests including `TestWorkpadStampHasNoPath` |
-| 2 | PASS — `TestWorkpadUpsertIsIdempotent` |
-| 3 | PASS — `TestWorkpadNeverEditsForeignMarker` |
-| 4 | PASS — `TestWorkpadBodycheckRefuses` |
-| 5 | PASS — `TestWorkpadStampHasNoPath` |
-| 6 | PASS — `--help` contains `--workpad` |
-| 7 | PASS — grep count 5 |
-| 8 | **FAIL as literally written** — exit 2, `COULD-NOT-CHECK: no brief-v1 file`. Same root cause as `apps-installer/01`/`composability/00`/`desk-supervision/03` (`#822`): a later flag-day migration (`bb2079bd`, 2026-09-10, AFTER this brief's Evidence was recorded 2026-09-02) rewrote every brief's `brief:` field to the colon form, breaking the row's literal id string. Re-ran with the corrected colon id: resolves to the benign expected outcome (`COULD-NOT-CHECK: ... is not in the diff` at exit 0), matching the implementer's original reasoning. Independently re-confirmed the underlying substantive claim via `git diff <merge-base>...HEAD --stat` on the three named files — real hunks for all three, exactly as the implementer's Evidence describes. |
 
 **Substance checks (traced actual code and tests, not just names):**
 1. `TestWorkpadNeverEditsForeignMarker` — genuine: constructs a comment from a non-worker login carrying the exact marker plus a worker-authored one also carrying it; asserts exactly 1 candidate, the worker's own. Also covers a login-lookalike without the `[bot]` suffix, correctly excluded via `deskkit.SameActor` (not naive string matching).

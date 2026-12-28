@@ -14,6 +14,36 @@ sources:
   - "The settled metric-definitions spec §AssayScore — the fixed composite formula"
 version: 1
 id: 78265f45-738d-4665-b212-41abc5ce32c8
+files:
+    - statusgen/
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go run . --root .. --assayscore --json 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);assert 'score' in d and 'subscores' in d;print('ok')"
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+    text: prints `ok`
+  - id: "2"
+    class: host
+    run: cd statusgen && go run . --root .. --assayscore --json 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d['subscores']))"
+    expect:
+      - {kind: stdout, op: ==, value: "4"}
+  - id: "3"
+    class: host
+    run: cd statusgen && go test ./ -run AssayScore 2>&1 | tail -1
+    text: contains `ok` (golden value + incomplete case) — DEREFERENCES the formula against a known-input fixture
+  - id: "4"
+    class: host
+    run: cd statusgen && go run . --root .. --assayscore --json 2>/dev/null | grep -q '"incomplete"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (partial-data flag present)
+  - id: "5"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '(`LINT: PASS`)'
 ---
 
 # Brief 08 — Composite AssayScore computation
@@ -47,13 +77,6 @@ facts:
 4. Golden test: a fixture of known metric inputs → an asserted score value, plus an `incomplete` case.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd statusgen && go run . --root .. --assayscore --json 2>/dev/null \| python3 -c "import json,sys;d=json.load(sys.stdin);assert 'score' in d and 'subscores' in d;print('ok')"` | prints `ok` |
-| 2 | `cd statusgen && go run . --root .. --assayscore --json 2>/dev/null \| python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d['subscores']))"` | `4` |
-| 3 | `cd statusgen && go test ./ -run AssayScore 2>&1 \| tail -1` | contains `ok` (golden value + incomplete case) — DEREFERENCES the formula against a known-input fixture |
-| 4 | `cd statusgen && go run . --root .. --assayscore --json 2>/dev/null \| grep -q '"incomplete"'` | exit 0 (partial-data flag present) |
-| 5 | `cd statusgen && go run . --root .. --lint` | exit 0 (`LINT: PASS`) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -61,13 +84,6 @@ facts:
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no. Rows run inside the statusgen/ module.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | go run . --root .. --assayscore --json \| python3 assert score+subscores | 0 | ok | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | go run . --root .. --assayscore --json \| python3 len(subscores) | 0 | 4 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | go test ./ -run AssayScore | 0 | ok statusgen 33.656s | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | go run . --root .. --assayscore --json \| grep -q '"incomplete"' | 0 | flag present (Quality/Value degrade to could-not-check offline by design — three-state) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | go run . --root .. --lint | 0 | LINT: PASS (two NOTICEs, non-fatal) | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 5 rows ran; none unrun.
 

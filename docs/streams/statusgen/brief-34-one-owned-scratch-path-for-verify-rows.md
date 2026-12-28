@@ -41,6 +41,103 @@ consumers:
   - "docs/workspace-callers.md: follow-up statusgen/34 (a row only if the census discovers the new run-scratch site)"
   - "tools/desk/internal/cellscratch/: out-of-scope (its metadata-free snapshots cannot serve rows that run git clone or checkout)"
   - "workspace/ and tools/desk/cmd/deskwt/: out-of-scope (they own worktrees; this brief adds no allocator and no worktree effect)"
+files:
+    - statusgen/verifyrows.go
+    - statusgen/verifyrows_test.go
+    - statusgen/strength.go
+    - statusgen/enforcementstatus.go
+    - statusgen/enforcementstatus_test.go
+    - statusgen/verifyrun.go
+    - statusgen/verifyrun_test.go
+    - statusgen/obligationderivation.go
+    - statusgen/gitbatch.go
+    - statusgen/scratchrow-mutations.json
+    - statusgen/testdata/scratchrows/
+    - plugins/assay/skills/author-brief/SKILL.md
+    - .cursor/skills/author-brief/SKILL.md
+    - docs/brief-rules.md
+    - docs/brief-template.md
+    - docs/verify-row-strength.md
+    - docs/workspace-callers.md
+    - docs/streams/measured-status/brief-03-commsloop-risk-derivation.md
+    - docs/streams/build-less-brittle/brief-08-hotspot-metric-and-brittle-mark.md
+    - docs/streams/build-less-brittle/brief-10-fitness-functions.md
+    - docs/streams/build-less-brittle/brief-11-regression-test-ratchet.md
+    - docs/streams/derived-board/brief-09-incremental-reconcile.md
+    - docs/streams/forge-neutral/brief-34-deskread-ci-workflow-token-transport.md
+    - changelog/statusgen-owned-row-scratch.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, dereference]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r1.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestScratchRowLintClassifies$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestScratchRowLintClassifies '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. At two fixture sites in different streams, the in-tree row gets `scratch-in-tree` and the unowned tree-copy row gets `scratch-unowned`. The owned idiom row, the no-template mktemp row with a trap, and the `git worktree add`/remove row get neither, so the rules separate the shapes and do not fire on every mktemp.
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r2.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestScratchRowLintDifferential$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestScratchRowLintDifferential '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. A row added or changed against the base is a PROBLEM. A byte-identical row from the base is a NOTICE, and `scratch-unowned` NOTICEs fold into one count line. A brief absent at a resolved base (a new brief) gets PROBLEMs for every row. An unresolvable base gives degraded NOTICEs, never a clean result.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r3.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestVerifyrunOwnsRowScratch$'' . > "$out" 2>&1 && grep -F -- ''--- PASS: TestVerifyrunOwnsRowScratch '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. The lint is bypassed: a fixture row that writes into the tree through variable indirection passes `--lint`, and verifyrun records it as `fail` naming the path. A no-template mktemp lands under the run-owned directory, which is gone afterwards. A temp root under the checkout is refused as could-not-run, whether it is given directly, through a symlink outside the checkout, or against a root given relatively or through a symlink. A failed status read records could-not-run, never clean. A path untracked before the run is not blamed, but a new file written inside a pre-existing untracked directory records `fail`. A pre-existing untracked nested repository makes the row record could-not-run for the in-tree check, never clean, even when the row writes inside it. An ignored path is not blamed (the stated limit).'
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: 'd=; trap ''test -n "$d" && rm -rf "$d"'' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg34-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec scratchrow-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The baseline is green, the failing control is caught, and every mutant across both layers (each matcher, the differential, the in-tree refusal, the per-row diff, the nested-repository refusal, the `TMPDIR` export) is caught, with no survivors and nothing that could not be mutated.
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: 'awk ''FNR == 1 { n = c = 0 } /^---$/ { n++ } n == 1 && /^[a-z]/ { c = /^checks:/ } n == 1 && c && match($0, /mk[t]emp( -[a-z]+)* +\\?"?(\$PWD|\$\{PWD\}|\$\(pwd\))/) { bad++; print FILENAME ": " $0 } n == 1 && c && /^    run: / { runs++ } END { print bad + 0; if (runs < 1000) { print "only " runs + 0 " commands were read"; exit 1 } }'' docs/streams/*/brief-*.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "1"}
+      - {kind: lines, op: contains, value: "0"}
+    text: output is `0`. At 83c6988d0 it printed `1` (measured-status/03 row 5), under both BSD awk and gawk, so a zero means the correction landed and is not an empty read. The census covers only the literal working-directory template forms; the lint (row 1) covers the rest.
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: d=; trap 'test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg34-ev.XXXXXX") && n=0 && for f in docs/streams/measured-status/brief-03-commsloop-risk-derivation.md docs/streams/build-less-brittle/brief-08-hotspot-metric-and-brittle-mark.md docs/streams/build-less-brittle/brief-10-fitness-functions.md docs/streams/build-less-brittle/brief-11-regression-test-ratchet.md docs/streams/derived-board/brief-09-incremental-reconcile.md docs/streams/forge-neutral/brief-34-deskread-ci-workflow-token-transport.md; do git show 83c6988d097d654c45bd660b4ee36480a175d8bb:"$f" | awk '/^## /{e=($0 ~ /^## Evidence/)} e' > "$d/b" && awk '/^## /{e=($0 ~ /^## Evidence/)} e' "$f" > "$d/h" && head -c "$(($(wc -c < "$d/b")))" "$d/h" | cmp -s - "$d/b" && n=$((n+1)); done; echo "$n"
+    expect:
+      - {kind: lines, op: contains, value: "6"}
+    waits: The Evidence tables of these six briefs were moved into their record files, so the sections can no longer be compared with the pinned commit.
+    text: output is `6`. For each corrected brief, its Evidence section at the pinned authoring base is an exact prefix of its current Evidence section, so the history is unchanged and later verifier rows can still be appended.
+  - id: "7"
+    class: host
+    run: d=; trap 'test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg34-lint.XXXXXX") && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && { "$d/sg" rules | grep -q '^scratch-in-tree ' || { echo "no rule scratch-in-tree"; exit 3; }; } && "$d/sg" --root . --lint > "$d/out" 2>&1; rc=$?; awk '/scratch-in-tree/{n++} END{print n+0}' "$d/out"; exit $rc
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output is `0`. The tree-built lint passes, and no in-tree finding remains anywhere, whether PROBLEM or NOTICE.
+  - id: "8"
+    class: ci
+    run: 'out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-skl.XXXXXX") && (cd tools/skillslint && go run . --root ../..) > "$out" 2>&1 && grep -F ''ENFORCEMENT-BLOCK: PASS'' "$out" && grep -F ''scratch-in-tree'' plugins/assay/skills/author-brief/SKILL.md && grep -F ''scratch-unowned'' plugins/assay/skills/author-brief/SKILL.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The ENFORCEMENT-BLOCK PASS line prints, and the generated block in the author-brief skill names both new tags.
+  - id: "9"
+    class: host
+    run: '(cd workspace && out=; trap ''test -n "$out" && rm -f "$out"'' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r9.XXXXXX") && GOWORK=off go test -count=1 -v -run ''^TestWorkspaceCallerCensus$'' ./... > "$out" 2>&1 && grep -F -- ''--- PASS: TestWorkspaceCallerCensus '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. The caller census still matches the tree after the verifyrun change, and a renamed or skipped selector fails the row instead of passing with no tests run.
+  - id: "10"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief statusgen/34 --base "$(git merge-base refs/remotes/origin/main HEAD)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: pre-merge only; . The branch routing dispositions are checked against the pinned branch fork; the implementation diff corroborates the declared routing. The two out-of-scope entries stay review judgments and are not counted as passes. Inherited and out-of-scope routes remain unchecked obligations. At implementation replace this provisional command with the actual full delivery and first-parent pins, plus exact summary counts, before post-merge verification (see [delivery contract](../../consumer-delivery-checks.md)).
 ---
 
 # Brief 34 — One owned scratch path for Verify rows
@@ -187,18 +284,6 @@ Layer 3, the existing `+dirty` witness mark in `treeSHA`, is unchanged. It reads
 
 Named tests, the mutation manifest and the fixture tree are planned deliverables. A missing selector is a failure. Every row that needs scratch uses the idiom it enforces.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation +dereference | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r1.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestScratchRowLintClassifies$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestScratchRowLintClassifies ' "$out")` | exit 0; named PASS. At two fixture sites in different streams, the in-tree row gets `scratch-in-tree` and the unowned tree-copy row gets `scratch-unowned`. The owned idiom row, the no-template mktemp row with a trap, and the `git worktree add`/remove row get neither, so the rules separate the shapes and do not fire on every mktemp. |
-| 2 | check:ci +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r2.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestScratchRowLintDifferential$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestScratchRowLintDifferential ' "$out")` | exit 0; named PASS. A row added or changed against the base is a PROBLEM. A byte-identical row from the base is a NOTICE, and `scratch-unowned` NOTICEs fold into one count line. A brief absent at a resolved base (a new brief) gets PROBLEMs for every row. An unresolvable base gives degraded NOTICEs, never a clean result. |
-| 3 | check:ci +flow +mutation | `(cd statusgen && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r3.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestVerifyrunOwnsRowScratch$' . > "$out" 2>&1 && grep -F -- '--- PASS: TestVerifyrunOwnsRowScratch ' "$out")` | exit 0; named PASS. The lint is bypassed: a fixture row that writes into the tree through variable indirection passes `--lint`, and verifyrun records it as `fail` naming the path. A no-template mktemp lands under the run-owned directory, which is gone afterwards. A temp root under the checkout is refused as could-not-run, whether it is given directly, through a symlink outside the checkout, or against a root given relatively or through a symlink. A failed status read records could-not-run, never clean. A path untracked before the run is not blamed, but a new file written inside a pre-existing untracked directory records `fail`. A pre-existing untracked nested repository makes the row record could-not-run for the in-tree check, never clean, even when the row writes inside it. An ignored path is not blamed (the stated limit). |
-| 4 | check +mutation | `d=; trap 'test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg34-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec scratchrow-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out"` | exit 0. The baseline is green, the failing control is caught, and every mutant across both layers (each matcher, the differential, the in-tree refusal, the per-row diff, the nested-repository refusal, the `TMPDIR` export) is caught, with no survivors and nothing that could not be mutated. |
-| 5 | check +dereference | `awk '/^## /{v=($0 ~ /^## Verify/)} v && match($0, /mk[t]emp( -[a-z]+)* +"?(\$PWD\|\$\{PWD\}\|\$\(pwd\))/) {n++} END{print n+0}' docs/streams/*/brief-*.md` | output is `0`. At 83c6988d0 it printed `1` (measured-status/03 row 5), under both BSD awk and gawk, so a zero means the correction landed and is not an empty read. The census covers only the literal working-directory template forms; the lint (row 1) covers the rest. |
-| 6 | check +dereference | `d=; trap 'test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg34-ev.XXXXXX") && n=0 && for f in docs/streams/measured-status/brief-03-commsloop-risk-derivation.md docs/streams/build-less-brittle/brief-08-hotspot-metric-and-brittle-mark.md docs/streams/build-less-brittle/brief-10-fitness-functions.md docs/streams/build-less-brittle/brief-11-regression-test-ratchet.md docs/streams/derived-board/brief-09-incremental-reconcile.md docs/streams/forge-neutral/brief-34-deskread-ci-workflow-token-transport.md; do git show 83c6988d097d654c45bd660b4ee36480a175d8bb:"$f" \| awk '/^## /{e=($0 ~ /^## Evidence/)} e' > "$d/b" && awk '/^## /{e=($0 ~ /^## Evidence/)} e' "$f" > "$d/h" && head -c "$(($(wc -c < "$d/b")))" "$d/h" \| cmp -s - "$d/b" && n=$((n+1)); done; echo "$n"` | output is `6`. For each corrected brief, its Evidence section at the pinned authoring base is an exact prefix of its current Evidence section, so the history is unchanged and later verifier rows can still be appended. |
-| 7 | check | `d=; trap 'test -n "$d" && rm -rf "$d"' EXIT; d=$(mktemp -d "${TMPDIR:-/tmp}/sg34-lint.XXXXXX") && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && "$d/sg" --root . --lint > "$d/out" 2>&1; rc=$?; awk '/scratch-in-tree/{n++} END{print n+0}' "$d/out"; exit $rc` | exit 0; output is `0`. The tree-built lint passes, and no in-tree finding remains anywhere, whether PROBLEM or NOTICE. |
-| 8 | check:ci | `out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-skl.XXXXXX") && (cd tools/skillslint && go run . --root ../..) > "$out" 2>&1 && grep -F 'ENFORCEMENT-BLOCK: PASS' "$out" && grep -F 'scratch-in-tree' plugins/assay/skills/author-brief/SKILL.md && grep -F 'scratch-unowned' plugins/assay/skills/author-brief/SKILL.md` | exit 0. The ENFORCEMENT-BLOCK PASS line prints, and the generated block in the author-brief skill names both new tags. |
-| 9 | check | `(cd workspace && out=; trap 'test -n "$out" && rm -f "$out"' EXIT; out=$(mktemp "${TMPDIR:-/tmp}/sg34-r9.XXXXXX") && GOWORK=off go test -count=1 -v -run '^TestWorkspaceCallerCensus$' ./... > "$out" 2>&1 && grep -F -- '--- PASS: TestWorkspaceCallerCensus ' "$out")` | exit 0; named PASS. The caller census still matches the tree after the verifyrun change, and a renamed or skipped selector fails the row instead of passing with no tests run. |
-| 10 | check +dereference | `statusgen --root . --consumers --brief statusgen/34 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pre-merge only; exit 0. The branch routing dispositions are checked against the pinned branch fork; the implementation diff corroborates the declared routing. The two out-of-scope entries stay review judgments and are not counted as passes. Inherited and out-of-scope routes remain unchecked obligations. At implementation replace this provisional command with the actual full delivery and first-parent pins, plus exact summary counts, before post-merge verification (see [delivery contract](../../consumer-delivery-checks.md)). |
 
 ## Pre-mortem and detection
 

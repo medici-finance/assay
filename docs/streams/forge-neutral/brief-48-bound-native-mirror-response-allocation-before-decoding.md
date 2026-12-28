@@ -40,6 +40,104 @@ consumers:
   - "workflow/store/ and persisted joined-watermark failure flow: follow-up forge-neutral/37 (consume /50 mapper and this native bound; retain joined PostgreSQL proof)"
   - "forgeclient/: follow-up desktools-v2/75 (relocate this implementation if present)"
   - "statusgen/: out-of-scope (no reader cutover or import change)"
+files:
+    - tools/desk/internal/deskkit/forge_response_bounds.go
+    - tools/desk/internal/deskkit/forge_response_bounds_test.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/sharedread.go
+    - tools/desk/internal/deskkit/mirrorsource.go
+    - tools/desk/internal/deskkit/mirrorsource_test.go
+    - forgeread/README.md
+    - docs/contracts.md
+    - changelog/native-mirror-response-bound.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorNativeResponseBounds$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestMirrorNativeResponseBounds[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeResponseBounds \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/issues/exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/issues/gzip-exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/issues/chunked \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/issues/gzip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/issues/error \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/issues/error-gzip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/changes/exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/changes/gzip-exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/changes/chunked \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/changes/gzip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/changes/error \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/github/changes/error-gzip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/issues/exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/issues/gzip-exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/issues/chunked \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/issues/gzip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/issues/error \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/issues/error-gzip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/changes/exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/changes/gzip-exact \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/changes/chunked \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/changes/gzip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/changes/error \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorNativeResponseBounds/gitlab/changes/error-gzip \('}
+    text: Both actual native providers cover Task 4 before decode, including errors and compression. Exact-limit valid data succeeds. Oversize has typed limit failure, zero population/ObservedUpTo, at most limit+one decoded bytes consumed and closed body. Independently bypassing either provider's production bound fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the bound before decoding on both providers, and the limit-plus-one read.'
+      - 'Not run by this command: bypassing either provider''s bound.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorResponseBoundIsolation$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestMirrorResponseBoundIsolation[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorResponseBoundIsolation \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorResponseBoundIsolation/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorResponseBoundIsolation/gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorResponseBoundIsolation/gitlab-redirect \('}
+    text: Direct native access with aggregate accounting bypassed refuses oversized data. Scope refusal makes zero requests, readonly/redirect custody remains, cancellation terminates, attempts count once and neighboring non-mirror operations retain behavior. Removing mirror-only selection fails the neighbor control.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the direct-access refusal, zero requests on a scope refusal, neighbours unchanged.'
+      - 'Not run by this command: removing the mirror-only selection.'
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeSurfaceUnchangedByDeskread$'' ./internal/deskkit/ > "$o" && grep -F -- ''--- PASS: TestForgeSurfaceUnchangedByDeskread '' "$o" && GOWORK=off go test -count=1 -v -run ''^TestForgeGitlabCoverage$'' ./internal/deskkit/ > "$o" && grep -F -- ''--- PASS: TestForgeGitlabCoverage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeSurfaceUnchangedByDeskread \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeGitlabCoverage \('}
+    text: Frozen operation set and GitLab inventory remain unchanged.
+    unmatched:
+      - 'Only inside the test, not in its output: the unchanged operation set and inventory.'
+  - id: "4"
+    class: ci
+    run: (cd forgeread && GOWORK=off go test -count=1 ./...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread/adapters\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread/mirror\s'}
+    text: Existing offline root, adapters and pure kernel suites pass without new module dependencies.
+    unmatched:
+      - 'No new module dependency: compare forgeread/go.mod with the base.'
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/48 --delivery 6bceac0fa40eb78b30e1d69c31050da4691727a0 --base 9ec2680d0d242abd0fc13584feddb1459ddbd634
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementing branch: actual fixed-here edits corroborate; follow-ups prove routing only, out-of-scope judgments remain unchecked, could-not-check is never pass. Before post-merge verification, bind this row to the independently established immutable mainline delivery and its first parent using --delivery and --base; do not treat running the branch-relative command on merged main as a pass. This routing check never establishes producer identity by itself.'
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+      - That the merge of pull request 5387 is the delivery was read from the history (it adds the brief's own tests), not established by the check.
+  - id: F1
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Independently bypassing either provider''s production bound fails. Check 2: Removing mirror-only selection fails the neighbor control. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 48 — Bound native mirror response allocation before decoding
@@ -96,13 +194,6 @@ design-fit:
 single-point-of-failure: the native body wrapper. Behind it /47 independently refuses aggregate overflow and clears incomplete ObservedUpTo, while /37's future mapper and Store refuse watermark advance on failed scans. These later protections do not substitute for the native bound; test it with aggregate accounting bypassed.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeResponseBounds$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorNativeResponseBounds ' "$o")` | Both actual native providers cover Task 4 before decode, including errors and compression. Exact-limit valid data succeeds. Oversize has typed limit failure, zero population/ObservedUpTo, at most limit+one decoded bytes consumed and closed body. Independently bypassing either provider's production bound fails. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorResponseBoundIsolation$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorResponseBoundIsolation ' "$o")` | Direct native access with aggregate accounting bypassed refuses oversized data. Scope refusal makes zero requests, readonly/redirect custody remains, cancellation terminates, attempts count once and neighboring non-mirror operations retain behavior. Removing mirror-only selection fails the neighbor control. |
-| 3 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeSurfaceUnchangedByDeskread$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeSurfaceUnchangedByDeskread ' "$o" && GOWORK=off go test -count=1 -v -run '^TestForgeGitlabCoverage$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeGitlabCoverage ' "$o")` | Frozen operation set and GitLab inventory remain unchanged. |
-| 4 | check:ci | `(cd forgeread && GOWORK=off go test -count=1 ./...)` | Existing offline root, adapters and pure kernel suites pass without new module dependencies. |
-| 5 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/48 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Pre-merge, on the implementing branch: actual fixed-here edits corroborate; follow-ups prove routing only, out-of-scope judgments remain unchecked, could-not-check is never pass. Before post-merge verification, bind this row to the independently established immutable mainline delivery and its first parent using --delivery and --base; do not treat running the branch-relative command on merged main as a pass. This routing check never establishes producer identity by itself. |
 ## Pre-mortem and detection
 
 - SDK errors allocate before success wrapping: row 1 error-body cases.
@@ -115,34 +206,18 @@ single-point-of-failure: the native body wrapper. Behind it /47 independently re
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeResponseBounds$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorNativeResponseBounds ' "$o")` | pass exit=0 sandbox=container-netns | sha256:11646ab66710 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9ec2680d0d24 unproven · head=76a42880d740 |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorResponseBoundIsolation$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorResponseBoundIsolation ' "$o")` | pass exit=0 sandbox=container-netns | sha256:9642db363b64 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9ec2680d0d24 unproven · head=76a42880d740 |
-| 3 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeSurfaceUnchangedByDeskread$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeSurfaceUnchangedByDeskread ' "$o" && GOWORK=off go test -count=1 -v -run '^TestForgeGitlabCoverage$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeGitlabCoverage ' "$o")` | pass exit=0 sandbox=container-netns | sha256:4236598a2bf6 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9ec2680d0d24 unproven · head=76a42880d740 |
-| 4 | `(cd forgeread && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:858cfeb9ed77 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=9ec2680d0d24 green rc=0 · head=76a42880d740 · delivering=6bceac0fa40e output=sha256:b0cb05b036bcd214d25cf74fb65dab15adfed5d5b6290e2c879ff563934add62 log=row-000001.log |
 Tree-Digest: sha256:887e5bb3632bfb4e748c75a116d9350f1772a9d2d26e9b72e1f6e2c638433e3a
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#8403 run=c7bc32a88bf7a23163b3b7df75b6366a9d58e10ea9d264e0219f08fe14623782 source=76a42880d7402753e595157fde2d17fc79b3b292 brief=docs/streams/forge-neutral/brief-48-bound-native-mirror-response-allocation-before-decoding.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=c7bc32a88bf7a23163b3b7df75b6366a9d58e10ea9d264e0219f08fe14623782 source=76a42880d7402753e595157fde2d17fc79b3b292 tree=sha256:887e5bb3632bfb4e748c75a116d9350f1772a9d2d26e9b72e1f6e2c638433e3a witness=sha256:337de26a664128c0c0e08bcff31ce7f95fdb9487ebd18294aa4682b8493bdff3 opened=2026-12-04T22:20:52Z closed=2026-12-04T22:30:18Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 5 | `statusgen --root . --consumers --brief forge-neutral/48 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=2 | sha256:45b269ae8e40 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=9ec2680d0d24 red rc=2 · head=76a42880d740 · delivering=6bceac0fa40e output=sha256:aa6beac78fad8f58f470e13cb5ee25dfd692f04faaa47b12171b93a6f342c474 log=row-000001.log |
 Verification-Attestation: medici-finance/assay#8403 run=c7bc32a88bf7a23163b3b7df75b6366a9d58e10ea9d264e0219f08fe14623782 source=76a42880d7402753e595157fde2d17fc79b3b292 brief=docs/streams/forge-neutral/brief-48-bound-native-mirror-response-allocation-before-decoding.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: FAIL** — row 4 is non-discriminating: forgeread passes green rc=0 at base 9ec2680d0d24 and at head, and the brief is sensitive-data: yes, so the row is risk-bearing. Rows 1-3 pass at head but are unproven at base. Row 5 exits 2 on merged main. Routed as medici-finance/assay#8409 for check-definition repair. Gate is human; this records Evidence only.
 
 Verifier accounting, one row per original Verify row. Re-derivation found 5 rows from base and 0 author-added. Main 76a42880d740, delivering commit 6bceac0fa40e, first parent 9ec2680d0d24. Rows 1-4 ran inside the closed container-netns admission bracket above (bracket digest verdict=match). Row 5 ran on the host.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorNativeResponseBounds$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorNativeResponseBounds ' "$o")` | Both native providers are bounded before decode; oversize gets a typed limit failure; a provider bypass fails | exit 0, the PASS line was printed (output sha256:11646ab66710). Fail-first base 9ec2680d0d24: unproven, verifyrun reported the row could not execute there and kept no base log. Discrimination is not established by the admitted run | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorResponseBoundIsolation$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorResponseBoundIsolation ' "$o")` | Direct native access refuses oversize; scope, custody, cancellation and neighbor controls hold | exit 0, the PASS line was printed (output sha256:9642db363b64). Fail-first base 9ec2680d0d24: unproven, the row could not execute there | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeSurfaceUnchangedByDeskread$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeSurfaceUnchangedByDeskread ' "$o" && GOWORK=off go test -count=1 -v -run '^TestForgeGitlabCoverage$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestForgeGitlabCoverage ' "$o")` | Frozen operation set and GitLab inventory are unchanged | exit 0, both PASS lines were printed (output sha256:4236598a2bf6). Fail-first base 9ec2680d0d24: unproven, the row could not execute there | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd forgeread && GOWORK=off go test -count=1 ./...)` | Existing offline root, adapters and kernel suites pass without new module dependencies | exit 0, all forgeread packages ok (output sha256:858cfeb9ed77). Fail-first base 9ec2680d0d24: green rc=0, so the row is non-discriminating. It is a preservation row, and the fail-first gate holds it as a failed risk-bearing obligation | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief forge-neutral/48 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Post-merge, the row is bound to the mainline delivery and its first parent with --delivery and --base; the branch-relative form on merged main is not a pass | exit 2 under verifyrun (output sha256:45b269ae8e40); base red rc=2, could-not-check because the brief is not in the diff against the base. A direct head run printed 0 corroborated, 0 disproved, 9 unchecked. The table has no delivery-bound form, so this obligation is open pending a check-definition repair | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) (forge-identity) |
 
 Supplemental probes, separately labelled, no acceptance credit (2026-12-04, same runner):
 

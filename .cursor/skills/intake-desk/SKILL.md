@@ -212,6 +212,12 @@ surfaces order *worth the attention* ahead of *cheap to do*, not by urgency-then
   `gate: human`: that line is the mechanical signal that this edit is still owed. The desk's
   scan drain does not show it; read it by running `statusgen --root . --scan-issues --dry-run`,
   which writes nothing.
+- **Only the owner takes off a label that makes the gate human.** Those are `risk:high` and every
+  label with the word `security`, `funds` or `auth` in it, or with a word from
+  `ASSAY_RISK_PATH_TRIGGERS_EXTRA`. Anyone may put them on. When anybody else or an app removed one,
+  or it was deleted for the whole repository, it still counts as on: the scanner derives
+  `gate: human` and prints a `NOTICE` that says why, and a brief that names the issue cannot move
+  with `gate: model`. Do not remove such a label yourself: ask the owner.
 - **Every exit, forward-only.** All five tracked exits (and the intake lane's four) take a
   triple; scoring is forward-only — the corpus accretes from now, existing items are not
   back-labelled, so an unscored older item is expected, never a defect.

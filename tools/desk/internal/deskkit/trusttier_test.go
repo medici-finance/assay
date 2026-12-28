@@ -3,9 +3,6 @@ package deskkit
 import (
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -297,9 +294,8 @@ func TestTrustTierCapabilityTableGrantsNoMergeAuthority(t *testing.T) {
 // statusgen), the way TestRosterKeySchemaCoupling binds every other key — plus a
 // BEHAVIOURAL check that this reader actually resolves a configured path.
 //
-// The two modules deliberately share no code (separate Go modules), so the
-// cross-module half is read as source text, the same technique
-// TestScanIssuesTrustGateEnforced already uses to bind trust.go's twin.
+// Both take the keys from deskcore/trust. The cross-module half is read as source
+// text, as TestScanIssuesTrustGateEnforced does.
 func TestContributorLedgerRosterCoupling(t *testing.T) {
 	// ---- (1) declared in the shared vector file, both directions ----
 	vec := loadCouplingVectors(t)
@@ -324,60 +320,15 @@ func TestContributorLedgerRosterCoupling(t *testing.T) {
 			"tree's whole trust configuration unconfigured", EnvContributorLedger)
 	}
 
-	// ---- (2) the statusgen twin recognises the IDENTICAL key literal ----
-	base := filepath.Join("..", "..", "..", "..", "statusgen")
-	rc, err := os.ReadFile(filepath.Join(base, "rosterconfig.go"))
-	if err != nil {
-		t.Fatalf("cannot read %s/rosterconfig.go — if statusgen moved, re-point this coupling test, "+
-			"do NOT delete it: %v", base, err)
-	}
-	src := string(rc)
-	if !strings.Contains(src, `"`+EnvContributorLedger+`"`) {
-		t.Errorf("statusgen/rosterconfig.go does not declare the literal %q — a roster.env carrying "+
-			"%s would collapse statusgen's whole trust configuration on the unknown-ASSAY_-key refusal",
-			EnvContributorLedger, EnvContributorLedger)
-	}
-	if !strings.Contains(src, "scanEnvContributorLedger") {
-		t.Error("statusgen/rosterconfig.go has no scanEnvContributorLedger constant — the twin must " +
-			"name the same key deskkit does")
-	}
-	if !strings.Contains(src, "scanKnownRosterKeys") {
-		t.Fatal("statusgen/rosterconfig.go: scanKnownRosterKeys is gone — nothing declares the " +
-			"recognised roster schema on that side")
-	}
-	// Structural: scanKnownRosterKeys's body must be exactly one return of the shared
-	// schema, so the twin cannot keep (or grow back) a second list, and the shared
-	// schema itself must list the new key (the same class of gap #491 was).
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "rosterconfig.go", rc, 0)
-	if err != nil {
-		t.Fatalf("statusgen/rosterconfig.go does not parse: %v", err)
-	}
-	delegates := false
-	for _, d := range file.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "scanKnownRosterKeys" || fn.Body == nil || len(fn.Body.List) != 1 {
-			continue
+	// ---- (2) statusgen takes its keys from the same list, and its test compares that with the vectors ----
+	for file, want := range map[string]string{"config.go": "range trust.KnownRosterKeys()", "load_test.go": "v.KnownRosterKeys"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "statusgen", "tree", file))
+		if err != nil {
+			t.Fatalf("statusgen's half cannot be read; if it moved, name its new place here: %v", err)
 		}
-		ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
-		if !ok || len(ret.Results) != 1 {
-			continue
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("statusgen/tree/%s has no %q: a roster with %s could be refused there as an unknown key", file, want, EnvContributorLedger)
 		}
-		call, ok := ret.Results[0].(*ast.CallExpr)
-		if !ok || len(call.Args) != 0 {
-			continue
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			continue
-		}
-		if pkg, isIdent := sel.X.(*ast.Ident); isIdent && pkg.Name == "trustcore" && sel.Sel.Name == "KnownRosterKeys" {
-			delegates = true
-		}
-	}
-	if !delegates {
-		t.Error("statusgen/rosterconfig.go: scanKnownRosterKeys must be exactly `return trustcore.KnownRosterKeys()` " +
-			"(deskcore/trust), not a second list")
 	}
 	shared := map[string]bool{}
 	for _, k := range trustcore.KnownRosterKeys() {
