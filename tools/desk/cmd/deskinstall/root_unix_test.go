@@ -237,6 +237,19 @@ func TestApartInterrupted(t *testing.T) {
 	}
 }
 
+// TestApartInterruptedBefore: an interrupt that comes before the program begins is not lost.
+func TestApartInterruptedBefore(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	err := runApart(func(ctx context.Context, script string) *exec.Cmd {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+		<-ctx.Done()
+		return bash(ctx, script)
+	}, "echo ran > '"+file+"'", io.Discard, io.Discard)
+	if _, statErr := os.Stat(file); err != errInterrupted || !os.IsNotExist(statErr) {
+		t.Errorf("got %v; ran: %v", err, statErr)
+	}
+}
+
 // TestInstallerFixture is a compiled subprocess: an installer that is killed.
 func TestInstallerFixture(t *testing.T) {
 	if name := os.Getenv("DESKINSTALL_KILLED"); name != "" {

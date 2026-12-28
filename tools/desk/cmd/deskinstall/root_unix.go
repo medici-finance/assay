@@ -89,7 +89,9 @@ func runApart(start func(ctx context.Context, script string) *exec.Cmd, script s
 	var asked time.Time
 	c.Cancel = func() error { asked = time.Now(); return hold.Close() }
 	c.WaitDelay = userDelay
-	if err = c.Start(); err != nil {
+	if err = c.Start(); ctx.Err() != nil && err != nil {
+		return errInterrupted // before it began
+	} else if err != nil {
 		return err
 	}
 	_ = alive.Close() // the user's side has its own
@@ -99,8 +101,11 @@ func runApart(start func(ctx context.Context, script string) *exec.Cmd, script s
 		if asked.IsZero() { // the script had ended, but not all that it started
 			asked = time.Now()
 		}
-		_ = gone.SetReadDeadline(asked.Add(userDelay))
-		if _, err := io.Copy(io.Discard, gone); err != nil {
+		err = gone.SetReadDeadline(asked.Add(userDelay))
+		if err == nil { // or the read could last for ever
+			_, err = io.Copy(io.Discard, gone)
+		}
+		if err != nil {
 			return fmt.Errorf("%w, but a program started as you did not end and may still be running", errInterrupted)
 		}
 		return errInterrupted

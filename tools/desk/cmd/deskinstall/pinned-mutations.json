@@ -436,8 +436,8 @@
     {
       "name": "does not say what it could not end",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "_, err := io.Copy(io.Discard, gone); err != nil {",
-      "new": "_, err := io.Copy(io.Discard, gone); false && err != nil {"
+      "old": "_, err = io.Copy(io.Discard, gone)",
+      "new": "_, _ = io.Copy(io.Discard, gone)"
     },
     {
       "name": "the watch outlives the script",
@@ -528,6 +528,12 @@
       "file": "cmd/deskinstall/root_unix.go",
       "old": "unicode.In(r, unicode.Cc, unicode.Cf)",
       "new": "unicode.In(r, unicode.Cc)"
+    },
+    {
+      "name": "loses an interrupt that comes before the start",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "ctx.Err() != nil && err != nil {",
+      "new": "false && err != nil {"
     }
   ]
 }
