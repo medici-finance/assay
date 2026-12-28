@@ -1489,7 +1489,7 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 	case perhaps != "":
 		return pr, nil, unknown("review-unproven", "operator", perhaps+" approved the delivery, and whether they wrote part of it is not known: "+s.unsureOf())
 	case unnamed:
-		return pr, nil, fail("review-stale", "reviewer", "an approval does not say for which commit it was given; a person of the roster approves with the comment \"Verdict: approve\" on the merge request")
+		return pr, nil, fail("review-stale", "reviewer", "an approval does not say for which commit it was given; approve the change again, on GitLab with the comment \"Verdict: approve\" on the merge request")
 	case stale:
 		return pr, nil, fail("review-stale", "reviewer", "the approval is for an earlier commit than the one that merged")
 	}

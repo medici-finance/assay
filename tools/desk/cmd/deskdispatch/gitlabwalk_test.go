@@ -324,7 +324,7 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 	w.gl.Changes[7].Notes = slices.DeleteFunc(slices.Clone(first.Notes), judged)
 	w.gl.Changes[7].Approved = []gitlabtest.Approval{{By: glAda, At: *w.now}}
 	w.gl.Unlock()
-	if out := flip(); strings.Contains(out, "READY") || !strings.Contains(out, `approves with the comment "Verdict: approve" on the merge request`) {
+	if out := flip(); strings.Contains(out, "READY") || !strings.Contains(out, `on GitLab with the comment "Verdict: approve" on the merge request`) {
 		t.Errorf("a person's click on the page closes the brief, or nothing says what to do instead:\n%s", out)
 	}
 	w.gl.Say(true, 7, glAda, "Verdict: approve", w.now.Add(time.Second))
