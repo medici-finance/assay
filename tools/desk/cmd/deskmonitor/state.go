@@ -255,9 +255,12 @@ func secondsOf(n int) time.Duration { return time.Duration(n) * time.Second }
 
 // graphQLAnswerPrefix is how deskkit's bulk review-queue read reports a GraphQL errors[] envelope (an
 // HTTP 200 whose errors[] names the failure): Unverifiable("review-queue GraphQL error: <m1>; <m2>").
+// graphQLAnswers holds it and the same words of the two reads of a long queue (prwatch.go).
 // What follows it is the forge's own messages — the text gh prints as `GraphQL: <m1>, <m2>`. The
 // parity fixture testdata/parity/pr-graphql-envelope.json goes red if deskkit's wording moves.
 const graphQLAnswerPrefix = "review-queue GraphQL error: "
+
+var graphQLAnswers = regexp.MustCompile(`^(review-queue|open-change-rows|queued-changes) GraphQL error: `)
 
 // isRateLimited is the stop-on-limit test: a tripped limit must end the cycle, never be
 // compounded by the remaining reads. It decides every failure the way the oracle scripts do —
@@ -289,8 +292,8 @@ func isRateLimited(err error) bool {
 		return deskkit.IsForgeRateLimited(err)
 	}
 	var de *deskkit.DeskError
-	if errors.As(err, &de) && de.Err == nil && strings.HasPrefix(de.Msg, graphQLAnswerPrefix) {
-		return deskkit.GhRateLimitSignature.MatchString(strings.TrimPrefix(de.Msg, graphQLAnswerPrefix))
+	if errors.As(err, &de) && de.Err == nil && graphQLAnswers.MatchString(de.Msg) {
+		return deskkit.GhRateLimitSignature.MatchString(graphQLAnswers.ReplaceAllString(de.Msg, ""))
 	}
 	return false
 }

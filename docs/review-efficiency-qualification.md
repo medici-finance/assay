@@ -70,7 +70,7 @@ expectation requires an explanation against the approved semantic contract.
 concurrent, partially unreadable and failed cohorts. Seed 37 identifies the fixed
 deterministic fixture; there is no random input generator. Steady cycles reuse
 per-slot configuration homes and Git objects; command processes restart. Concurrent
-slots have separate homes. Growth reaches the current 100-PR population cap, so
+slots have separate homes. Growth reaches the fixture forge's ceiling of 100 PRs, so
 its final idle answer must remain unverifiable even when its visible rows are approved.
 
 Each cycle collects the production board actions and heads, feeds those values

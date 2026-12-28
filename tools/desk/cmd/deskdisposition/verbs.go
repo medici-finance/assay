@@ -283,12 +283,14 @@ func cmdSweep(args []string, out io.Writer) error {
 	// silently truncates reports a short queue as the whole queue (the #80/#79 trap).
 	changes := oc.Changes
 	truncated, why := oc.TruncatedAtCap, fmt.Sprintf("the forge read's page cap (%d)", oc.Cap)
+	advice := "no setting raises it (medici-finance/assay#6041); do not claim"
 	if *limit > 0 && len(changes) > *limit {
 		changes, truncated, why = changes[:*limit], true, fmt.Sprintf("--limit %d", *limit)
+		advice = "widen the limit rather than claiming"
 	}
 	if truncated {
-		fmt.Fprintf(os.Stderr, "%s: sweep returned %d results at %s — treat as POSSIBLY TRUNCATED "+
-			"and widen the limit rather than claiming this is the whole queue\n", *repo, len(changes), why)
+		fmt.Fprintf(os.Stderr, "%s: sweep returned %d results at %s — treat as POSSIBLY TRUNCATED; "+
+			"%s this is the whole queue\n", *repo, len(changes), why, advice)
 	}
 
 	for _, ch := range changes {

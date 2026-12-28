@@ -50,6 +50,6 @@
       }
     ],
     "TruncatedAtCap": false,
-    "Cap": 100
+    "Cap": 1000
   }
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	rf "github.com/medici-finance/assay/tools/desk/internal/reviewflow"
 	q "github.com/medici-finance/assay/tools/desk/internal/reviewtest"
 )
@@ -118,13 +119,17 @@ func TestQueuePartialAndDepth(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		size int
-	}{{"denied", 2}, {"partial", 2}, {"missing-head", 2}, {"normal", 101}, {"untrusted", 2}, {"moved-head", 2}} {
+	}{{"denied", 2}, {"partial", 2}, {"missing-head", 2}, {"normal", deskkit.OpenChangesCeiling + 1}, {"untrusted", 2}, {"moved-head", 2}} {
 		t.Run(fmt.Sprint(tc), func(t *testing.T) {
 			r := collectQueue(t, tc.name, tc.size)
 			if r.Exit != 6 || len(r.Snapshot) != 0 {
 				t.Fatal("incomplete collector emitted complete artifact", r)
 			}
 		})
+	}
+	// Beyond a hundred is no longer beyond the list (#6041).
+	if r := collectQueue(t, "normal", 101); r.Exit != 0 || !strings.Contains(string(r.Snapshot), `"count":101`) {
+		t.Fatal("101 open changes were not collected whole", r.Exit, r.Output)
 	}
 	r := collectQueue(t, "normal", 80)
 	if r.Exit != 0 {
