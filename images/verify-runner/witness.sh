@@ -297,14 +297,21 @@ esac
 PG
   # statusgen calls this one around each check, once at each commit, so that no check meets what
   # another left behind: `create database` would else pass at the delivery and fail at its parent.
-  cat > "$FX/service" <<'SERVICE' && chmod 0700 "$FX/service"
-#!/bin/sh
+  # Use the probe's process checks here too. pg_ctl can return before
+  # the process is gone. No other server belongs in the witness pod.
+  printf '%s\n' '#!/bin/bash -p' > "$FX/service" &&
+    declare -f pg_alive pg_procs pg_survivor >> "$FX/service" &&
+    cat >> "$FX/service" <<'SERVICE' && chmod 0700 "$FX/service"
 fx=${0%/*}
 case $1 in
   up)
     sh "$fx/pg.sh" up "$fx" > /dev/null 2>&1 || { tail -n 1 "$fx/pg/result" >&2; rm -rf "$fx/pg"; exit 1; }
     cat "$fx/pg/dsn" && rm -f "$fx/pg/dsn" ;;
-  down) sh "$fx/pg.sh" down "$fx" > /dev/null 2>&1 ;;
+  down)
+    pid=$(cat "$fx/pg/pid") || pid=
+    sh "$fx/pg.sh" down "$fx" > /dev/null 2>&1 || exit 1
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || exit 1
+    left=$(pg_survivor "" "$pid") && [ -z "$left" ] ;;
   *) exit 2 ;;
 esac
 SERVICE

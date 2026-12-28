@@ -513,10 +513,10 @@ func pgProbeFakes(t *testing.T, bin, rec, ctl string) {
 		// statusgen: one check at two commits, each with the service it was told to start.
 		"statusgen": record("statusgen") + "echo \"inherited ${ASSAY_TEST_POSTGRES_DSN-none}\"\n" +
 			`h=; while [ $# -gt 0 ]; do [ "$1" != --service-hook ] || h=$2; shift; done; [ -n "$h" ] || exit 1` + "\n" +
-			`for n in 1 2; do if a=$("$h" up); then echo "address $a"; "$h" down || echo stuck; else echo "no address"; fi; done` + "\nexit 1\n",
+			`for n in 1 2; do if a=$("$h" up); then echo "address $a"; "$h" down || { echo stuck; exit 1; }; else echo "no address"; fi; done` + "\nexit 1\n",
 		// psql: the bootstrap role needs its password; it answers whether the made role is a superuser.
 		"psql": record("psql") + "[ -n \"$PGPASSWORD\" ] || exit 1\n" +
-			"case $* in *rolsuper*) if [ -e " + c("role-super") + " ]; then echo t; else echo f; fi ;; *) cat > /dev/null ;; esac\n",
+			"case $* in *rolsuper*) if [ -e " + c("role-super") + " ]; then echo t; else echo f; fi ;; *) grep -q '^CREATE ROLE check_run LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD ' || exit 1 ;; esac\n",
 		"timeout": "exit 1\n",
 		"getent":  "exit 1\n",
 		"go":      "exit 1\n",
@@ -542,6 +542,7 @@ func pgProbeFakes(t *testing.T, bin, rec, ctl string) {
 			"d= o= p=\n" + `for a; do case $p in -D) d=$a ;; -o) o=$a ;; esac; p=$a; done` + "\n" +
 			"case $p in\n" +
 			"start)\n" +
+			"  [ ! -e " + c("start-fails") + " ] || exit 1\n" +
 			`  l=${o#*listen_addresses=}; l=${l%% *}; port=${o#*port=}; port=${port%% *}` + "\n" +
 			"  [ ! -s " + c("pid-port") + " ] || port=$(cat " + c("pid-port") + ")\n" +
 			`  postgres -D "$d" $o </dev/null >/dev/null 2>&1 &` + "\n" +
@@ -916,25 +917,32 @@ func TestVerifyRunnerServesPostgres(t *testing.T) {
 		{"not granted", nil, 0, 0},
 		{"another grant", map[string]string{"grant": `"OTHER"`}, 0, 0},
 		{"granted", map[string]string{"grant": grant}, 2, 2},
+		{"nested namespace refused", map[string]string{"grant": grant, "nested-fails": ""}, 0, 0},
+		{"start fails", map[string]string{"grant": grant, "start-fails": ""}, 0, 0},
+		{"wrong port at readiness", map[string]string{"grant": grant, "pid-port": "54330"}, 2, 0},
 		{"initdb fails", map[string]string{"grant": grant, "initdb-fails": ""}, 0, 0},
 		{"a line without a password", map[string]string{"grant": grant, "hba-extra": "host all all 127.0.0.1/32 trust\n"}, 0, 0},
 		{"the role is a superuser", map[string]string{"grant": grant, "role-super": ""}, 2, 0},
 	} {
 		r := runPgEntry(t, text, "fx/01", c.ctl)
 		if r.code != 1 || len(r.calls("statusgen")) != 1 || !strings.Contains(r.out, "inherited none") {
-			t.Errorf("%s: exit %d, statusgen ran %d times\n%s", c.name, r.code, len(r.calls("statusgen")), r.out)
+			t.Errorf("%s: exit %d, statusgen ran %d times", c.name, r.code, len(r.calls("statusgen")))
 		}
 		if len(r.calls("postgres")) != c.servers || len(r.calls("initdb")) < c.servers || len(r.alive) != 0 || strings.Contains(r.out, "stuck") {
-			t.Errorf("%s: %d servers, alive %v\n%s", c.name, len(r.calls("postgres")), r.alive, r.out)
+			t.Errorf("%s: %d servers, alive %v", c.name, len(r.calls("postgres")), r.alive)
 		}
+		shape := regexp.MustCompile(`^address postgresql://check_run:[0-9a-f]{48}@127[.]0[.]0[.]1:54329/postgres[?]sslmode=disable$`)
 		given := map[string]bool{} // each server has a password of its own
 		for l := range strings.Lines(r.out) {
 			if strings.HasPrefix(l, "address postgresql://check_run:") {
+				if !shape.MatchString(strings.TrimSuffix(l, "\n")) {
+					t.Errorf("%s: invalid service address", c.name)
+				}
 				given[l] = true
 			}
 		}
 		if len(given) != c.addresses {
-			t.Errorf("%s: %d different addresses, want %d\n%s", c.name, len(given), c.addresses, r.out)
+			t.Errorf("%s: %d different addresses, want %d", c.name, len(given), c.addresses)
 		}
 		if f := r.leftover(); f != "" {
 			t.Errorf("%s: %s is left", c.name, f)
@@ -952,5 +960,17 @@ func TestVerifyRunnerServesPostgres(t *testing.T) {
 				t.Errorf("%s: %s has a password among its arguments", c.name, call.name)
 			}
 		}
+	}
+}
+
+// pg_ctl can report success while the process is still there. The entry
+// point must refuse the next check even if postmaster.pid has gone.
+// regression: #10160
+func TestServiceLaneSurvivor(t *testing.T) {
+	requireProbeShell(t)
+	script := readVerifyRunnerFixture(t, verifyRunnerWitnessPath)
+	r := runPgEntry(t, script, "fx/01", map[string]string{"grant": `"ASSAY_TEST_POSTGRES_DSN"`, "survives": ""})
+	if len(r.alive) != 1 || len(r.calls("postgres")) != 1 || !r.has("stuck") {
+		t.Fatalf("servers started=%d alive=%d teardown refusal=%t", len(r.calls("postgres")), len(r.alive), r.has("stuck"))
 	}
 }

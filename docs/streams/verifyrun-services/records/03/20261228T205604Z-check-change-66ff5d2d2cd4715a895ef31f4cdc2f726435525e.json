@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-28T20:56:04.008057Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "56483fb5f07b9e099a74adba04a77060888bfe60",
+    "new": "dce745364877b073593837ebf36111c1a0c1a5fe",
+    "why": "Check generated origin, grant scoping and the witness address with the typed runner."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-28T20:56:04.007057Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "61f67a9b575ba84101f9c72eef14347cef9b7da2",
+    "new": "5e083a3e6fd6f21a4685242dd8643165a5aaa3f2",
+    "why": "Exercise refusal at the current pod boundary, the service hook and PostgreSQL startup."
+  }
+}
