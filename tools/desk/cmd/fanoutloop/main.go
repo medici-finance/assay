@@ -225,7 +225,7 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	if _, err := fmt.Fprintf(out, "worker-desk plan: %d item(s) to dispatch (addressed to:worker items first, board rows then inbox issues, then orphan resumes, then Next-up in board order)\n", len(items)); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, classLine(items, f.Orders))
+	_, _ = fmt.Fprintln(out, classLine(items, f.Orders))
 	// The fresh lane HELD on a could-not-check represented read (#1339): stated up front so a reader
 	// never mistakes an empty fresh lane for "nothing to do" when it is actually "could not verify".
 	if held := f.freshHoldReason(); held != "" {
