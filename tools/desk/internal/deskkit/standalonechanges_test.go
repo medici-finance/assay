@@ -54,7 +54,7 @@ func TestStandaloneTransportRejectsRedirectResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transport := standaloneOriginTransport{host: "api.github.com", next: standaloneTestTransport(func(req *http.Request) (*http.Response, error) {
+	transport := standaloneOriginTransport{scheme: "https", host: "api.github.com", next: standaloneTestTransport(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusTemporaryRedirect,
 			Body: io.NopCloser(strings.NewReader(""))}, nil
 	})}
@@ -99,7 +99,7 @@ func standaloneEntrypointSites(t *testing.T, root string) map[string]int {
 		ast.Inspect(file, func(node ast.Node) bool {
 			if id, ok := node.(*ast.Ident); ok {
 				switch id.Name {
-				case "NewStandaloneChanges", "MintStandaloneGitHubToken":
+				case "NewStandaloneChanges", "NewStandaloneLanding", "MintStandaloneGitHubToken":
 					sites[rel+":"+id.Name]++
 				}
 			}
@@ -116,8 +116,10 @@ func standaloneEntrypointSites(t *testing.T, root string) map[string]int {
 func TestStandaloneEntrypointsConfined(t *testing.T) {
 	want := map[string]int{
 		"internal/deskkit/standalonechanges.go:NewStandaloneChanges":         1,
+		"internal/deskkit/standalonelanding.go:NewStandaloneLanding":         1,
 		"internal/deskkit/standalonecredential.go:MintStandaloneGitHubToken": 1,
 		"forgechange/client.go:NewStandaloneChanges":                         1,
+		"forgechange/landing.go:NewStandaloneLanding":                        1,
 		"forgechange/credential.go:MintStandaloneGitHubToken":                1,
 	}
 	got := standaloneEntrypointSites(t, deskTreeRoot)
