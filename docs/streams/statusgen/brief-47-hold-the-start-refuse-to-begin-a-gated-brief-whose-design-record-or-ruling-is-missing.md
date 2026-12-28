@@ -203,13 +203,6 @@ human rather than a silent backlog.
 Default if no answer: none — blocks until answered.
 This tightens a gate for every adopter, so it waits for a ruling.
 
-**Ruled 2026-12-23: option C, check at both hand-out and merge.** The ruling is
-https://github.com/medici-finance/assay/issues/9613#issuecomment-7978608608
-
-The ruling names this brief and not a design record. The proposed record is
-`docs/streams/decisions/DR-statusgen-47.md`; the `design:` key is added once the driver approves
-that record by name.
-
 ## Read first
 
 - spec/lifecycle-v1.md sections 4.4 and 4.5; spec/registers-v1.md section 7.5.
