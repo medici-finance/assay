@@ -135,7 +135,7 @@ func Load(o Options) *List {
 	list := &List{Roots: o.Roots}
 	for _, r := range o.Roots {
 		found, err := l.root(r)
-		if errors.Is(err, notHere) {
+		if errors.Is(err, errNotHere) {
 			list.Absent, err = append(list.Absent, r.Repo), nil
 		}
 		list.Orders = append(list.Orders, found...)
@@ -146,8 +146,8 @@ func Load(o Options) *List {
 	return list
 }
 
-// notHere is a root without a checkout of main on this machine.
-var notHere = errors.New("this machine has no checkout of its main branch")
+// errNotHere is a root without a checkout of main on this machine.
+var errNotHere = errors.New("this machine has no checkout of its main branch")
 
 // root reads the history of the folder from its newest state back to the newest one that the driver
 // merged. A state without the folder is a state like any other, so that nobody but him lifts his orders
@@ -290,7 +290,7 @@ func (l *loader) unlessNone(root string, err error) error {
 		return err
 	}
 	if _, none := os.Stat(filepath.Join(root, filepath.FromSlash(orders.Dir))); errors.Is(none, os.ErrNotExist) {
-		return notHere
+		return errNotHere
 	}
 	return err
 }
