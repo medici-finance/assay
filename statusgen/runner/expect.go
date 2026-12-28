@@ -380,7 +380,7 @@ var (
 	// the words for what nothing gets in here: a sandbox of its own, a file given to another user, and
 	// a root folder that is known to belong to root
 	refusedRe = regexp.MustCompile(`bwrap: setting up uid map: Read-only file system|could not start the sandbox: fork/exec /proc/self/exe: read-only file system|\bchown /\S*: invalid argument|untrusted installation directory /(?:[.:]?\s|\.?$)`)
-	goTurnRe  = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
+	goTurnRe  = regexp.MustCompile(`^(?:=== (RUN|NAME|CONT|PAUSE) +(\S+)|( *)--- (FAIL|PASS|SKIP): (\S+) \([0-9.]+s\))$`)
 	goEndRe   = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S`)
 	saidRe    = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
 	// a race that go found, perhaps in no test, or what go test says of a test, behind something that was printed
@@ -440,22 +440,27 @@ func refused(c fact.Check, e evidence) string {
 // refusedAll returns those words if they are in the own message of every test that failed, nothing but failed
 // tests made a go test fail, and the output ends with it. Else it is "": it accepts only what go test itself
 // writes in and around a test, and beside the tests what was printed there. With -v a test prints between its own
-// messages, so there no printed line is accepted at all. belongs tells the tests that the words explain: one that
-// failed, and a part that one of them did not get to. The output does not tell t.Log from t.Error, so any message
-// without the words counts as an error of its own.
+// messages. So there a printed line is accepted only if go test could have written it at that place, and a message
+// without the words counts against each test that was running, whoever it seems to belong to. belongs tells the
+// tests that the words explain: one that failed, and a part that one of them did not get to. The output does not
+// tell t.Log from t.Error, so any message without the words counts as an error.
 func refusedAll(out []byte) (words string, belongs func(string) bool) {
 	type test struct {
 		done          bool // it has a result
 		failed, inner bool // inner: a part of it failed
-		said, last    bool // it had a message, and the words are in the last one
-		other         bool // a message was without them
-		words         string
+		said          bool // it had a message
+	}
+	type message struct {
+		words string
+		of    []*test
 	}
 	tests, now, in := map[string]*test{}, "", 0 // in: how far the messages of now are indented
-	verbose := false                            // the tests say when they start
-	ended := ""                                 // PASS or FAIL, if the tests said it themselves, which they do not after a crash
-	tail := ""                                  // the last line
-	explained := map[string]bool{}              // true: it had the words itself
+	var messages []*message
+	var open *message              // the last one, if it can go on
+	verbose := false               // the tests say when they start
+	ended := ""                    // PASS or FAIL, if the tests said it themselves, which they do not after a crash
+	tail := ""                     // the last line
+	explained := map[string]bool{} // true: it had the words itself
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, "\r\n")
 		before := tail
@@ -469,17 +474,21 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 				if len(failed) == 0 || ended != "FAIL" {
 					return "", nil
 				}
+				for _, m := range messages {
+					if m.words == "" && slices.ContainsFunc(m.of, func(t *test) bool { return t.failed }) {
+						return "", nil
+					}
+					words = cmp.Or(words, m.words)
+				}
 				for _, name := range failed {
 					if i := strings.LastIndex(name, "/"); i > 0 && tests[name[:i]] != nil {
 						tests[name[:i]].inner = true
 					}
 				}
 				for _, name := range failed {
-					t := tests[name]
-					if (t.said || !t.inner) && (t.other || !t.last) {
+					if explained[name] = tests[name].said; !tests[name].said && !tests[name].inner {
 						return "", nil
 					}
-					words, explained[name] = cmp.Or(words, t.words), t.last
 				}
 			}
 			tests, now, verbose, ended = map[string]*test{}, "", false, ""
@@ -492,16 +501,23 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			continue
 		}
 		if m := goTurnRe.FindStringSubmatch(line); m != nil {
-			if m[2] != "" && (m[1] == "") == strings.Contains(m[3], "/") {
-				return "", nil // blanks were printed in front of it
+			turn, blanks, result, name := m[1], m[3], m[4], m[2]+m[5]
+			whole, _, part := strings.Cut(name, "/")
+			t, outer := tests[name], tests[whole]
+			running := t != nil && !t.done
+			switch {
+			case result != "" && (blanks == "") == part, // blanks were printed in front of it
+				part && (outer == nil || outer.done != (result != "")),  // the parts have their results behind the whole test
+				(verbose || result == "") && running == (turn == "RUN"), // it had a result, or it never started
+				t != nil && t.done && t.failed:                          // with -count it runs again, and one failure does not explain the other
+				return "", nil
 			}
-			now, in = m[3], len(m[1])+4
-			if t := tests[now]; t != nil && t.done && t.failed {
-				return "", nil // with -count it runs again, and one failure does not explain the other
-			} else if t == nil || t.done {
-				tests[now] = &test{}
+			if !running {
+				t = &test{}
+				tests[name] = t
 			}
-			tests[now].done, tests[now].failed, verbose = m[2] != "", tests[now].failed || m[2] == "FAIL", verbose || m[2] == ""
+			now, in, open, verbose = name, len(blanks)+4, nil, verbose || result == ""
+			t.done, t.failed = result != "", result == "FAIL"
 			continue
 		}
 		if line == "FAIL" && len(tests) == 0 && strings.Contains(before, "\t") {
@@ -515,16 +531,25 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 		for ; now != "" && indent < in; in -= 4 {
 			now = now[:max(0, strings.LastIndex(now, "/"))] // it goes on with the outer test, or beside all
 		}
-		switch t := tests[now]; {
-		case t != nil && saidRe.MatchString(line):
-			t.other, t.said, t.last = t.other || t.said && !t.last, true, false
-		case gluedRe.MatchString(line), t == nil && verbose, t != nil && (!t.said || indent < in+4):
+		t, said := tests[now], saidRe.FindString(line)
+		switch {
+		case gluedRe.MatchString(line[len(said):]), verbose && (t == nil || t.done):
+			return "", nil
+		case t == nil:
+			continue
+		case said != "":
+			t.said, open = true, &message{of: []*test{t}}
+			for _, other := range tests {
+				if !other.done {
+					open.of = append(open.of, other)
+				}
+			}
+			messages = append(messages, open)
+		case open == nil || indent < in+4:
 			return "", nil
 		}
-		if t := tests[now]; t != nil {
-			if w := strings.TrimSpace(refusedRe.FindString(line)); w != "" {
-				t.words, t.last = cmp.Or(t.words, w), true
-			}
+		if w := strings.TrimSpace(refusedRe.FindString(line)); w != "" {
+			open.words = w
 		}
 	}
 	if ended != "" || tail != "FAIL" && !strings.HasPrefix(tail, "FAIL\t") {

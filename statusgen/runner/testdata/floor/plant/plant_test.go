@@ -32,6 +32,23 @@ func TestRefusedAndCleanupFails(t *testing.T) {
 	t.Fatal(words)
 }
 
+func TestRefusedPrintsAPassAndFails(t *testing.T) {
+	t.Error(words)
+	fmt.Println("--- PASS: TestOther (0.00s)")
+	t.Error("got 1, want 2")
+}
+
+func TestRefusedPrintsASkipAndFails(t *testing.T) {
+	t.Error(words)
+	fmt.Println("--- SKIP: TestOther (0.00s)")
+	t.Error("got 1, want 2")
+}
+
+func TestPrintsAPassAndSkips(t *testing.T) {
+	fmt.Println("--- PASS: TestPrintsAPassAndSkips (0.00s)")
+	t.Skip(words)
+}
+
 func TestPanics(t *testing.T) {
 	t.Log(words)
 	panic("no map")

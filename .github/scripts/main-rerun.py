@@ -52,6 +52,7 @@ NO_COMMAND = ('it has no command', 'no matcher says what a pass is')
 MISSING = re.compile(r'the shell could not run the command \(exit 127\): .*: ([\w.+-]+): command not found$')
 # So says statusgen when the tests start a sandbox of their own, or give a file to another user. No machine changes that.
 REFUSED = 'every test that failed needs something that a sandbox does not give: '
+PATH = re.compile(r'/\S+')  # in that reason; a temporary folder has another name each time
 PROVIDED = ('bash', 'git', 'go', 'python3', 'statusgen')  # the job sees to these, so one that is missing is a fault
 LONGEST = 45  # minutes that statusgen lets one check ask for
 LINE = re.compile(r'^(\S+): (pass|fail|held|unknown) (.*) \([^()\s]+\)$')
@@ -249,7 +250,7 @@ class Rerun:
                 for i in bad:
                     if before[i][0] == 'pass' or before[i][1] == ASKED:
                         got[i] = got[i][0], f'{got[i][1]} (passes here at {commit[:12]})'
-                    elif got[i][0] == 'held' and before[i][1].startswith(REFUSED):
+                    elif got[i][0] == 'held' and PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1]):
                         refused.add(i)
                     elif got[i][0] == 'held':
                         got[i] = 'held', f'{got[i][1]} (not compared with {commit[:12]}: {before[i][1]})'

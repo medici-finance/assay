@@ -52,9 +52,12 @@ while read -r pkg name; do
     if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out" && [ "$(tail -n 1 "$out")" = FAIL ]; then cat "$out" >> "$refused"; rm -f "$out"; failed=1; continue; fi
     cat "$out"; rm -f "$out"; fail "$name failed"
   fi
-  if ! grep -E -e "^--- PASS: $name [(]" "$out"; then
-    cat "$out"; rm -f "$out"; fail "no top-level PASS for $name"
-  fi
+  # The last result is go's own: a test can print a line that looks like one, but only before it ends.
+  result=$(grep -E -e "^--- (PASS|SKIP|FAIL): $name [(]" "$out" | tail -n 1) || result=
+  case "$result" in
+    "--- PASS: "*) printf '%s\n' "$result" ;;
+    *) cat "$out"; rm -f "$out"; fail "no top-level PASS for $name" ;;
+  esac
   rm -f "$out"
   count=$((count + 1))
 done < "$rows"

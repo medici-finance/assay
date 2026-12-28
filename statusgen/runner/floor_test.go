@@ -61,19 +61,22 @@ func TestTheFloorHidesNoOtherFailure(t *testing.T) {
 		}
 	}
 	for name, row := range map[string]string{
-		"a failed test":                        here + "plant TestFails",
-		"a refused test with another error":    here + "plant TestRefusedAndFails",
-		"the same with a line between them":    here + "plant TestRefusedPrintsAndFails",
-		"a refused test with a failed cleanup": here + "plant TestRefusedAndCleanupFails",
-		"a panic":                              here + "plant TestPanics",
-		"an exit":                              here + "plant TestExits",
-		"a test that skips itself":             here + "plant TestSkips",
-		"a test that is not there":             here + "plant TestGone",
-		"a package that fails behind it":       here + "leak TestRefused",
-		"a package that does not build":        here + "broken TestRefused",
-		"a package that is not there":          here + "gone TestRefused",
-		"a package of another module":          "gitcore TestRefused",
-		"a package outside of the repository":  here + "../../../../../x TestRefused",
+		"a failed test":                           here + "plant TestFails",
+		"a refused test with another error":       here + "plant TestRefusedAndFails",
+		"the same with a line between them":       here + "plant TestRefusedPrintsAndFails",
+		"the same with a printed PASS":            here + "plant TestRefusedPrintsAPassAndFails",
+		"the same with a printed SKIP":            here + "plant TestRefusedPrintsASkipAndFails",
+		"one that prints a PASS and skips itself": here + "plant TestPrintsAPassAndSkips",
+		"a refused test with a failed cleanup":    here + "plant TestRefusedAndCleanupFails",
+		"a panic":                                 here + "plant TestPanics",
+		"an exit":                                 here + "plant TestExits",
+		"a test that skips itself":                here + "plant TestSkips",
+		"a test that is not there":                here + "plant TestGone",
+		"a package that fails behind it":          here + "leak TestRefused",
+		"a package that does not build":           here + "broken TestRefused",
+		"a package that is not there":             here + "gone TestRefused",
+		"a package of another module":             "gitcore TestRefused",
+		"a package outside of the repository":     here + "../../../../../x TestRefused",
 	} {
 		for _, rows := range [][]string{{row, denied}, {denied, row}} {
 			if got := ask("", "", rows...); got != "failed" {
