@@ -71,7 +71,7 @@ func TestStalledActivityCost(t *testing.T) {
 							t.Error("batch lost requested identity")
 							return
 						}
-						aliases[fmt.Sprintf("a%d", i)] = map[string]any{"number": n, "comments": map[string]any{"nodes": comments(int(n))}}
+						aliases[fmt.Sprintf("a%d", i)] = map[string]any{"number": n, "comments": map[string]any{"nodes": comments(int(n)), "pageInfo": map[string]any{"hasNextPage": false}}}
 					}
 					json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": aliases}})
 				case strings.Contains(r.URL.Path, "/commits/"):

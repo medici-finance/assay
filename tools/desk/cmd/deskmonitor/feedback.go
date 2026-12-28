@@ -97,7 +97,9 @@ func validFeedback(v string) bool {
 
 // Keep the original five-column checkpoint byte-compatible with previous binaries.
 // The companion stores no private feedback text. Incomplete dimensions inherit only
-// observations of the same source and head; a push already wakes the shepherd.
+// observations of the same source and head; a push already wakes the shepherd. A PR read in full
+// only after its push was reported (snap.late) may have settled in between, and nothing would tell
+// the shepherd: what that first read finds is then an event of its own.
 //
 // Every failure is returned through this one wrapper, so each names the companion file
 // it concerns: an operator can then restore or remove exactly that file.
@@ -133,6 +135,8 @@ func advanceFeedback(side, path, repo string, snap prSnapshot, primary []string,
 	}
 	next := []string{}
 	var events []string
+	nothing := deskkit.QueuedChange{OpenChange: deskkit.OpenChange{HeadSHA: "-"}, ReviewsComplete: true, MonitorChecksComplete: true}.MonitorFeedback("-")
+	none := []string{nothing.Reviews, nothing.Checks}
 	for _, row := range snap.rows {
 		f := prFields(row.line)
 		num, head := f[0], f[1]
@@ -147,6 +151,9 @@ func advanceFeedback(side, path, repo string, snap prSnapshot, primary []string,
 			}
 			prev := old[num]
 			if len(prev) != 5 || prev[1] != snap.source || prev[2] != head || heads[num] != head {
+				if snap.late[row.number] && values[i] != "-" && values[i] != none[i] {
+					events = append(events, fmt.Sprintf("PR-EVENT: %s#%s %s - -> %s", repo, num, kind, values[i]))
+				}
 				continue
 			}
 			known := prev[i+3]
