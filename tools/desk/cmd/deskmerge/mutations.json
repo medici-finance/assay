@@ -202,8 +202,8 @@
     {
       "name": "stop walking the typed change-thread read (a sign-off past comment 100 reads as deleted) \u2014 F1-signoff-first-100",
       "file": "internal/deskkit/forge_github.go",
-      "old": "\tcase next != nil:\n\t\tquery = ghChangeCommentsWalkQuery\n",
-      "new": "\tcase next != nil:\n\t\tquery = ghCommentsQuery\n"
+      "old": "\tnext.hasNext = conn.Comments.PageInfo.HasNextPage\n",
+      "new": "\tnext.hasNext = conn.Comments.PageInfo.HasNextPage && kind == TargetIssue\n"
     },
     {
       "name": "map a fork head to same in ghCrossRepo (a fork pull request passes the fork refusal) \u2014 SEC-F1-fork-mapping-unpinned",
