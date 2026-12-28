@@ -593,7 +593,7 @@ func TestMergeAnswers(t *testing.T) {
 
 func TestMergePrintsStrangersTextSafely(t *testing.T) {
 	const bad = "a\x1b[2Jb\n  7  #7  c\u202ed\u009be\u200bf\u2028g"
-	const run07 = "Evidence: docs/streams/desk-tools/records/07/x.json"
+	const run07 = "Evidence: docs/streams/example-stream/records/07/x.json"
 	record := func(paths ...string) obj {
 		var files []obj
 		for _, p := range paths {
@@ -601,11 +601,11 @@ func TestMergePrintsStrangersTextSafely(t *testing.T) {
 		}
 		return obj{"title": run07, "author": app("example-verifier"), "files": nodes(files...), "changedFiles": len(files)}
 	}
-	f, run := mergeWorld(t, good(1, obj{"title": bad}), good(2, record("docs/streams/desk-tools/records/28/a.json", "docs/streams/desk-tools/records/28/b.json")),
+	f, run := mergeWorld(t, good(1, obj{"title": bad}), good(2, record("docs/streams/example-stream/records/28/a.json", "docs/streams/example-stream/records/28/b.json")),
 		good(3, obj{"title": run07}), good(4, record("docs/streams/X\x1b/records/01/a.json")))
 	f.put = func(int) (int, string) { return 405, `{"message":"no\u001b[1m\nMerged: 9"}` }
 	_, out := run("all\ny\n")
-	for _, want := range []string{"#1      a[2Jb 7 #7 cdef g\n", "#2      Record of a verification run of desk-tools/28\n", "#3      " + run07 + "\n", "#4      " + run07 + "\n",
+	for _, want := range []string{"#1      a[2Jb 7 #7 cdef g\n", "#2      Record of a verification run of example-stream/28\n", "#3      " + run07 + "\n", "#4      " + run07 + "\n",
 		"GitHub refused: no[1m Merged: 9\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is not in\n%s", want, out)
