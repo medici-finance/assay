@@ -376,7 +376,9 @@ func cmdCheck(cell, cfgArg string) {
 		k.na("orca — not installed (auto uses herdr if present, else tmux)")
 	}
 
-	c.checkShims(k, harnessCheck.Harness == "codex")
+	for _, link := range c.oldOwnLinks() {
+		k.chk(false, "desk shims: deskboot starts no desk while an earlier launch's link %s is there; remove it once with: rm %s", link, bashQuote(link))
+	}
 	if c.Deskd == "1" {
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskd")), "deskd binary: %s/bin/deskd", c.Dir)
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskcli")), "deskcli binary: %s/bin/deskcli", c.Dir)

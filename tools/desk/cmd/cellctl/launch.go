@@ -211,8 +211,6 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// their existing shim contract, including the separate scrubbed path.
 	if harness != "codex" || c.Kind == "scrubbed" {
 		c.genShims()
-	} else {
-		c.noticeCodexShims(os.Stderr)
 	}
 	if harness == "codex" {
 		c.ensureCodexResidentRules(wt)
