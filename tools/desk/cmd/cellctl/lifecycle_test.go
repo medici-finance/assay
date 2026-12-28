@@ -115,6 +115,10 @@ func newLCWorld(t *testing.T) *lcWorld {
 	return w
 }
 
+func (w *lcWorld) verbs() lifecycleVerbs {
+	return lifecycleVerbs{lifecycle: w.lc, cell: w.c.Name, now: w.lc.probes.now, sleep: w.lc.probes.sleep}
+}
+
 func (w *lcWorld) run(name string, args ...string) ([]byte, error) {
 	line := strings.Join(append([]string{name}, args...), " ")
 	w.calls = append(w.calls, line)
@@ -666,7 +670,7 @@ func TestIdleSignalPerMode(t *testing.T) {
 	}
 
 	// The interactive drain hands the stop to the operator, saying what was not measured.
-	rep := w.lc.drain(drainOpts{Roles: []string{"verify-desk"}, Timeout: time.Minute})
+	rep := w.verbs().drain(drainOpts{Roles: []string{"verify-desk"}, Timeout: time.Minute})
 	if len(rep.Confirm) != 1 || !strings.Contains(rep.Confirm[0].Summary, "NOT measured") || !strings.Contains(rep.Confirm[0].Summary, "could-not-check") {
 		t.Fatalf("the interactive drain plan: %+v", rep.Confirm)
 	}
@@ -698,7 +702,7 @@ func TestDrainWaitsForInFlight(t *testing.T) {
 			w.claims, released = nil, w.clock
 		}
 	}
-	rep := w.lc.drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: 2 * time.Minute})
+	rep := w.verbs().drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: 2 * time.Minute})
 	if rep.Result.Outcome != cellop.OK || len(rep.Confirm) != 0 {
 		t.Fatalf("drain: %+v", rep.Result)
 	}
@@ -729,7 +733,7 @@ func TestDrainTimeoutDoesNotStop(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
 	w.claim("worker-desk", "example-repo--7")
-	rep := w.lc.drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: drainDefaultTimeout})
+	rep := w.verbs().drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: drainDefaultTimeout})
 	r := rep.Result
 	if r.Outcome != cellop.Partial || r.ExitCode() != 1 || r.Reason == nil || *r.Reason != cellop.ReasonRoleBusy {
 		t.Fatalf("outcome %s reason %v", r.Outcome, r.Reason)
@@ -843,14 +847,14 @@ func TestDrainEmitsCellOpV1(t *testing.T) {
 	}
 	ok := newLCWorld(t)
 	ok.cadenceRole("worker-desk", "tmux")
-	check("ok", ok.lc.drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute}).Result)
+	check("ok", ok.verbs().drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute}).Result)
 	busy := newLCWorld(t)
 	busy.cadenceRole("worker-desk", "tmux")
 	busy.claim("worker-desk", "example-repo--7")
-	check("partial", busy.lc.drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute}).Result)
+	check("partial", busy.verbs().drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute}).Result)
 	blind := newLCWorld(t)
 	blind.claimEr = errors.New("forge unreachable")
-	r := blind.lc.drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute}).Result
+	r := blind.verbs().drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute}).Result
 	if r.Outcome != cellop.CouldNotCheck {
 		t.Errorf("an unreadable idle signal: outcome %s, want could-not-check", r.Outcome)
 	}
@@ -895,13 +899,13 @@ func TestLiftAfterStopUsesAppliedStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := w.stopFiles()
-	w.lc.liftAfterStop(nil)
+	w.verbs().liftAfterStop(nil)
 	if after := w.stopFiles(); strings.Join(after, ",") != strings.Join(before, ",") {
 		t.Fatalf("an empty stopped set lifted stops: %v -> %v", before, after)
 	}
 	one := cellop.NewResult("drain", "sample", time.Now())
 	one.Actions = []cellop.ActionResult{actionResult("sample", "stop:worker-desk", cellop.ActionOK, "")}
-	w.lc.liftAfterStop(stoppedRoles(&one))
+	w.verbs().liftAfterStop(stoppedRoles(&one))
 	if after := w.stopFiles(); len(after) != len(before)-1 {
 		t.Fatalf("lifting after one stopped role: %v -> %v, want exactly that role's stop lifted", before, after)
 	}
@@ -918,23 +922,23 @@ func TestLiftAfterStopUsesAppliedStops(t *testing.T) {
 func TestPlanActionRoleChecked(t *testing.T) {
 	w := newLCWorld(t)
 	for _, id := range []string{"stop:../x", "stop-now:sample", "pause:sample", "pause:../../x"} {
-		if _, err := w.lc.runAction(cellop.Action{ID: id, Cell: "sample"}); err == nil {
+		if _, err := w.verbs().runAction(cellop.Action{ID: id, Cell: "sample"}); err == nil {
 			t.Errorf("runAction(%s) ran; want refused", id)
 		}
-		if _, err := w.lc.measureAction(cellop.Action{ID: id, Cell: "sample"}); err == nil {
+		if _, err := w.verbs().measureAction(cellop.Action{ID: id, Cell: "sample"}); err == nil {
 			t.Errorf("measureAction(%s) measured; want refused", id)
 		}
 	}
 	if len(w.stopFiles()) != 0 {
 		t.Fatalf("a refused action created stops: %v", w.stopFiles())
 	}
-	if _, err := w.lc.runAction(cellop.Action{ID: "pause:worker-desk", Cell: "sample"}); err != nil {
+	if _, err := w.verbs().runAction(cellop.Action{ID: "pause:worker-desk", Cell: "sample"}); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := w.lc.Paused("review-desk"); p {
 		t.Fatal("pause:worker-desk paused a sibling role")
 	}
-	if _, err := w.lc.runAction(cellop.Action{ID: "pause", Cell: "sample"}); err != nil {
+	if _, err := w.verbs().runAction(cellop.Action{ID: "pause", Cell: "sample"}); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := w.lc.Paused("review-desk"); !p {

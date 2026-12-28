@@ -15,7 +15,7 @@
     },
     {
       "name": "cycle-timeout-no-force: the cycle's own stops are kept",
-      "file": "cmd/cellctl/cycle.go",
+      "file": "cmd/cellctl/lifecycle.go",
       "old": "\tif _, _, err := l.resumeWhere(func(f createdFlag) bool { return owner",
       "new": "\tif _, _, err := l.resumeWhere(func(f createdFlag) bool { return false && owner"
     },
@@ -52,8 +52,8 @@
     {
       "name": "cycle-skips-down-role: a down role is cycled",
       "file": "cmd/cellctl/cycle.go",
-      "old": "\t\t\tif !cr.Held {\n\t\t\t\trows",
-      "new": "\t\t\tif false && !cr.Held {\n\t\t\t\trows"
+      "old": "\t\t\tif !active {\n\t\t\t\trows",
+      "new": "\t\t\tif false && !active {\n\t\t\t\trows"
     },
     {
       "name": "cycle-all-at-once: flag ignored",
@@ -69,7 +69,7 @@
     },
     {
       "name": "cycle-timeout-keeps-operator-pause: a stop the cycle did not create is lifted",
-      "file": "cmd/cellctl/cycle.go",
+      "file": "cmd/cellctl/lifecycle.go",
       "old": "return owner != \"\" && f.By == owner && paths[f.Path]",
       "new": "return paths[f.Path]"
     },
@@ -171,19 +171,19 @@
     },
     {
       "name": "cycle-down-stop-not-pause: the drain's own down STOP reads as a pause",
-      "file": "cmd/cellctl/cycle.go",
+      "file": "cmd/cellctl/lifecycle.go",
       "old": "\t\t\tif down {\n\t\t\t\tcontinue\n\t\t\t}",
       "new": "\t\t\tif false && down {\n\t\t\t\tcontinue\n\t\t\t}"
     },
     {
       "name": "cycle-cadence-stop-verb: an operator cadence STOP names resume",
-      "file": "cmd/cellctl/cycle.go",
+      "file": "cmd/cellctl/lifecycle.go",
       "old": "\"cellctl cadence \" + cell + \" resume \" + role, nil",
       "new": "\"cellctl resume \" + cell, nil"
     },
     {
       "name": "cycle-own-stop-unlifted: the cycle's own stop reads as an operator's",
-      "file": "cmd/cellctl/cycle.go",
+      "file": "cmd/cellctl/lifecycle.go",
       "old": "\t\t\tif owner != \"\" && f.By == owner {",
       "new": "\t\t\tif false && owner != \"\" && f.By == owner {"
     },
