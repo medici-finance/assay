@@ -364,7 +364,7 @@
     {
       "class": "library",
       "pattern": "tools/desk/internal/orders/check",
-      "reason": "says to a workflow of this repository whether a standing order holds a pull request or the release; built from source in that job, not released and not an operator entrypoint"
+      "reason": "says to a workflow whether a standing order of its repository holds a pull request or the release; built from source in the jobs of this repository, and released as orders-check in the linux-amd64 desk tools for the jobs of others; not an operator entrypoint"
     },
     {
       "class": "test",
