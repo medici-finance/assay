@@ -1,0 +1,66 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/63",
+  "at": "2026-12-28T03:26:58Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "69aed8437001f03ed1b5f018b48b6d5adfb5955e",
+        "result": "unknown",
+        "blocker": {
+          "kind": "environment",
+          "ref": "container:ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: docker cannot fetch ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: exit status 1: failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory"
+        }
+      },
+      {
+        "id": "2",
+        "hash": "60d2e165e96b725e78efbf5acc99f68fbd425de4",
+        "result": "unknown",
+        "blocker": {
+          "kind": "environment",
+          "ref": "container:ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: docker cannot fetch ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: exit status 1: failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory"
+        }
+      },
+      {
+        "id": "3",
+        "hash": "489d8d4ef0b073a585ff870848ef60992fba0883",
+        "result": "unknown",
+        "blocker": {
+          "kind": "environment",
+          "ref": "container:ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: docker cannot fetch ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: exit status 1: failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory"
+        }
+      },
+      {
+        "id": "4",
+        "hash": "a71c60e8bab1e25b76eb4a59d774f6550dda9ea8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7417287bda37feefd91a95d757ca37f9ab6eddd2bd56bc03df969b735983abd5",
+        "sandbox": "none",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-28T03:23:58Z",
+    "verdict": "unknown",
+    "base_commit": "b787e831d0be847f1ca81cc48496c8c0deb01fe5",
+    "blocker": {
+      "kind": "environment",
+      "ref": "1: container:ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: docker cannot fetch ghcr.io/medici-finance/verify-runner@sha256:a4074c7a72821ebe328bc607a930f165a5fba1d65a0dc0c2bfb4ee05e1ab02be: exit status 1: failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
