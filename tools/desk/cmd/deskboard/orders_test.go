@@ -45,6 +45,15 @@ func TestOrdersOnTheBoard(t *testing.T) {
 	}
 }
 
+// A row without a name that an order could use is held when the orders of its repository are not read.
+func TestUnnamedRowOfAnUnreadRepository(t *testing.T) {
+	useOrders(t, nil)
+	rep := &dispatchReport{Rows: []dispatchRow{{Repo: "example-org/web", Brief: "sweep"}, {Repo: "example-org/other", Brief: "sweep"}}}
+	if applyOrders(rep); len(rep.Rows) != 1 || rep.Rows[0].Repo != "example-org/web" || len(rep.AdmissionHeld) != 1 {
+		t.Errorf("rows %+v, held %+v", rep.Rows, rep.AdmissionHeld)
+	}
+}
+
 func TestOrdersVerb(t *testing.T) {
 	guard := boardGuard
 	boardGuard = func() error { return nil }

@@ -1,6 +1,7 @@
 package gitcore
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -45,7 +46,7 @@ func (r *Repo) watched(tree *object.Tree) (*object.Tree, *treeLoads, error) {
 	l := &treeLoads{EncodedObjectStorer: r.repo.Storer}
 	t, err := object.GetTree(l, tree.Hash)
 	if err != nil {
-		return nil, nil, r.unread(l)
+		return nil, nil, cmp.Or(r.unread(l), err)
 	}
 	return t, l, nil
 }

@@ -77,6 +77,13 @@ func TestUnnamedWorkOfAnUnreadRepository(t *testing.T) {
 			t.Errorf("%q: kept %v, held %v", repo, kept, held)
 		}
 	}
+	// the repository that the work lands in, and the one of the board
+	for board, lands := range map[string]string{"example-org/app": "example-org/web", "example-org/web": "example-org/app"} {
+		f := &FanoutLoop{Orders: standingOrders(""), ordersRepo: board}
+		if kept, _ := f.followOrders([]loopengine.Item{{ID: "sweep", Payload: map[string]string{"repo": lands}}}); len(kept) != 0 {
+			t.Errorf("board %s, lands in %s: kept %v", board, lands, kept)
+		}
+	}
 }
 
 // A brief whose open pull request is taken up again is still the brief that an order names.
