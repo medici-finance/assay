@@ -128,7 +128,7 @@ _None._
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| a | 06 | verified | 3020 | 0 | 2d | verify-desk | record what blocks it: the last run failed and nobody said why | 2026-11-29 ann @ | — |
+| a | 06 | verified | 3020 | 0 | 2d | verify-desk | record what blocks it: the last run failed and nobody said why | 2026-11-29 a person @ | — |
 
 ### In a paused or parked stream (1)
 
@@ -140,7 +140,7 @@ _None._
 
 | Brief | Status | Last run | Checks that did not pass | Reviewed |
 |---|---|---|---|---|
-| a/06 | verified | fail — 2026-11-29 ann @ | 1 | — |
+| a/06 | verified | fail — 2026-11-29 a person @ | 1 | — |
 
 ## Age at the human gate
 

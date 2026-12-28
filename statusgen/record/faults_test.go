@@ -27,6 +27,7 @@ func TestCells(t *testing.T) {
 	model := run(func(e *fact.Event) { e.Run.Model = "oak-7" })
 	nameless := run(func(e *fact.Event) { e.By, e.Run.Model, e.Commit, e.Basis = fact.Actor{}, "oak-7", "", fact.Imported })
 	person := run(func(e *fact.Event) { e.By, e.Note = fact.Actor{Kind: "human", For: "ada"}, "by hand" })
+	account := run(func(e *fact.Event) { e.By, e.Note = fact.Actor{Login: "ada", UID: 1, Kind: "human"}, "by hand" })
 	nobody := run(func(e *fact.Event) { e.By = fact.Actor{} })
 	names := func(e fact.Event) fact.Event {
 		s := state(one, fact.Implemented, fact.Verified, noon)
@@ -34,7 +35,8 @@ func TestCells(t *testing.T) {
 		return s
 	}
 	review := fact.Event{Kind: fact.KReview, At: noon, By: fact.Actor{Login: "rev[bot]"}, Commit: sha40, Approval: &fact.Approval{Issue: 12}}
-	noNumber, noApproval := review, review
+	noNumber, noApproval, byAccount := review, review, review
+	byAccount.By = account.By
 	noNumber.Approval, noApproval.Approval = &fact.Approval{}, nil
 	said := func(edit func(*fact.Approval)) *fact.Event {
 		e := approved(noon)
@@ -60,6 +62,8 @@ func TestCells(t *testing.T) {
 		"a model":                 {status: fact.Verified, events: []fact.Event{model}, verified: "2030-01-02 ver[bot] @ 0123456789ab (dispatched as oak-7)"},
 		"a model without a name":  {status: fact.Verified, events: []fact.Event{nameless}, verified: "2030-01-02 oak-7-verifier"},
 		"a person":                {status: fact.Verified, events: []fact.Event{person}, verified: "2030-01-02 human:ada @ 0123456789ab by hand"},
+		"a person's account":      {status: fact.Verified, events: []fact.Event{account}, verified: "2030-01-02 a person @ 0123456789ab by hand"},
+		"a person reviewed":       {status: fact.Done, review: &byAccount, reviewed: "2030-01-02 a person (approved PR #12 @ " + sha40 + ")"},
 		"nobody":                  {status: fact.Verified, events: []fact.Event{nobody}, verified: "2030-01-02 unknown @ 0123456789ab"},
 		"reviewed":                {status: fact.Done, review: &review, reviewed: "2030-01-02 rev[bot] (approved PR #12 @ " + sha40 + ")"},
 		"a review of no number":   {status: fact.Done, review: &noNumber, reviewed: "2030-01-02 rev[bot] @ abcdef012345"},

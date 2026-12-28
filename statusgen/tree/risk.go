@@ -1,7 +1,6 @@
 package tree
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -166,7 +165,7 @@ func (i *Issue) Lasts(c *Config, human bool) (why string, unread bool) {
 		return person + ", and could-not-check: who closed it was not read", true
 	}
 	last := states[len(states)-1]
-	switch who := cmp.Or(last.By.Login, "nobody the forge names"); {
+	switch who := last.By.Called(); {
 	case last.Via == "":
 		return person + ", and could-not-check: the forge did not say whether " + who + " closed it by hand", true
 	case last.Via != ByHand:
@@ -183,7 +182,7 @@ func (e *LabelEvent) stays(owner fact.Actor) string {
 	case !e.Removed:
 		return "was put on and is gone, and nobody took it off: the label was deleted or renamed for the whole repository"
 	case owner.UID == 0 || e.By.UID != owner.UID:
-		return "was taken off by " + cmp.Or(e.By.Login, "nobody the forge names") + ", and only the owner may"
+		return "was taken off by " + e.By.Called() + ", and only the owner may"
 	case e.Via == "":
 		return "was taken off under the owner's name, but could-not-check: the forge did not say whether by hand or by an app"
 	case e.Via != ByHand:
