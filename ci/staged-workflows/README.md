@@ -161,7 +161,9 @@ reviewable artifact, not a run.
   recursion guard). This job's own GITHUB_TOKEN stays read-only. **Prerequisite (repo-admin
   act):** a release-cutter GitHub App (contents:write; no workflows/actions/administration
   write) with its key wired as the Actions secrets `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`
-  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). Promote it:
+  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). **Not with the
+  key of the App that merges Evidence:** `evidence-automerge.yml` uses the same two names, and there
+  they may exist only in the Environment `release-app`. Promote it:
   ```
   git mv ci/staged-workflows/release-on-merge.yml .github/workflows/release-on-merge.yml
   git commit -m "ci: activate release-on-merge.yml"

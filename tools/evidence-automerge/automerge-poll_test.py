@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Execute the staged poll's real shell steps with a stub API, without credentials."""
+import contextlib
+import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -301,7 +304,7 @@ class CleanMergeTests(unittest.TestCase):
         spec.loader.exec_module(self.impl)
         self.head = "a" * 40
         self.metadata = {"node_id": "PR_example", "user": {"login": "assay-verifier-app[bot]", "type": "Bot"},
-                         "head": {"sha": self.head, "repo": {"full_name": "example/project"}},
+                         "head": {"sha": self.head, "ref": "evidence/example", "repo": {"full_name": "example/project"}},
                          "state": "open", "draft": False, "base": {"ref": "main"}, "body": "", "labels": [], "changed_files": 1}
         self.view = {"id": "PR_example", "headRefOid": self.head, "state": "OPEN", "isDraft": False,
                      "baseRefName": "main", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
@@ -318,7 +321,8 @@ class CleanMergeTests(unittest.TestCase):
         self.merge_result = {"merged": True, "sha": "c" * 40}
         self.parents = ["d" * 40, self.head]
         self.contents = {"repos/example/project/contents/docs?ref=main": [{"name": "streams"}]}
-        self.rules = [[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "leak-sweep"}, {"context": "test"}]}}]]
+        self.rules = [[{"type": "pull_request", "parameters": {"required_approving_review_count": 1}}],
+                      [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "leak-sweep"}, {"context": "test"}]}}]]
         self.pr_number = "1"
 
     def review(self, body, state, stamp="2026-10-12T00:00:00Z"):
@@ -367,7 +371,15 @@ class CleanMergeTests(unittest.TestCase):
 
     def run_merge(self):
         with patch.dict(os.environ, REPO="example/project", PR=self.pr_number, PR_NODE_ID=self.metadata["node_id"]):
-            return self.impl.run(self.call)
+            return self.logged(self.call)
+
+    def logged(self, call):
+        """Runs the helper and keeps what it printed."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = self.impl.run(call)
+        self.log = out.getvalue()
+        return result
 
     def writes(self):
         return [call for call in self.calls if call[1] is not None]
@@ -375,6 +387,7 @@ class CleanMergeTests(unittest.TestCase):
     def test_clean_merge_completes_at_exact_reviewed_head(self):
         self.assertEqual(self.run_merge(), 0)
         self.assertEqual(len(self.writes()), 1)
+        self.assertIn("merged reviewed PR 1 at inspected head " + self.head, self.log)
 
     def test_clean_merge_second_candidate_uses_its_own_identity(self):
         self.pr_number = "2685"
@@ -398,6 +411,7 @@ class CleanMergeTests(unittest.TestCase):
         for target, key, value in (("metadata", "draft", True), ("metadata", "state", "closed"),
                                    ("metadata", "node_id", "PR_other"), ("view", "isDraft", True),
                                    ("view", "headRefOid", "b" * 40), ("view", "baseRefName", "other"),
+                                   ("view", "state", "CLOSED"), ("view", "id", "PR_other"),
                                    ("view", "reviewDecision", "CHANGES_REQUESTED"),
                                    ("view", "mergeStateStatus", "BLOCKED"), ("view", "mergeable", "UNKNOWN")):
             with self.subTest(target=target, key=key):
@@ -598,12 +612,10 @@ class CleanMergeTests(unittest.TestCase):
         for mutate in (lambda x: x["data"]["repository"]["object"].update(oid="b" * 40),
                        lambda x: x["data"]["repository"]["object"]["checkSuites"].update(totalCount=99),
                        lambda x: x["data"]["repository"]["object"]["checkSuites"]["nodes"][0]["checkRuns"]["pageInfo"].update(hasNextPage=True)):
-            import copy
             bad = copy.deepcopy(response)
             mutate(bad)
             with self.assertRaises(ValueError):
                 self.impl.read_checks(lambda args: bad, "example/project", self.head)
-        import copy
         first, last = copy.deepcopy(response), copy.deepcopy(response)
         first["data"]["repository"]["object"]["checkSuites"].update(nodes=[], pageInfo={"hasNextPage": True, "endCursor": "next"})
         pages = iter([first, last])
@@ -646,12 +658,12 @@ class CleanMergeTests(unittest.TestCase):
                             if event == "declaration": self.metadata["labels"] = [{"name": "desk-decided"}]
                     return self.call(args, body)
                 with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
-                    self.assertEqual(self.impl.run(interleaved), 0)
+                    self.assertEqual(self.logged(interleaved), 0)
                 self.assertEqual(self.writes(), [])
 
     def test_clean_merge_read_errors_and_server_refusal_fail_closed(self):
         with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
-            self.assertEqual(self.impl.run(lambda *args: (_ for _ in ()).throw(RuntimeError("read refused"))), 1)
+            self.assertEqual(self.logged(lambda *args: (_ for _ in ()).throw(RuntimeError("read refused"))), 1)
         self.assertEqual(self.writes(), [])
         self.files = {"not": "pages"}
         self.assertEqual(self.run_merge(), 1)
@@ -673,8 +685,9 @@ class CleanMergeTests(unittest.TestCase):
                             raise self.impl.BaseMoved("Base branch was modified. (HTTP 405)")
                     return self.call(args, body)
                 with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
-                    self.assertEqual(self.impl.run(call), want)
+                    self.assertEqual(self.logged(call), want)
                 self.assertEqual(len(attempts), 2)
+                self.assertIn("reading everything again", self.log)
                 # The second attempt read everything again: metadata, files, reviews, checks, twice.
                 self.assertGreater(attempts[1] - attempts[0], 9)
 
@@ -685,7 +698,7 @@ class CleanMergeTests(unittest.TestCase):
                 raise self.impl.BaseMoved("Base branch was modified. (HTTP 405)")
             return self.call(args, body)
         with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
-            self.assertEqual(self.impl.run(call), 0)
+            self.assertEqual(self.logged(call), 0)
         self.assertEqual(self.writes(), [])
 
     def test_what_github_answers_to_a_write(self):
@@ -700,6 +713,14 @@ class CleanMergeTests(unittest.TestCase):
                     self.impl.command_json(["api"], {"sha": self.head})
                 self.assertIs(type(caught.exception), kind)
                 self.assertIn(says, str(caught.exception))
+        # The advice belongs to a refused write alone, and only a write can lose to another merge.
+        for text, body in (("Head branch was modified. (HTTP 409)", {"sha": self.head}), ("Forbidden (HTTP 403)", None),
+                           ("Base branch was modified. (HTTP 405)", None)):
+            with self.subTest(text=text, body=body), patch.object(self.impl.subprocess, "run", return_value=answer(text)):
+                with self.assertRaises(RuntimeError) as caught:
+                    self.impl.command_json(["api"], body)
+                self.assertIs(type(caught.exception), RuntimeError)
+                self.assertNotIn("list of who can push", str(caught.exception))
 
     def test_the_merge_is_read_back(self):
         for parents in (["d" * 40], [self.head], ["d" * 40, "e" * 40], [self.head, "d" * 40]):
@@ -717,6 +738,7 @@ class CleanMergeTests(unittest.TestCase):
                     self.files = [[file]]
                     self.assertEqual(self.run_kind(kind), 0)
                     self.assertEqual(self.writes(), [])
+                    self.assertIn("for people to write", self.log)
 
     def test_an_order_on_main_stops_the_lane(self):
         docs, orders = ("repos/example/project/contents/docs" + more + "?ref=main" for more in ("", "/orders"))
@@ -724,9 +746,7 @@ class CleanMergeTests(unittest.TestCase):
         self.assertEqual(self.run_merge(), 0)
         self.assertEqual(len(self.writes()), 1)
         self.contents[orders].append({"name": "2026"})
-        self.calls.clear()
-        self.assertEqual(self.run_merge(), 0)
-        self.assertEqual(self.writes(), [])
+        self.held(says="has no reader for it")
         # An order that arrives after the first look counts as well.
         self.contents[orders].pop()
         looks = []
@@ -737,7 +757,7 @@ class CleanMergeTests(unittest.TestCase):
                     self.contents[orders].append({"name": "hold.md"})
             return self.call(args, body)
         with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
-            self.assertEqual(self.impl.run(call), 0)
+            self.assertEqual(self.logged(call), 0)
         self.assertEqual((len(looks), self.writes()), (2, []))
         # Not being able to look is not the same as no order.
         for contents in ({}, {docs: [{"name": "orders"}]}, {docs: {"message": "Not Found"}}):
@@ -773,6 +793,7 @@ class CleanMergeTests(unittest.TestCase):
             self.calls.clear()
             with patch.dict(os.environ, ORDERS_CHECK=str(reader), CHECK_ROOT=str(tmp / "clone")):
                 self.assertEqual(self.run_merge(), 1)
+            self.assertIn("main could not be fetched for its orders: fatal", self.log)
             self.assertEqual(self.writes(), [])
 
     def run_kind(self, kind, answers=(0, 0), **env):
@@ -788,7 +809,7 @@ class CleanMergeTests(unittest.TestCase):
             values = dict({"DESKTRAIN": str(tool), "CATEGORY": kind, "REPO": "example/project", "PR": "1", "GH_TOKEN": "app",
                            "PR_NODE_ID": "PR_example", "CHECK_ROOT": directory}, **env)
             with patch.dict(os.environ, values):
-                result = self.impl.run(self.call)
+                result = self.logged(self.call)
             self.asked = log.read_text().splitlines() if log.exists() else []
             return result
 
@@ -808,6 +829,8 @@ class CleanMergeTests(unittest.TestCase):
                 self.calls.clear()
                 self.assertEqual(self.run_kind("versions", answers), want)
                 self.assertEqual(self.writes(), [])
+                if want == 0:
+                    self.assertIn("held: reason", self.log)
         self.calls.clear()
         self.assertEqual(self.run_kind("versions", DESKTRAIN="/nonexistent/desktrain"), 1)
         self.assertEqual(self.writes(), [])
@@ -827,11 +850,12 @@ class CleanMergeTests(unittest.TestCase):
         for change in ("missing", "SKIPPED", "NEUTRAL", "FAILURE"):
             with self.subTest(change=change):
                 self.setUp()
-                self.rules[0][0]["parameters"]["required_status_checks"].append({"context": "build-test"})
+                self.rules[1][0]["parameters"]["required_status_checks"].append({"context": "build-test"})
                 if change != "missing":
                     self.view["statusCheckRollup"].append(dict(self.view["statusCheckRollup"][1], name="build-test", conclusion=change))
                 self.assertEqual(self.run_kind("versions"), 0)
                 self.assertEqual(self.writes(), [])
+                self.assertIn("checks are incomplete" if change == "FAILURE" else "a required check is missing", self.log)
         # main without rules: the workflow names the checks, and naming none is no answer.
         self.setUp()
         self.rules = [[]]
@@ -847,6 +871,274 @@ class CleanMergeTests(unittest.TestCase):
         self.assertEqual(self.run_kind("versions"), 0)
         self.assertEqual(self.writes(), [])
 
+    def held(self, code=0, says=""):
+        """Runs the helper and expects no merge, with this exit code and this in its log."""
+        self.calls.clear()
+        self.assertEqual(self.run_merge(), code)
+        self.assertEqual(self.writes(), [])
+        self.assertIn(says, self.log)
+
+    def test_the_security_review_must_stand_at_this_head(self):
+        security, approve = self.reviews[0]
+        later = "2026-10-12T01:00:00Z"
+        for name, reviews in (("at an older commit", [dict(security, commit_id="b" * 40), approve]),
+                              ("dismissed", [dict(security, state="DISMISSED"), approve]),
+                              ("with changes requested", [dict(security, state="CHANGES_REQUESTED"), approve]),
+                              ("dismissed after another pass", [security, approve, self.review("Security-Review: pass", "DISMISSED", later)]),
+                              ("from a person with the App's name", [dict(security, user=dict(security["user"], type="User")), approve])):
+            with self.subTest(name):
+                self.reviews = [reviews]
+                self.held(says="review lanes")
+        for reviews in ([dict(security, state="APPROVED"), approve],
+                        [self.review("Security-Review: fail", "CHANGES_REQUESTED"), approve, self.review("Security-Review: pass", "COMMENTED", later)],
+                        [security, approve, self.review("Security-Review: fail\nUndeclared-desk-decision: one", "COMMENTED", later),
+                         self.review("Security-Review: pass", "COMMENTED", "2026-10-12T02:00:00Z")]):
+            self.assertTrue(self.impl.reviewed(reviews, self.head))
+
+    def test_the_correctness_review_and_its_declarations(self):
+        security, approve = self.reviews[0]
+        hold = self.review("Undeclared-desk-decision: one", "COMMENTED", "2026-10-12T01:00:00Z")
+        old = dict(self.review("Verdict: approve", "APPROVED", "2026-10-12T02:00:00Z"), commit_id="b" * 40)
+        for reviews in ([security, self.review("Looks fine", "APPROVED")],
+                        [security, self.review("```\nVerdict: approve\n```", "APPROVED")],
+                        [security, self.review("Please mend this", "CHANGES_REQUESTED"), self.review("Verdict: approve", "APPROVED")],
+                        [security, approve, hold, old],
+                        [security, self.review("Verdict: approve\nUndeclared-desk-decision:", "APPROVED")]):
+            with self.subTest(reviews=reviews):
+                self.assertFalse(self.impl.reviewed(reviews, self.head))
+        for word in ("none", "None found.", "none - looked at all of it", "none\u00a0"):
+            self.assertTrue(self.impl.reviewed([security, self.review("Verdict: approve\nUndeclared-desk-decision: " + word, "APPROVED")], self.head))
+        for change in ({"body": None}, {"submitted_at": None}, {"id": 0}, {"id": True}, {"submitted_at": "yesterday"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.impl.reviewed([security, dict(approve, **change)], self.head)
+        with self.assertRaises(ValueError):
+            self.impl.reviewed([security, approve, "a review"], self.head)
+
+    def test_the_declaration_section_is_read_to_its_end_and_no_further(self):
+        block = "## Desk-decided\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n   alternative: other\n   cost: small\n"
+        labelled = lambda body: self.impl.declaration_clear(body, ["desk-decided"])
+        for body in ("# Title\n" + block, block + "## Next\n2. decision:\n", block + "## Desk-decided\n",
+                     block.replace("<!--", "1. decision: before the marker\n<!--"), "```\n## Desk-decided\n```\n" + block):
+            with self.subTest(body=body):
+                self.assertTrue(labelled(body))
+        early = block.replace("<!-- desk-r3-decision v1 -->\n", "") + "<!-- desk-r3-decision v1 -->\n"
+        for body in (early, block.replace("<!-- desk-r3-decision v1 -->\n", ""), block.split("1.")[0], block.replace("chosen", ""),
+                     block.replace("other", ""), block.replace("small", "")):
+            with self.subTest(body=body):
+                self.assertFalse(labelled(body))
+        self.assertTrue(self.impl.declaration_clear("```\n## Desk-decided\n```\n", []))
+        # The body of the pull request is what is read, not only its labels.
+        self.metadata["body"] = block
+        self.held(says="review lanes")
+        self.metadata["labels"] = [{"name": "desk-decided"}]
+        self.assertEqual(self.run_merge(), 0)
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_emphasis_around_a_marker(self):
+        for line, want in (("*x*", "x"), ("**x", "x"), ("** x", "** x"), ("x**", "x"), ("x **", "x **"), ("x **y", "x y"),
+                           ("x** y", "x y"), ("a_b", "a_b"), ("\u00e9_a", "\u00e9a"), ("a_\u00e9", "a\u00e9"), (":_a", ":a"), ("a_:", "a:"), ("***", "***"), ("  x\t\r", "x")):
+            with self.subTest(line=line):
+                self.assertEqual(self.impl.marker_values(line, r"(.*)"), [want])
+
+    def test_an_incomplete_answer_is_no_answer(self):
+        for changes, says in (({"changed_files": 2}, "changed-file"), ({"changed_files": 0}, "changed-file"), ({"changed_files": True}, "changed-file"),
+                              ({"changed_files": None}, "changed-file"), ({"body": []}, "declaration metadata"), ({"body": 5}, "declaration metadata"),
+                              ({"labels": {}}, "declaration metadata"), ({"labels": None}, "declaration metadata"), ({"labels": [{"name": 5}]}, "declaration labels")):
+            with self.subTest(changes=changes):
+                before = dict(self.metadata)
+                self.metadata.update(changes)
+                self.held(1, says)
+                self.metadata = before
+        body = self.metadata.pop("body")
+        self.held(1, "declaration metadata")
+        self.metadata["body"] = body
+        for value in ({}, {"message": "Not Found"}, [{"a": 1}], None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "paginated"):
+                self.impl.pages(value)
+        self.files, self.metadata["changed_files"] = [["a file"]], 1
+        self.held(1)
+        for files in ([], [{"filename": None}], [{"filename": "docs/streams/./x"}], [{"filename": "docs/streams//x"}]):
+            with self.subTest(files=files):
+                self.assertFalse(self.impl.docs_only(files))
+        with self.assertRaisesRegex(ValueError, "changed-file entry"):
+            self.impl.docs_only(["a file"])
+        for sha in ("main", None, "A" * 40):
+            with self.subTest(sha=sha):
+                self.setUp()
+                self.metadata["head"]["sha"] = self.view["headRefOid"] = sha
+                self.held(says="candidate state changed")
+
+    def test_a_malformed_request_reads_nothing(self):
+        for change in ({"REPO": "example"}, {"REPO": "example/project/x"}, {"REPO": "example/pro ject"}, {"PR": "0"}, {"PR": "1/merge"}, {"PR_NODE_ID": ""}):
+            with self.subTest(change=change), patch.dict(os.environ, dict({"REPO": "example/project", "PR": "1", "PR_NODE_ID": "PR_example"}, **change)):
+                self.assertEqual(self.logged(self.call), 1)
+                self.assertEqual(self.calls, [])
+
+    def test_a_held_candidate_is_named_by_githubs_own_words_and_read_no_further(self):
+        self.view.update(mergeStateStatus="BLOCKED", reviewDecision="REVIEW_REQUIRED")
+        self.held(says="GitHub says BLOCKED, MERGEABLE, REVIEW_REQUIRED")
+        self.assertEqual(len(self.calls), 2)
+
+    def test_every_answer_of_the_second_read_counts_alone(self):
+        moved = "b" * 40
+        for name, metadata, view in (("review", {}, {"reviewDecision": "REVIEW_REQUIRED"}), ("rules", {}, {"mergeStateStatus": "BLOCKED"}),
+                                     ("conflict", {}, {"mergeable": "CONFLICTING"}), ("draft", {"draft": True}, {}), ("closed", {"state": "closed"}, {}),
+                                     # Another head that is ready in every respect is still not the one that was read.
+                                     ("head", {"head": {"sha": moved, "ref": "evidence/example", "repo": {"full_name": "example/project"}}}, {"headRefOid": moved})):
+            with self.subTest(name):
+                self.setUp()
+                self.reviews[0] += [dict(self.review(r["body"], r["state"]), commit_id=moved) for r in self.reviews[0][:2]]
+                seen = []
+                def call(args, body=None):
+                    if args == ["api", "repos/example/project/pulls/1"]:
+                        seen.append(args)
+                        if len(seen) == 2:
+                            self.metadata = dict(self.metadata, **metadata)
+                            self.view = dict(self.view, **view)
+                    return self.call(args, body)
+                with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
+                    self.assertEqual(self.logged(call), 0)
+                self.assertEqual((len(seen), self.writes()), (2, []))
+                self.assertIn("candidate changed", self.log)
+
+    def test_what_counts_as_a_finished_green_check(self):
+        sweep, check = self.view["statusCheckRollup"]
+        green, required = self.impl.checks_green, self.impl.required_green
+        for conclusion in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            self.assertTrue(green([sweep, dict(check, conclusion=conclusion)]))
+        for entries in ([sweep, dict(check, status="IN_PROGRESS")], [dict(sweep, state="PENDING"), check], [dict(sweep, state="FAILURE"), check],
+                        [dict(sweep, context="other"), check], [dict(check, name="leak-sweep", context="leak-sweep"), check]):
+            with self.subTest(entries=entries):
+                self.assertFalse(green(entries))
+        self.assertTrue(green([check], leak_sweep=False))
+        # One name in two workflows: both have to succeed.
+        twice = [dict(check, conclusion="SKIPPED"), dict(check, workflowId="workflow-2")]
+        self.assertFalse(required(twice, {"test"}))
+        self.assertFalse(required(twice[::-1], {"test"}))
+        self.assertTrue(required(twice[1:], {"test"}))
+        for entries, says in ((None, "missing"), ("x", "missing"), ({"a": 1}, "missing"), ([], "missing"), ([1], "invalid check"),
+                              ([dict(check, name="")], "identity"), ([dict(check, workflowId="")], "identity")):
+            with self.subTest(entries=entries), self.assertRaisesRegex(ValueError, says):
+                self.impl.latest_run_per_check(entries)
+
+    def test_which_of_two_reports_is_the_newer_one(self):
+        sweep, check = self.view["statusCheckRollup"]
+        red = dict(sweep, state="FAILURE", createdAt="2026-10-11T00:00:00Z")
+        self.assertTrue(self.impl.checks_green([red, sweep, check]))
+        self.assertFalse(self.impl.checks_green([dict(red, createdAt="2026-10-13T00:00:00Z"), sweep, check]))
+        # Where the order cannot be told, the red one counts.
+        for bad, good in (({"checkSuiteCreatedAt": "2026-10-11T00:00:00Z"}, {"runAttempt": 2}), ({"checkSuiteCreatedAt": None}, {}),
+                          ({"checkSuiteCreatedAt": "0001-01-01T00:00:00Z"}, {})):
+            with self.subTest(bad=bad, good=good):
+                self.assertFalse(self.impl.checks_green([sweep, dict(check, conclusion="FAILURE", checkSuiteId="suite-2", **bad), dict(check, **good)]))
+
+    def test_the_checks_are_read_whole_or_not_at_all(self):
+        def commit(answer):
+            return answer["data"]["repository"]["object"]
+        def suites(answer):
+            return commit(answer)["checkSuites"]
+        def read(*answers):
+            asked = []
+            def call(args):
+                asked.append(args)
+                self.assertLessEqual(len(asked), len(answers), "it asks on and on")
+                return answers[len(asked) - 1]
+            return self.impl.read_checks(call, "example/project", self.head), asked
+        def twice(answer, what):
+            what.append(copy.deepcopy(what[0]))
+            return answer
+        whole = self.check_response()
+        more = copy.deepcopy(whole)
+        suites(more).update(nodes=[], pageInfo={"hasNextPage": True, "endCursor": "next"})
+        entries, asked = read(more, whole)
+        self.assertNotIn("after=next", asked[0])
+        self.assertIn("after=next", asked[1])
+        self.assertEqual(len(entries), 2)
+        bare = copy.deepcopy(whole)
+        commit(bare)["status"] = None
+        self.assertEqual(len(read(bare)[0]), 1)
+        def check_runs(answer):
+            return suites(answer)["nodes"][0]["checkRuns"]
+        endless = copy.deepcopy(more)
+        suites(endless)["pageInfo"]["endCursor"] = None
+        failed = dict(copy.deepcopy(whole), errors=[{"message": "partial"}])
+        same_suite = copy.deepcopy(whole)
+        twice(same_suite, suites(same_suite)["nodes"])
+        suites(same_suite)["totalCount"] = 2
+        short = copy.deepcopy(whole)
+        check_runs(short)["totalCount"] = 2
+        same_check = copy.deepcopy(whole)
+        twice(same_check, check_runs(same_check)["nodes"])
+        check_runs(same_check)["totalCount"] = 2
+        nameless = copy.deepcopy(whole)
+        check_runs(nameless)["nodes"][0]["id"] = ""
+        for name, answers, says in (("no cursor", [endless], "pagination"), ("the same cursor again", [more, more], "pagination"),
+                                    ("errors beside data", [failed], "query failed"), ("one suite twice", [same_suite], "duplicate suite"),
+                                    ("fewer checks than counted", [short], "incomplete current suite"), ("one check twice", [same_check], "artifact identity"),
+                                    ("a check without identity", [nameless], "artifact identity")):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, says):
+                read(*answers)
+
+    def test_a_program_that_cannot_decide_says_why_and_the_default_clone_is_this_one(self):
+        with patch.dict(os.environ):
+            os.environ.pop("CHECK_ROOT", None)
+            self.assertEqual(self.impl.clone(), str(ROOT))
+        for script in ("echo because >&2; exit 6", "echo because; exit 6"):
+            with patch.dict(os.environ, TOOL="/bin/sh"), self.assertRaisesRegex(RuntimeError, "because"):
+                self.impl.tool("TOOL", ["-c", script])
+
+    def test_the_rounds_of_the_workflow(self):
+        text = WORKFLOW.read_text()
+        self.assertEqual(text.count("concurrency:"), 1)
+        self.assertIn("\nconcurrency:\n  group: evidence-automerge-main\n  cancel-in-progress: false\n", text)
+        self.assertIn("\non:\n  push:\n    branches: [main]\n  schedule:\n    - cron: '7,22,37,52 * * * *'\n  workflow_dispatch:\n\n", text)
+        merge = text.split("      - name: Merge the reviewed pull request\n", 1)[1]
+        env = merge.split("        env:\n", 1)[1].split("        run: |\n", 1)[0]
+        self.assertEqual(sorted(line.strip() for line in env.splitlines()), [
+            "ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}", "CATEGORY: ${{ matrix.category }}", "DESKTRAIN_TOKEN: ${{ github.token }}",
+            "GH_TOKEN: ${{ steps.app-token.outputs.token }}", "ORDERS_TOKEN: ${{ github.token }}", "PR: ${{ matrix.number }}",
+            "PR_NODE_ID: ${{ matrix.node_id }}", "REPO: ${{ github.repository }}"])
+        for part in text.split("      - name: ")[1:]:
+            if part.startswith("Merge the reviewed pull request\n"):
+                self.assertIn("\n        if: steps.app-token.outputs.token != ''\n", part)
+        # Every action is pinned to a commit, and the checkout leaves no credential behind.
+        used = re.findall(r"^ +(?:- )?uses: (\S+)", text, re.M)
+        self.assertEqual(len(used), 2)
+        for action in used:
+            self.assertRegex(action, r"@[0-9a-f]{40}$")
+        self.assertEqual(re.findall(r"persist-credentials: (\w+)", text), ["false"])
+
+    def test_the_programs_are_built_and_handed_on(self):
+        text = WORKFLOW.read_text()
+        self.assertIn("          fetch-depth: 0\n", text)
+        self.assertEqual(re.findall(r"^          VERSIONS_AUTHOR: (.+)$", text, re.M), ["assay-release-app[bot]"])
+        for name, folder, want in (("Build the comparison with the signed release", "cmd/desktrain", "DESKTRAIN={}/desktrain\n"),
+                                   ("Build the reader of the orders, once main has it", "internal/orders/check", "ORDERS_CHECK={}/orders-check\n"),
+                                   ("Build the reader of the orders, once main has it", None, "")):
+            with self.subTest(name=name, folder=folder), tempfile.TemporaryDirectory() as directory:
+                tmp = Path(directory)
+                (tmp / "tools/desk" / (folder or "")).mkdir(parents=True)
+                (tmp / "go").write_text("#!/bin/sh\necho \"$*\" >> " + str(tmp / "log") + "\n")
+                (tmp / "go").chmod(0o700)
+                env = dict(os.environ, PATH=str(tmp) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(tmp), GITHUB_ENV=str(tmp / "env"))
+                result = subprocess.run(["bash", "-e", "-c", step(name)], env=env, cwd=tmp, text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((tmp / "env").read_text() if (tmp / "env").exists() else "", want.format(tmp))
+                self.assertEqual((tmp / "log").exists(), folder is not None)
+
+    def test_only_the_release_app_merges(self):
+        name = "Check that it is the release App's token"
+        text = WORKFLOW.read_text()
+        self.assertLess(text.index("id: app-token\n"), text.index("- name: " + name))
+        self.assertLess(text.index("- name: " + name), text.index("- name: Merge the reviewed pull request"))
+        part = text.split("- name: " + name + "\n", 1)[1].split("- name: ", 1)[0]
+        self.assertIn("if: steps.app-token.outputs.token != ''\n", part)
+        self.assertIn("SLUG: ${{ steps.app-token.outputs.app-slug }}\n", part)
+        for slug, code in (("assay-release-app", 0), ("assay-board-writer", 1), ("", 1)):
+            with self.subTest(slug=slug):
+                result = subprocess.run(["bash", "-e", "-c", step(name)], env=dict(os.environ, SLUG=slug), text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, code)
+
     def test_clean_merge_wiring(self):
         text = WORKFLOW.read_text()
         top, enable = text.split("\n  enable:\n", 1)
@@ -860,7 +1152,7 @@ class CleanMergeTests(unittest.TestCase):
         self.assertNotIn("BOARD_APP", text)
         self.assertNotIn("enablePullRequestAutoMerge", text)
         self.assertEqual(re.findall(r"^ +(permission-[\w-]+: \w+)$", enable, re.M),
-                         ["permission-contents: write", "permission-pull-requests: write", "permission-checks: read",
+                         ["permission-contents: write", "permission-pull-requests: read", "permission-checks: read",
                           "permission-statuses: read", "permission-actions: read"])
         mint = enable.split("      - name: Mint the merging App's token\n", 1)[1]
         self.assertIn("if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'", mint)

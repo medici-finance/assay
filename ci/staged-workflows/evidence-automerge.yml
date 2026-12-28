@@ -326,8 +326,9 @@ jobs:
           go -C tools/desk build -o "${RUNNER_TEMP}/orders-check" ./internal/orders/check
           echo "ORDERS_CHECK=${RUNNER_TEMP}/orders-check" >> "$GITHUB_ENV"
 
-      # This App never approves. It is on main's list of who can push and on no bypass
-      # list. The token reaches this repository only.
+      # The merge call needs contents; pull requests are only read, so this token cannot
+      # approve. It reaches this repository only. The App is on main's list of who can
+      # push and on no bypass list.
       - name: Mint the merging App's token
         id: app-token
         if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'
@@ -336,10 +337,19 @@ jobs:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
-          permission-pull-requests: write
+          permission-pull-requests: read
           permission-checks: read
           permission-statuses: read
           permission-actions: read
+
+      # A key of the same name stored for the whole repository would be used if the
+      # Environment had none, and it could belong to an App that has a bypass.
+      - name: Check that it is the release App's token
+        if: steps.app-token.outputs.token != ''
+        env:
+          SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          [ "$SLUG" = assay-release-app ] || { echo "::error::the key belongs to another App; nothing is merged"; exit 1; }
 
       - name: Merge the reviewed pull request
         if: steps.app-token.outputs.token != ''

@@ -27,7 +27,8 @@ A refusal is a printed reason and exit 0. Anything that could not be read is exi
 nothing is merged. The write names the inspected head and the merge method `merge`, so
 GitHub refuses it when the head has moved. The helper then reads the merge commit back and
 fails the job unless its second parent is that head. When another merge reached `main`
-first, it starts again from the first read, once.
+first, it starts again from the first read, once. GitHub may still be working out then
+whether the pull request can be merged; the helper holds, and a later round takes it.
 
 ## Who merges, and why that App cannot skip a rule
 
@@ -38,10 +39,22 @@ made by the release App instead:
 - it is on the list of who can push to `main`;
 - it is on **no** ruleset bypass list, so the required approval and the required checks
   bind it as they bind a person on that list who has no bypass;
-- its key is in the Environment `release-app`, which admits only `main`, and its token is
-  minted only in the merging job, for this repository;
-- it never approves. For a pull request that it opened itself the approval therefore
-  comes from another identity.
+- its key is in the Environment `release-app`, which admits only `main`, and nowhere else.
+  The job checks that the token really is this App's before it merges;
+- its token is minted only in the merging job, for this repository, and can only read pull
+  requests. So the token that merges cannot approve.
+
+The same App opens the version pull requests, and for that it must hold the right to write
+pull requests. GitHub does not let it approve one that it opened, but whoever has its
+**key** could mint a wider token, approve a pull request of somebody else and merge it.
+What limits that is where the key lies, that each job mints only what it needs, and, in
+this lane, that the helper takes only the reviewer App's two reviews. A second App, one
+that opens and one that merges, would close it.
+
+With contents write, the App can also push to branches that no rule protects and create
+`v*` tags. Such a tag starts the release workflow, which waits for a person's approval. A
+direct push to `main` is refused only by the rulesets that require a pull request and the
+checks. Whoever changes those rulesets changes what this App can do.
 
 In a repository whose `main` requires no review, GitHub gives no answer about reviews, and
 the helper holds. Such a repository has to require one first.
@@ -61,28 +74,88 @@ did not.
 ## Activation
 
 `ci/staged-workflows/evidence-automerge.yml` is the proposal; the live copy is unchanged
-until a maintainer copies it over. Before that, once:
+until a maintainer copies it over (step 6). The steps, once and in this order:
 
-1. Create the Environment `release-app`, allow only the branch `main` to deploy to it, and
-   add the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`.
-2. Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
+1. Give the App these rights and no others for this lane:
+
+   | Right | Access | For |
+   |---|---|---|
+   | Contents | read and write | the merge |
+   | Pull requests, checks, commit statuses, actions | read | what is read before it |
+
+   The other jobs of the App need more (pull requests write to open the version ones).
+   **It must never have** Administration, which could change the rulesets, or Workflows,
+   which could change workflow files. If a right is missing the lane fails and merges nothing.
+2. Create the Environment `release-app`, allow only the branch `main` to deploy to it, and
+   add the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. **No secret of these names
+   may exist for the whole repository**: a workflow on any branch could read it. The staged
+   `release-on-merge.yml` (`docs/streams/decisions/DR-release-by-merge.md`, not approved)
+   wants them there, for an App with contents write alone. Do not activate it with this key.
+3. Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
    has the reader of the orders, that reader cannot decide without it, and every merge of
    the lane fails.
-3. Add the App to "Restrict who can push" of `main`. Add it to no ruleset bypass list.
-4. Prove that the protection binds the App. Before the activation, with a token of the
-   App and an open pull request N at commit HEAD that nobody approved:
+4. Add the App to "Restrict who can push" of `main`. Add it to no ruleset bypass list. `main`
+   has two rulesets that matter here, one for the approval and one for the required checks,
+   and each has its own bypass list. Look at both.
+5. Do the two trials below.
+6. Copy the staged workflow over the live one, in a maintainer's commit, and set its entry in
+   `ci/staged-workflows/declared-changes.json` back to `identical`. Until then a difference
+   between the two copies goes unnoticed.
+7. Look for auto-merge requests that the old workflow left armed, and disarm them:
 
    ```sh
-   gh api --method PUT repos/OWNER/REPO/pulls/N/merge -f sha=HEAD -f merge_method=merge
+   gh api --paginate "repos/OWNER/REPO/pulls?state=open&per_page=100" --jq '.[] | select(.auto_merge) | .number'
    ```
-
-   GitHub must answer HTTP 405, and the pull request must stay open. After the first
-   merges, GitHub's own record must say `pass` for the App, never `bypass`:
+8. After the first merges, GitHub's record must say `pass` for the App, never `bypass`:
 
    ```sh
    gh api "repos/OWNER/REPO/rulesets/rule-suites?ref=refs/heads/main&time_period=month" \
      --jq '.[] | [.actor_name, .result] | @tsv' | sort | uniq -c
    ```
+
+### The two trials
+
+They show that the approval and the required checks bind the App. Each leaves exactly one
+thing missing, because a refusal for any other reason proves nothing: a draft, a conflict
+and an App that is not on the push list are refused with the same HTTP 405.
+
+**The pull request N.** Open one for this and close it afterwards. It changes one word of
+prose, because an App with a bypass really merges it. It is not a draft, has no conflict,
+adds no changelog fragment, and is opened by neither the App nor the person who approves it.
+
+**The token.** An installation token of the App with the rights of the merging job and no
+more. A refusal that names a rule also shows that GitHub takes the merge call from a token
+that only reads pull requests; the first real merge settles it. It is what
+`POST /app/installations/ID/access_tokens` gives for this body:
+
+```json
+{"repositories": ["REPO"], "permissions": {"contents": "write", "pull_requests": "read",
+ "checks": "read", "statuses": "read", "actions": "read"}}
+```
+
+**The call**, both times, with that token and N's head commit:
+
+```sh
+gh api --method PUT repos/OWNER/REPO/pulls/N/merge -f sha=HEAD -f merge_method=merge
+```
+
+| Trial | Prepare N | What the refusal must name |
+|---|---|---|
+| 1, the approval | add the label `changelog:skip`; wait until every required check is green; nobody approves | the missing approval |
+| 2, the required checks | remove the label; wait until `changelog` has failed; a person approves | the missing or failed required check |
+
+Then read GitHub's own record of the refusals, on the same day and as a maintainer:
+
+```sh
+gh api "repos/OWNER/REPO/rulesets/rule-suites?ref=refs/heads/main&rule_suite_result=fail" --jq '.[] | [.id, .actor_name] | @tsv'
+gh api repos/OWNER/REPO/rulesets/rule-suites/ID --jq '.rule_evaluations[] | select(.result != "pass") | [.rule_source.name, .rule_type, .details] | @tsv'
+```
+
+For the first trial only rules of the type `pull_request` may have failed, for the second
+only `required_status_checks`. `authorization` among them means that the App is not on the push
+list. HTTP 403 means that the token lacks a right. In all other cases, and when the answer
+names something else, the trial has shown nothing: find out why and repeat it. **If N gets
+merged, the App has a bypass: do not activate the lane.**
 
 Until the staged workflow is live, the old one keeps calling this helper with its own
 token, and holds. `automerge-refusal.sh` and its suites serve only that old workflow and
