@@ -392,6 +392,18 @@ func TestMergeFollowsTheReviewDesk(t *testing.T) {
 	}
 }
 
+func TestMergeNeedsAKnownReviewer(t *testing.T) {
+	f, run := mergeWorld(t, good(1))
+	roster := filepath.Join(os.Getenv("HOME"), ".config", "assay", "roster.env")
+	if err := os.WriteFile(roster, []byte(strings.Replace(mergeRoster, "reviewer=example-reviewer:11,", "", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deskkit.ReloadConfig()
+	if code, out := run("1\ny\n"); len(f.merges) != 0 || code != deskkit.ExitUnverifiable || !waits(out, whyUnread) {
+		t.Errorf("exit %d, %v\n%s", code, f.merges, out)
+	}
+}
+
 func TestMergeTrustsNoAnswerWithAnError(t *testing.T) {
 	f, run := mergeWorld(t, good(1))
 	f.partial = true
@@ -817,31 +829,52 @@ func TestMergeNeedsAListOfPlaces(t *testing.T) {
 }
 
 // ordered gives example-org/open a clone with one order, which the driver merged.
+// inClone runs git in root, or without one in the clone of example-org/open, and returns what it said last.
+func inClone(t *testing.T, root string, commands ...string) (said string) {
+	t.Helper()
+	if root == "" {
+		root = strings.TrimPrefix(os.Getenv("DESK_ROOTS"), "example-org/open=")
+	}
+	for _, command := range commands {
+		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.org"}, strings.Fields(command)...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %v\n%s", command, err, out)
+		}
+		said = strings.TrimSpace(string(out))
+	}
+	return said
+}
+
+// withoutTree takes the list of files in docs/orders out of the clone of example-org/open.
+func withoutTree(t *testing.T) {
+	t.Helper()
+	tree := inClone(t, "", "rev-parse origin/main:docs/orders")
+	if err := os.Remove(filepath.Join(inClone(t, "", "rev-parse --absolute-git-dir"), "objects", tree[:2], tree[2:])); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func ordered(t *testing.T, f *fakeGitHub, order string) {
 	t.Helper()
 	root := t.TempDir()
-	git := func(args ...string) string {
-		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q", "-b", "main")
-	git("commit", "-q", "--allow-empty", "-m", "first")
-	_ = os.MkdirAll(filepath.Join(root, "docs/orders"), 0o755)
-	if err := os.WriteFile(filepath.Join(root, "docs/orders/a.yaml"), []byte(order), 0o600); err != nil {
+	inClone(t, root, "init -q -b main", "commit -q --allow-empty -m first")
+	t.Setenv("DESK_ROOTS", "example-org/open="+root)
+	addOrder(t, f, "a", order)
+	f.rest["/repos/example-org/open"] = obj{"default_branch": "main"}
+}
+
+// addOrder merges an order into example-org/open, by the driver.
+func addOrder(t *testing.T, f *fakeGitHub, name, order string) {
+	t.Helper()
+	folder := filepath.Join(inClone(t, "", "rev-parse --show-toplevel"), "docs/orders")
+	_ = os.MkdirAll(folder, 0o755)
+	if err := os.WriteFile(filepath.Join(folder, name+".yaml"), []byte(order), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "-A")
-	git("commit", "-q", "-m", "order")
-	sha := git("rev-parse", "HEAD")
-	git("update-ref", "refs/remotes/origin/main", sha)
-	t.Setenv("DESK_ROOTS", "example-org/open="+root)
+	sha := inClone(t, "", "add -A", "commit -q -m order", "update-ref refs/remotes/origin/main HEAD", "rev-parse HEAD")
 	f.rest["/repos/example-org/open/commits"] = []obj{{"sha": sha}}
 	f.rest["/repos/example-org/open/commits/"+sha+"/pulls"] = []obj{{"number": 50}}
 	f.rest["/repos/example-org/open/pulls/50"] = obj{"number": 50, "merged": true, "merge_commit_sha": sha, "base": obj{"ref": "main"}, "merged_by": obj{"login": "ada", "id": 2001}}
-	f.rest["/repos/example-org/open"] = obj{"default_branch": "main"}
 }
 
 func TestMergeFollowsStandingOrders(t *testing.T) {
@@ -907,29 +940,18 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		"nor for the other":   {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) { f.rest["/repos/example-org/inner/commits"] = 404 }, blind},
 		"first order only on GitHub": {named("example-org/inner#2"), func(f *fakeGitHub) {
 			root := t.TempDir()
-			for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "first"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
-				if out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput(); err != nil {
-					t.Fatalf("git %v: %v\n%s", args, err, out)
-				}
-			}
+			inClone(t, root, "init -q", "commit -q --allow-empty -m first", "update-ref refs/remotes/origin/main HEAD")
 			t.Setenv("DESK_ROOTS", os.Getenv("DESK_ROOTS")+",example-org/inner="+root)
 			f.rest["/repos/example-org/inner/commits"] = []obj{{"sha": head1}}
 		}, blind},
 		"taken away by somebody else": {hold, func(f *fakeGitHub) {
-			root := strings.TrimPrefix(os.Getenv("DESK_ROOTS"), "example-org/open=")
-			var sha string
-			for _, args := range [][]string{{"rm", "-qr", "docs/orders"}, {"commit", "-q", "-m", "gone"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}, {"rev-parse", "HEAD"}} {
-				out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput()
-				if err != nil {
-					t.Fatalf("git %v: %v\n%s", args, err, out)
-				}
-				sha = strings.TrimSpace(string(out))
-			}
+			sha := inClone(t, "", "rm -qr docs/orders", "commit -q -m gone", "update-ref refs/remotes/origin/main HEAD", "rev-parse HEAD")
 			f.rest["/repos/example-org/open/commits"] = []obj{{"sha": sha}}
 			f.rest["/repos/example-org/open/commits/"+sha+"/pulls"] = []obj{{"number": 51}}
 			f.rest["/repos/example-org/open/pulls/51"] = obj{"number": 51, "merged": true, "merge_commit_sha": sha, "base": obj{"ref": "main"}, "merged_by": obj{"login": "ben", "id": 2003}}
 		}, held},
-		"folder lost in a merge": {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{} }, blind},
+		"its list of files is missing": {hold, func(*fakeGitHub) { withoutTree(t) }, blind},
+		"folder lost in a merge":       {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{} }, blind},
 		"too many for a commit": {strings.Replace(hold, "inner#1", "inner#2", 1), func(f *fakeGitHub) {
 			for path := range f.rest {
 				if strings.Contains(path, "/commits/") {
@@ -970,14 +992,23 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		}
 	}
 	// An order that comes while he merges holds the rest.
-	f, run := mergeWorld(t, good(1), good(2))
-	ordered(t, f, strings.Replace(hold, "inner#1", "inner#9", 1))
-	f.put = func(int) (int, string) {
-		f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}}
-		return 200, `{"merged":true}`
-	}
-	if _, out := run("all\ny\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: it is not ready any more: "+blind) {
-		t.Errorf("%v\n%s", f.merges, out)
+	for name, c := range map[string]struct {
+		comes func(f *fakeGitHub)
+		why   string
+	}{
+		"in the clone":              {func(f *fakeGitHub) { addOrder(t, f, "b", named("example-org/inner#2")) }, held},
+		"not in the clone":          {func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}} }, blind},
+		"without the list of files": {func(f *fakeGitHub) { addOrder(t, f, "b", named("example-org/inner#2")); withoutTree(t) }, blind},
+	} {
+		f, run := mergeWorld(t, good(1), good(2))
+		ordered(t, f, named("example-org/inner#9"))
+		f.put = func(int) (int, string) {
+			c.comes(f)
+			return 200, `{"merged":true}`
+		}
+		if _, out := run("all\ny\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: it is not ready any more: "+c.why) {
+			t.Errorf("%s: %v\n%s", name, f.merges, out)
+		}
 	}
 }
 

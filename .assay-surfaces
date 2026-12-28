@@ -18,8 +18,9 @@
 #       everything under dir/, at any depth, and **/x matches x at any depth).
 #
 # `deskinbox merge` reads this file from the default branch, too: it marks a pull request that touches
-# a place named here, and never merges it without its own number. (An adopter repo supplies its own
-# surfaces; the tools read whatever this file declares and never bake any one repo's layout in.)
+# a place named here, and its answer `all` never takes it. It needs its own number, or `everything` after
+# it was named again. (An adopter repo supplies its own surfaces; the tools read whatever this file
+# declares and never bake any one repo's layout in.)
 #
 # A path is named here when it decides, checks, merges, signs, builds or ships something, or tells
 # agents what to do. Add a new one in the pull request that creates it.
