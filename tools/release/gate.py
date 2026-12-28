@@ -2,6 +2,7 @@
 
 wait      waits for the result of the smoke test on the release's own commit. The house runs the
           test and posts the commit status `smoke-gate`. Only a status from its App counts.
+          While the release train is off nobody runs the test, so nothing is waited for.
 approver  names the person who approved this run in the `release` environment. It is needed when a
           program started the run, whichever it was: that account authorized nothing.
 """
@@ -81,7 +82,12 @@ def approver(repo, run, get=read):
 def main(argv, env=os.environ):
     repo = env['GITHUB_REPOSITORY']
     if argv == ['wait']:
-        result, go = wait(repo, env['SHA'], env['RELEASE_TAG'], env['SKIP'] == 'true')
+        if env['TRAIN'] != 'true':
+            result, go = 'not run, because the release train is off', env['ACTOR'] != TRAIN
+            if not go:
+                print(f'{NOTICE}The release train started {env["RELEASE_TAG"]} and was then switched off, so the release was stopped before its approval.')
+        else:
+            result, go = wait(repo, env['SHA'], env['RELEASE_TAG'], env['SKIP'] == 'true')
         out = f'result={result}'
     elif argv == ['approver']:
         out, go = 'name=', True

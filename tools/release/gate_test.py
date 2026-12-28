@@ -1,5 +1,7 @@
 """Offline tests: made-up answers of the forge, and the two workflow files."""
+import contextlib
 import copy
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -97,7 +99,7 @@ class ApproverTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def test_writes_the_result(self):
         with tempfile.TemporaryDirectory() as d:
-            env = {'GITHUB_REPOSITORY': 'o/r', 'SHA': 'a' * 40, 'RELEASE_TAG': 'v1.0.2', 'SKIP': 'false', 'GITHUB_RUN_ID': '7', 'ACTOR': 'github-actions[bot]', 'GITHUB_OUTPUT': os.path.join(d, 'out')}
+            env = {'GITHUB_REPOSITORY': 'o/r', 'SHA': 'a' * 40, 'RELEASE_TAG': 'v1.0.2', 'SKIP': 'false', 'TRAIN': 'true', 'GITHUB_RUN_ID': '7', 'ACTOR': 'github-actions[bot]', 'GITHUB_OUTPUT': os.path.join(d, 'out')}
             with mock.patch.object(gate, 'wait', return_value=('FAILED', False)):
                 self.assertEqual(gate.main(['wait'], env), 1)
             with mock.patch.object(gate, 'approver', return_value='some-one'):
@@ -105,6 +107,16 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(gate.main(['approver'], {**env, 'ACTOR': 'some-one'}), 0)
                 self.assertEqual(gate.main(['approver'], {**env, 'ACTOR': 'other[bot]'}), 0)
             self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'result=FAILED\nname=some-one (approved this run; the release train started it)\nname=\nname=some-one (approved this run; other[bot] started it)\n')
+
+    def test_with_the_train_off_only_a_person_decides(self):
+        for train in ('false', '', 'on'):
+            for actor, code in (('some-one', 0), ('github-actions[bot]', 1)):
+                with self.subTest(train=train, actor=actor), tempfile.TemporaryDirectory() as d, \
+                        mock.patch.object(gate, 'wait', side_effect=AssertionError('it waits')), contextlib.redirect_stdout(io.StringIO()) as said:
+                    env = {'GITHUB_REPOSITORY': 'o/r', 'SHA': 'a' * 40, 'RELEASE_TAG': 'v1.0.2', 'SKIP': 'false', 'TRAIN': train, 'ACTOR': actor, 'GITHUB_OUTPUT': os.path.join(d, 'out')}
+                    self.assertEqual(gate.main(['wait'], env), code)
+                    self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'result=not run, because the release train is off\n')
+                    self.assertEqual('::error title=Release train::The release train started v1.0.2' in said.getvalue(), code == 1)
 
 
 def workflows():
@@ -176,7 +188,7 @@ class WorkflowTest(unittest.TestCase):
 
     def test_it_waits_for_the_commit_of_this_run(self):
         step = 'Wait for the smoke test of this commit'
-        for key, value in {'sha': '${{ github.sha }}', 'release_tag': '${{ needs.resolve.outputs.tag }}',
+        for key, value in {'sha': '${{ github.sha }}', 'train': "${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}", 'actor': '${{ github.actor }}', 'release_tag': '${{ needs.resolve.outputs.tag }}',
                            'dry_run': "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}"}.items():
             self.assertEqual(self.setting('smoke-gate', step, key, 'env'), [value], key)
         lines = self.script('smoke-gate', step).strip().splitlines()
