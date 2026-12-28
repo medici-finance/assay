@@ -1,0 +1,88 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/30",
+  "at": "2026-12-28T05:33:41Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "11",
+        "hash": "ad5647e326777aea8a52a78121762f94729552cc",
+        "result": "unknown",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "12",
+        "hash": "cf75a423fde57ab5cbb92735c1c4ea8ab18f8ca0",
+        "result": "unknown",
+        "answer": {
+          "asked": "f2fcfa875c2d60f293a81996ce2a912e82131866",
+          "path": "withheld",
+          "lines": "189-196",
+          "reason": "Not observed: it needs a live Codex window and a live Claude Code window, and this verifier may start no other agents. The doc records codex-cli 0.166.0; the codex installed here says 0.180.0."
+        }
+      },
+      {
+        "id": "13",
+        "hash": "969985d699d23f0a52a30507615a925c7db87130",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none"
+      },
+      {
+        "id": "14",
+        "hash": "e45fdd2c8fe17ca6dc274b6fba86850b0f96b852",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:38270947109aa2092b8b497b4b714a427ed643f151dfeae96dbdf401d60ce33e",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "764775bca42729312b4a4f87fc4353a9164bf314",
+        "result": "unknown",
+        "answer": {
+          "asked": "33b4362f569e153bc918f754dc927e815d98a2e6",
+          "path": "withheld",
+          "lines": "189-192",
+          "reason": "Not observed: it needs a live role window that quotes a marker, and this verifier may start no other agents. The doc reports a probe on codex-cli 0.166.0; the installed codex is 0.180.0."
+        }
+      },
+      {
+        "id": "F1",
+        "hash": "7a8ca11b86febb357a0e2823c21aa279c6082039",
+        "result": "pass",
+        "answer": {
+          "asked": "b8f2ae37fce1393f03b6cc40d0f17fea2be76949",
+          "path": "tools/desk/cmd/deskdispatch/dispatchinstructions_test.go",
+          "lines": "213-328",
+          "reason": "Digest comparison off: edited_after_launch fails at line 301, 'rc = 0, want a refusal'. Memory place dropped: under_memory and memory_through_an_outside_symlink fail at line 301, same words. Each passes again after removal."
+        }
+      }
+    ],
+    "started": "2026-12-28T05:21:45Z",
+    "verdict": "unknown",
+    "blocker": {
+      "kind": "environment",
+      "ref": "11: timed out"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
