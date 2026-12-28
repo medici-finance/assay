@@ -62,8 +62,18 @@ gh api 'users/APP-NAME%5Bbot%5D' --jq .id
 
 ## 2 and 3 for GitLab
 
-**A project.** Take a small one, or make one, with a `main` branch that has the files Assay needs (`docs/streams/...`). Look at these settings
-of the project:
+**A project.** The fleet works on the briefs that lie under `docs/streams/` on `main`. For a first run, make an empty private project (without a
+README) and fill it with the small one that is here, which has two briefs for a few lines of Python each:
+
+```sh
+cp -r fleet/deploy/test/trial /tmp/fleet-trial && cd /tmp/fleet-trial && git init -b main && git add . && git commit -m "Fleet trial"
+```
+
+```sh
+git push https://gitlab.com/GROUP/PROJECT.git HEAD:main && cd -
+```
+
+It needs no Go modules, so leave `--modules .` out in step 4. Look at these settings of the project:
 
 | Setting | Value | Why |
 |---|---|---|
