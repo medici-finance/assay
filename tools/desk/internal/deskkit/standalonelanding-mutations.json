@@ -154,8 +154,8 @@
     {
       "name": "a hidden repository has no branches",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\t\t_, err = c.send(ctx, http.MethodGet, \"\", nil, nil, &seen)\n\t\treturn \"\", err",
-      "new": "\t\t_ = seen\n\t\treturn \"\", nil"
+      "old": "\t\t_, err = c.send(ctx, http.MethodGet, \"\", nil, nil, &seen)\n",
+      "new": "\t\tseen.Name, err = c.repo.Slug(), nil\n"
     },
     {
       "name": "the answer for another branch is taken",
@@ -774,6 +774,12 @@
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "(got.State != \"APPROVED\" || got.Commit != sha)",
       "new": "(got.Commit != sha)"
+    },
+    {
+      "name": "any answer shows that the repository is visible",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "err == nil && !strings.EqualFold(seen.Name, c.repo.Slug())",
+      "new": "false"
     }
   ]
 }

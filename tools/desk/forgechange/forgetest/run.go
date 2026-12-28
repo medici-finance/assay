@@ -145,7 +145,18 @@ func (s suite) hidden(t *testing.T) {
 	if sha, err := c.Ref(t.Context(), "main"); err == nil {
 		t.Fatalf("got %q for a branch of a repository that the account can't see", sha)
 	}
-	if s.kind != "gitlab" {
+	if s.kind == "github" { // only the repository itself shows that it can be seen
+		for _, answer := range []string{`null`, `{}`, `{"full_name":""}`, `{"full_name":"example-org/other"}`} {
+			f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+				if strings.Contains(r.URL.Path, "/git/ref/") {
+					forge.ServeHTTP(w, r)
+					return
+				}
+				_, _ = fmt.Fprint(w, answer)
+			})
+			_, err := c.Ref(t.Context(), "missing")
+			s.unknown(t, err)
+		}
 		return
 	}
 	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) { // the project is there, but not its code

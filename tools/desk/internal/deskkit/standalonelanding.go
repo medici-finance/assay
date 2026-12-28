@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -439,8 +438,13 @@ func (c *StandaloneLanding) Ref(ctx context.Context, branch string) (string, err
 			return "", err
 		}
 		// GitHub gives the same answer for a repository that this credential can't see. Only a visible one proves the branch absent.
-		var seen json.RawMessage
+		var seen struct {
+			Name string `json:"full_name"`
+		}
 		_, err = c.send(ctx, http.MethodGet, "", nil, nil, &seen)
+		if err == nil && !strings.EqualFold(seen.Name, c.repo.Slug()) {
+			return "", landingDoubt("branch %s isn't there, and the answer for the repository has another name or none", branch)
+		}
 		return "", err
 	}
 	if err != nil {
