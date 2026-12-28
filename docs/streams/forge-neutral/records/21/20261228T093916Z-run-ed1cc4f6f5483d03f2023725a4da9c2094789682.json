@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/21",
+  "at": "2026-12-28T09:39:16Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "9",
+        "hash": "a058be15cf907839c35a608abc87ea3fc5309245",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2b2ad2c598f19f9de60f47afd6cfa6020e007179e219382213114f7030476230",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "10",
+        "hash": "b97f7c2d00ebff0fb1c3f0b07460975ed8068a6a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5fb1888ed49eed303f948ac143ea89e483ba0f3445abe04ed440c13776060880",
+        "sandbox": "none",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-28T09:38:09Z",
+    "verdict": "pass",
+    "base_commit": "17e884ab0b0c7c1e85501e85517725116dfdc8ac",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
