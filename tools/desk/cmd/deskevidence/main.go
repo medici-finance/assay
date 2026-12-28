@@ -295,7 +295,7 @@ func run(args []string) int {
 
 		err := runFlip(args[1:], options)
 		if err != nil && !deskkit.IsHelpRequest(err) {
-			fmt.Fprintln(stderr, "deskevidence: "+err.Error())
+			_, _ = fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 		}
 		return deskkit.ExitCodeOf(err)
 	}
@@ -308,7 +308,7 @@ func run(args []string) int {
 	// on the notices the flow prints to the same writer.
 	err := runOutward(args, options)
 	if err != nil && !deskkit.IsHelpRequest(err) {
-		fmt.Fprintln(stderr, "deskevidence: "+err.Error())
+		_, _ = fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 	}
 	return deskkit.ExitCodeOf(err)
 }
