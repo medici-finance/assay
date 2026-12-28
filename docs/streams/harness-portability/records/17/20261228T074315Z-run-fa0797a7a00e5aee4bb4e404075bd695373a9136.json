@@ -1,0 +1,81 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "harness-portability/17",
+  "at": "2026-12-28T07:43:15Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "d57863d68c3dd421260689f14c7b8ad2952373a5",
+        "result": "pass",
+        "exit": 1,
+        "output": "sha256:b011906a806db17dcbfe3188291e7d28950aa0adb237ca380922f44efb21a53e",
+        "sandbox": "none"
+      },
+      {
+        "id": "3",
+        "hash": "e88b0cada0e603b3bfdbf1835f2e3593b702a476",
+        "result": "pass",
+        "exit": 1,
+        "output": "sha256:a9ce832772fce3c82560931824a34bc2cc760c6acb85801f903004349eb83b8c",
+        "sandbox": "none"
+      },
+      {
+        "id": "4",
+        "hash": "1239d7e5e933d5df80e0efd4a495911c4edfb7b3",
+        "result": "pass",
+        "exit": 1,
+        "output": "sha256:400b347da4e59bb72644f9af30faf46ccc5555228aa311410367606362d2fe23",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "0b52e214561ee57cd4f830aedeac28a0baeac913",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5c2fd9647504294b914e3323d1eca76c4219d50876556330d540323a7dcbbcd7",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "42ff7dc214ad284e8fd285b028976a42109062c7",
+        "result": "pass",
+        "exit": 1,
+        "output": "sha256:589fe12cf3df0a794ceebbef208ea2691fe9fbb369968189f4370cfa376857f3",
+        "sandbox": "none"
+      },
+      {
+        "id": "12",
+        "hash": "399035a7e24d1668b7ee45f00ada335d8f539a7c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:37b87154e09a1fba2c7f86edd7216452d422c0cf6e548f0b459819afba6819c1",
+        "sandbox": "none"
+      },
+      {
+        "id": "13",
+        "hash": "d93304aa9972bb04bd3f252f9a2316915ee7508c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f1a401529bb9647341e0086db1a15586b1d0c211ee7eb1b5d49f977653033dc9",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T07:41:51Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
