@@ -17,10 +17,10 @@ been qualified. This repair changes neither issueboard nor its selectors.
 Stalled already reuses complete shared reviews (#5021). It still reads comments
 once per blocked draft. This repair batches up to five existing comment windows
 through the existing wrapped provider. It reads only Author and CreatedAt, using
-the same first-100 window and actor normalization as ListComments. The original
+the same actor normalization as ListComments. The original
 author-clock reduction stays in fetchLastAuthorComment, without changes to its
-authorship-site guard. The existing limitation beyond comment 100 is preserved,
-not represented as a complete-history improvement.
+authorship-site guard. A batch reads the first 100 comments of each change. A change
+with more is read on its own through ListComments, to the end, or is unassessable.
 
 Only open drafts with complete blocking-at-current-head review observations are
 eligible for read-ahead. Incomplete reviews, opaque decorators and unsupported

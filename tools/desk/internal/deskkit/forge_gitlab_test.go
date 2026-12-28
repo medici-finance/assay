@@ -3806,7 +3806,11 @@ func TestAutoLaneSignOffThread_GitLabTypedNotesCapIsCouldNotCheck(t *testing.T) 
 			t.Fatalf("%s: %d requests, want the cap of %d", kind, *hits, gitlabMaxNotePage)
 		}
 	}
-	f, _ := serve(3)
+	f, _ := serve(-1)
+	if cs, err := f.ListComments(glRepo, 7); err == nil || ExitCodeOf(err) != ExitUnverifiable {
+		t.Fatalf("ListComments: an endless notes chain read %d notes, err %v — want could-not-check at the cap", len(cs), err)
+	}
+	f, _ = serve(3)
 	cs, err := f.ListCommentsTyped(glRepo, 7, TargetIssue)
 	if err != nil || len(cs) != 3 {
 		t.Fatalf("a 3-page thread read %d notes, err %v — want all 3", len(cs), err)
