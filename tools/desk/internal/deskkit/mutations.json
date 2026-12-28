@@ -569,8 +569,8 @@
     {
       "name": "narrow the GitLab verdict-note reducer back to the correctness lane (a `Security-Review: fail` REQUEST_CHANGES reads as an ordinary comment, so the rejection is invisible to the board and the flip gate — #1124)",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tif s := VerdictNoteState(n.Body); s != \"\" {",
-      "new": "\t\tif s := CorrectnessNoteState(n.Body); s != \"\" {"
+      "old": "\t\tif s := VerdictNoteState(n.Body); s != \"\" && (",
+      "new": "\t\tif s := CorrectnessNoteState(n.Body); s != \"\" && ("
     },
     {
       "name": "drop the ascending re-order from the GitLab review read (the slice comes back newest-first, so every \"the last verdict governs\" reduction lands on the OLDEST one — #1124)",

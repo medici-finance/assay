@@ -2543,9 +2543,9 @@ var consumerHelpers = []consumerHelper{
 // helperLocationsTried states every location this verb looked for the consumer helper rel, for
 // a missing-helper refusal: the file under the resolved root (naming which flag chose that
 // root, and that an explicit --claim-root is authoritative) and the install folder — for the port
-// that was looked up, or that no port exists to look up. The refusal ends on why the port was not taken. Locations are named in the resolver's order:
-// the PATH port first when one exists, then the file. Both refusals (the claim tool's and the
-// decision gate's) are phrased through this one function.
+// that was looked up, or that no port exists to look up. The refusal ends on why the port was not
+// taken. Locations are named in the resolver's order: the port first when one exists, then the file.
+// Both refusals (the claim tool's and the decision gate's) are phrased through this one function.
 func helperLocationsTried(o dispatchOpts, rel, scriptsRoot string) string {
 	under := "under --root, since no --claim-root was given"
 	if strings.TrimSpace(o.claimRoot) != "" {

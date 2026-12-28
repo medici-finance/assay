@@ -14,10 +14,16 @@
       "new": "\t\treturn n, true"
     },
     {
+      "name": "take an approval from before the last push for one of the head",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) {",
+      "new": "a.ApprovedAt != nil {"
+    },
+    {
       "name": "stamp every approval with the MR head regardless of the project's approval-reset policy",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tif approvalsArePinned {",
-      "new": "\t\tif true || approvalsArePinned {"
+      "old": "\t\tif approvalsArePinned || headArrivedAt",
+      "new": "\t\tif true || approvalsArePinned || headArrivedAt"
     },
     {
       "name": "stamp every note with the head, ignoring when the head actually landed",
@@ -28,8 +34,8 @@
     {
       "name": "default an unresolvable award author to a human (a bot's award would satisfy a human-only caller)",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\tif err != nil || u == nil {\n\t\treturn \"\"\n\t}",
-      "new": "\tif err != nil || u == nil {\n\t\treturn \"User\"\n\t}"
+      "old": "|| u.Username == gitlabDeletedAccount {\n\t\treturn \"\"\n\t}",
+      "new": "|| u.Username == gitlabDeletedAccount {\n\t\treturn \"User\"\n\t}"
     },
     {
       "name": "drop the award-emoji name mapping (GitLab's thumbsup never becomes the +1 a reaction caller matches)",

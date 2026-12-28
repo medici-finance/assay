@@ -453,10 +453,10 @@ func TestForgeGitlabEditedVerdict(t *testing.T) {
 	}
 }
 
-// TestApprovalIsAtTheHeadOnlyByGitLabsOwnTime: a project without the setting that ends approvals with
+// TestGitLabDatesAnApproval: a project without the setting that ends approvals with
 // a push keeps an old approval. Only an approval that GitLab dates after the newest version is one of
 // that version.
-func TestApprovalIsAtTheHeadOnlyByGitLabsOwnTime(t *testing.T) {
+func TestGitLabDatesAnApproval(t *testing.T) {
 	const judge = 13
 	pushed := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	for name, c := range map[string]struct {
