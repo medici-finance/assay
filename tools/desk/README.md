@@ -2521,6 +2521,17 @@ build that was no longer installed (#6604); `desk-manifest` now deletes it. Whic
 release artifact (`checksums.txt` versus the tarball manifest) is set out in
 [distribution.md](../../docs/distribution.md#the-umbrella-version).
 
+**The normal way to install a pinned release** on macOS and Linux is one command, from any folder, and
+it is a HUMAN act as well:
+
+```bash
+sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>
+```
+
+It installs what the checkout's origin pins on main and checks the release workflow's attestation as
+well as the sha256 ([adopting-assay.md](../../docs/adopting-assay.md#one-command-for-the-operators-own-machine)).
+`make` targets run with `sudo` run the checkout's own Makefile as root; keep them for a first install.
+
 The install target builds as the invoking user (`$SUDO_USER`) and then installs the
 result as root, so the module cache is not written as root. Both `desk-build` and
 `desk-install` guard the `cmd/*` glob and succeed with zero commands present (as today,

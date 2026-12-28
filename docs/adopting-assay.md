@@ -1392,6 +1392,23 @@ rather than warning and continuing on a sha256 mismatch, but they signal it diff
   log. A missing or failing attestation is the same exit `5`, and no flag skips the check. A
   `deskinstall` taken from an older release runs the checks that release shipped (sha256 only).
 
+#### One command for the operator's own machine
+
+On macOS and Linux, a repository whose `.assay-versions` on main pins `desk-tools-<platform>`,
+`statusgen-<platform>` and `qualgen-<platform>` at one release installs it with
+
+```bash
+sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>
+```
+
+from any folder. Only main's pin counts, not the branch or the unfinished work in the checkout. Each
+asset must match its pinned sha256 and carry an attestation of the release workflow, the new programs
+must start, and then the whole directory is exchanged in one step: a run that stops earlier leaves the
+installed release as it was. An older pin than the installed release needs `--allow-older`. If the
+commit carries a `tools/plugin-sync.sh`, it runs last, as you, with `--repo <checkout> --at <commit>`.
+On macOS, a running `cellctl` desk shows one notification with this command for each newly pinned
+release. A program in the directory that the release does not ship is kept as it is.
+
 #### The first `deskinstall` on a clean host — an open gap
 
 The bootstrap places only `statusgen`: `statusgen-windows-<arch>.exe` plus a `statusgen.exe` copy.
