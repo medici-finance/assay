@@ -55,6 +55,8 @@ USAGE:
   deskevidence <owner/repo> <branch> --outcome-record <local-file> [--outcome-only | --flip-verified]
                [--root <dir>] [--dry-run]
   deskevidence <owner/repo> <branch> --run-record <local-file> [--root <dir>] [--dry-run]
+  deskevidence batch <owner/repo> --manifest <file> [--dry-run]
+  deskevidence batch <owner/repo> --drop <stream>/<NN> --branch <branch> [--dry-run]
   deskevidence check <record-file>
   deskevidence flip --root <worktree> --brief <stream>/<NN> --sha <sha> [--base main] [--dry-run]
   deskevidence --version
@@ -81,6 +83,8 @@ docs/witness-readers.md, "Flip and outcome record ordering".
 --run-record lands the record "statusgen verifyrun" wrote for a brief of a converted stream (one
 with a records/ directory). Move the file out of --root first: the verifier home must be as it was
 dispatched. The bytes and the name do not change. The other routes refuse a converted stream.
+
+batch lands several such records in one draft change (` + "`deskevidence batch --help`" + `).
 
 check runs, offline, the gates --outcome-record applies to the record's own bytes, before any
 landing is attempted (` + "`deskevidence check --help`" + `).
@@ -242,6 +246,10 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, flipUsage)
 		return deskkit.ExitOK
 	}
+	if args[0] == "batch" && deskkit.HelpOnly(args) {
+		_, _ = fmt.Fprintln(os.Stderr, batchUsage)
+		return deskkit.ExitOK
+	}
 	if args[0] == "check" && deskkit.HelpOnly(args) {
 		_, _ = fmt.Fprintln(os.Stderr, checkUsage)
 		return deskkit.ExitOK
@@ -299,7 +307,7 @@ func run(args []string) int {
 	// refusal's wording (the origin a scan refusal names, #1161) the same way it asserts
 	// on the notices the flow prints to the same writer.
 	err := runOutward(args, options)
-	if err != nil {
+	if err != nil && !deskkit.IsHelpRequest(err) {
 		fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 	}
 	return deskkit.ExitCodeOf(err)
