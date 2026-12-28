@@ -230,11 +230,18 @@ func TestAdmittedRowEnvShape(t *testing.T) {
 	x := serviceSetup(t, "HOME=/ignored", "SHELL=/ignored", "ASSAY_EXTRA=ignore", "GH_TOKEN=ignore", "GIT_DIR=/ignored", "GOPROXY=ignore", "BASH_ENV=/ignored", "HTTPS_PROXY=https://login@example.invalid", pgVar+"=untagged")
 	x.run(t, serviceRow("", "true"), fact.Pass)
 	spec := x.box.calls[0]
-	home := filepath.Dir(filepath.Dir(spec.Dir))
-	root := filepath.Dir(home)
-	want := []string{"PATH=/usr/bin:/bin", "HOME=" + home + "/home", "TMPDIR=" + home + "/tmp", "USER=check", "LOGNAME=check", "SHELL=/bin/bash", "LANG=C.UTF-8", "TZ=UTC", "TERM=dumb",
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0",
-		"GOENV=off", "GOTELEMETRY=off", "GOTOOLCHAIN=local", "GOPATH=" + home + "/home/go", "GOCACHE=" + root + "/check-gocache", "GOMODCACHE=" + root + "/modcache", "GOFLAGS=-count=1", "GOPROXY=off", "GOSUMDB=off", "BASH_ENV=" + home + "/go/env"}
+	dir := filepath.Dir(filepath.Dir(spec.Dir))
+	root := filepath.Dir(dir)
+	home := filepath.Join(dir, "home")
+	want := []string{
+		"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=" + filepath.Join(dir, "tmp"),
+		"USER=check", "LOGNAME=check", "SHELL=/bin/bash", "LANG=C.UTF-8", "TZ=UTC", "TERM=dumb",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1",
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0",
+		"GOENV=off", "GOTELEMETRY=off", "GOTOOLCHAIN=local", "GOPATH=" + filepath.Join(home, "go"),
+		"GOCACHE=" + filepath.Join(root, "check-gocache"), "GOMODCACHE=" + filepath.Join(root, "modcache"),
+		"GOFLAGS=-count=1", "GOPROXY=off", "GOSUMDB=off", "BASH_ENV=" + filepath.Join(dir, "go", "env"),
+	}
 	if !slices.Equal(spec.Env, want) {
 		t.Fatalf("got %q, want %q", spec.Env, want)
 	}
