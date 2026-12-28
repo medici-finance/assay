@@ -490,7 +490,11 @@ func runCell(e *fact.Event) string {
 	if e == nil {
 		return ""
 	}
-	return strings.TrimSpace(e.At.Format(time.DateOnly) + " " + e.By.Login + " @ " + short(e.Commit))
+	who := ""
+	if e.By.Login != "" {
+		who = e.By.Called()
+	}
+	return strings.TrimSpace(e.At.Format(time.DateOnly) + " " + who + " @ " + short(e.Commit))
 }
 
 func cells(b *tree.Brief) (verified, reviewed string) {

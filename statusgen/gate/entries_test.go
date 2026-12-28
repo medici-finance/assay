@@ -34,7 +34,7 @@ func with(r tree.Record, kv ...any) tree.Record {
 // entered is a change by an app, on pull request 12, that turns one finding into another.
 func entered(was, now []tree.Record) *world {
 	w := newWorld()
-	w.Config.Humans["bob"] = fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+	w.Config.Humans["bob"] = fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
 	w.Reg.Findings = was
 	w = w.branch()
 	w.Reg.Findings = now
@@ -59,7 +59,7 @@ var open = entry("F-a", entryFile, map[string]any{"date": "2026-12-20", "title":
 // TestATypedNameDecidesNothing: a finding is parked, settled, narrowed or loses its ack only on the
 // word of the person whom the entry names, given on the pull request that does it.
 func TestATypedNameDecidesNothing(t *testing.T) {
-	bob := fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+	bob := fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
 	parked := []any{"parked-until", "2027-01-20", "parked-by", "human:ada", "parked-reason", "later"}
 	for name, now := range map[string]tree.Record{
 		"parked":                  with(open, parked...),
@@ -82,12 +82,14 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 				do   func(w *world)
 				code string
 			}{
-				"she says so":                     {func(w *world) { w.on(12, ada, w.yes(now.ID)) }, ""},
-				"she says so to two entries":      {func(w *world) { w.on(12, ada, "approve F-c entry "+strings.Repeat("ab", 20)+"\n"+w.yes(now.ID)) }, ""},
-				"she approves the change":         {func(w *world) { w.reviewed(ada, "APPROVED", w.Git.Head) }, ""},
-				"an app says so":                  {func(w *world) { w.on(12, builder, w.yes(now.ID)) }, "not-human"},
-				"an app for her":                  {func(w *world) { w.on(12, fact.Actor{Login: "ada", UID: 1, Kind: "human", For: "ada"}, w.yes(now.ID)) }, "not-human"},
-				"somebody of her login":           {func(w *world) { w.on(12, fact.Actor{Login: "ada", UID: 9, Kind: "human"}, w.yes(now.ID)) }, "not-mapped"},
+				"she says so":                {func(w *world) { w.on(12, ada, w.yes(now.ID)) }, ""},
+				"she says so to two entries": {func(w *world) { w.on(12, ada, "approve F-c entry "+strings.Repeat("ab", 20)+"\n"+w.yes(now.ID)) }, ""},
+				"she approves the change":    {func(w *world) { w.reviewed(ada, "APPROVED", w.Git.Head) }, ""},
+				"an app says so":             {func(w *world) { w.on(12, builder, w.yes(now.ID)) }, "not-human"},
+				"an app for her": {func(w *world) {
+					w.on(12, fact.Actor{Login: "ada-login", UID: 1, Kind: "human", For: "ada"}, w.yes(now.ID))
+				}, "not-human"},
+				"somebody of her login":           {func(w *world) { w.on(12, fact.Actor{Login: "ada-login", UID: 9, Kind: "human"}, w.yes(now.ID)) }, "not-mapped"},
 				"another person":                  {func(w *world) { w.on(12, bob, w.yes(now.ID)) }, "needs-human"},
 				"another person approves":         {func(w *world) { w.reviewed(bob, "APPROVED", w.Git.Head) }, "needs-human"},
 				"she edited it":                   {func(w *world) { w.on(12, ada, w.yes(now.ID)).Edited = true }, "comment-edited"},
@@ -169,7 +171,7 @@ func TestWhatLoosensAnEntryNamesSomebody(t *testing.T) {
 
 // TestEachNameAnswersForItself: two things that two people allowed need the word of both.
 func TestEachNameAnswersForItself(t *testing.T) {
-	bob := fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+	bob := fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
 	w := entered([]tree.Record{open}, []tree.Record{with(open, "ack", "", "authorized-by", "human:bob", "parked-until", "2027-01-20", "parked-by", "human:ada")})
 	w.on(12, ada, w.yes("F-a"))
 	stopped(t, w, "needs-human")
@@ -256,7 +258,7 @@ func TestOtherRegistersAskThePersonTheyName(t *testing.T) {
 		if c.asks > 0 {
 			stopped(t, w, "needs-human")
 			w.on(12, ada, w.yes("E-a"))
-			w.on(12, fact.Actor{Login: "bob", UID: 2, Kind: "human"}, w.yes("E-a"))
+			w.on(12, fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}, w.yes("E-a"))
 		}
 		if clean(t, w); t.Failed() {
 			t.Fatal(name)

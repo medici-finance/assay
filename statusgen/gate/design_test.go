@@ -147,7 +147,7 @@ func TestTheDesignAnswerCannotBeBorrowed(t *testing.T) {
 	yes := func(w *world, card *tree.Issue) { w.comment(card, ada, "yes design"); w.close(card, ada) }
 	for name, do := range map[string]func(w *world, b *tree.Brief, card *tree.Issue, text *string) *world{
 		"a stranger answers": func(w *world, _ *tree.Brief, card *tree.Issue, _ *string) *world {
-			w.comment(card, fact.Actor{Login: "ada", UID: 99, Kind: "human"}, "yes design")
+			w.comment(card, fact.Actor{Login: "ada-login", UID: 99, Kind: "human"}, "yes design")
 			w.close(card, ada)
 			return w
 		},
