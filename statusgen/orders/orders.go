@@ -63,6 +63,7 @@ func (w *Words) UnmarshalYAML(n *yaml.Node) error {
 }
 
 var (
+	fileName = regexp.MustCompile(`^[a-z0-9-]{1,80}\.yaml$`)
 	repoName = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 	version  = regexp.MustCompile(`^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$`)
 )
@@ -111,11 +112,15 @@ func (i Item) Covers(x Item) bool {
 // Is says whether a file in Dir is an order. The page that explains the folder is none.
 func Is(p string) bool { return path.Dir(p) != Dir || path.Base(p) != "README.md" }
 
+// Named says whether p has the place and the name of an order. The name is shown to the desks, so it is no
+// free text.
+func Named(p string) bool { return path.Dir(p) == Dir && fileName.MatchString(path.Base(p)) }
+
 // Parse reads one file of Dir. Whatever it does not know is an error: a misspelt field could be a hold.
 func Parse(p string, raw []byte) (Order, error) {
 	o := Order{Name: strings.TrimSuffix(path.Base(p), ".yaml")}
-	if path.Dir(p) != Dir || path.Ext(p) != ".yaml" {
-		return o, fmt.Errorf("%s: only .yaml files directly in %s are orders", p, Dir)
+	if !Named(p) {
+		return o, fmt.Errorf("only .yaml files directly in %s are orders, with a name of a-z, 0-9 and -, no longer than 80", Dir)
 	}
 	d := yaml.NewDecoder(bytes.NewReader(raw))
 	d.KnownFields(true)

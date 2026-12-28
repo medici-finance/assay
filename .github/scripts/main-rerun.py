@@ -15,6 +15,12 @@ A check that does not pass runs once more, and then on this machine at the commi
 last. If it passes there, main broke it. If not, it is something outside this repository, such as a
 program that this machine lacks, so it says nothing of the work here and is only listed.
 
+A check that asks for something that no lane of this job has is left out and listed at once. One
+whose failed tests all need what a sandbox does not give is left out too, but it does not run a
+second time, only at the commit where it passed last. Unless it is refused there too, it is named at
+the top as newly left out, with a warning. This job keeps nothing from one night to the next, so it
+is named every night until a newer run is on record.
+
 Exit 0 says that no check was found broken, and 1 that one is or that this could not be found out.
 """
 import argparse
@@ -44,6 +50,9 @@ NOT_PASSED = {
 ASKED = 'its command did what it should; now a model answers'
 NO_COMMAND = ('it has no command', 'no matcher says what a pass is')
 MISSING = re.compile(r'the shell could not run the command \(exit 127\): .*: ([\w.+-]+): command not found$')
+# So says statusgen when the tests start a sandbox of their own, or give a file to another user. No machine changes that.
+REFUSED = 'every test that failed needs something that a sandbox does not give: '
+PATH = re.compile(r'/\S+')  # in that reason; a temporary folder has another name each time
 PROVIDED = ('bash', 'git', 'go', 'python3', 'statusgen')  # the job sees to these, so one that is missing is a fault
 LONGEST = 45  # minutes that statusgen lets one check ask for
 LINE = re.compile(r'^(\S+): (pass|fail|held|unknown) (.*) \([^()\s]+\)$')
@@ -127,7 +136,8 @@ def read(ids, out, code):
     if code != {'pass': 0, 'fail': 1}.get(worst, 2) and 'unknown' not in results and not (code in (1, 2) and BEFORE.search(out)):
         return {i: ('unknown', f'statusgen ended with {code}, which its answers do not explain') for i in ids}
     return got | {i: ('held', f'needs the program {name}, which this machine does not have') for i, name in lacks.items()} | {
-        i: ('held', f'cannot be repeated: {why}') for i, (_, why) in got.items() if why in NO_COMMAND}
+        i: ('held', f'cannot be repeated: {why}') for i, (_, why) in got.items() if why in NO_COMMAND} | {
+        i: ('held', why) for i, (r, why) in got.items() if r == 'unknown' and why.startswith(REFUSED)}
 
 
 class Rerun:
@@ -208,7 +218,7 @@ class Rerun:
         landed = {b['id']: (b.get('delivery') or {}).get('merge') for b in board['briefs']}
         if not any(shares):
             return self.end('no check of a delivered brief has a pass on record, so nothing was run and nothing is known', left)
-        broke, unsure, shaky, held, late, never, still = [], [], [], [], [], [], 0
+        broke, unsure, shaky, held, late, never, gone, still = [], [], [], [], [], [], [], 0
         for brief, ids in shares[part - 1]:
             if time.monotonic() > self.stop:
                 late.append((brief, ids, 'the time for this part was up'))
@@ -221,12 +231,13 @@ class Rerun:
                 second = self.ask(brief, again)
                 shaky += [(brief, [i], got[i][1]) for i in again if second[i][0] == 'pass' or second[i] == ('held', ASKED)]
                 got.update(second)
-            since = collections.defaultdict(list)
+            since, refused = collections.defaultdict(list), set()  # refused: at the old commit too
             for i in ids:
-                if got[i][0] in ('fail', 'unknown'):
+                if got[i][0] in ('fail', 'unknown') or got[i][1].startswith(REFUSED):
                     since[self.passed_at(brief, i, landed.get(brief))].append(i)
             for commit, bad in since.items():
                 if commit is None:
+                    got |= {i: (got[i][0], f'{got[i][1]} (no commit is known where it passed)') for i in bad if got[i][0] == 'held'}
                     continue
                 print(f'== {brief}: {", ".join(bad)} at {commit[:12]}, where it passed', flush=True)
                 try:
@@ -239,9 +250,16 @@ class Rerun:
                 for i in bad:
                     if before[i][0] == 'pass' or before[i][1] == ASKED:
                         got[i] = got[i][0], f'{got[i][1]} (passes here at {commit[:12]})'
+                    elif got[i][0] == 'held' and PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1]):
+                        refused.add(i)
+                    elif got[i][0] == 'held':
+                        got[i] = 'held', f'{got[i][1]} (not compared with {commit[:12]}: {before[i][1]})'
+                    elif got[i][0] == 'fail' and before[i][1].startswith(REFUSED):
+                        got[i] = 'fail', f'{got[i][1]} (at {commit[:12]} it only lacked what a sandbox does not give)'
                     else:
                         never.append((brief, [i], f'at {commit[:12]}, where it passed: {before[i][1]}; now: {got[i][1]}'))
                         del got[i]
+            gone += [(brief, [i], why) for i, (result, why) in got.items() if result == 'held' and why.startswith(REFUSED) and i not in refused]
             for i, (result, why) in got.items():
                 if result == 'pass' or why == ASKED:
                     still += 1
@@ -255,14 +273,16 @@ class Rerun:
             trouble = 'nothing was run'
         elif never and not still:
             trouble = 'no check passed here, not even where it passed before, so this machine is not fit for the job'
-        return self.end(trouble, left if part == 1 else [], broke, unsure, late, shaky, held, never, still)
+        return self.end(trouble, left if part == 1 else [], broke, unsure, late, shaky, held, never, still, gone)
 
-    def end(self, trouble, left, broke=(), unsure=(), late=(), shaky=(), held=(), never=(), still=0):
+    def end(self, trouble, left, broke=(), unsure=(), late=(), shaky=(), held=(), never=(), still=0, gone=()):
         part, parts = self.a.part
         count = lambda rows: sum(max(len(ids), 1) for _, ids, _ in rows)
         text = [f'### Checks of delivered briefs, run again: part {part} of {parts}', '', '| | checks |', '|---|---:|',
                 f'| still pass | {still} |', f'| **passed before and fail now** | {count(broke)} |',
                 f'| passed before and could not be run now | {count(unsure)} |', f'| not reached | {count(late)} |', f'| do not pass here, nor where they passed before | {count(never)} |', f'| need more than this machine has | {count(held)} |']
+        if gone:
+            text[1:1] = ['', '**Newly left out: ' + '; '.join(f'{brief} check {ids[0]}, `{plain(why)}`' for brief, ids, why in gone) + '.** Each has a pass on record, and is not known to have been refused where it passed. This job keeps nothing from one night to the next, so it names them every night until a newer run is on record.']
         if trouble:
             text += ['', f'**Red: {trouble}.**']
         for title, rows in (('Passed before and fail now', broke), ('Passed before and could not be run now', unsure), ('Not reached tonight', late),
@@ -287,6 +307,8 @@ class Rerun:
             say(f'{brief} check {ids[0]} passed before and fails now', why)
         for brief, ids, why in unsure:
             say(f'{brief} check {ids[0]} passed before and could not be run now', why)
+        for brief, ids, why in gone:
+            say(f'{brief} check {ids[0]} passed before and is left out now', why, 'warning')
         if late:
             say('not every check was reached', f'{count(late)} checks of this part, see the summary; more parts or more minutes are needed')
         if trouble:
@@ -299,9 +321,9 @@ def plain(why):
     return why if len(why) <= 400 else why[:400] + ' ...'
 
 
-def say(title, why):
+def say(title, why, how='error'):
     clean = lambda s: plain(s).replace('%', '%25')
-    print(f'::error title={clean(title).replace(":", "%3A").replace(",", "%2C")}::{clean(title)}: {clean(why)}')
+    print(f'::{how} title={clean(title).replace(":", "%3A").replace(",", "%2C")}::{clean(title)}: {clean(why)}')
 
 
 def share(s):

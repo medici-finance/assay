@@ -25,7 +25,7 @@ func applyOrders(rep *dispatchReport) {
 	rep.Orders = list.Text(workerDesk)
 	names := func(r dispatchRow) []string { return orders.Items(r.Repo, r.Brief) }
 	rep.Rows = slices.DeleteFunc(rep.Rows, func(r dispatchRow) bool {
-		err := list.Hold(workerDesk, names(r)...)
+		err := list.Start(workerDesk, []string{r.Repo}, names(r)...)
 		if err != nil {
 			rep.AdmissionHeld = append(rep.AdmissionHeld, dispatchAdmissionHeld{Repo: r.Repo, Brief: r.Brief, Reason: err.Error()})
 		}

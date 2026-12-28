@@ -34,6 +34,8 @@ func TestParse(t *testing.T) {
 		"a limit of less than none": {"", "kind: limit\nfor: verify-desk\nat-once: -1\nuntil: {day: 2027-01-05}\nwhy: x\n", "`at-once`"},
 		"a release put first":       {"", "kind: first\nfor: worker-desk\nitems: example-org/app:release\nuntil: {day: 2027-01-05}\nwhy: x\n", "release"},
 		"another ending":            {Dir + "/x.yml", good, "only .yaml"},
+		"a sentence as its name":    {Dir + "/please do this.yaml", good, "only .yaml"},
+		"a very long name":          {Dir + "/" + strings.Repeat("x", 81) + ".yaml", good, "only .yaml"},
 		"a folder in the folder":    {Dir + "/old/x.yaml", good, "only .yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {

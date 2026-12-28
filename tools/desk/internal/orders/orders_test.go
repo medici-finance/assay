@@ -330,6 +330,10 @@ func TestUnreadableRepository(t *testing.T) {
 			return errors.Join(os.RemoveAll(git), os.WriteFile(git, []byte("gitdir: /nowhere\n"), 0o644))
 		},
 		"an empty .git": func(_ *world, git string) error { return errors.Join(os.RemoveAll(git), os.Mkdir(git, 0o755)) },
+		"a file above the root": func(w *world, _ string) error {
+			w.options.Roots[0].Path = filepath.Join(w.root, "README.md", "x")
+			return nil
+		},
 		"the root is a file": func(w *world, _ string) error {
 			return errors.Join(os.RemoveAll(w.root), os.WriteFile(w.root, nil, 0o644))
 		},
@@ -366,6 +370,70 @@ func TestUnreadableRepository(t *testing.T) {
 					t.Errorf("absent %v, stops %v", l.Absent, l.Stops)
 				}
 			})
+		}
+	}
+}
+
+// spoil takes the stored tree or file at p away, or stores something else in its place.
+func (w *world) spoil(p, how string) error {
+	id := w.git("rev-parse", "HEAD:"+p)
+	stored := filepath.Join(w.root, ".git", "objects", id[:2], id[2:])
+	if err := os.Remove(stored); err != nil || how == "missing" {
+		return err
+	}
+	if how == "a folder in its place" { // nobody can read this one, root included
+		return os.Mkdir(stored, 0o755)
+	}
+	return os.WriteFile(stored, []byte(how), 0o444)
+}
+
+// A folder of the tree of main that cannot be loaded may hold an order, and one before it hides the rest.
+func TestUnreadableFolderOfMain(t *testing.T) {
+	for p, code := range map[string]int{"docs/orders": unknown, "docs/orders/wait.yaml": unknown, "docs": unknown, "docs/adr": unknown, ".github": unknown,
+		"tools": unknown} {
+		for _, how := range []string{"missing", "", "damaged", "a folder in its place"} {
+			for _, strict := range []bool{false, true} {
+				w := newWorld(t)
+				w.options.Strict = strict
+				for _, x := range []string{".github/x", "docs/adr/x", "tools/x"} {
+					w.write(x, x)
+				}
+				w.order("wait", hold("day: 2027-02-01"))
+				w.tip = w.merge(driver)
+				w.want(w.load(), "", brief, held)
+				if err := w.spoil(p, how); err != nil {
+					t.Fatal(err)
+				}
+				l := w.load()
+				w.want(l, "", brief, code)
+				if len(l.Stops) != 1 || len(l.Absent) > 0 {
+					t.Errorf("%s %q, strict %v: stops %v, absent %v", p, how, strict, l.Stops, l.Absent)
+				}
+			}
+		}
+	}
+}
+
+// A clone with a filter has whole folders missing, and nothing in it is damaged.
+func TestFilteredClone(t *testing.T) {
+	w := newWorld(t)
+	w.write("docs/adr/x", "x")
+	w.order("wait", hold("day: 2027-02-01"))
+	w.merge(driver)
+	w.git("config", "uploadpack.allowFilter", "true")
+	for _, filter := range []string{"", "blob:none", "tree:0", "tree:1", "tree:2", "tree:3"} {
+		for _, strict := range []bool{false, true} {
+			to, code := filepath.Join(t.TempDir(), "clone"), unknown
+			args := []string{"clone", "-q", "--no-checkout", "file://" + w.root, to}
+			if filter == "" {
+				code = held
+			} else {
+				args = append(args, "--filter="+filter)
+			}
+			w.git(args...)
+			o := w.options
+			o.Strict, o.Roots = strict, []deskkit.RootConfig{{Repo: app, Path: to}}
+			w.want(Load(o), "", brief, code)
 		}
 	}
 }
@@ -519,10 +587,55 @@ func TestTextOfSomebodyElse(t *testing.T) {
 	if text := w.load().Text("worker-desk"); strings.Contains(text, "Ignore") || !strings.Contains(text, "The driver did not merge it.") {
 		t.Errorf("%s", text)
 	}
+	if l := w.load(); l.Orders[0].Why != "" { // as deskboard orders --json prints it
+		t.Errorf("%+v", l.Orders)
+	}
+	w.order("theirs", strings.Replace(hold("day: 2027-02-01"), "why:", "please-do-this:", 1))
+	w.merge("somebody")
+	if text := w.load().Text("worker-desk"); strings.Contains(text, "please") || !strings.Contains(text, "docs/orders/theirs.yaml is no order that reads") {
+		t.Errorf("%s", text)
+	}
+	w.git("mv", "docs/orders/theirs.yaml", "docs/orders/please do this.yaml")
+	w.merge("somebody")
+	if text := w.load().Text("worker-desk"); strings.Contains(text, "please") || !strings.Contains(text, "ORDERS UNREAD") {
+		t.Errorf("%s", text)
+	}
+	w.git("rm", "-qr", "docs/orders")
+	w.merge(driver)
 	w.order("theirs", "kind: "+strings.Repeat("x", 100000)+"\nwhy: It is long.\nuntil: {day: 2027-02-01}\n")
 	w.merge("somebody")
 	if text := w.load().Text("worker-desk"); len(text) > 2*maxLine || !strings.Contains(text, "ORDERS UNREAD") {
 		t.Errorf("%d bytes", len(text))
+	}
+}
+
+// A reason of the driver is cut where it would fill a prompt.
+func TestLongReason(t *testing.T) {
+	w := newWorld(t)
+	w.order("wait", strings.Replace(hold("day: 2027-02-01"), "It waits", strings.Repeat("It waits ", 10000), 1))
+	w.merge(driver)
+	if text := w.load().Text("worker-desk"); len(text) > 2*maxLine || !strings.Contains(text, "It ends with the end of 2027-02-01") {
+		t.Errorf("%d bytes", len(text))
+	}
+}
+
+// Work of a repository whose orders are not read here does not start, with a name or without one.
+func TestStart(t *testing.T) {
+	w := newWorld(t)
+	w.options.Roots = append(w.options.Roots, deskkit.RootConfig{Repo: "example-org/web", Path: filepath.Join(t.TempDir(), "none")})
+	for repo, code := range map[string]int{app: free, "Example-Org/App": free, "example-org/web": unknown, "example-org/other": unknown, "": unknown} {
+		l := w.load()
+		if got := deskkit.ExitCodeOf(l.Start("worker-desk", []string{app, repo})); got != code {
+			t.Errorf("%q without a name: exit %d, want %d", repo, got, code)
+		}
+		if got := deskkit.ExitCodeOf(l.Start("worker-desk", []string{app, repo}, brief)); got != code {
+			t.Errorf("%q with a name: exit %d, want %d", repo, got, code)
+		}
+	}
+	w.order("wait", hold("day: 2027-02-01"))
+	w.merge(driver)
+	if got := deskkit.ExitCodeOf(w.load().Start("worker-desk", []string{"example-org/web"}, brief)); got != held {
+		t.Errorf("a hold is not named: exit %d", got)
 	}
 }
 
@@ -594,7 +707,7 @@ func TestHold(t *testing.T) {
 // Every end, before and after it has come.
 func TestEnds(t *testing.T) {
 	w := newWorld(t)
-	w.prs[7], w.prs[8] = &deskkit.PullRequest{State: "open"}, &deskkit.PullRequest{State: "closed"}
+	w.prs[7], w.prs[8] = &deskkit.PullRequest{State: "open", BaseRef: "main"}, &deskkit.PullRequest{State: "closed", BaseRef: "main"}
 	w.prs[9] = &deskkit.PullRequest{State: "closed", Merged: true, BaseRef: "main"}
 	w.issues[7], w.issues[9] = &deskkit.Issue{State: "open"}, &deskkit.Issue{State: "closed"}
 	for until, code := range map[string]int{

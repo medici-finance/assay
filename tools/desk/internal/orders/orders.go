@@ -219,6 +219,9 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 		if out[i].Waiting {
 			out[i].Text = "" // nobody is to follow it
 		}
+		if out[i].Foreign {
+			out[i].Why = "" // no text of somebody else goes to a desk
+		}
 	}
 	if n == 0 && err == nil && changed {
 		err = errors.New("the forge names a change of " + orders.Dir + " that main does not show")
@@ -331,8 +334,11 @@ func read(repo *gitcore.Repo, rev string) (out []orders.Order, err error) {
 			return nil, err
 		}
 		o, err := orders.Parse(p, []byte(raw))
-		if err != nil {
-			return nil, err
+		if err != nil { // what is wrong can quote the file, which anybody can have written, so a desk is not told
+			if !orders.Named(p) {
+				p = "a file in " + orders.Dir
+			}
+			return nil, fmt.Errorf("%s is no order that reads; statusgen --lint says why", p)
 		}
 		out = append(out, o)
 	}
@@ -543,16 +549,36 @@ func (l *List) Hold(desk string, items ...string) error {
 	}
 	for _, item := range items {
 		x, _ := orders.ItemOf(item)
-		read := slices.ContainsFunc(l.Roots, func(r deskkit.RootConfig) bool { return strings.EqualFold(r.Repo, x.Repo) }) &&
-			!slices.ContainsFunc(l.Absent, func(repo string) bool { return strings.EqualFold(repo, x.Repo) })
-		if !read {
-			return deskkit.Unverifiable(fmt.Sprintf("%s: the orders of %s are not read here, because it is no configured root or is not on this machine", item, x.Repo), nil)
+		if err := l.read(x.Repo); err != nil {
+			return err
 		}
 	}
 	if len(l.Stops) > 0 {
 		return deskkit.Unverifiable("no new work starts, because an order could hold it: "+strings.Join(l.Stops, "; ")+".", nil)
 	}
 	return nil
+}
+
+// Start is Hold for work of these repositories, also when the work has no name that an order could use.
+func (l *List) Start(desk string, repos []string, items ...string) error {
+	if err := l.Hold(desk, items...); err != nil {
+		return err
+	}
+	for _, repo := range repos {
+		if err := l.read(repo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// read fails for a repository whose own orders are not read here.
+func (l *List) read(repo string) error {
+	same := func(other string) bool { return strings.EqualFold(other, repo) }
+	if slices.ContainsFunc(l.Roots, func(r deskkit.RootConfig) bool { return same(r.Repo) }) && !slices.ContainsFunc(l.Absent, same) {
+		return nil
+	}
+	return deskkit.Unverifiable(fmt.Sprintf("the orders of %q are not read here, because it is no configured root or is not on this machine", repo), nil)
 }
 
 // AtOnce is the lowest limit for a desk and the order that sets it; 0 when there is none.
@@ -624,10 +650,7 @@ func (o Order) now() bool {
 func (o Order) where() string { return o.Repo + ":" + path.Join(orders.Dir, o.Name+".yaml") }
 
 func (o Order) reason() string {
-	s := line(o.Why) + " It ends with " + line(o.Waits) + "."
-	if o.Foreign {
-		s = "It ends with " + line(o.Waits) + "." // no text of somebody else goes to a desk
-	}
+	s := strings.TrimSpace(line(o.Why) + " It ends with " + line(o.Waits) + ".")
 	if o.Unread != "" {
 		s += " Could not check: " + line(o.Unread) + "."
 	}
