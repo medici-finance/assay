@@ -145,7 +145,7 @@ checks:
       { printf '%s\n' --- 'stream: dp' 'status: active' 'priority: P1' 'track: platform' --- '' '# Made-up stream' '' '## Briefs' '' '| # | Brief | Wave | Effort | Status | Verified | Reviewed |' '|---|---|---|---|---|---|---|'
       row 01 todo — —; } > "$t"
       page 01; g init -q . && g add -A && g commit -qm base || exit 1
-      "$d/sg" reconcile --apply --root . --repo acme/app > "$d/out" 2>&1; echo "unread: rc=$?"; cat "$d/out"; echo "changed: $(git status --porcelain | wc -l)"
+      "$d/sg" reconcile --apply --root . --repo acme/app > "$d/out" 2>&1; echo "unread: rc=$?"; cat "$d/out"; echo "changed: $(git status --porcelain | wc -l | tr -d ' ')"
       sed -i.x 's/| todo | — | — |/| implemented | — | — |/' "$t"
       "$d/sg" --lint --base HEAD > "$d/out" 2>&1; echo "asserted: rc=$?"; cat "$d/out"; echo "asserted: $(tail -n 1 "$d/out")"
       cd "$r/statusgen" && HOME="$h" GOWORK=off go test ./wiring -run '^TestReconcileJobCouldNotCheckFails$' -count=1 -v

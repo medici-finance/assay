@@ -121,9 +121,9 @@ checks:
       l=$(go list -deps -f '{{$p := .ImportPath}}{{range .Imports}}{{$p}} {{.}}{{"\n"}}{{end}}' .) || exit 1
       echo "$l" | sed -nE 's/^([^ /]*\.[^ ]*) (net|net\/(http|rpc|smtp|textproto).*|crypto\/tls|golang\.org\/x\/net.*)$/network package used by \1/p' | sort -u
       code() { find . -name '*.go' ! -name '*_test.go' -exec grep -hE "$@" {} +; }
-      echo "GraphQL: $(code -i graphql | wc -l)"
-      echo "other programs that ask a forge: $(find . -name '*.go' ! -name '*_test.go' ! -path './needs/*' -exec grep -hE '"(gh|glab|curl|wget)"|exec\.Command(Context)?\(.*"ssh"' {} + | wc -l)"
-      echo "requests sent: $(find runner -name '*.go' ! -name '*_test.go' -exec grep -hE '\.(Do|Get|Head|Post|PostForm|RoundTrip)\(' {} + | wc -l)"
+      echo "GraphQL: $(code -i graphql | wc -l | tr -d ' ')"
+      echo "other programs that ask a forge: $(find . -name '*.go' ! -name '*_test.go' ! -path './needs/*' -exec grep -hE '"(gh|glab|curl|wget)"|exec\.Command(Context)?\(.*"ssh"' {} + | wc -l | tr -d ' ')"
+      echo "requests sent: $(find runner -name '*.go' ! -name '*_test.go' -exec grep -hE '\.(Do|Get|Head|Post|PostForm|RoundTrip)\(' {} + | wc -l | tr -d ' ')"
       code 'http\.(NewRequest|Get|Head|Post|DefaultClient|DefaultTransport)|net\.(Dial|Listen|Resolver|Lookup)|tls\.' | sed 's/^[[:space:]]*/request: /'
     expect:
       - {kind: exit, op: ==, value: "0"}
