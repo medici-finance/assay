@@ -593,6 +593,11 @@
     },
     {
       "class": "library",
+      "pattern": "fleet/internal/worker/plant/**",
+      "reason": "embedded in the fleet binary, which hands it to python3 or node inside a worker to make changed code wrong; nobody starts it by hand"
+    },
+    {
+      "class": "library",
       "pattern": "fleet/deploy/lib.sh",
       "reason": "shared helper sourced by the fleet install, uninstall and test-cluster scripts; no shebang, no argument parser and never run on its own"
     }

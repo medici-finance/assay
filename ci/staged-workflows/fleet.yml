@@ -7,9 +7,9 @@ name: fleet
 on:
   push:
     branches: [main]
-    paths: ["fleet/**", "statusgen/**", "deskcore/**", "forgeread/**", "gitcore/**", "gitquiet/**", ".github/workflows/fleet.yml"]
+    paths: ["fleet/**", "statusgen/**", "deskcore/**", "forgeread/**", "gitcore/**", "gitquiet/**", "tools/desk/**", "comms/**", "loopadmin/**", "perfrec/**", "workflow/**", "workspace/**", ".github/workflows/fleet.yml"]
   pull_request:
-    paths: ["fleet/**", "statusgen/**", "deskcore/**", "forgeread/**", "gitcore/**", "gitquiet/**", ".github/workflows/fleet.yml"]
+    paths: ["fleet/**", "statusgen/**", "deskcore/**", "forgeread/**", "gitcore/**", "gitquiet/**", "tools/desk/**", "comms/**", "loopadmin/**", "perfrec/**", "workflow/**", "workspace/**", ".github/workflows/fleet.yml"]
 
 permissions:
   contents: read
