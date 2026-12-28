@@ -151,7 +151,7 @@ func TestSettingsReachPodAndWorker(t *testing.T) {
 	s, err := c.SpecFor(ctx, id)
 	ok(t, err)
 	got := []any{s.Attempt, s.Key, s.Kind, s.RepoPath, s.Origin, s.Subject, s.SubjectRef, s.Model, s.LeaseSecs, s.LimitSecs}
-	if want := []any{id, "a", "build", "/git/repo", "https://forge/o/r", main, attemptRef(id), "model", 12, 3600}; !reflect.DeepEqual(got, want) {
+	if want := []any{id, "a", "build", "/git/repo", "https://forge/o/r.git", main, attemptRef(id), "model", 12, 3600}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the worker is told\n%v, want\n%v", got, want)
 	}
 }
