@@ -19,6 +19,8 @@ package deskkit
 // included); this pass is additional, never a replacement.
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -72,7 +74,8 @@ type OutboundPush struct {
 
 // OutboundCheckPush runs OutboundCheck over the ref, every commit message in the pushed range
 // and the range's added lines. A failure to READ any of them is Unverifiable (exit 6), never
-// a pass: could-not-check is not clean.
+// a pass: could-not-check is not clean. Nor does it hide a finding: everything that could be
+// read is checked first, and a finding there is a refusal.
 func OutboundCheckPush(p OutboundPush) error {
 	if p.Branch != "" {
 		if err := OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindRef,
@@ -88,26 +91,35 @@ func OutboundCheckPush(p OutboundPush) error {
 	if err != nil {
 		return Unverifiable("outbound check: cannot open the checkout to read the pushed range", err)
 	}
+	var unread error // the first of what could not be read
+	verdict := func(err error) error {
+		if err == nil || unread == nil {
+			return cmp.Or(err, unread)
+		}
+		return errors.Join(err, unread) // a refusal, and that it did not see everything
+	}
 	hashes, err := pushRangeHashes(repo, p.Base, p.Head)
 	if err != nil {
-		return Unverifiable(fmt.Sprintf("outbound check: cannot list the commits in %s..%s", p.Base, p.Head), err)
+		unread = Unverifiable(fmt.Sprintf("outbound check: cannot list the commits in %s..%s", p.Base, p.Head), err)
 	}
 	for _, h := range hashes {
 		msg, merr := repo.CommitMessage(h)
 		if merr != nil {
-			return Unverifiable("outbound check: cannot read commit "+shortHash(h)+"'s message", merr)
+			unread = cmp.Or(unread, error(Unverifiable("outbound check: cannot read commit "+shortHash(h)+"'s message", merr)))
+			continue
 		}
 		if err := OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindCommit,
 			Fields: []OutboundField{{Name: "commit " + shortHash(h), Text: msg}}}); err != nil {
-			return err
+			return verdict(err)
 		}
 	}
-	if len(hashes) == 0 {
+	if len(hashes) == 0 && unread == nil {
 		return nil // nothing new: the diff is empty by definition
 	}
 	diff, err := repo.DiffSymmetric(p.Base, p.Head, 0)
 	if err != nil {
-		return Unverifiable(fmt.Sprintf("outbound check: cannot diff %s...%s", p.Base, p.Head), err)
+		unread = cmp.Or(unread, error(Unverifiable(fmt.Sprintf("outbound check: cannot diff %s...%s", p.Base, p.Head), err)))
+		diff = gitcore.PartRead(diff, err)
 	}
 	var fields []OutboundField
 	sources := map[string]string{}
@@ -125,8 +137,8 @@ func OutboundCheckPush(p OutboundPush) error {
 			}
 		}
 	}
-	return OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindFile, Fields: fields,
-		FileSources: sources})
+	return verdict(OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindFile, Fields: fields,
+		FileSources: sources}))
 }
 
 // pushRangeHashes is `git rev-list base..head`: every commit reachable from head and not
