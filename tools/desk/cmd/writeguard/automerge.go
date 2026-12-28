@@ -22,7 +22,8 @@ func automergeRefusal(command string) (Verdict, bool) {
 	command = strings.ReplaceAll(command, "\\\n", " ")
 	api := variablesAPIRe.MatchString(command) || gitlabVariablesRe.MatchString(command)
 	variable := repoVariableRe.MatchString(command) || gitlabVariableRe.MatchString(command) || api && apiWriteRe.MatchString(command)
-	if !(automergeNamedRe.MatchString(command) && variable) && !fleetMergeModeRe.MatchString(command) {
+	answers := variable && automergeNamedRe.MatchString(command)
+	if !answers && !fleetMergeModeRe.MatchString(command) {
 		return Verdict{}, false
 	}
 	return Verdict{Block: true, Reason: "writeguard: BLOCKED — only the operator says what may be merged without a person (" +
