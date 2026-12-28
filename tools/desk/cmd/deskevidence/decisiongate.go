@@ -294,6 +294,7 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 		return nil, deskkit.Unverifiable("cannot resolve the landing home's HEAD in "+root+" to compare it with "+branch+" (decision-gate hold, lifecycle-v1 §4.5)", err)
 	}
 	branch = strings.TrimPrefix(branch, "refs/heads/")
+	fg = readsOf(fg)
 	// The branch tip is resolved ONCE, and both the compare and every read below are made
 	// at that commit, so a push to the branch between them cannot pair one tip's file list
 	// with another tip's bytes.
