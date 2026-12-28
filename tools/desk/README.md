@@ -2331,6 +2331,35 @@ advises a reinstall only when the running statusgen is behind the pin.
 `--gate-scores` is per-root regardless of statusgen version, so refusing would cost
 availability for no correctness gain — but the skew stays visible so it cannot rot.
 
+## Merging from one list
+
+`deskinbox merge` is for the driver, in his own terminal and with his own `gh` login. It shows
+every open pull request that the review desk released and that nothing holds, asks which ones to
+merge, asks once more, and merges them one by one:
+
+```
+deskinbox merge                 # the repositories of the roster
+deskinbox merge owner/repo ...  # only these
+```
+
+- Answer with `all`, `all except 3 7`, or numbers such as `1 4 6-9`. Enter alone merges nothing.
+- A risky one is marked with `!` and the reason. `all` and ranges never take it: type its own
+  number, for example `all 12 except 3`.
+- In the list is only what is approved at its current commit by the reviewer App or a listed person
+  other than the author, has passed its security review where one is needed, has no open request for
+  changes, has only finished and green checks, has no conflict, and is not held. Whatever could not
+  be read is not ready. The line below the list counts what waits, and for what.
+- Each one is read again right before its merge, and the merge names the commit from the list. One
+  that changed is left out and named. If GitHub's answer is unclear, the run stops and says where.
+- It merges with a merge commit. It never approves, dismisses, marks ready or deletes a branch.
+- A repository with standing orders in `docs/orders` is held as a whole, because this version cannot
+  read them.
+- It refuses in a desk, agent or workflow session, and for every login but the roster's
+  `ASSAY_BLESS_LOGIN`. If its input or output is not a terminal, it only lists.
+
+It exits 0 when everything chosen was merged, or nothing was chosen; 5 when some were left out or
+the run was refused; and 6 when it stopped or a repository could not be read.
+
 ## Delivering human inbox changes
 
 A polling consumer can use `deskinbox changes --consumer morning-inbox owner/repo`.
