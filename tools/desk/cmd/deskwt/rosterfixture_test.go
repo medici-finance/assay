@@ -36,6 +36,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 const fixtureRoster = `# Test-fixture roster. It reproduces the values this tree used to compile in, so
@@ -128,7 +129,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic("cannot install the test-fixture roster: " + err.Error())
 	}
+	remove := installtest.Install()
 	code := gitquiet.Run(m)
+	remove()
 	cleanup()
 	os.Exit(code)
 }

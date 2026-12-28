@@ -21,13 +21,24 @@ GO_SPACE = " \t\n\v\f\r\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\
 ROOT = Path(__file__).resolve().parents[2]
 
 # author: the one identity whose pull requests the category covers. branch: the one
-# head branch, or None for any. rebuilt: the content is not judged by its paths but
+# head branch, or None for any. rebuilt: the content is not judged by RECORD but
 # compared with a rebuild from the signed release, and every check the branch
 # requires must have succeeded; one that is missing, skipped or neutral holds it.
 CATEGORIES = {
     "evidence": {"author": "assay-verifier-app[bot]", "branch": None, "rebuilt": False},
     "versions": {"author": "assay-release-app[bot]", "branch": "release-train/pins", "rebuilt": True},
 }
+
+# The operator's answer to "what may be merged without you?"
+# (docs/what-merges-without-you.md). This lane merges no low-risk change; the word is known here
+# so that it is no typing error.
+SETTING = "AUTOMERGE_CATEGORIES"
+ANSWERS = {*CATEGORIES, "low-risk"}
+
+# All that the category "evidence" may contain: a new file that statusgen wrote for one run of a
+# brief's checks. Everything else under docs/streams/ waits for a person: what the brief asks for,
+# rulings, registers, tables, and the records of approvals and of changes of state.
+RECORD = re.compile(r"docs/streams/\w[\w.-]*/records/\w[\w-]*/[0-9]{8}T[0-9]{6}Z-run-[0-9a-f]{40}\.json", re.ASCII)
 
 # In no category: what people order is theirs to write and to lift.
 ORDERS = "docs/orders/"
@@ -37,6 +48,31 @@ FIELDS = "id,headRefOid,state,isDraft,baseRefName,mergeable,mergeStateStatus,rev
 
 class BaseMoved(RuntimeError):
     """Another merge reached main first. Nothing was merged; the reads are stale."""
+
+
+class NotThere(RuntimeError):
+    """GitHub answered that there is no such thing."""
+
+
+def allowed(value):
+    """What the operator's answer lets merge. No answer is nothing; a word that is not known is an error."""
+    words = {word.strip() for word in (value or "").split(",")} - {""}
+    if words - ANSWERS - {"none"} or "none" in words and len(words) > 1:
+        raise ValueError(SETTING + " holds a word that is not known, so nothing merges")
+    return words - {"none"}
+
+
+def operator_allows(call, repo, kind):
+    """The answer as it is now, so that a stricter one also stops what already waits."""
+    try:
+        value = call(["api", "repos/" + repo + "/actions/variables/" + SETTING])["value"]
+    except NotThere:
+        value = ""
+    answer = allowed(value)
+    print("the operator lets these merge without a person: " + (", ".join(sorted(answer)) or "nothing"))
+    if kind not in answer:
+        print("clean merge held: " + kind + " waits for a person (" + SETTING + ")")
+    return kind in answer
 
 
 def command_json(args, body=None):
@@ -49,7 +85,7 @@ def command_json(args, body=None):
         if body is not None and re.search(r"HTTP 40[35]", said):
             said += (" (the merging App must be on main's list of who can push, and the"
                      " branch rules must be met; this lane has no bypass)")
-        raise RuntimeError("GitHub read/write refused: " + said)
+        raise (NotThere if "HTTP 404" in said else RuntimeError)("GitHub read/write refused: " + said)
     return json.loads(result.stdout)
 
 
@@ -335,20 +371,29 @@ def checks_green(entries, leak_sweep=True):
     return True
 
 
-def docs_only(files):
-    if not files:
-        return False
-    for file in files:
-        if not isinstance(file, dict):
-            raise ValueError("invalid changed-file entry")
-        for path in [file.get("filename"), *([file.get("previous_filename")] if file.get("status") == "renamed" else [])]:
-            if not isinstance(path, str) or not path.startswith("docs/streams/"):
-                return False
-            if path in ("docs/streams/FINDINGS.md", "docs/streams/INTAKE.md"):
-                return False
-            if any(part in (".", "..", "") for part in path.split("/")):
-                return False
-    return True
+def only_records(files):
+    """Whether the change does nothing but add records of checks. Prints what is none."""
+    if not all(isinstance(file, dict) and isinstance(file.get("filename"), str) for file in files):
+        raise ValueError("invalid changed-file entry")
+    others = [file["filename"] for file in files if file.get("status") != "added" or not RECORD.fullmatch(file["filename"])]
+    if others:
+        print("clean merge held: not a new record of a check: " + ", ".join(map(repr, others[:5]))
+              + (" and " + str(len(others) - 5) + " more" if len(others) > 5 else ""))
+    return bool(files) and not others
+
+
+def plain_files(call, repo, head, files):
+    """The list of changed files does not tell a link or a submodule from a file; the tree does."""
+    modes = {}
+    for folder in sorted({file["filename"].rpartition("/")[0] for file in files}):
+        listing = call(["api", "repos/" + repo + "/git/trees/" + head + ":" + folder])
+        if listing.get("truncated") is not False:
+            raise ValueError("incomplete listing of " + folder)
+        modes.update((folder + "/" + entry["path"], entry["mode"]) for entry in listing["tree"])
+    if all(modes[file["filename"]] == "100644" for file in files):
+        return True
+    print("clean merge held: a link, a submodule or a program stands where a record should be")
+    return False
 
 
 def touches_orders(files):
@@ -422,7 +467,8 @@ def candidate_eligible(metadata, view, node, repo, category=CATEGORIES["evidence
                     and isinstance(head, str) and re.fullmatch(r"[a-f0-9]{40}", head))
 
 
-def merge_once(call, repo, pr, node, category):
+def merge_once(call, repo, pr, node, kind):
+    category = CATEGORIES[kind]
     prefix = "repos/" + repo + "/pulls/" + pr
     metadata = call(["api", prefix])
     view = call(["pr", "view", pr, "--repo", repo, "--json", FIELDS])
@@ -449,20 +495,22 @@ def merge_once(call, repo, pr, node, category):
         if touches_orders(files):
             print("clean merge held: " + ORDERS + " is for people to write and to lift")
             return
+        if not category["rebuilt"] and not (only_records(files) and plain_files(call, repo, head, files)):
+            return
         # The slow comparison first, so that the reads of what people said and of
         # the checks are the last ones before the write.
         if category["rebuilt"] and not rebuilt(repo, pr, head):
             return
         reviews = pages(call(["api", "--paginate", "--slurp", prefix + "/reviews?per_page=100"]))
         checks = read_checks(call, repo, head)
-        if (not category["rebuilt"] and not docs_only(files) or not reviewed(reviews, head, metadata["body"] or "", labels)
+        if (not reviewed(reviews, head, metadata["body"] or "", labels)
                 or not checks_green(checks, leak_sweep=not category["rebuilt"])):
-            print("clean merge held: scope, current-head review lanes or checks are incomplete")
+            print("clean merge held: current-head review lanes or checks are incomplete")
             return
         if category["rebuilt"] and not required_green(checks, required_contexts(call, repo)):
             print("clean merge held: a required check is missing, skipped or not successful")
             return
-        if not free_of_orders(call, repo, pr):
+        if not free_of_orders(call, repo, pr) or not operator_allows(call, repo, kind):
             return
     # The token of this step belongs to an App with no bypass: the REST write
     # independently enforces protection and atomically rejects a different head SHA.
@@ -481,13 +529,15 @@ def run(call=command_json):
         repo, pr, node = (os.environ[k] for k in ("REPO", "PR", "PR_NODE_ID"))
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[1-9][0-9]*", pr) or not node:
             raise ValueError("invalid candidate identity")
-        category = CATEGORIES[os.environ.get("CATEGORY", "evidence")]
+        kind = os.environ.get("CATEGORY", "evidence")
+        if kind not in CATEGORIES:
+            raise ValueError("unknown category")
         try:
-            merge_once(call, repo, pr, node, category)
+            merge_once(call, repo, pr, node, kind)
         except BaseMoved:
             # Once, and from the first read on: main is another commit now.
             print("another merge reached main first; reading everything again")
-            merge_once(call, repo, pr, node, category)
+            merge_once(call, repo, pr, node, kind)
         return 0
     except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         print("::error::could-not-check or refused clean merge: " + str(error))
