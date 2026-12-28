@@ -1,0 +1,96 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+)
+
+func TestMain(m *testing.M) { os.Exit(gitquiet.Run(m)) }
+
+// The command as a workflow calls it: only the job's own variables and a checkout.
+func TestCheck(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	order := filepath.Join(root, "docs", "orders", "wait.yaml")
+	if err := os.MkdirAll(filepath.Dir(order), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "kind: hold\nitems: [\"example-org/app:release\", \"example-org/app#5\"]\nuntil: {merged: \"example-org/app#7\"}\nwhy: The repair comes first.\n"
+	if err := os.WriteFile(order, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-q", "-m", "order")
+	sha := git("rev-parse", "HEAD")
+	git("update-ref", "refs/remotes/origin/main", sha)
+
+	merged, sent := false, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		switch p := r.URL.Path; {
+		case r.Method != http.MethodGet:
+			t.Errorf("%s %s", r.Method, p)
+		case strings.HasSuffix(p, "/commits"), strings.HasSuffix(p, sha+"/pulls"):
+			_, _ = fmt.Fprintf(w, `[{"sha": %q, "number": 3}]`, sha)
+		case strings.HasSuffix(p, "/pulls/3"):
+			_, _ = fmt.Fprintf(w, `{"number": 3, "merged": true, "merge_commit_sha": %q, "merged_by": {"login": "driver", "id": 1}}`, sha)
+		case strings.HasSuffix(p, "/pulls/7"):
+			_, _ = fmt.Fprintf(w, `{"number": 7, "merged": %v}`, merged)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(deskkit.SetCITokenAPIBaseForTest(srv.URL))
+	for k, v := range map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "example-org/app", "ORDERS_TOKEN": "ghs_test0000",
+		deskkit.EnvBlessLogin: "driver:1", deskkit.EnvRepoForges: "example-org/app=github"} {
+		t.Setenv(k, v)
+	}
+	check := func(code int, says string, args ...string) {
+		t.Helper()
+		var out, errs bytes.Buffer
+		if got := run(append([]string{"--root", root}, args...), &out, &errs); got != code || !strings.Contains(out.String()+errs.String(), says) {
+			t.Errorf("%v: exit %d, want %d and %q\n%s%s", args, got, code, says, &out, &errs)
+		}
+		if strings.Contains(out.String()+errs.String(), "ghs_") {
+			t.Error("the token is in the output")
+		}
+	}
+	check(deskkit.ExitRefused, "The repair comes first", "example-org/app:release")
+	check(deskkit.ExitRefused, "The repair comes first", "example-org/app#6", "example-org/app#5")
+	check(deskkit.ExitOK, "", "example-org/app#6")
+	check(deskkit.ExitUnverifiable, "no item", "release")
+	check(deskkit.ExitUnverifiable, "usage")
+	merged = true
+	check(deskkit.ExitOK, "", "example-org/app:release")
+
+	srv.Close()
+	check(deskkit.ExitUnverifiable, "could not be read", "example-org/app#6")
+	sent = 0
+	for _, k := range []string{"GITHUB_ACTIONS", "GITHUB_REPOSITORY", "ORDERS_TOKEN", deskkit.EnvBlessLogin} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, "")
+			var out bytes.Buffer
+			if got := run([]string{"--root", root, "example-org/app#6"}, &out, &out); got != deskkit.ExitUnverifiable || sent != 0 {
+				t.Errorf("without it: exit %d, %d requests\n%s", got, sent, &out)
+			}
+		})
+	}
+}

@@ -485,6 +485,11 @@ var plants = []plant{
 	{name: "runbook without a drill", rule: "deploy-ready", subject: back, key: "drills", do: func(t *tree.Tree) { t.Reg.Deploys[1].Drills = 0 }},
 	{name: "drill nobody held", rule: "drill-missing", subject: back, do: func(t *tree.Tree) { t.Reg.Deploys[1].Undrilled = 1 }},
 	{name: "drive plan without its drive", rule: "drive-manifest", subject: "docs/roadmap/drives/other.md", do: func(t *tree.Tree) { t.Paths["docs/roadmap/drives/other.md"] = tree.File }},
+	{name: "order that does not read", rule: "order-reads", subject: "docs/orders/x.yaml", key: "order", do: order("x.yaml", "kind: allow\n")},
+	{name: "order under another ending", rule: "order-reads", subject: "docs/orders/x.yml", key: "order", do: order("x.yml", orderFor("org/here:alpha/01"))},
+	{name: "folder among the orders", rule: "order-reads", subject: "docs/orders/old", key: "order", do: func(t *tree.Tree) { t.Paths["docs/orders/old"] = tree.Dir }},
+	{name: "order about no brief", rule: "order-reads", subject: "docs/orders/x.yaml", key: "org/here:alpha/66", do: order("x.yaml", orderFor("org/here:alpha/66"))},
+	{name: "order about no stream", rule: "order-reads", subject: "docs/orders/x.yaml", key: "org/here:nowhere/*", do: order("x.yaml", orderFor("org/here:nowhere/*"))},
 	{name: "drive for nothing", rule: "drive-refs", subject: drive, key: "alpha/66", do: func(t *tree.Tree) { set(t.Reg.Drives, 0, "items", []any{m{"brief": "alpha/66"}}) }},
 
 	{name: "nothing to check", rule: "no-check", subject: "alpha/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Checks = nil }},
@@ -550,6 +555,32 @@ func table(row string) func(*tree.Tree) {
 		if t.Base != nil {
 			t.Base.Paths[p] = tree.File
 			t.Base.ReadBy(page(""))
+		}
+	}
+}
+
+func orderFor(item string) string {
+	return "kind: hold\nitems: [\"" + item + "\"]\nuntil: {closed: \"org/far#1\"}\nwhy: It waits.\n"
+}
+
+func order(name, text string) func(*tree.Tree) {
+	return func(t *tree.Tree) {
+		t.Paths["docs/orders"], t.Paths["docs/orders/"+name] = tree.Dir, tree.File
+		t.ReadBy(func(string) ([]byte, error) { return []byte(text), nil })
+	}
+}
+
+// What an order may name: work that exists here, any work elsewhere; and the page that explains the
+// folder is none.
+func TestOrdersThatRead(t *testing.T) {
+	for name, text := range map[string]string{"x.yaml": orderFor("org/here:alpha/01"), "all.yaml": orderFor("org/here:alpha/*"),
+		"far.yaml": orderFor("org/far:gone/66"), "pr.yaml": orderFor("org/here#3"), "README.md": "# Orders"} {
+		tr := clean()
+		order(name, text)(tr)
+		for _, f := range tree.Run(tr, Table) {
+			if f.Rule == "order-reads" {
+				t.Errorf("%s: %s", name, f.Msg)
+			}
 		}
 	}
 }

@@ -1,0 +1,63 @@
+// Command check tells a workflow of this repository whether a standing order holds a pull request or the
+// release:
+//
+//	go build -o "$RUNNER_TEMP/orders-check" ./internal/orders/check
+//	"$RUNNER_TEMP/orders-check" --root <checkout of main> owner/repo#N
+//	"$RUNNER_TEMP/orders-check" --root <checkout of main> owner/repo:release
+//
+// (`go run` would turn every exit into 1.)
+//
+// Exit 0: nothing holds it. Exit 5: an order does, and standard output says which. Any other exit: that
+// could not be checked, so the caller must not go on.
+//
+// It reads GITHUB_REPOSITORY, the job's token from ORDERS_TOKEN, and the driver from ASSAY_BLESS_LOGIN.
+// The token is sent to this one repository and only read with. The checkout needs its whole history. It
+// lives under internal/ as a main package, so it is tested with the module and is no desk verb.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
+)
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	root := fs.String("root", ".", "checkout of main, with its whole history")
+	if fs.Parse(args) != nil || fs.NArg() == 0 {
+		_, _ = fmt.Fprintln(stderr, "usage: check --root <checkout> owner/repo#N|owner/repo:release ...")
+		return deskkit.ExitUnverifiable
+	}
+	deskkit.SetToolClass(deskkit.ClassForTool(true))
+	repo, token := os.Getenv("GITHUB_REPOSITORY"), os.Getenv("ORDERS_TOKEN")
+	if !deskkit.InCI() || repo == "" || token == "" || deskkit.EffectiveConfig().Bless.ID == 0 {
+		_, _ = fmt.Fprintln(stderr, "could not check: this runs in a workflow, with GITHUB_REPOSITORY, ORDERS_TOKEN and ASSAY_BLESS_LOGIN (login:id) set")
+		return deskkit.ExitUnverifiable
+	}
+	err := orders.Load(orders.Options{
+		Roots:  []deskkit.RootConfig{{Repo: repo, Path: *root}},
+		Driver: deskkit.IsBlessAuthorityIDStrict,
+		Now:    time.Now(),
+		Strict: true,
+		Forge: func(r deskkit.ForgeRepo) (orders.Forge, error) {
+			f, _, err := deskkit.ReadOnlyForgeForCIToken(r, repo, token)
+			return f, err
+		},
+	}).Hold("", fs.Args()...)
+	if err == nil {
+		return deskkit.ExitOK
+	}
+	_, _ = fmt.Fprintln(stdout, err)
+	if deskkit.IsRefused(err) {
+		return deskkit.ExitRefused
+	}
+	return deskkit.ExitUnverifiable
+}
