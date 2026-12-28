@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "windows-port/15",
+  "at": "2026-12-28T07:50:28Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "d6e992bb771991012a61fc377cbf6cbdbeb2f511",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "sandbox": "none"
+      },
+      {
+        "id": "3",
+        "hash": "bcfb1d823e27804abdc501bf0f55103483a2e6fb",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ebd4d97f1d44c1c326d8ff4f3e86dafd0e6ab05818ce143cb9dd3fd7aaa64926",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "826929f18899a2ef36be0331958c83cd3aac9559",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:78499fe9987c9c3bd5c545f752de86fe3bfba7853c7118d45ed85eaff6601f8c",
+        "sandbox": "none"
+      },
+      {
+        "id": "8",
+        "hash": "20ec79e73ce5d871edcfa17d9125aee6621fd162",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:69e7e69a869ac6f7765d10e758d390f50a8dbdeb048ca910cf21944f497d932b",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "Q1",
+        "hash": "aefb1dc4b083aae3b9683422e5dc11a039f35f6a",
+        "result": "fail",
+        "answer": {
+          "asked": "6cf95c3cac7520e22f6988ff409cdc2ceeaaa834",
+          "path": "tools/desk/cmd/deskinbox/flow.go",
+          "lines": "791-829",
+          "reason": "No. fleetArr and fleetComp are bare sums of the readable cells. flowRow and flowArrow hold no partial flag (only flowStage has CountPartial); arrows() passes the bare sum on as Weight, and the diagram prints it as the plain number. Text and page only add the first unread cell's reason in brackets after the sums; nothing says AT LEAST there, and no test covers it. The one part that holds: with no readable cell both sums stay nil, not zero."
+        }
+      }
+    ],
+    "started": "2026-12-28T07:47:30Z",
+    "verdict": "fail",
+    "base_commit": "e70bc86474f94b6e241d12857a10dcbd8136d556",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
