@@ -682,6 +682,9 @@ protected branch). Refusing rather than guessing.
   `protected=true` (a GitLab adopter cell's review found a masked-only variable in the field;
   that variable is now protected).
 
+**What may be merged without you?** On GitLab nothing, so there is nothing to set yet:
+[`what-merges-without-you.md`](what-merges-without-you.md#gitlab).
+
 **Failure classes — what a red regen job is telling you.** Before it regenerates the
 board, the regen job checks the token: it asks GitLab about the token itself
 (`GET /personal_access_tokens/self`, the token sent as a header on stdin), then makes a
