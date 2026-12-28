@@ -94,6 +94,13 @@ printf '%s\n%s' "$live" "$sets" | awk -F= 'NF>1 && $1!="" {v[$1]=$0} END {for (k
 if [ -z "$test" ] && ! grep -qE '^FLEET_REPO=.+' "$tmp/settings.env"; then
   die "say which repository to work on: --set FLEET_REPO=owner/name"
 fi
+# The controller refuses these too, but only once everything is installed.
+if [ -n "$(setting REVIEWER)" ]; then
+  who="APP-NAME:ACCOUNT-NUMBER, as in my-reviews:123456789; the name is the one in the App's address, the number is what gh api users/APP-NAME%5Bbot%5D --jq .id prints"
+  [ -z "$gitlab" ] || who="USER-NAME:USER-NUMBER, as in fleet-reviews:12345678"
+  printf %s "$(setting REVIEWER)" | grep -qE '^[A-Za-z0-9_.-]+:[1-9][0-9]*$' || die "REVIEWER is '$(setting REVIEWER)', but must be $who"
+  [ -n "$(setting FLEET_ON_BEHALF_OF)" ] || die "REVIEWER also needs --set FLEET_ON_BEHALF_OF=..., your name in the Assay roster"
+fi
 if grep -q '^FORGE_APP_KEY_FILE=.' "$tmp/settings.env"; then
   for key in FORGE_APP_ID FORGE_INSTALLATION_ID; do
     grep -qE "^$key=.+" "$tmp/settings.env" || die "a GitHub App key also needs --set $key=..."

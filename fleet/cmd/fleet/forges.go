@@ -88,7 +88,7 @@ func reviewer(s forge.Site, principal string) (*control.Identity, error) {
 	}
 	id, err := strconv.ParseInt(num, 10, 64)
 	if !good.MatchString(name) || err != nil || id <= 0 {
-		return nil, fmt.Errorf("REVIEWER must be <%s>:<account number>, as in the roster", what)
+		return nil, fmt.Errorf("REVIEWER is %q, but must be <%s>:<account number>, as in the roster", v, what)
 	}
 	if !nameRE.MatchString(principal) {
 		return nil, errors.New("FLEET_ON_BEHALF_OF must be the roster name (not the login) of the person the fleet works for")
