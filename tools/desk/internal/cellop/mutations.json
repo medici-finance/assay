@@ -68,6 +68,30 @@
       "new": "_ = args"
     },
     {
+      "name": "drop the cycle command annotation",
+      "file": "cmd/cellctl/cycle.go",
+      "old": "markStateChanging(cmd)",
+      "new": "// missing cycle annotation"
+    },
+    {
+      "name": "skip the terminal gate for drain --now",
+      "file": "cmd/cellctl/cellop_cli.go",
+      "old": "if !stateChangingInvocation(cmd) {\n\t\treturn\n\t}",
+      "new": "if !stateChangingInvocation(cmd) || (cmd.Name() == \"drain\" && cmd.Flags().Changed(\"now\")) {\n\t\treturn\n\t}"
+    },
+    {
+      "name": "skip the terminal gate for restart --now",
+      "file": "cmd/cellctl/cellop_cli.go",
+      "old": "if !stateChangingInvocation(cmd) {\n\t\treturn\n\t}",
+      "new": "if !stateChangingInvocation(cmd) || (cmd.Name() == \"restart\" && cmd.Flags().Changed(\"now\")) {\n\t\treturn\n\t}"
+    },
+    {
+      "name": "skip the terminal gate for resume --foreign",
+      "file": "cmd/cellctl/cellop_cli.go",
+      "old": "if !stateChangingInvocation(cmd) {\n\t\treturn\n\t}",
+      "new": "if !stateChangingInvocation(cmd) || (cmd.Name() == \"resume\" && cmd.Flags().Changed(\"foreign\")) {\n\t\treturn\n\t}"
+    },
+    {
       "name": "exempt the variant flags of non-command verbs",
       "file": "cmd/cellctl/cellop_fixture.go",
       "old": "markStateChangingFlag(cmd, v)",

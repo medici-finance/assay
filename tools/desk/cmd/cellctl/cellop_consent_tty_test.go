@@ -4,6 +4,9 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,8 +23,50 @@ import (
 // verb of the enumerated list whose brief has not landed, so the list is checked end to end today
 // and each real verb, once registered, is checked in its stand-in's place.
 
-// cellopArgs is the command line that drives inv on the example cell, with a stored plan id for a
-// string-valued flag.
+// Keep the lifecycle variants in the walk even when a real command replaces
+// a fixture verb. cycle takes a typed confirmation but has no --plan.
+var requiredConsentForms = slices.Concat(cellopEnumerated, []cellopInvocation{
+	{path: "cellctl cycle"},
+	{path: "cellctl drain", flag: "now"},
+	{path: "cellctl restart", flag: "now"},
+	{path: "cellctl resume", flag: "foreign"},
+})
+
+// consentWalk schedules the required forms independently of annotations.
+// Include new adopters via --plan, annotations and the reserved consent flag names.
+// The broader terminal walk also tries read-only forms to detect unexpected applies.
+func consentWalk(root *cobra.Command) (terminal, gated []cellopInvocation) {
+	walkTree(root, func(c *cobra.Command) {
+		if c.DisableFlagParsing {
+			return
+		}
+		bare := cellopInvocation{path: c.CommandPath()}
+		all := slices.Contains(requiredConsentForms, bare) || commandStateChanging(c)
+		forms := []cellopInvocation{bare}
+		if all {
+			gated = append(gated, bare)
+		}
+		adopter := all || declaredFlag(c, "plan") != nil
+		eachFlag(c, func(f *pflag.Flag) {
+			if f.Name == "help" || f.Name == "cells-root" {
+				return
+			}
+			inv := cellopInvocation{path: bare.path, flag: f.Name}
+			forms = append(forms, inv)
+			_, exempt := cellopConsentCarveOuts[inv.String()]
+			if f.Name != "plan" && (all || flagStateChanging(f) || (!exempt && slices.Contains(cellopConsentNames, f.Name))) {
+				gated = append(gated, inv)
+				adopter = true
+			}
+		})
+		if adopter {
+			terminal = append(terminal, forms...)
+		}
+	})
+	return terminal, gated
+}
+
+// cellopArgs supplies parseable values so a usage error cannot hide a missing gate.
 func cellopArgs(t *testing.T, w *cellopWorld, root *cobra.Command, inv cellopInvocation) []string {
 	t.Helper()
 	c := commandAt(root, inv.path)
@@ -30,7 +75,19 @@ func cellopArgs(t *testing.T, w *cellopWorld, root *cobra.Command, inv cellopInv
 		return args
 	}
 	f := declaredFlag(c, inv.flag)
-	if f.Value.Type() == "bool" {
+	switch f.Value.Type() {
+	case "duration":
+		return append(args, "--"+inv.flag+"=1s")
+	case "string":
+		if inv.flag == "foreign" {
+			// A real stop that pause did not set, confined to this fixture cell.
+			stop := filepath.Join(w.cellDir, "home", ".config", "assay", "STOP.worker-desk")
+			if err := os.WriteFile(stop, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return append(args, "--foreign=STOP.worker-desk")
+		}
+	case "bool":
 		return append(args, "--"+inv.flag)
 	}
 	return append(args, "--"+inv.flag+"="+w.fixturePlan(t, c.Name()).ID)
@@ -60,12 +117,18 @@ type walkRun struct {
 }
 
 // An unannotated invocation, or one exempted from the terminal rule, could apply off a terminal (spec/cell-op-v1.md).
-// regression: #2890
+// regression: #2890, #10159
 func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 	root := buildRoot()
 	invs := stateChangingInvocations(root)
+	terminal, gated := consentWalk(root)
 
 	t.Run("enumerated list registered and annotated", func(t *testing.T) {
+		for _, inv := range requiredConsentForms {
+			if !slices.Contains(gated, inv) || !slices.Contains(terminal, inv) {
+				t.Errorf("missing required consent probe for %s", inv)
+			}
+		}
 		if got := enumeratedProblems(root); len(got) != 0 {
 			t.Fatalf("the enumerated state-changing list is not fully registered and annotated: %v", got)
 		}
@@ -82,7 +145,7 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 			mode ttyMode
 		}
 		var arms []arm
-		for _, inv := range invs {
+		for _, inv := range gated {
 			for _, m := range []ttyMode{ttyNone, ttyStdin, ttyStdout} {
 				arms = append(arms, arm{inv, m})
 			}
@@ -160,41 +223,12 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 		}
 	})
 
-	// The behavioural arm: every form of every verb that can reach the apply path — each verb with
-	// a --plan flag or an annotation, bare and with each of its flags — is run on a terminal, and
-	// the fixture records which forms arrived at cellopApply (TestOneApplyPath pins that as the
-	// only apply path). Every arrival must be annotated; every annotated invocation must arrive.
+	// Every arrival must be annotated. Every annotation needs an observed arrival.
 	var runs []walkRun
 	t.Run("every arrival at apply is annotated", func(t *testing.T) {
-		type job struct {
-			c    *cobra.Command
-			flag *pflag.Flag
-		}
-		var jobs []job
-		walkTree(root, func(c *cobra.Command) {
-			adopter := commandStateChanging(c) || declaredFlag(c, "plan") != nil
-			eachFlag(c, func(f *pflag.Flag) {
-				if flagStateChanging(f) {
-					adopter = true
-				}
-			})
-			if !adopter || c.DisableFlagParsing {
-				return
-			}
-			jobs = append(jobs, job{c: c})
-			eachFlag(c, func(f *pflag.Flag) {
-				if f.Name != "help" && f.Name != "cells-root" {
-					jobs = append(jobs, job{c: c, flag: f})
-				}
-			})
-		})
 		var mu sync.Mutex
-		parallel(jobs, 8, func(j job) {
+		parallel(terminal, 8, func(inv cellopInvocation) {
 			w := newCellopWorld(t)
-			inv := cellopInvocation{path: j.c.CommandPath()}
-			if j.flag != nil {
-				inv.flag = j.flag.Name
-			}
 			args := cellopArgs(t, w, root, inv)
 			r := runCellctl(t, w, ttyBoth, w.env("DRY_RUN=1"), func(string) string { return "not-the-code" }, args...)
 			mu.Lock()
@@ -249,18 +283,19 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 		if len(trace) == 0 {
 			t.Fatal("no traces from the behavioural walk")
 		}
-		for i := range invs {
+		for _, inv := range invs {
 			m := buildRoot()
-			inv := stateChangingInvocations(m)[i]
 			c := commandAt(m, inv.path)
 			if inv.flag == "" {
 				delete(c.Annotations, stateChanging)
 			} else {
 				delete(declaredFlag(c, inv.flag).Annotations, stateChanging)
 			}
-			caught := len(enumeratedProblems(m)) + len(consentNameProblems(m)) + len(applyTraceViolations(m, trace))
-			if caught == 0 {
-				t.Errorf("exempting %s is not caught by any check", inv)
+			// A trace from the unmodified tree is evidence only if the same
+			// invocations would still be exercised after removing the annotation.
+			mt, mg := consentWalk(m)
+			if !slices.Equal(terminal, mt) || !slices.Equal(gated, mg) {
+				t.Errorf("exempting %s changed the consent walk", inv)
 			}
 			if len(applyTraceViolations(m, trace)) == 0 {
 				t.Errorf("exempting %s is not caught by the behavioural arm", inv)
@@ -270,7 +305,7 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 }
 
 // A desk session (ASSAY_CELL, DESK_LOOP, DESK_SESSION) must not apply even on a terminal (spec/cell-op-v1.md).
-// regression: #2890
+// regression: #2890, #10159
 func TestApplyRefusesDeskSession(t *testing.T) {
 	root := buildRoot()
 	type arm struct {
@@ -278,7 +313,8 @@ func TestApplyRefusesDeskSession(t *testing.T) {
 		marker string
 	}
 	var arms []arm
-	for _, inv := range stateChangingInvocations(root) {
+	_, gated := consentWalk(root)
+	for _, inv := range gated {
 		for _, m := range cellop.DeskSessionMarkers {
 			arms = append(arms, arm{inv, m})
 		}
