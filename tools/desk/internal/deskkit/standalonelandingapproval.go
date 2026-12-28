@@ -14,7 +14,7 @@ import (
 // standalonelandingapproval.go: an approval of exactly one commit.
 //
 // GitHub keeps the commit with each review. GitLab checks a commit when it is given one with an approval, but what it shows
-// afterwards is only who approved. On most settings such an approval outlives a push. So here an approval counts on GitLab only if
+// afterwards is only who approved. Such an approval can outlive a push. So here an approval counts on GitLab only if
 //
 //   - the merge request is at the commit, and its newest version is that commit,
 //   - the account is among those who approve now, and not since before that version, where GitLab tells the time (18.4),

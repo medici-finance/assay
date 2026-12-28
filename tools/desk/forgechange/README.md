@@ -64,6 +64,72 @@ The visibility check reads the repository (GitHub Metadata: read, GitLab `read_a
 
 The GitLab conversation list carries comment text and identifiers. System notes and internal notes are left out of it, as they are from `IssueComments`. For command discovery, fetch the individual MR note using GitLab's notes API for its visibility, author type and unrounded edit timestamps.
 
+## Landing
+
+`NewLanding` gives a client to a service that opens, approves and lands changes by itself, such as a fleet of workers. It is bound to one repository on GitHub or on GitLab, and any number of goroutines may use it.
+
+```go
+c, err := forgechange.NewLanding(forgechange.LandingConfig{
+	Forge: "gitlab", URL: "https://git.example.com:8443/lab", Repository: "group/subgroup/service",
+	Tokens: forgechange.TokenFunc(readMountedToken), CAFile: "/etc/ssl/own-ca.pem",
+})
+```
+
+| Call | Meaning |
+|---|---|
+| `Ref(branch)` | The commit of a branch. `""` when it is absent, and only if the account can see the repository. |
+| `FindPR(branch)` | The branch's change in any state: the open one first, else the newest. 0 when there is none. |
+| `OpenPR(branch, title, body)` | Opens a draft against `main`, or returns the one that is open already. |
+| `ClosePR(n)`, `IsOpen(n)` | Closing a closed or merged change succeeds and changes nothing. |
+| `Approve(n, sha, body)` | Approves exactly this commit. |
+| `Approved(n, sha, login)` | Whether this account's approval of exactly this commit is there. In doubt false. |
+| `OpenPRs()` | Number and text of every open change of the repository's own branches, without those from forks. It is complete or an error: up to 5000 changes, and an error when the list moved while it was read. |
+| `Git()` | What one git command needs. See below. |
+
+Every call takes a context. The credential is asked for every single request, so a new one is used as soon as `Tokens` returns it. No request is ever repeated: one that is given up, cut off or answered oddly is an error, and the caller looks before it tries again. Redirects are not followed. `forgechange/forgetest` has the cases that a client has to pass, with a fake GitHub and a fake GitLab, for a service that puts its own interface in front. `landing_fleet_test.go` is an example of one.
+
+### Outcomes
+
+| Error | Meaning |
+|---|---|
+| `ErrMoved` | The branch or change isn't at the expected commit. Nothing was written. |
+| `ErrRefused` | The forge definitely rejected the request. Nothing was written, except as described for `Approve` on GitLab. |
+| `RateLimited{After}` | Nothing was written. Pause before any further write. The pause is the forge's own, else a minute. |
+| any other | Unknown: a write may have happened. Look before trying again. |
+
+A server error, a timeout and a 401 are unknown. A 401 says that the credential isn't accepted, which every request will find until it is mended. The text of an error has at most 1000 characters of the forge's answer, without the credential in any form it is sent in.
+
+### git
+
+The service runs git itself. `Git` returns the clone `URL`, the `Config` with the credential, the redirect rule and the certificate authority, each for this address alone, and `Outcome`, which sorts the output of a failed command into the outcomes above. Ask for it before every command. Hand `Config` over in the environment (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n`), not as arguments. `Outcome` needs `LC_ALL=C`, and `--porcelain` for a push.
+
+GitLab answers "pre-receive hook declined" for its own no, for a rate limit and for an internal API that is down. `Outcome` reads the text beside it: a protected branch is a refusal, an outage is unknown.
+
+### What is different on GitLab
+
+- **The approval.** GitLab checks the commit that comes with an approval, and refuses it with `ErrMoved` when the merge request has moved on. But it doesn't keep the commit: afterwards it only shows who approves, and an approval can stay through a push. So `Approve` also writes a note that names the commit, after GitLab has accepted the approval. `Approved` is true only if the merge request and its newest version are at the commit, the account approves now, its approval isn't older than that version, and the account's note for this commit is there. An approval given on the web page therefore doesn't count. One withdrawn there is gone.
+- **More than one request.** `Approve` withdraws an older approval of the account first, because GitLab takes no second one. When it stops halfway, `Approved` says false, and calling `Approve` again puts it right. If GitLab takes the approval but refuses the note, the error is `ErrRefused` and says so.
+- **GitLab without approvals.** If it doesn't show the approvals of a merge request to the account, `Approved` and `Approve` give `ErrRefused` with that reason, not "no". GitLab Free lets accounts approve, but has no rules that require it. Whoever lands a change has to ask `Approved`.
+- **Drafts** are marked by `Draft: ` before the title. Titles are cut to 255 characters.
+- **Commands in texts.** GitLab runs lines of a text that start with `/`. Such a line gets a backslash in front, which GitLab doesn't show outside of code.
+- **Accounts.** There are no Apps. Use two accounts, one that opens and lands and another that approves: an author's own approval is refused by default. A project or group access token brings its own bot account. It needs the scope `api` (and `write_repository` for git) and the Developer role. On a protected `main`, the landing account has to be allowed to push.
+- **Expiry.** These tokens end at midnight UTC of a set day, at most a year ahead by default. Rotating one keeps its account. Let `Tokens` read the file each time, and rotate before the day.
+- **Refs outside `refs/heads`,** such as `refs/dispatch/x`, have no API on GitLab. They work with git, also as a compare-and-swap with `--force-with-lease`. Protection of branches and tags doesn't cover them: anybody who may push can move them.
+- **Addresses.** An installation under a path or on another port works, and so do subgroups. A proxy in front of GitLab must pass `%2F` in a path on as it is. `Client`, the older type above, takes only `owner/project`.
+- **Own certificate authority and proxy.** `CAFile` is for the API and for git, in addition to the authorities of the system. The proxy comes from the environment for both. A caller's `HTTPClient` with its own transport replaces both for the API.
+
+### Not confirmed on a real GitLab
+
+The GitLab side follows GitLab's published source and documentation (`master` in December 2026) and its Go client. These points have only been tested against the fake:
+
+- that GitLab accepts a compare-and-swap push to `refs/dispatch/x`. Its source only asks for the right to push, and hides a few names that this isn't among;
+- the texts of refused git pushes. A text that isn't known is a refusal behind "pre-receive hook declined" and unknown elsewhere;
+- the answer to an address that is locked out after failed logins;
+- whether the scope `api` alone is enough for git over HTTPS;
+- GitLab before 18.4, which doesn't say since when somebody approves. There the note carries the proof alone.
+
+## Building
+
 Build against a pinned Assay source checkout. Add your module and Assay's `tools/desk` module to a temporary Go workspace. The workspace uses the Assay module's sibling replacements.
 
 ```sh
