@@ -134,7 +134,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 				AND attempt_id=(SELECT max(id) FROM attempts WHERE job_id=$1 AND kind='build') ORDER BY id DESC LIMIT 1),'')`, job).Scan(&risk); err != nil {
 				return err
 			}
-			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+risk+" "+idle), " "))
+			var changed string // the brief, since work started
+			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT detail FROM events WHERE job_id=$1 AND kind='brief-changed' ORDER BY id DESC LIMIT 1),'')`, job).Scan(&changed); err != nil {
+				return err
+			}
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+idle), " "))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err

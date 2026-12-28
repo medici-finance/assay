@@ -223,6 +223,11 @@ func (c *Controller) Release(ctx context.Context, by string, job int64) error {
 			return store.Move(ctx, tx, job, state, "ready", by, "checks run again")
 		}
 		if state == "held" && head != "" {
+			// Somebody else may have pushed to its branch since. The branch is the job's own, so its commit goes there again; it is looked at first.
+			if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) SELECT key||':'||nextval('effects_id_seq'), job_id, kind, payload FROM effects WHERE key=$1 AND state='done'`,
+				fmt.Sprintf("push:%d:%s", job, head)); err != nil {
+				return err
+			}
 			return c.publish(ctx, tx, job, state, head)
 		}
 		return store.Move(ctx, tx, job, state, "queued", by, "")

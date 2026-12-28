@@ -56,3 +56,28 @@ func TestRefusedApprovalAsksTheOwner(t *testing.T) {
 	ok(t, c.runEffect(t.Context(), r.wanted(t, 1, "approve_pr")))
 	r.expect(t, "somebody else pushed", "held true", `SELECT j.state||' '||(SELECT bool_or(detail LIKE '%somebody else pushed to its branch%') FROM events) FROM jobs j`)
 }
+
+// After somebody else pushed to its branch, a release puts the job's own commit back there before it is reviewed again.
+func TestReleasePutsItsCommitBack(t *testing.T) {
+	r, c := trainRig(t)
+	main := r.head(t)
+	head := r.ready(t, c, "a", main, "a", "a\n")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('push:1:'||$1::text,1,'push',jsonb_build_object('sha',$1::text))`, head)
+	r.act(t, c)
+	b := branchOf(r.text(t, `SELECT uid FROM jobs`), "a")
+	at := func() string { return git(t, r.forge.dir, "rev-parse", "refs/heads/"+b) }
+	if at() != head {
+		t.Fatal("its commit was not pushed")
+	}
+	git(t, r.forge.dir, "update-ref", "refs/heads/"+b, main)
+	r.sql(t, `UPDATE jobs SET state='held', pr=1`)
+	ok(t, c.Release(t.Context(), "kim", 1))
+	r.expect(t, "released", "publishing wanted", `SELECT j.state||' '||e.state FROM jobs j JOIN effects e ON e.job_id=j.id AND e.kind='push' AND e.state='wanted'`)
+	for range 2 {
+		r.act(t, c)
+	}
+	if at() != head {
+		t.Error("somebody else's commit is still there")
+	}
+	r.expect(t, "then", "reviewing", `SELECT state FROM jobs`)
+}

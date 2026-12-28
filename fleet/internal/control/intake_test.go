@@ -237,6 +237,9 @@ func TestIntakeFollowsABriefUntilWorkStarts(t *testing.T) {
 		t.Errorf("%s: a paused stream keeps only what is being built", r.jobs(t))
 	}
 	close(hold)
+	const waits = `SELECT count(*) FROM jobs WHERE key=$1 AND state='ready' AND gate='human' AND reason LIKE 'The brief changed on main%'`
+	eventually(t, "waits for the owner, since the brief is another one now", func() bool { return r.count(t, waits, key) == 1 })
+	ok(t, c.Approve(ctx, "owner", int64(r.count(t, `SELECT id FROM jobs WHERE key=$1`, key)), r.text(t, `SELECT head_sha FROM jobs WHERE key=$1`, key)))
 	eventually(t, "landed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE key=$1 AND state='done'`, key) == 1 })
 }
 

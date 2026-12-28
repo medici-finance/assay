@@ -247,7 +247,9 @@ func (c *Controller) follow(ctx context.Context, tx pgx.Tx, j known, b brief.Job
 		} else if b.Unread {
 			what = "The brief cannot be read on main (" + main[:12] + ") any more. The job keeps the text and the checks it started with. " + w.Hold
 		}
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET brief_seen=$2 WHERE id=$1`, j.id, seen); err != nil {
+		// What the owner wants may be another thing by now, so it does not land unseen.
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET brief_seen=$2, gate=CASE WHEN state='done' THEN gate ELSE 'human' END,
+			reason=CASE WHEN state='ready' THEN left(ltrim(reason||' '||$3),2000) ELSE reason END WHERE id=$1`, j.id, seen, what); err != nil {
 			return "", err
 		}
 		return "", store.Log(ctx, tx, store.Event{Job: j.id, Kind: "brief-changed", Actor: "intake", Detail: what})

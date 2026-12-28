@@ -524,3 +524,22 @@ func TestFollow(t *testing.T) {
 		}
 	}
 }
+
+// With automatic merging, work whose brief has changed since it started waits for a person, who sees why.
+func TestAChangedBriefDoesNotLandByItself(t *testing.T) {
+	r, c := intakeRig(t)
+	r.sql(t, `UPDATE control SET merge_mode='auto'`)
+	at := map[string]testBrief{"01": {status: "todo"}, "02": {status: "todo"}, "03": {status: "todo"}}
+	r.board(t, "active", at)
+	r.takes(t, c)
+	for _, k := range []string{"s/01", "s/02", "s/03"} {
+		r.attempt(t, k, "build", "x")
+	}
+	r.sql(t, `UPDATE jobs SET gate='model', state='ready', reason='Its note.', head_sha='h'`)
+	r.sql(t, `UPDATE jobs SET state='done', landed_sha='x' WHERE key='s/03'`)
+	at["02"], at["03"] = testBrief{status: "todo", words: "more"}, testBrief{status: "todo", words: "more"}
+	r.board(t, "active", at)
+	r.takes(t, c)
+	r.expect(t, "the jobs", "s/01 model Its note., s/02 human Its note. The brief changed on main, s/03 model Its note.",
+		`SELECT string_agg(key||' '||gate||' '||left(reason,35),', ' ORDER BY key) FROM jobs`)
+}

@@ -126,7 +126,7 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 	case errors.Is(err, forge.ErrMoved) && e.kind == "land": // for a branch it means a second writer got in the way: look again
 		return c.moved(ctx, e, err)
 	case errors.Is(err, forge.ErrMoved) && e.kind == "approve_pr":
-		return c.refused(ctx, e, fmt.Errorf("somebody else pushed to its branch: %w", err))
+		return c.refused(ctx, e, fmt.Errorf("somebody else pushed to its branch, and releasing the job puts the fleet's own commit back there: %w", err))
 	case errors.Is(err, errRebuild) && e.kind == "push":
 		return c.redo(ctx, e, err)
 	case errors.Is(err, errClaimed), errors.Is(err, forge.ErrRefused) && (e.kind == "claim" || e.kind == "unclaim"):

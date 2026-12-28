@@ -118,6 +118,7 @@ as "no":
   a risk path, or a folder with one in it: `riskpath.Base`, `risk_path_triggers` in `topology.yaml` and the roster's own (`Board.job`).
 * The change stays inside the files that the brief names, whatever kind of file it is, and off the general risk paths (`brief.NotLow`). It touches no
   protected path (`brief.CheckPaths`) and makes no links.
+* The brief has not changed on `main` since work started. With `intake=off` nobody looks at that, as nobody looks for new briefs.
 * The checks noticed wrong results, and nothing else in the next section was found that the owner has to look at.
 * The reviewer approved exactly this commit, that approval is posted, and all checks passed on the candidate that lands.
 

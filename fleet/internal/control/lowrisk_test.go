@@ -32,10 +32,12 @@ func TestOnlyLowRiskLandsByItself(t *testing.T) {
 		}
 		r.sql(t, `UPDATE jobs SET state='building', base_sha=$2 WHERE key=$1`, k, main)
 		send("build", main, api.Result{Head: head, Bundle: bundle})
-		r.sql(t, `UPDATE jobs SET state='reviewing' WHERE key=$1`, k)
+		if r.sql(t, `UPDATE jobs SET state='reviewing' WHERE key=$1`, k); k == "more" {
+			r.sql(t, `INSERT INTO events (job_id,kind,actor,detail) SELECT id,'brief-changed','intake','The brief changed.' FROM jobs WHERE key=$1`, k)
+		}
 		send("review", head, api.Result{Rows: []api.RowResult{{ID: "review", Pass: true, OutputSHA: strings.Repeat("a", 64)}, {ID: "security", Pass: true, OutputSHA: strings.Repeat("a", 64)}}})
 	}
-	r.expect(t, "after the review", "low ready model , more ready human Not low risk: it changes files that its brief does not name: more.go.",
+	r.expect(t, "after the review", "low ready model , more ready human The brief changed. Not low risk: it changes files that its brief does not name: more.go.",
 		`SELECT string_agg(key||' '||state||' '||gate||' '||reason,', ' ORDER BY key) FROM jobs`)
 	r.train(t, c)
 	r.expect(t, "in the train", "low", `SELECT string_agg(j.key,',') FROM candidates k JOIN jobs j ON j.id=k.job_id`)
