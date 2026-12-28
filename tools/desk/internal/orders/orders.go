@@ -196,6 +196,8 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 				return out, fmt.Errorf("the driver merged none of the last %d changes of %s", maxLater, orders.Dir)
 			}
 			at = before
+		} else if len(parents) == 0 {
+			return out, errors.New("the forge names a change of " + orders.Dir + " that main does not show")
 		}
 		rev = parents[0]
 	}

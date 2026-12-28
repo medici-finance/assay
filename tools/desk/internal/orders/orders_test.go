@@ -388,8 +388,10 @@ func TestUnreadEnd(t *testing.T) {
 func TestStrict(t *testing.T) {
 	w := newWorld(t)
 	w.options.Strict = true
-	w.want(w.load(), "", brief, free) // no folder, and the forge knows of none either
-	w.tip = strings.Repeat("b", 40)   // the first order is on the forge only
+	w.want(w.load(), "", brief, free)  // no folder, and the forge knows of none either
+	w.tip = w.git("rev-parse", "HEAD") // a change that did not touch the folder
+	w.want(w.load(), "", brief, unknown)
+	w.tip = strings.Repeat("b", 40) // the first order is on the forge only
 	w.want(w.load(), "", brief, unknown)
 	w.tip = ""
 	w.order("wait", hold("day: 2027-02-01"))
