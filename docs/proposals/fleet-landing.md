@@ -1,11 +1,13 @@
-# Proposal: what the agent fleet may land
+# Proposal: what the agent fleet may land in this repository
 
-**Not recorded as decided yet.** The driver has said in conversation that low-risk changes may merge by themselves, and this page is written
-to that. It takes effect with the driver's own comment, see the end. No model or worker can give it.
+**Not recorded as decided yet.** The driver has said in conversation that low-risk changes may merge by themselves in this repository, and
+this page is written to that. It says nothing for other repositories: whoever runs the fleet there is asked at the installation, and on the
+board until they have answered. Nothing merges without a person before that, and the answer can be changed at any time. It takes effect with
+the driver's own comment, see the end. No model or worker can give it.
 
 ## What it would allow
 
-One installation of the fleet lands changes in a repository of this project:
+The fleet that is installed for this repository lands:
 
 - **Any change, once a person has approved that exact commit** on the fleet's board (`merge_mode=approve`, the default).
 - **A low-risk change without a person** (`merge_mode=auto`), if all of this holds:
@@ -40,7 +42,7 @@ The driver says so in a comment on the fleet's pull request, with the words "app
 ```yaml
 id: DR-fleet-landing
 date: "2026-12-28"
-title: "The agent fleet may land low-risk changes by itself, and any other once a person has approved that exact commit"
+title: "In this repository the agent fleet may land low-risk changes by itself, and any other once a person has approved that exact commit"
 consequence: major
 decided-by: "human:<name>"
 ruling: "<the link to the comment>"
