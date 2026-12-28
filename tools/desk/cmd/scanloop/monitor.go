@@ -560,7 +560,12 @@ func execMonitor(poller Poller, env []string, args ...string) (string, int, erro
 		cmd = exec.Command("deskmonitor", append([]string{monitorVerbArg}, args...)...)
 	}
 	cmd.Env = env
-	b, err := cmd.CombinedOutput()
+	var said strings.Builder // no part of the report, unless the poller fails: then it says why
+	cmd.Stderr = &said
+	out, err := cmd.Output()
+	if err != nil {
+		out = append(out, said.String()...)
+	}
 	code := 0
 	var ee *exec.ExitError
 	if err != nil {
@@ -571,7 +576,7 @@ func execMonitor(poller Poller, env []string, args ...string) (string, int, erro
 			code = -1
 		}
 	}
-	return string(b), code, err
+	return string(out), code, err
 }
 
 // asExit is errors.As specialised to the one type this file cares about, kept as a named helper so
