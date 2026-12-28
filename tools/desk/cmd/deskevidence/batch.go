@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -309,11 +310,36 @@ func prepareEntry(e batchEntry, repoSlug, owner, name string, ac *auditCtx) (l *
 func newestLast(runs []*runLanding) {
 	at := map[*runLanding]int64{}
 	for _, l := range runs {
-		if out, err := gitOut(l.root, "log", "-1", "--format=%ct", "HEAD"); err == nil {
-			at[l], _ = strconv.ParseInt(out, 10, 64)
-		}
+		at[l] = headTime(l.root)
 	}
 	slices.SortStableFunc(runs, func(a, b *runLanding) int { return cmp.Compare(at[a], at[b]) })
+}
+
+// headTime is the committer time of the commit a home stands on; one that cannot be read counts as
+// the oldest, so that home does not judge.
+func headTime(root string) int64 {
+	repo, err := gitcore.Open(root)
+	if err != nil {
+		return 0
+	}
+	id, err := repo.HeadID()
+	if err != nil {
+		return 0
+	}
+	raw, err := repo.RawCommit(id)
+	if err != nil {
+		return 0
+	}
+	header, _, _ := strings.Cut(string(raw), "\n\n")
+	_, line, _ := strings.Cut(header, "\ncommitter ")
+	line, _, _ = strings.Cut(line, "\n")
+	_, stamp, _ := strings.Cut(line, "> ") // "name <mail> seconds zone"
+	stamp, _, _ = strings.Cut(stamp, " ")
+	at, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return at
 }
 
 // judgeTogether judges the runs as the one commit they become. If that fails they are added one
