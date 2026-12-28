@@ -216,7 +216,7 @@ func (g *Gate) saidYes(pr int, id, digest string, ids []int64) (yes bool, why []
 		no := turnedDown(c.Body, is, false) || slices.ContainsFunc(ds, func(d decision) bool { return d.verdict == fact.Fail })
 		switch {
 		case no && who != "" && g.spokeAt(&c).After(approved): // an edited no is still one
-			yes, why = false, fail("approval-refused", "human", "the comment "+g.link(place{pr, true}, &c)+" by "+c.Author.Login+" declines the entry "+id)
+			yes, why = false, fail("approval-refused", "human", "the comment "+g.link(place{pr, true}, &c)+" declines the entry "+id)
 		case no || !slices.ContainsFunc(ds, func(d decision) bool { return d.verdict == fact.Pass && d.scope == scopeEntry && d.bound == digest }):
 		case bad == nil && !c.Edited && slices.Contains(ids, c.Author.UID) && c.At.After(asked):
 			yes, why = true, nil

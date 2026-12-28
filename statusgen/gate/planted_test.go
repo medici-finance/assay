@@ -369,7 +369,7 @@ func TestAReviewThatWasNotRead(t *testing.T) {
 		"nobody may review":     func(w *world, _ *merge) { delete(w.Config.Bots, "reviewer"); w.Config.Humans = nil },
 		"nobody has an id": func(w *world, _ *merge) {
 			delete(w.Config.Bots, "reviewer")
-			w.Config.Humans = map[string]fact.Actor{"ada": {Login: "ada", Kind: "human"}}
+			w.Config.Humans = map[string]fact.Actor{"ada": {Login: "ada-login", Kind: "human"}}
 		},
 	} {
 		w := newWorld()

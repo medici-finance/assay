@@ -812,7 +812,7 @@ func (s *subject) attested(e *fact.Event) []Reason {
 	case e.By.UID == 0 || c.Author.UID == 0:
 		return unknown("actor-unnamed", "operator", "the record or its commit names no forge id; a login proves nothing. On GitLab the roster gives it: ASSAY_GITLAB_ROLE_EMAILS=<role>=<the address its account commits with>")
 	case e.By.UID != c.Author.UID:
-		return fail("actor-forged", "verifier", "the record says "+e.By.Login+" but "+c.Author.Login+" committed it")
+		return fail("actor-forged", "verifier", "the record says "+e.By.Called()+" but "+another(e.By, c.Author)+" committed it")
 	}
 	return nil
 }

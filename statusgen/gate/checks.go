@@ -515,7 +515,7 @@ func (s *subject) forWhom(by fact.Actor, about string) []Reason {
 		return nil
 	}
 	if by.For == "" {
-		return unknown("no-principal", "verifier", about+"the run does not say for which person "+by.Login+" made it; run it again with --for")
+		return unknown("no-principal", "verifier", about+"the run does not say for which person "+by.Called()+" made it; run it again with --for")
 	}
 	if _, ok := s.people.Person(by.For); !ok {
 		return unknown("principal-unlisted", "verifier", about+"the run was made for "+strconv.Quote(by.For)+", who is nobody in the roster")
@@ -884,7 +884,7 @@ func (s *subject) takes(e *fact.Event) (*proven, []Reason) {
 		if p.bound != recordDigest(e) {
 			return fail("approval-elsewhere", "human", "the comment is about another run")
 		} else if p.by.UID != owner.UID || !strings.EqualFold(p.by.Login, owner.Login) {
-			return held("not-owner", "human", p.by.Login+" may not accept such a run: only "+owner.Login+" may, the person in ASSAY_BLESS_LOGIN")
+			return held("not-owner", "human", "only the person in ASSAY_BLESS_LOGIN may accept such a run, and somebody else wrote this")
 		}
 		return nil
 	})
@@ -996,7 +996,7 @@ func (s *subject) takenUnshown(e *fact.Event, c fact.Check, r fact.CheckResult, 
 		also = ". That one line accepts the checks " + strings.Join(with, ", ") + " of the run"
 	}
 	return append(held("not-fail-first", "human", about+says+what+"Command: "+c.Run+". Expected: "+strings.Join(expected, "; ")+". Result: "+got+
-		". To accept this run as it is, "+s.people.Bless.Login+", and nobody else, comments \"approve "+string(s.b.ID)+" "+scopeUnshown+" "+recordDigest(e)+"\" on the pull request that delivered the work, or on "+s.theIssue()+also), why...)
+		". To accept this run as it is, the person in ASSAY_BLESS_LOGIN, and nobody else, comments \"approve "+string(s.b.ID)+" "+scopeUnshown+" "+recordDigest(e)+"\" on the pull request that delivered the work, or on "+s.theIssue()+also), why...)
 }
 
 // failsFirst: the check must be shown to fail without the work. Nobody answers a question to a
@@ -1466,12 +1466,12 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 		wrote := s.wrote(r.Author, false)
 		switch {
 		case r.State == "CHANGES_REQUESTED":
-			return pr, nil, fail("changes-requested", "implementer", r.Author.Login+" asked for changes and has not approved since")
+			return pr, nil, fail("changes-requested", "implementer", s.reviewerOf(r)+" asked for changes and has not approved since")
 		case r.State != "APPROVED":
 		case !strings.EqualFold(r.Commit, pr.HeadSHA):
 			stale = true
 		case wrote == fact.Unknown:
-			perhaps = r.Author.Login
+			perhaps = s.reviewerOf(r)
 		case wrote == fact.Fail:
 			if best == nil || r.At.After(best.At) || r.At.Equal(best.At) && r.Author.UID < best.Author.UID {
 				best = &r
@@ -1487,6 +1487,14 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 		return pr, nil, fail("review-stale", "reviewer", "the approval is for an earlier commit than the one that merged")
 	}
 	return pr, nil, held("needs-review", "reviewer", "no independent reviewer approved the delivery at the commit that merged")
+}
+
+// reviewerOf says who wrote a review that mayReview takes, of whose account the forge gives no kind.
+func (g *Gate) reviewerOf(r tree.Review) string {
+	if r.Author.UID == g.people.Bots["reviewer"].UID {
+		return "the reviewer"
+	}
+	return "a person of the roster"
 }
 
 func (g *Gate) mayReview(a fact.Actor) bool {

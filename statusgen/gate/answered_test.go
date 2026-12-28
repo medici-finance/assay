@@ -129,7 +129,7 @@ func TestOnlyTheOwnerAcceptsARun(t *testing.T) {
 		}, code: "not-fail-first"},
 		"an app": {do: func(s accepting, line string) { s.say(s.b, verifier, line) }, code: "not-fail-first"},
 		"the owner is not mapped": {do: func(s accepting, line string) {
-			s.Config.Bless = fact.Actor{Login: "cyd", UID: 3, Kind: "human"}
+			s.Config.Bless = fact.Actor{Login: "cyd-login", UID: 3, Kind: "human"}
 			s.say(s.b, ada, line)
 		}, code: "owner-unknown"},
 	} {
@@ -185,7 +185,7 @@ func owned() *world {
 	return w
 }
 
-var bob = fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+var bob = fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
 
 func newAccepting() accepting {
 	w := owned()

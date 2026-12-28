@@ -330,7 +330,7 @@ func TestALineOfTheToolIsNotPartOfTheComment(t *testing.T) {
 			said.Author = mallory // nor does it make a stranger somebody
 			stopped(t, w, "needs-second")
 			// Nor is it the word of a person: software wrote it with their login.
-			w.Config.Humans["grace"] = fact.Actor{Login: "grace", UID: 2, Kind: "human"}
+			w.Config.Humans["grace"] = fact.Actor{Login: "grace-login", UID: 2, Kind: "human"}
 			w.Config.Bless = ada
 			for _, a := range w.Config.Humans {
 				said.Author = a

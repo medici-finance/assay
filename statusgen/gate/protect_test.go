@@ -202,19 +202,19 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 			w.approval(b, c, scopeDelivery)
 		}},
 		"the human's login under another id": {"not-mapped", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", UID: 99, Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", UID: 99, Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"the human's login without an id": {"author-unknown", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"an account of unknown kind": {"author-unknown", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", UID: 1}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", UID: 1}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"a bot speaking for the human": {"not-human", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, fact.Actor{Login: "builder[bot]", UID: 10, Kind: "app", For: "ada"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"an app posting with the human's account": {"not-human", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", UID: 1, Kind: "human", For: "ada"}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", UID: 1, Kind: "human", For: "ada"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"a bot mapped as a human": {"not-human", func(w *world, b *tree.Brief) {
 			w.Config.Humans["bot"] = builder
@@ -291,7 +291,7 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 			w.Forge.Issues = map[int]*tree.Issue{}
 		}},
 		"a human known only by login": {"human-unpinned", func(w *world, b *tree.Brief) {
-			w.Config.Humans["ada"] = fact.Actor{Login: "ada"}
+			w.Config.Humans["ada"] = fact.Actor{Login: "ada-login"}
 			w.approval(b, w.say(b, ada, "approve x/1 delivery"), scopeDelivery)
 		}},
 	} {
@@ -462,7 +462,7 @@ func TestWhoMayReviewTheDelivery(t *testing.T) {
 		"that person's own work":                   {ada, ada, false},
 		"the app's own work":                       {reviewer, reviewer, false},
 		"an account that is not listed":            {builder, mallory, false},
-		"a person's account that is not listed":    {builder, fact.Actor{Login: "zed", UID: 987654, Kind: "human"}, false},
+		"a person's account that is not listed":    {builder, fact.Actor{Login: "zed-login", UID: 987654, Kind: "human"}, false},
 		"the name of a listed person, another id":  {builder, fact.Actor{Login: ada.Login, UID: ada.UID + 100000, Kind: "human"}, false},
 		"the name of a listed person, and no id":   {builder, fact.Actor{Login: ada.Login, Kind: "human"}, false},
 		"the name of the reviewer app, another id": {builder, fact.Actor{Login: reviewer.Login, UID: reviewer.UID + 100000, Kind: "app"}, false},
@@ -1161,7 +1161,7 @@ func TestLinksToADecisionAreFixed(t *testing.T) {
 		"approved by a stranger": {func(w *world, b *tree.Brief) {
 			b.Design = ""
 			w.push(builder, b.Path)
-			w.say(b, fact.Actor{Login: "who", UID: 99, Kind: "human"}, line(b))
+			w.say(b, fact.Actor{Login: "who-login", UID: 99, Kind: "human"}, line(b))
 		}, "needs-second"},
 		"nobody read the forge": {func(w *world, b *tree.Brief) { b.Design = ""; w.Forge = nil }, "forge-unread"},
 		"the brief goes":        {func(w *world, _ *tree.Brief) { w.Streams[0].Briefs = nil; clear(w.ByID) }, "history-rewritten"},
@@ -1791,8 +1791,8 @@ func TestReviewIsTiedToTheMergedCommit(t *testing.T) {
 		"another merge commit":      {"review-unproven", func(_ *world, pr *tree.PR, _ *tree.Review) { pr.Merge = "other" }},
 		"the pull request not read": {"review-unproven", func(w *world, pr *tree.PR, _ *tree.Review) { delete(w.Forge.PRs, pr.Number) }},
 		"nobody the forge knows": {"needs-review", func(w *world, _ *tree.PR, r *tree.Review) {
-			w.Config.Humans["bob"] = fact.Actor{Login: "bob"} // a map entry without an id matches nobody
-			r.Author = fact.Actor{Login: "bob"}
+			w.Config.Humans["bob"] = fact.Actor{Login: "bob-login"} // a map entry without an id matches nobody
+			r.Author = fact.Actor{Login: "bob-login"}
 		}},
 	} {
 		w := newWorld()

@@ -1000,6 +1000,12 @@ type OpenChange struct {
 	HeadCommittedAt string `json:",omitempty"`
 }
 
+// OpenChangesCeiling is the most open changes one walk of a repository reads, on every forge. It is
+// a safety bound far above any queue a repository should hold, not a page size: the walk ends where
+// the forge's list ends, and a repository with more than this is reported TruncatedAtCap. It is
+// stated here once; every reader and every message of the walk takes it from here (#6041).
+const OpenChangesCeiling = 1000
+
 // OpenChanges is the result of the bulk open-change read: the changes plus whether the forge
 // holds more than the cap, so the board can state a TRUNCATED population in-band
 // rather than printing a confident count over an unknown remainder (an absence that reads

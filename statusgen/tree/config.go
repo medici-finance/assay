@@ -237,7 +237,7 @@ func parseConfig(vals map[string]string) (*Config, []string) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Humans)) {
 		if h := c.Humans[name]; h.UID == 0 {
-			c.Notes = append(c.Notes, fmt.Sprintf(nobody, "ASSAY_HUMAN_LOGIN_MAP", name+":"+h.Login, "login:id in ASSAY_TRUSTED_LOGINS or ASSAY_BLESS_LOGIN"))
+			c.Notes = append(c.Notes, fmt.Sprintf(nobody, "ASSAY_HUMAN_LOGIN_MAP", name, "login:id in ASSAY_TRUSTED_LOGINS or ASSAY_BLESS_LOGIN"))
 		}
 	}
 
