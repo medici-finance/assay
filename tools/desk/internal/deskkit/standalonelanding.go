@@ -631,12 +631,14 @@ func gitlabDraftTitle(title string) string {
 	return title
 }
 
+var landingLineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // gitlabPlainText keeps GitLab from reading a line of a text as a command, which it would run with the rights of the account.
-// The backslash is not shown. GitLab drops carriage returns before it looks, so they go first. A command counts as leading behind
-// anything that can't be seen, since whoever handles the text later may take that away. For the same reason this is the last thing
-// that happens to a text before it is sent.
+// The backslash is not shown. GitLab takes a command only when its slash is the first character of a line, and skips nothing before it
+// (lib/gitlab/quick_actions/extractor.rb). A carriage return ends a line too. A slash behind something that can't be seen is
+// escaped as well, in case somebody takes that away on the way. Nothing may change a text after this.
 func gitlabPlainText(s string) string {
-	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
+	lines := strings.Split(landingLineEnds.Replace(s), "\n")
 	for i, l := range lines {
 		if rest := strings.TrimLeftFunc(l, landingUnseen); strings.HasPrefix(rest, "/") {
 			lines[i] = l[:len(l)-len(rest)] + `\` + rest

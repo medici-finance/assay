@@ -241,7 +241,7 @@ func (s suite) commands(t *testing.T) {
 		"\u2029", "\u202e", "\u2060", "\u3000", "\u3164", "\ufe0f", "\ufeff", "\u00a0\ufeff \u200b", "\n\u00a0", "\u00a0\n"} {
 		branch := fmt.Sprint("b", i)
 		f.Push(branch, SHA("one"))
-		body := lead + "/close\ntext\n" + lead + "/Merge"
+		body := lead + "/close\ntext\n" + lead + "/Merge\r/ready\r\n" + lead + "/draft"
 		n, err := c.OpenPR(t.Context(), branch, "t", body)
 		ok(t, err)
 		ok(t, r.Approve(t.Context(), n, SHA("one"), body))

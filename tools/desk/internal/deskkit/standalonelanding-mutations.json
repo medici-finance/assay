@@ -250,8 +250,8 @@
     {
       "name": "GitLab runs a line behind a carriage return",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "strings.ReplaceAll(s, \"\\r\", \"\")",
-      "new": "s"
+      "old": "\"\\r\\n\", \"\\n\", \"\\r\", \"\\n\")",
+      "new": "\"\\r\\n\", \"\\n\")"
     },
     {
       "name": "another change's state is taken",

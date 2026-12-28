@@ -467,7 +467,7 @@ var quickAction = regexp.MustCompile(`(?im)^[\p{C}\p{Z}\x{34f}\x{115f}\x{3164}\x
 
 // commands does with a text what GitLab does: it takes out the lines that are commands, and runs them.
 func (c *Change) commands(s string) string {
-	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
 	c.Commands = append(c.Commands, quickAction.FindAllString(s, -1)...)
 	return quickAction.ReplaceAllString(s, "")
 }
