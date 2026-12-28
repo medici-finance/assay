@@ -326,8 +326,8 @@ func TestBinaryPinCellConfigBin(t *testing.T) {
 
 // regression: #9798
 // TestBinaryPinRefusalRemedy: a link to the cell's own compiled program is refused as strictly as
-// any other shim, and the remedy fits the entry: for such a link it says what a relaunch does and
-// when it does not help; for a file cellctl never wrote it says to move it out.
+// any other shim, and the remedy fits the entry: for such a link it points at `cellctl check`; for
+// any other entry it says what to correct when a relaunch does not help.
 func TestBinaryPinRefusalRemedy(t *testing.T) {
 	f := newPinFixture(t, pinNow)
 	f.pinnedShim(t, "deskboard")
@@ -344,7 +344,7 @@ func TestBinaryPinRefusalRemedy(t *testing.T) {
 	for _, state := range []string{"compiled program", "target deleted"} {
 		_, _, err := f.check()
 		wantPinRefusal(t, err, "shim target outside the pinned and hotfix dirs", "(tool deskd)", link+" is a link to the cell's own copy",
-			"removes the link", "that cellctl is older than this deskboot", "cellctl check")
+			"run `cellctl check` for this cell", "A cellctl older than this deskboot puts the link back")
 		if err != nil && strings.Contains(err.Error(), "regenerate") {
 			t.Errorf("%s: the remedy promises a regenerated shim:\n%v", state, err)
 		}
@@ -361,7 +361,7 @@ func TestBinaryPinRefusalRemedy(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err := f.check()
-	wantPinRefusal(t, err, "regenerate", "cellctl did not write it: move "+link+" out of that directory")
+	wantPinRefusal(t, err, "regenerate", "If "+link+" is refused again after a relaunch", "correct "+deskkit.DeskToolsBinEnv)
 }
 
 // A forge that cannot be reached is could-not-check (exit 6), never a pass.

@@ -376,7 +376,7 @@ func cmdCheck(cell, cfgArg string) {
 		k.na("orca — not installed (auto uses herdr if present, else tmux)")
 	}
 
-	c.checkShims(k)
+	c.checkShims(k, harnessCheck.Harness == "codex")
 	if c.Deskd == "1" {
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskd")), "deskd binary: %s/bin/deskd", c.Dir)
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskcli")), "deskcli binary: %s/bin/deskcli", c.Dir)

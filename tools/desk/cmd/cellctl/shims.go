@@ -128,9 +128,8 @@ func (c *Cell) shimTemplateFor() string {
 }
 
 // genShims writes one wrapper per installed desk verb into <cell>/shim, the cell's `gh` wrapper
-// into <cell>/shim-gh, plus a symlink per entry of <cell>/bin that deskboot admits there (a
-// wrapper script for a pinned tool, a hooks directory). A program of the cell's own, such as the
-// deskd/deskcli an operator builds, is left out and named once: deskboot starts no desk while
+// into <cell>/shim-gh, plus a symlink per entry of <cell>/bin except a program that is no desk
+// tool, such as the deskd/deskcli an operator builds (linkCellBin): deskboot starts no desk while
 // one is in <cell>/shim, and nothing cellctl runs looks for it there. Substitution is by plain
 // replacement, never sed: a bin path or CELL name containing `&` or a regex metacharacter would
 // otherwise corrupt it.
@@ -167,7 +166,9 @@ func (c *Cell) genShims() {
 			// A link an earlier launch left here is replaced, never written through: its target
 			// is the cell's own file.
 			if isSymlink(dst) {
-				_ = os.Remove(dst)
+				if rerr := os.Remove(dst); rerr != nil {
+					die("desk: cannot replace the link %s: %v", dst, rerr)
+				}
 			}
 			if werr := os.WriteFile(dst, []byte(body), 0o755); werr != nil {
 				die("desk: cannot write shim %s: %v", en.Name(), werr)
@@ -189,14 +190,11 @@ func (c *Cell) genShims() {
 		}
 	}
 	cellBin := filepath.Join(c.Dir, "bin")
-	linked, left := c.cellBinShims()
-	for _, name := range linked {
+	c.linkCellBin(func(name string) {
 		link := filepath.Join(shimDir, name)
 		_ = os.Remove(link)
 		_ = os.Symlink(filepath.Join(cellBin, name), link)
-	}
-	c.clearRefusedShims(os.Stderr)
-	c.noticeLeftOut(left, os.Stderr)
+	}, os.Stderr)
 }
 
 // ensureCodexResidentRules keeps the resident-rules block in the WORKTREE's AGENTS.md current

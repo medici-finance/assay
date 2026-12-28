@@ -210,15 +210,28 @@ and `CLAUDE_CONFIG_DIR`; every desk verb it invokes resolves the cell's roster a
 The split is exact: identity for the tools that write, the operator's own environment for the harness
 that hosts them.
 
-An entry of the cell's own `bin/` is linked into `shim/` too, but only one that `deskboot`'s
-`binary-pin` step admits there: a wrapper script whose exec lines name the pinned desk tools, or
-something that is not a command at all (a `hooks` directory). A program of the cell's own, such as
-the `bin/deskd` and `bin/deskcli` you build, is left out, because no desk starts while `shim/`
-holds one. The launch names what it left out in one `cellctl NOTICE` line. The files stay in `bin/`,
-where `cellctl deskd` (with `--setup` too) runs `deskd` directly; no desk verb or skill looks for
-either on a desk's `PATH`. Each launch also clears links and shims an earlier launch left in `shim/`
-that the step would refuse. A scrubbed cell's `bin/` is linked whole, as its window is not checked
-by that step.
+The entries of the cell's own `bin/` are linked into `shim/` too. `deskboot`'s `binary-pin` step
+starts no desk while `shim/` holds a program that is not a pinned desk tool, so `cellctl` leaves out
+the ones that are no desk tool at all, such as the `bin/deskd` and `bin/deskcli` you build, and
+clears an old link to them. The files stay in `bin/`, where `cellctl deskd` (with `--setup` too) runs
+`deskd` directly; no desk verb or skill looks for either on a desk's `PATH`. A launch leaves a
+program out only when nothing unpinned would run in its place. Otherwise it is linked as before and
+the step keeps refusing:
+
+- it has a desk tool's name (move it out of `bin/`);
+- another program of that name is on the launching shell's `PATH`, or the `PATH` has an element that
+  is not an absolute path;
+- the pinned desk-tools directory cannot be read or holds no program. The launch says so, and
+  generates and clears no shim.
+
+Anything else in `shim/` that the step refuses stays too, for example a shim generated against an
+earlier `DESK_TOOLS_BIN` for a tool the current one lacks. The launch names what it left out and what
+is still refused, and `cellctl check` says why and what to do.
+
+A **codex** window has the cell's `bin/` itself first on its `PATH`, so a program there runs whether
+or not it is linked. A codex launch therefore generates and clears nothing in `shim/`; it names those
+programs and what the step refuses. A scrubbed cell's `bin/` is linked whole, as its window is not
+checked by that step.
 
 For Codex command subprocesses, `cellctl` composes the cell `HOME`, `USERPROFILE`
 and `ASSAY_CONFIG_HOME` directly. It first records the independently resolved
@@ -372,7 +385,7 @@ states who the cell trusts — custody acts, which are the ones a human should p
    one, rather than guessing.
 3. **`bin/deskd` and `bin/deskcli`** — build them from the desk console (its `cmd/deskd` and
    `cmd/deskcli`), or take them from the release tarball if your distribution channel ships them.
-   They stay in `bin/`; `cellctl` does not put them on a desk's `PATH` (above).
+   They stay in `bin/`; only a codex desk has that directory on its `PATH` (above).
 4. **`cells-<cell>.yaml`** — the cell's slice of `cells.yaml` and nothing else. It must validate on
    its own, and no other cell's repos may appear in it. A slice that still carries the fleet's repos
    makes `deskd` read repos this cell has no installation on, which surfaces as owner-level `404`s
@@ -915,10 +928,11 @@ time — never a value or a hash of one) to `<cell>/state/role-secrets.receipts`
 [`containers/secrets.md`](../containers/secrets.md) §Project role secrets.
 
 **Desk shim rows** — only when there is something to say about `shim/` (scrubbed and container
-cells print none): `n/a` for each `bin/` entry a launch leaves out, with the reason; `warn` for an
-entry an earlier launch left that the next launch clears or replaces; and a `MISS` for one `cellctl`
-did not put there, which stops every desk of the cell at `deskboot`'s `binary-pin` step until you
-move it out.
+cells print none). `n/a`: a `bin/` program that a launch leaves out. `warn`: an entry of `shim/` that
+the next launch clears or replaces or, when a role runs on codex, a program in `bin/` that is first
+on that desk's `PATH`. `MISS`: what stops a desk at `deskboot`'s `binary-pin` step until you act, with
+what to move or correct, and a pinned desk-tools directory that cannot be read or holds no program.
+Where a role runs on codex, an entry that only a launch on another harness clears is a `MISS` too.
 
 Run it after `new`, and again after any key or token rotation.
 
