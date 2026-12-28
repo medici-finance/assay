@@ -97,6 +97,66 @@ func TestProviderShellSuite(t *testing.T) {
 	}
 }
 
+// TestCellSetShellSuite runs tools/cellctl/tests/cell-set.test.sh against the Go binary. f78a1c5db
+// dropped the CELL_CONTAINER_LAUNCHER key from the launcher refusals, and `up` has waited for each
+// role to start since ea4d3339c, so the suite's record-only tmux stub ran it into its timeout.
+//
+// regression: #6185
+func TestCellSetShellSuite(t *testing.T) {
+	t.Parallel()
+	out := runCellctlSuite(t, "cell-set.test.sh", []string{"bash", "git"})
+	if n := strings.Count(out, "\n  ok    "); n < 95 {
+		t.Fatalf("cell-set.test.sh ran only %d assertions:\n%s", n, out)
+	}
+}
+
+// TestHerdrOrcaLaunchShellSuite runs tools/cellctl/tests/herdr-orca-launch.test.sh against the Go
+// binary: the per-cell herdr workspace (74b06e2f4) and its refusals, and orca's up and down, with
+// windows that really start their role.
+//
+// regression: #6185
+func TestHerdrOrcaLaunchShellSuite(t *testing.T) {
+	t.Parallel()
+	out := runCellctlSuite(t, "herdr-orca-launch.test.sh", []string{"bash", "git"})
+	if n := strings.Count(out, "\n  ok    "); n < 36 {
+		t.Fatalf("herdr-orca-launch.test.sh ran only %d assertions:\n%s", n, out)
+	}
+}
+
+// TestHouseCellShellSuite runs tools/cellctl/tests/house-cell.test.sh against the Go binary. The
+// suite stopped at its refusing-deskwt case, whose boot 29488116b made a refusal.
+//
+// regression: #6185
+func TestHouseCellShellSuite(t *testing.T) {
+	t.Parallel()
+	out := runCellctlSuite(t, "house-cell.test.sh", []string{"bash", "git"})
+	if n := strings.Count(out, "\n  ok    "); n < 55 {
+		t.Fatalf("house-cell.test.sh ran only %d assertions:\n%s", n, out)
+	}
+}
+
+// TestModelOverrideShellSuite runs tools/cellctl/tests/model-override.test.sh against the Go binary.
+//
+// regression: #6185
+func TestModelOverrideShellSuite(t *testing.T) {
+	t.Parallel()
+	out := runCellctlSuite(t, "model-override.test.sh", []string{"bash", "git"})
+	if n := strings.Count(out, "\n  ok    "); n < 22 {
+		t.Fatalf("model-override.test.sh ran only %d assertions:\n%s", n, out)
+	}
+}
+
+// TestRootDriftShellSuite runs tools/cellctl/tests/root-drift.test.sh against the Go binary.
+//
+// regression: #6185
+func TestRootDriftShellSuite(t *testing.T) {
+	t.Parallel()
+	out := runCellctlSuite(t, "root-drift.test.sh", []string{"bash", "git"})
+	if n := strings.Count(out, "\n  ok    "); n < 14 {
+		t.Fatalf("root-drift.test.sh ran only %d assertions:\n%s", n, out)
+	}
+}
+
 // scrubbedCases maps every case of scrubbed-cell.test.sh to whether it needs the REAL tmux
 // binary: a scrubbed cell's `check` has a tmux row, and `desk` (dry run included), `lock`,
 // `status` and `down` drive a private-socket tmux server, which the suite never stubs because

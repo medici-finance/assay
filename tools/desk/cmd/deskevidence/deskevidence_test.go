@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1188,6 +1189,18 @@ func TestEvidenceLandsAsChangeWhenDefaultBranchClosed(t *testing.T) {
 	}
 	if f.writes[0].StartBranch != "main" {
 		t.Fatalf("side-branch write StartBranch = %q, want main (cut from the closed default)", f.writes[0].StartBranch)
+	}
+	// The backend is asked for main once, and its no is final: the next write is the side branch's,
+	// and nothing goes to main after it. That a backend which says no has written nothing is
+	// TestGitLabEvidenceLandingRequests's.
+	var puts []string
+	for _, h := range f.hits {
+		if strings.HasPrefix(h, "PUT ") {
+			puts = append(puts, h)
+		}
+	}
+	if want := []string{"PUT " + evidencePath + "@main", "PUT " + evidencePath + "@" + side}; !slices.Equal(puts, want) {
+		t.Fatalf("writes asked for: %v, want %v", puts, want)
 	}
 	// A draft change was opened from the side branch onto the default branch.
 	if len(f.changes) != 1 {

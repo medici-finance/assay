@@ -31,13 +31,16 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The binary under test. $CELLCTL lets the SAME suite run against either implementation
 # (the bash oracle, the default, or the Go port) — desk-containers/10.
 CELLCTL="${CELLCTL:-$HERE/../testdata/cellctl-shell-oracle.sh}"; [[ "$CELLCTL" == /* ]] || CELLCTL="$PWD/$CELLCTL"
+# is_shell_impl: is the implementation under test the shell oracle? A row whose expected behaviour a
+# recorded change gave the Go binary alone states both expectations, one per implementation.
+is_shell_impl(){ [[ "$(head -c2 "$CELLCTL" 2>/dev/null)" == '#!' ]]; }
 # Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
 # must never leave T at the caller's directory for the trap to delete (#6161).
 made="$(mktemp -d "${TMPDIR:-/tmp}/cellctl-set.XXXXXX")" || exit 1
 [ -n "$made" ] && [ -d "$made" ] || exit 1
 T="$(cd "$made" && pwd -P)" || exit 1
 [ -n "$T" ] || exit 1
-trap 'suite_status=$?; if declare -F private_deskwt_finish >/dev/null; then private_deskwt_finish || suite_status=1; fi; rm -rf "$T"; exit "$suite_status"' EXIT
+trap 'suite_status=$?; if declare -F stop_windows >/dev/null; then stop_windows; fi; if declare -F private_deskwt_finish >/dev/null; then private_deskwt_finish || suite_status=1; fi; rm -rf "$T"; exit "$suite_status"' EXIT
 fails=0
 assert(){ if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
 sha(){ if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -153,8 +156,21 @@ out="$("$CELLCTL" set house-cell DESK_MODEL_the_desk=opus 2>&1)" && rc=0 || rc=$
 assert "refused (non-zero exit)" '[[ $rc -ne 0 ]]'
 assert "same refusal message as a live boot / check" 'grep -q "the-desk runs on the top tier" <<<"$out" && grep -q "resolved DESK_MODEL_the_desk=opus" <<<"$out"'
 assert "cell.env is untouched (no backup, no edit)" '[[ "$(sha "$CELL/cell.env")" == "$(sha "$T/before-opus-set.env")" ]]'
+for old_opus in claude-opus-4-8 claude-opus-5; do
+  out="$("$CELLCTL" set house-cell DESK_MODEL_the_desk="$old_opus" 2>&1)" && rc=0 || rc=$?
+  assert "a claude-opus-* id is refused too ($old_opus)" '[[ $rc -ne 0 ]] && grep -q "resolved DESK_MODEL_the_desk=$old_opus " <<<"$out"'
+done
+assert "cell.env is untouched by those refusals" '[[ "$(sha "$CELL/cell.env")" == "$(sha "$T/before-opus-set.env")" ]]'
+# The Go binary's rule is a version floor: Opus 5.5 and every later tier is a valid top tier for the
+# coordinator, claude-opus-9 by name (96d26fa1c, #1493, docs/cellctl-model-policy.md). The oracle
+# predates the floor and refuses every claude-opus-* id.
 out="$("$CELLCTL" set house-cell DESK_MODEL_the_desk=claude-opus-9 2>&1)" && rc=0 || rc=$?
-assert "a claude-opus-* id is refused too" '[[ $rc -ne 0 ]] && grep -q "claude-opus-9" <<<"$out"'
+if is_shell_impl; then
+  assert "the oracle refuses a later opus tier too (claude-opus-9)" '[[ $rc -ne 0 ]] && grep -q "claude-opus-9" <<<"$out"'
+else
+  assert "an opus tier above the version floor is accepted (claude-opus-9)" '[[ $rc -eq 0 ]] && grep -qx "DESK_MODEL_the_desk=claude-opus-9" "$CELL/cell.env"'
+  cp "$T/before-opus-set.env" "$CELL/cell.env"
+fi
 out="$("$CELLCTL" set house-cell DESK_MODEL_the_desk=opus --force 2>&1)" && rc=0 || rc=$?
 assert "--force does not bypass the opus refusal (it is a value check, not a key-allowlist check)" \
   '[[ $rc -ne 0 ]] && grep -q "resolved DESK_MODEL_the_desk=opus" <<<"$out"'
@@ -200,6 +216,7 @@ for stub in codex; do
 #!/usr/bin/env bash
 case "${1:-}" in --version|-V) echo "0.0.0-test"; exit 0;; doctor) exit 0;; esac
 echo "ARGS=$*" > "${CELLCTL_TEST_OUT:-/dev/null}"
+hold="$(dirname "$0")/window-hold"; if [[ -x "$hold" ]]; then "$hold"; fi
 EOF
   chmod +x "$T/bin/$stub"
 done
@@ -224,7 +241,10 @@ cp "$WCELL/cell.env" "$T/wide-before.env"; n0="$(backups "$WCELL")"
 out="$("$CELLCTL" set wide-cell --cockpit bogus 2>&1)" && rc=0 || rc=$?
 assert "--cockpit bogus refused" '[[ $rc -ne 0 ]] && grep -q "CELL_COCKPIT must be one of auto|tmux|herdr|orca" <<<"$out"'
 out="$("$CELLCTL" set wide-cell --harness bogus 2>&1)" && rc=0 || rc=$?
-assert "--harness bogus refused" '[[ $rc -ne 0 ]] && grep -q "CELL_HARNESS must be claude or codex" <<<"$out"'
+# The refusal names every accepted harness: the Go binary accepts cursor too (f53fed97f), as
+# harness.test.sh's own CELL_HARNESS rows have it.
+if is_shell_impl; then harness_refusal="CELL_HARNESS must be claude or codex, got 'bogus'"; else harness_refusal="CELL_HARNESS must be one of claude|codex|cursor, got 'bogus'"; fi
+assert "--harness bogus refused" '[[ $rc -ne 0 ]] && grep -qF "$harness_refusal" <<<"$out"'
 out="$("$CELLCTL" set wide-cell --kind bogus 2>&1)" && rc=0 || rc=$?
 assert "--kind bogus refused" '[[ $rc -ne 0 ]] && grep -q "CELL_KIND must be one of k8s|house|container|scrubbed" <<<"$out"'
 out="$("$CELLCTL" set wide-cell CELL_COCKPIT=bogus --force 2>&1)" && rc=0 || rc=$?
@@ -296,8 +316,21 @@ echo "[up --set: persists the cockpit/harness/kind and --model per role window]"
 out="$(DRY_RUN=1 "$CELLCTL" up wide-cell --cockpit tmux --harness codex --model km --set 2>&1)" && rc=0 || rc=$?
 assert "up dry-run lists CELL_COCKPIT, CELL_HARNESS and one CODEX_MODEL_<role> per window" '[[ $rc -eq 0 ]] && grep -q "would persist CELL_COCKPIT=tmux" <<<"$out" && grep -q "would persist CELL_HARNESS=codex" <<<"$out" && grep -q "would persist CODEX_MODEL_the_desk=km" <<<"$out" && grep -q "would persist CODEX_MODEL_worker_desk=km" <<<"$out"'
 assert "up dry-run writes nothing" '! grep -q "^CODEX_MODEL_the_desk=" "$WCELL/cell.env"'
+if ! is_shell_impl; then
+  # The Go `up` waits for each role to start, so this tmux stub runs the window it is handed.
+  live_windows "$T/bin"
+  cat > "$T/bin/tmux" <<'EOF'
+#!/usr/bin/env bash
+case "${1:-}" in
+  has-session) exit 1 ;;
+  new-session|new-window) "$(dirname "$0")/cockpit-window" "${@: -1}" ;;
+esac
+exit 0
+EOF
+fi
 n0="$(backups "$WCELL")"
 out="$("$CELLCTL" up wide-cell --cockpit tmux --no-attach --harness codex --model km --set 2>&1)" && rc=0 || rc=$?
+stop_windows
 assert "live up --set exits 0 (tmux stub)" '[[ $rc -eq 0 ]]'
 assert "CELL_COCKPIT=tmux and CELL_HARNESS=codex persisted by up" 'grep -qx "CELL_COCKPIT=tmux" "$WCELL/cell.env" && grep -qx "CELL_HARNESS=codex" "$WCELL/cell.env"'
 assert "CODEX_MODEL_<role>=km persisted for every role window" 'grep -qx "CODEX_MODEL_the_desk=km" "$WCELL/cell.env" && grep -qx "CODEX_MODEL_worker_desk=km" "$WCELL/cell.env" && grep -qx "CODEX_MODEL_verify_desk=km" "$WCELL/cell.env"'

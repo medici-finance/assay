@@ -5,8 +5,8 @@ offline. It has no network code, no database dependency and no listener, and it 
 as a service. It uses the standard library only. The record format, the batch and the receipt
 are specified in [`spec/performance-event-v1.md`](../spec/performance-event-v1.md).
 
-This is a separate instrument from statusgen's counts-only `telemetry-v1` payload and from the
-`perf-v1`..`perf-v4` local history that `perfrec` keeps. Neither of those changes. Human
+This is a separate instrument from the `perf-v1`..`perf-v4` local history that `perfrec` keeps,
+which does not change. Human
 acceptance of the field allowlist, the loss envelope and the writer overhead below is still
 pending. Until that acceptance exists, treat this as an implemented, unaccepted local
 capability. Nothing here starts collection on any machine.
@@ -29,7 +29,7 @@ Recording is armed only when both conditions hold in one process:
 
 With either condition missing, `perfdata record` prints `collection off (<reason>)` on stderr,
 exits 0 and creates nothing. It writes no directory, no file and no source identity. The
-reasons are `telemetry-off`, `no-profile` and `unknown-profile`. An existing telemetry-v1 or
+reasons are `telemetry-off`, `no-profile` and `unknown-profile`. An existing
 perf-v1 opt-in (`ASSAY_TELEMETRY=1` alone) never selects a profile, so it never turns this
 on.
 
@@ -175,7 +175,6 @@ holds valid stored events. The files are compared byte for byte by digest, so
 
 ## What this does not do
 
-It does not upload data, listen for connections, write to a database, change the
-telemetry-v1 endpoint or switches, or change perfrec's history. A future sender, collector and
+It does not upload data, listen for connections, write to a database, or change perfrec's history. A future sender, collector and
 optional database (the later briefs of this stream) consume the batch and receipt contract
 and the conformance fixtures. They do not change the meaning of what is already recorded.

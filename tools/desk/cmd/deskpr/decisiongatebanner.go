@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -69,17 +70,8 @@ func readBannerBrief(root, stream, nn string) (info bannerBriefInfo, ok bool) {
 		return info, false
 	}
 	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return info, false
-	}
-	end := -1
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
-			end = i
-			break
-		}
-	}
-	if end < 0 {
+	end := fact.FrontEnd(lines)
+	if end == 0 {
 		return info, false
 	}
 	fm := strings.Join(lines[1:end], "\n")

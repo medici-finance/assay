@@ -55,6 +55,51 @@ consumers:
   - "docs/witness-readers.md: follow-up desk-tools/65 (this brief; the census lists the new reader)"
   - "close-verify, the card emitter and autoflip (verifyPassHeldContradiction, closeVerifyHeldRefusal): out-of-scope (they keep the prose rules; this brief changes the flip read only, the same scope #6638 takes)"
 id: 973762b5-72c4-4430-b5dd-0b84d7564282
+files:
+    - statusgen/verifyrun.go
+    - statusgen/verifyissues.go
+    - statusgen/heldscope.go
+    - statusgen/verifyflip.go
+    - statusgen/reconcilefold.go
+    - statusgen/evaluation/witness.go
+    - tools/desk/cmd/deskevidence/verdictgate.go
+    - docs/witness-readers.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, risk-bearing]
+    run: 'test -f statusgen/disposition_test.go && L=$(mktemp) && cd statusgen && go test . -run ''^TestDisp'' -count=1 -v > "$L" 2>&1 && grep -F -e ''--- PASS: TestDispProseCountPasses '' "$L" && grep -F -e ''--- PASS: TestDispQuotedOutputPasses '' "$L" && grep -F -e ''--- PASS: TestDispHeldRefuses '' "$L" && grep -F -e ''--- PASS: TestDispCouldNotCheckRefuses '' "$L" && grep -F -e ''--- PASS: TestDispMissingRefuses '' "$L" && grep -F -e ''--- PASS: TestDispVerdictFenced '' "$L" && grep -F -e ''--- PASS: TestDispLegacyRetired '' "$L" && grep -F -e ''--- PASS: TestDispLegacyDateMissing '' "$L" && grep -F -e ''--- PASS: TestDispLegacyDateMixed '' "$L" && grep -F -e ''--- PASS: TestDispFoldAgrees '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: risk-bearing; the prose-count and quoted-output fixtures flip, held and could-not-check dispositions refuse, a fenced verdict line does not, a missing token, a retired legacy run and an empty or unparseable Date exit could-not-check, the latest Date counts, and the fold agrees. The log is a fresh `mktemp` file and every grep runs only after the suite passed, so a red suite or a stale log fails the row. Red at the delivery base (no such test file)
+  - id: "2"
+    class: ci
+    tags: [flow, risk-bearing]
+    run: 'L=$(mktemp) && cd statusgen && go test . -run ''^TestVerifyrunWritesDisp$'' -count=1 -v > "$L" 2>&1 && go test . -run ''^TestVerifyrunHoldFlag$'' -count=1 -v >> "$L" 2>&1 && grep -F -e ''--- PASS: TestVerifyrunWritesDisp '' "$L" && grep -F -e ''--- PASS: TestVerifyrunHoldFlag '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: risk-bearing; verifyrun writes the disposition for each state and the hold and defer flags, and the existing witness readers still read each row. The log is a fresh `mktemp` file and a failed run stops the chain. Red at the delivery base (no such tests)
+  - id: "3"
+    class: ci
+    tags: [neighbour, risk-bearing]
+    run: 'L=$(mktemp) && cd statusgen && go test . -run Held -count=1 && go test . -run Vflip -count=1 && go test . -run FlipMergeBases -count=1 && go test . -run Fold -count=1 && go test . -run WitnessReaderCensus -count=1 && cd ../tools/desk && go test ./cmd/deskevidence/ -count=1 -v > "$L" 2>&1 && grep -F -e ''--- PASS: TestLandKeepsDisp '' "$L" && grep -F -e ''--- PASS: TestLandMixedDispRefuses '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: risk-bearing; the existing held-scan, flip, fold and reader-census suites pass unchanged beside the new reader, and a landing keeps the disposition and refuses a mixed run. Every link is chained with `&&` into a fresh `mktemp` log, so a red suite fails the row
+  - id: "4"
+    class: ci
+    tags: [mutation, risk-bearing]
+    run: 'T=$(mktemp -d) && (cd tools/desk && go build -o "$T/muhar" ./cmd/muhar) && cd statusgen && "$T/muhar" -spec disposition-mutations.json -j 4 > "$T/out" 2>&1; rc=$?; L=$(tail -1 "$T/out"); echo "$L"; [ $rc -eq 0 ] && grep -F -e ''positive control CAUGHT'' "$T/out" && [ "$L" = ''Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate.'' ]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: risk-bearing; all six mutants and the positive control are caught, so each fail-closed rule has a test that fires. Red at the delivery base (no spec)
+  - id: "5"
+    class: host
+    tags: [flow, dereference, risk-bearing]
+    run: test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && git diff --quiet "$DELIVERY_BASE" "$DELIVERY_HEAD" -- statusgen/heldscope_test.go && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-65-structured-verify-disposition.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/65 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1; grep -F -e ' 0 disproved, 0 unchecked' "$o"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: risk-bearing; the legacy held-scan tests are untouched and every consumer is in the delivering diff
 ---
 
 # Brief 65 — Read each Verify row's disposition from a field the verifier tooling writes
@@ -285,13 +330,6 @@ Every row is tagged risk-bearing in its Expect text, and rows 1, 2 and 4 red at 
 where the named tests and the mutation spec do not exist. The verifier records them with
 `verifyrun --fail-first` against the parent of the delivering merge.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `test -f statusgen/disposition_test.go && L=$(mktemp) && cd statusgen && go test . -run '^TestDisp' -count=1 -v > "$L" 2>&1 && grep -F -e '--- PASS: TestDispProseCountPasses ' "$L" && grep -F -e '--- PASS: TestDispQuotedOutputPasses ' "$L" && grep -F -e '--- PASS: TestDispHeldRefuses ' "$L" && grep -F -e '--- PASS: TestDispCouldNotCheckRefuses ' "$L" && grep -F -e '--- PASS: TestDispMissingRefuses ' "$L" && grep -F -e '--- PASS: TestDispVerdictFenced ' "$L" && grep -F -e '--- PASS: TestDispLegacyRetired ' "$L" && grep -F -e '--- PASS: TestDispLegacyDateMissing ' "$L" && grep -F -e '--- PASS: TestDispLegacyDateMixed ' "$L" && grep -F -e '--- PASS: TestDispFoldAgrees ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; risk-bearing; the prose-count and quoted-output fixtures flip, held and could-not-check dispositions refuse, a fenced verdict line does not, a missing token, a retired legacy run and an empty or unparseable Date exit could-not-check, the latest Date counts, and the fold agrees. The log is a fresh `mktemp` file and every grep runs only after the suite passed, so a red suite or a stale log fails the row. Red at the delivery base (no such test file) |
-| 2 | check:ci +flow | `L=$(mktemp) && cd statusgen && go test . -run '^TestVerifyrunWritesDisp$' -count=1 -v > "$L" 2>&1 && go test . -run '^TestVerifyrunHoldFlag$' -count=1 -v >> "$L" 2>&1 && grep -F -e '--- PASS: TestVerifyrunWritesDisp ' "$L" && grep -F -e '--- PASS: TestVerifyrunHoldFlag ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; risk-bearing; verifyrun writes the disposition for each state and the hold and defer flags, and the existing witness readers still read each row. The log is a fresh `mktemp` file and a failed run stops the chain. Red at the delivery base (no such tests) |
-| 3 | check:ci +neighbour | `L=$(mktemp) && cd statusgen && go test . -run Held -count=1 && go test . -run Vflip -count=1 && go test . -run FlipMergeBases -count=1 && go test . -run Fold -count=1 && go test . -run WitnessReaderCensus -count=1 && cd ../tools/desk && go test ./cmd/deskevidence/ -count=1 -v > "$L" 2>&1 && grep -F -e '--- PASS: TestLandKeepsDisp ' "$L" && grep -F -e '--- PASS: TestLandMixedDispRefuses ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; risk-bearing; the existing held-scan, flip, fold and reader-census suites pass unchanged beside the new reader, and a landing keeps the disposition and refuses a mixed run. Every link is chained with `&&` into a fresh `mktemp` log, so a red suite fails the row |
-| 4 | check:ci +mutation | `T=$(mktemp -d) && (cd tools/desk && go build -o "$T/muhar" ./cmd/muhar) && cd statusgen && "$T/muhar" -spec disposition-mutations.json -j 4 > "$T/out" 2>&1; rc=$?; L=$(tail -1 "$T/out"); echo "$L"; [ $rc -eq 0 ] && grep -F -e 'positive control CAUGHT' "$T/out" && [ "$L" = 'Totals: 6 caught, 0 NOT CAUGHT, 0 could-not-mutate.' ]` | exit 0; risk-bearing; all six mutants and the positive control are caught, so each fail-closed rule has a test that fires. Red at the delivery base (no spec) |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && git diff --quiet "$DELIVERY_BASE" "$DELIVERY_HEAD" -- statusgen/heldscope_test.go && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-65-structured-verify-disposition.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/65 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1; grep -F -e ' 0 disproved, 0 unchecked' "$o"` | exit 0; risk-bearing; the legacy held-scan tests are untouched and every consumer is in the delivering diff |
 
 ## Threat model and detection
 

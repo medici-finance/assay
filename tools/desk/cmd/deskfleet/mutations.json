@@ -268,8 +268,8 @@
     {
       "name": "M12, review — the access-token list reads one page only (a live token past page one reads as zero active)",
       "file": "cmd/deskfleet/pushrotate.go",
-      "old": "\t\tif len(recs) < pushListPerPage {\n\t\t\treturn hits, exitOK\n\t\t}\n",
-      "new": "\t\tif true {\n\t\t\treturn hits, exitOK\n\t\t}\n"
+      "old": "\t\tif !resp.More && len(recs) < pushListPerPage {\n",
+      "new": "\t\tif true {\n"
     },
     {
       "name": "M13, review — the access-token list stops asking for active records only",

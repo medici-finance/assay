@@ -24,6 +24,61 @@ exec-tier-why: >-
   facts every later brief builds on.
 version: 1
 id: c087b724-18b5-4e56-9e6f-6f21b9f8985b
+files:
+    - docs/research/codex-harness-capabilities.md
+    - freshness.yaml
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/research/codex-harness-capabilities.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: for c in resident-rules-channel skills-discovery auto-trigger session-start-hook subagent-dispatch agent-messaging background-notifications sandbox-git workspace-isolation install-mechanism; do grep -qF "$c" docs/research/codex-harness-capabilities.md || echo "MISSING $c"; done > /tmp/hp01r2.out; test ! -s /tmp/hp01r2.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all ten required capability rows present
+  - id: 2a
+    class: host
+    run: grep -qF "no-such-capability-xyz" docs/research/codex-harness-capabilities.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      **Positive control for row 2** —
+      the probe reports absence for an absent token (`1` distinguishes "file exists, token absent" from a missing-file `2`, which row 1 already covers separately)
+  - id: "3"
+    class: host
+    run: grep -cE -e '[|] *.?supported' -e '[|] *.?absent' -e '[|] *.?partial' -e '[|] *.?unmeasured' docs/research/codex-harness-capabilities.md
+    expect:
+      - {kind: stdout, op: contains, value: '>= 10'}
+    text: every capability row carries a closed-vocabulary verdict (separate `-e` patterns; a `\|` "alternation" inside `-E` is a literal pipe, so the patterns are split; the `.?` tolerates the matrix's backticked verdict tokens)
+  - id: "4"
+    class: host
+    run: rm -f /tmp/hp01r4.out; grep -qF 'codex-harness-capabilities' freshness.yaml || { echo "NOT REGISTERED"; exit 1; }; (cd tools/freshness && GOWORK=off go run . --root ../..) > /tmp/hp01r4.out 2>&1; grep -qE '^FRESH +docs/research/codex-harness-capabilities\.md' /tmp/hp01r4.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'registered and THIS file''s own line reports `FRESH` (the tool''s overall exit code is not load-bearing: an unrelated stale artifact elsewhere in the repo reddens the whole run regardless of this file, so this row checks the file''s own line). The `rm -f` + fail-fast `NOT REGISTERED` guards against a stale-file false pass'
+  - id: 4a
+    class: host
+    run: (cd tools/freshness && GOWORK=off go run . --as-of 2027-01-01 --root ../..) > /tmp/hp01r4a.out 2>&1; grep -qE '^STALE +docs/research/codex-harness-capabilities\.md' /tmp/hp01r4a.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Mutation — the freshness leash can fail**:
+      force-aged past the 45-day leash, THIS file's line specifically flips to `STALE` (proving row 4's `FRESH` match is a real check, not a no-op)
+  - id: "5"
+    class: host
+    tags: [risk-bearing]
+    target: '**BLOCKED (needs live Codex)** — in the provided environment: `codex --version`, then the matrix''s `subagent-dispatch` and `sandbox-git` verdicts re-measured live'
+    text: Evidence records version + per-verb results. Until the environment exists this row is BLOCKED, never green
+  - id: "6"
+    class: host
+    tags: [risk-bearing]
+    run: grep -cF 'unmeasured' docs/research/codex-harness-capabilities.md || true
+    text: |-
+      **BLOCKED (needs live Codex)** — [command] after the live pass
+      output `0` for CLI rows once measured (App rows may stay `unmeasured` if 03 rules App out; the `\|\| true` neutralises grep's exit-1-on-zero-matches, which is the success path here). A nonzero count with the environment available is red
 ---
 
 # Brief 01 — Codex capability ground-truth
@@ -101,16 +156,6 @@ facts:
 Presence-gate rows for a research deliverable (quality is owned by review); rows 5–6
 are live-harness and BLOCKED until the environment exists.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/research/codex-harness-capabilities.md; echo $?` | `0` |
-| 2 | `for c in resident-rules-channel skills-discovery auto-trigger session-start-hook subagent-dispatch agent-messaging background-notifications sandbox-git workspace-isolation install-mechanism; do grep -qF "$c" docs/research/codex-harness-capabilities.md \|\| echo "MISSING $c"; done > /tmp/hp01r2.out; test ! -s /tmp/hp01r2.out; echo $?` | `0` — all ten required capability rows present |
-| 2a | **Positive control for row 2** — `grep -qF "no-such-capability-xyz" docs/research/codex-harness-capabilities.md; echo $?` | `1` — the probe reports absence for an absent token (`1` distinguishes "file exists, token absent" from a missing-file `2`, which row 1 already covers separately) |
-| 3 | `grep -cE -e '[\|] *.?supported' -e '[\|] *.?absent' -e '[\|] *.?partial' -e '[\|] *.?unmeasured' docs/research/codex-harness-capabilities.md` | `>= 10` — every capability row carries a closed-vocabulary verdict (separate `-e` patterns; a `\|` "alternation" inside `-E` is a literal pipe, so the patterns are split; the `.?` tolerates the matrix's backticked verdict tokens) |
-| 4 | `rm -f /tmp/hp01r4.out; grep -qF 'codex-harness-capabilities' freshness.yaml \|\| { echo "NOT REGISTERED"; exit 1; }; (cd tools/freshness && GOWORK=off go run . --root ../..) > /tmp/hp01r4.out 2>&1; grep -qE '^FRESH +docs/research/codex-harness-capabilities\.md' /tmp/hp01r4.out; echo $?` | `0` — registered and THIS file's own line reports `FRESH` (the tool's overall exit code is not load-bearing: an unrelated stale artifact elsewhere in the repo reddens the whole run regardless of this file, so this row checks the file's own line). The `rm -f` + fail-fast `NOT REGISTERED` guards against a stale-file false pass |
-| 4a | **Mutation — the freshness leash can fail**: `(cd tools/freshness && GOWORK=off go run . --as-of 2027-01-01 --root ../..) > /tmp/hp01r4a.out 2>&1; grep -qE '^STALE +docs/research/codex-harness-capabilities\.md' /tmp/hp01r4a.out; echo $?` | `0` — force-aged past the 45-day leash, THIS file's line specifically flips to `STALE` (proving row 4's `FRESH` match is a real check, not a no-op) |
-| 5 | **BLOCKED (needs live Codex)** — in the provided environment: `codex --version`, then the matrix's `subagent-dispatch` and `sandbox-git` verdicts re-measured live | Evidence records version + per-verb results. Until the environment exists this row is BLOCKED, never green |
-| 6 | **BLOCKED (needs live Codex)** — `grep -cF 'unmeasured' docs/research/codex-harness-capabilities.md \|\| true` after the live pass | output `0` for CLI rows once measured (App rows may stay `unmeasured` if 03 rules App out; the `\|\| true` neutralises grep's exit-1-on-zero-matches, which is the success path here). A nonzero count with the environment available is red |
 
 ## Evidence
 
@@ -139,16 +184,6 @@ reminder.
 
 Re-ran the Verify table against public medici-finance/assay merged main `553dc2ae530f00e861a14536af7cc884ab77ccf5` (two-protocol confirmed: `git rev-parse origin/main` equals `gh api repos/medici-finance/assay/commits/main`). Offline, read-only, in an isolated detached worktree at the merged head. Non-implementer.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `test -f docs/research/codex-harness-capabilities.md` | 0 | file present | PASS |
-| 2 | ten required capability tokens present (no MISSING) | 0 | all ten present (resident-rules-channel, skills-discovery, auto-trigger, session-start-hook, subagent-dispatch, agent-messaging, background-notifications, sandbox-git, workspace-isolation, install-mechanism) | PASS |
-| 2a | positive control — grep an absent token | 1 | absent token reports absence (exit 1, distinct from missing-file 2) | PASS |
-| 3 | closed-vocabulary verdict lines | 0 | count 24 (>= 10); supported/partial/absent tokens present | PASS |
-| 4 | freshness registration + own line FRESH | 0 | `FRESH  docs/research/codex-harness-capabilities.md` (reviewed 2026-08-08, max-age 45d); registered in freshness.yaml | PASS |
-| 4a | force-age `--as-of 2027-01-01` → own line STALE | 0 | `STALE  docs/research/codex-harness-capabilities.md` (deadline 2026-09-22 exceeded) — the leash is a live check | PASS |
-| 5 | live Codex re-measure of subagent-dispatch/sandbox-git | — | no live Codex environment exists | BLOCKED (needs live Codex) — never counted green |
-| 6 | unmeasured count after the live pass | — | gated on row 5 | BLOCKED (needs live Codex) — never counted green |
 
 Method note: rows 4/4a were run with the module-aware invocation `cd tools/freshness && go run . --root <repo-root>`. The Verify row's literal `go run ./tools/freshness` is not resolvable in the merged-main layout — tools/freshness is its own Go module and there is no root go.mod or go.work — so the literal exits non-zero (go.mod not found). The property tested is unchanged; this is a stale Verify-row command post-re-home, not a deliverable defect (non-blocking desk finding, filed separately).
 

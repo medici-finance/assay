@@ -36,6 +36,55 @@ consumers:
   - "managed launch/harness adapters outside the public runner: out-of-scope (separate consumer plans bind the producer version and qualify allocation/sandbox flow)"
   - "statusgen workspace lifecycle: out-of-scope (consumes workspace; only an actual duplicate write-policy evaluator requires migration)"
   - "push, credential, process, scratch and retirement guards: out-of-scope (independent owners and enforcement boundaries)"
+files:
+    - deskcore/writepolicy/
+    - deskcore/archtest/
+    - tools/desk/cmd/writeguard/
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/write-policy.md
+    - docs/write-policy-consumers.md
+    - docs/contracts.md
+    - tools/desk/README.md
+    - changelog/write-policy.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: '(cd deskcore && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWritePolicyCases$'' ./writepolicy > "$out" && grep -q ''^--- PASS: TestWritePolicyCases '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: independent expected decisions/reasons for shared/owned paths, aliases/ancestors, cwd/quotes/heredocs, unresolved expressions, claim expiry/scoping, agent-supplied exemption evidence refused (an agent cannot mint or renew its own exemption) and sentinel order; identical explicit observations give identical results
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWriteHookParity$'' ./cmd/writeguard > "$out" && grep -q ''^--- PASS: TestWriteHookParity '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: real built hook and direct import use the same production evaluator/fixtures; golden legacy denial/no-decision/activation/callout behavior preserved. Plant skipped deny, exemption-before-sentinel, callout-clears-deny and a managed profile that inherits the legacy no-decision for unknown or missing allocation context in production; each must redden its case
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd deskcore && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWritePolicyBoundary$'' ./archtest > "$out" && grep -q ''^--- PASS: TestWritePolicyBoundary '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: transitive effect/import checks plus explicit-input behavior; planted filesystem/helper, clock and command dependency each caught. No pure-library claim from an allowlist alone
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWritePolicyConsumers$'' ./cmd/writeguard > "$out" && grep -q ''^--- PASS: TestWritePolicyConsumers '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: source-bound census covers actual adapters/duplicates; added unregistered evaluator and stale consumer fail; external-module import builds offline from a supplied local module proxy with GOWORK=off and no relative replace
+  - id: "5"
+    class: ci
+    run: (cd tools/desk && GOWORK=off go test -count=1 ./cmd/writeguard/... && out=$(mktemp) && report=$(mktemp) && trap 'rm -f "$out" "$report"' 0 && GOWORK=off go test -count=1 -coverpkg=github.com/medici-finance/assay/deskcore/writepolicy -coverprofile="$out" -run '^TestCheck' ./cmd/writeguard && GOWORK=off go tool cover -func="$out" -o "$report" && awk '$2 == "Evaluate" && $3+0 > 0 {found=1} END {exit !found}' "$report")
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: inherited regression cases retained or explicitly mapped to equivalent owner tests; POSIX and Windows lexical fixtures; actual native support claimed only with corresponding evidence
+  - id: F2
+    class: model
+    target: 'Do checks 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Plant skipped deny, exemption-before-sentinel, callout-clears-deny and a managed profile that inherits the legacy no-decision for unknown or missing allocation context in production; each must redden its case. Check 3: planted filesystem/helper, clock and command dependency each caught. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 66 — Extract shared write policy and make writeguard a hook adapter
@@ -99,13 +148,6 @@ No existing control removal/weakening without its recorded authorization; preser
 
 Named tests and paths below are implementation deliverables, not tests claimed to exist now.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +dereference | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyCases$' ./writepolicy > "$out" && grep -q '^--- PASS: TestWritePolicyCases ' "$out")` | exit 0; independent expected decisions/reasons for shared/owned paths, aliases/ancestors, cwd/quotes/heredocs, unresolved expressions, claim expiry/scoping, agent-supplied exemption evidence refused (an agent cannot mint or renew its own exemption) and sentinel order; identical explicit observations give identical results |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWriteHookParity$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWriteHookParity ' "$out")` | exit 0; real built hook and direct import use the same production evaluator/fixtures; golden legacy denial/no-decision/activation/callout behavior preserved. Plant skipped deny, exemption-before-sentinel, callout-clears-deny and a managed profile that inherits the legacy no-decision for unknown or missing allocation context in production; each must redden its case |
-| 3 | check:ci +flow +mutation | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyBoundary$' ./archtest > "$out" && grep -q '^--- PASS: TestWritePolicyBoundary ' "$out")` | exit 0; transitive effect/import checks plus explicit-input behavior; planted filesystem/helper, clock and command dependency each caught. No pure-library claim from an allowlist alone |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyConsumers$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWritePolicyConsumers ' "$out")` | exit 0; source-bound census covers actual adapters/duplicates; added unregistered evaluator and stale consumer fail; external-module import builds offline from a supplied local module proxy with GOWORK=off and no relative replace |
-| 5 | check:ci | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/writeguard/... && out=$(mktemp) && report=$(mktemp) && trap 'rm -f "$out" "$report"' 0 && GOWORK=off go test -count=1 -coverpkg=github.com/medici-finance/assay/deskcore/writepolicy -coverprofile="$out" -run '^TestCheck' ./cmd/writeguard && GOWORK=off go tool cover -func="$out" -o "$report" && awk '$2 == "Evaluate" && $3+0 > 0 {found=1} END {exit !found}' "$report")` | exit 0; inherited regression cases retained or explicitly mapped to equivalent owner tests; POSIX and Windows lexical fixtures; actual native support claimed only with corresponding evidence |
 
 ## Definition of Done
 
@@ -135,11 +177,6 @@ Two independent related-row clusters ran the exact original commands in the rele
 
 Original rows 1, 2 and 5:
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyCases$' ./writepolicy > "$out" && grep -q '^--- PASS: TestWritePolicyCases ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 30ca40aae3e9 (on-behalf-of human:ian) (forge-identity) | base=4395628b9ff5 red rc=1 · head=30ca40aae3e9 |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWriteHookParity$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWriteHookParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 30ca40aae3e9 (on-behalf-of human:ian) (forge-identity) | base=4395628b9ff5 red rc=1 · head=30ca40aae3e9 |
-| 5 | `cd tools/desk && GOWORK=off go test -count=1 ./cmd/writeguard/...` | pass exit=0 sandbox=container-netns | sha256:9ea29137ee86 | 2026-10-28 | assay-verifier-app[bot] @ 30ca40aae3e9 (on-behalf-of human:ian) (forge-identity) | base=4395628b9ff5 green rc=0 · head=30ca40aae3e9 |
 Tree-Digest: sha256:d1168308234518ea9fc731fb1837b19cbf90779824125f916dc7b982bbbee28e
 Container-Image: sha256:a00e65af51fd8d6d7ddcfd71627486f08d70c7a9bd6bd136f944d1ff526957a0
 Verification-Attestation: medici-finance/assay#4787 run=e4318ab7926b69ae986b4b65e270df95aa4bf16ad7d6881af87ee8250a54315f source=30ca40aae3e9154c001af244fd7e73b4832eaff5 brief=docs/streams/desktools-v2/brief-66-extract-shared-write-policy-and-make-writeguard-a-hook-adapter.md model=gpt-6.1-sol tier=strong
@@ -147,10 +184,6 @@ Admission-Bracket: run=e4318ab7926b69ae986b4b65e270df95aa4bf16ad7d6881af87ee8250
 
 Original rows 3 and 4:
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 3 | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyBoundary$' ./archtest > "$out" && grep -q '^--- PASS: TestWritePolicyBoundary ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 30ca40aae3e9 (on-behalf-of human:ian) (forge-identity) | base=4395628b9ff5 red rc=1 · head=30ca40aae3e9 |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyConsumers$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWritePolicyConsumers ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 30ca40aae3e9 (on-behalf-of human:ian) (forge-identity) | base=4395628b9ff5 red rc=1 · head=30ca40aae3e9 |
 Tree-Digest: sha256:d1168308234518ea9fc731fb1837b19cbf90779824125f916dc7b982bbbee28e
 Container-Image: sha256:a00e65af51fd8d6d7ddcfd71627486f08d70c7a9bd6bd136f944d1ff526957a0
 Verification-Attestation: medici-finance/assay#4787 run=e4318ab7926b69ae986b4b65e270df95aa4bf16ad7d6881af87ee8250a54315f source=30ca40aae3e9154c001af244fd7e73b4832eaff5 brief=docs/streams/desktools-v2/brief-66-extract-shared-write-policy-and-make-writeguard-a-hook-adapter.md model=gpt-6.1-sol tier=strong
@@ -180,13 +213,6 @@ Required transition route: could-not-run on this host. A host run of statusgen v
 
 Plain bracketed container run of the five current rows. The image is the release v1.0.67 verify-runner, pinned by digest, with network none. The image reference comes from the release asset verify-runner-image.txt, and its sha256 3d56c89c matches that release's checksums.txt. Release v1.0.67 is an ancestor of the source, and the go.mod and go.sum files are identical. Native admission came before the rows, and the close re-admitted unchanged source (bracket verdict match):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyCases$' ./writepolicy > "$out" && grep -q '^--- PASS: TestWritePolicyCases ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWriteHookParity$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWriteHookParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyBoundary$' ./archtest > "$out" && grep -q '^--- PASS: TestWritePolicyBoundary ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyConsumers$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWritePolicyConsumers ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/writeguard/... && out=$(mktemp) && report=$(mktemp) && trap 'rm -f "$out" "$report"' 0 && GOWORK=off go test -count=1 -coverpkg=github.com/medici-finance/assay/deskcore/writepolicy -coverprofile="$out" -run '^TestCheck' ./cmd/writeguard && GOWORK=off go tool cover -func="$out" -o "$report" && awk '$2 == "Evaluate" && $3+0 > 0 {found=1} END {exit !found}' "$report")` | pass exit=0 sandbox=container-netns | sha256:a3fd980e9f42 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:93796457ee1c2fb9b349ec6bbef3bfdc96fa55c7877b4c2ac9082ed859095fb0
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5195 run=dc2f28eaecb0296ca45aeb148f6a7670962dfc763692feaf70dc42ced066f8d8 source=1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88 brief=docs/streams/desktools-v2/brief-66-extract-shared-write-policy-and-make-writeguard-a-hook-adapter.md model=claude-opus-5-5 tier=strong
@@ -221,19 +247,10 @@ Acceptance-Changes: 5=Command
 Verification-Table: delivery=86eec0f73399f679d5ea9b8ed81687e186441012 base=ce25be49efeb8a345019c6a663002edfd705da27 original=ce25be49efeb8a345019c6a663002edfd705da27
 Acceptance-Transition: amendment=ed72c82a66ba07849fc51378e82e6c3ab400aae3 approval=https://github.com/medici-finance/assay/issues/5108#issuecomment-6550841031
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/writeguard/... && out=$(mktemp) && report=$(mktemp) && trap 'rm -f "$out" "$report"' 0 && GOWORK=off go test -count=1 -coverpkg=github.com/medici-finance/assay/deskcore/writepolicy -coverprofile="$out" -run '^TestCheck' ./cmd/writeguard && GOWORK=off go tool cover -func="$out" -o "$report" && awk '$2 == "Evaluate" && $3+0 > 0 {found=1} END {exit !found}' "$report")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab4900c9c26bf9153450fef72dd7c6 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5473 run=78c26a71a4552b23ca3c0ea0a6ce523ce5e17273eebd3d46d411fa23505c090f source=ebe0bb91dbab4900c9c26bf9153450fef72dd7c6 brief=docs/streams/desktools-v2/brief-66-extract-shared-write-policy-and-make-writeguard-a-hook-adapter.md model=claude-opus-5-5 tier=strong
 
 Bracketed container run of original rows 1–4, disjoint from the host selection. The image is the pinned release v1.0.73 verify-runner, by digest, with network none. Its reference matches the release asset verify-runner-image.txt, whose sha256 7fc5b659 matches that release's checksums.txt. Native admission opened the bracket before the rows; the close re-admitted unchanged source, and the bracket digest verdict is match:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyCases$' ./writepolicy > "$out" && grep -q '^--- PASS: TestWritePolicyCases ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWriteHookParity$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWriteHookParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd deskcore && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyBoundary$' ./archtest > "$out" && grep -q '^--- PASS: TestWritePolicyBoundary ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestWritePolicyConsumers$' ./cmd/writeguard > "$out" && grep -q '^--- PASS: TestWritePolicyConsumers ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ ebe0bb91dbab (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:4531aaac23a4f48cb709bcd2577ed9d5bb36ffaa92367c38bb0fc16b8034e733
 Container-Image: sha256:100dde7f1f3a8be53ae45e9c1ff21fcd9fc82760595c91c422670db36c25d8d9
 Verification-Attestation: medici-finance/assay#5473 run=78c26a71a4552b23ca3c0ea0a6ce523ce5e17273eebd3d46d411fa23505c090f source=ebe0bb91dbab4900c9c26bf9153450fef72dd7c6 brief=docs/streams/desktools-v2/brief-66-extract-shared-write-policy-and-make-writeguard-a-hook-adapter.md model=claude-opus-5-5 tier=strong

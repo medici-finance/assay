@@ -41,6 +41,122 @@ consumers:
   - "docs/go-analysis.md: follow-up desk-tools/35 (implementation; workflow applied by a human on that branch)"
   - "docs/runsheets/go-security-ci-hunk.md: follow-up desk-tools/35 (implementation; workflow applied by a human on that branch)"
   - ".github/workflows/ci.yml: follow-up desk-tools/35 (implementation; workflow applied by a human on that branch)"
+files:
+    - tools/go-analysis/baseline.json
+    - docs/go-analysis-report-v1.md
+    - scripts/go-analysis.sh
+    - scripts/tests/go-analysis.sh
+    - scripts/tests/testdata/go-analysis/
+    - tools/go-analysis/pins.env
+    - docs/go-analysis.md
+    - docs/runsheets/go-security-ci-hunk.md
+    - changelog/go-analysis-security.md
+    - qualgen/mine.go
+    - qualgen/artifacts.go
+    - qualgen/report.go
+    - qualgen/init.go
+    - qualgen/goanalysis.go
+    - qualgen/goanalysis_test.go
+    - qualgen/testdata/goanalysis/
+    - ci/staged-workflows/assay-qualgen.yml
+    - docs/report-packs.md
+    - docs/go-engineering.md
+    - .github/workflows/assay-qualgen.yml
+    - .github/workflows/ci.yml
+    - .golangci.yml
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: bash scripts/go-analysis.sh acquire --allow-downloads
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both exact tools, bundled gosec version and admitted checksum evidence recorded.
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: bash scripts/tests/go-analysis.sh security
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only after real scanner and finding-level ratchet controls, including new disclosure on unchanged code, expiry, baseline inflation and database/load/crash/aggregation failures. Print cases and nonzero count; swallowing a scanner failure makes the suite fail.
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: bash scripts/go-analysis.sh security --allow-downloads
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for complete current-database scans with no unaccepted new/worsened findings; accepted debt remains reported; evidence names database identity/time, tools, flags and any reviewed exceptions.
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: GOPROXY=off GOTOOLCHAIN=local bash scripts/go-analysis.sh security --database "file://$(pwd)/.cache/go-analysis/vulndb"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: With the prepared cache, and report records the explicit file database and its snapshot age. Row 2 separately proves no network attempts and missing-cache refusal under denied transport. Offline success never claims current online data.
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: bash scripts/tests/go-analysis.sh lint && bash scripts/go-analysis.sh lint && statusgen --root . --lint && statusgen --root . --consumers --brief desk-tools/35
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: correctness coverage survives, consumers match the implementation diff.
+  - id: "6"
+    class: model
+    tags: [flow]
+    run: gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '"databaseId":[0-9]+'}
+    needs: [forge]
+    text: |-
+      What to look at: Open the exact-head run after a person applied the workflow, and again on merged main. Pass: the go-security job succeeded and its logs prove both scanners, a current database and all-module coverage. A skipped job fails.
+      After human workflow application, record exact-head successful go-security job and logs proving both scanners, current database and all-module coverage. Repeat on merged main; no skipped job accepted.
+    unmatched:
+      - The reading in `look`, for both runs.
+  - id: "7"
+    class: model
+    tags: [dereference]
+    run: gh run list --repo medici-finance/assay --workflow ci.yml --event schedule --branch main --limit 10 --json databaseId,headSha,createdAt,conclusion
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '"databaseId":[0-9]+'}
+    needs: [forge]
+    text: |-
+      What to look at: Take a scheduled run created after the implementation merge. Pass: its go-security logs show both scanners and fresh database access. Earlier runs do not count and none may be dispatched for this.
+      Record a real scheduled run after the implementation merge; inspect that run's go-security logs for both scanners and fresh database access. Earlier runs do not satisfy this row. Do not dispatch a workflow to manufacture scheduled evidence.
+    unmatched:
+      - The reading in `look`.
+      - That the run is newer than the merge.
+  - id: "8"
+    class: host
+    tags: [flow, mutation]
+    run: cd qualgen && go test -count=1 -v -timeout 600s ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAnalysisReportFlow \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/qualgen\s'}
+      - {kind: stdout, op: excludes, value: '--- FAIL'}
+    text: 'Includes a non-vacuous scanner-report → miner ingest → Store → rendered report fixture: accepted debt passes CI but remains visible; new findings fail CI and appear in report; complete repair shrinks debt. Failed/partial/stale/wrong-head input cannot render zero or clear findings; repeated import does not double-count. Preserve single-writer and existing metric tests.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: scanner report to miner ingest to Store to rendered report: accepted debt passes CI and stays visible, new findings fail CI and appear, a full repair shrinks the debt; a failed, partial, stale or wrong-head input never renders zero or clears findings; a repeated import does not double-count'
+      - The single-writer rule and the existing metric tests are unchanged (reviewer reads the diff).
+      - 'Mutation, not run by this command: the row carries the mutation tag but names no mutation'
+  - id: "9"
+    class: model
+    tags: [flow]
+    run: gh run list --repo medici-finance/assay --workflow assay-qualgen.yml --branch main --limit 10 --json databaseId,headSha,createdAt,conclusion
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '"databaseId":[0-9]+'}
+    needs: [forge]
+    text: |-
+      What to look at: Open a quality-report run on merged main after the implementation, with its scanner artifact(s). Pass: source SHA and run identity, debt, delta and coverage match the emitted data and the generated report; red and scheduled artifact delivery are recorded too. A green badge alone fails.
+      On merged main, inspect a quality-report run after implementation and its bound scanner artifact(s): source SHA/run identity and debt/delta/coverage match emitted data and the generated report. A green CI badge alone is insufficient; record red/scheduled artifact delivery evidence too.
+    unmatched:
+      - The reading in `look`.
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: swallowing a scanner failure makes the suite fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 35 — Go security analysis with gosec and govulncheck
@@ -201,17 +317,6 @@ Use the prerequisite's documented pinned-tool environment. Rows 2–4 must discr
 observed fail/pass results; Evidence stays empty until independent verification. Row 7 requires
 an actual scheduled run, so verification can remain pending until that event occurs naturally. Rows 8–9 prove scanner output reaches qualgen.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `bash scripts/go-analysis.sh acquire --allow-downloads` | exit 0; both exact tools, bundled gosec version and admitted checksum evidence recorded. |
-| 2 | check +mutation | `bash scripts/tests/go-analysis.sh security` | exit 0 only after real scanner and finding-level ratchet controls, including new disclosure on unchanged code, expiry, baseline inflation and database/load/crash/aggregation failures. Print cases and nonzero count; swallowing a scanner failure makes the suite fail. |
-| 3 | check +flow | `bash scripts/go-analysis.sh security --allow-downloads` | exit 0 only for complete current-database scans with no unaccepted new/worsened findings; accepted debt remains reported; evidence names database identity/time, tools, flags and any reviewed exceptions. |
-| 4 | check +flow | `GOPROXY=off GOTOOLCHAIN=local bash scripts/go-analysis.sh security --database "file://$(pwd)/.cache/go-analysis/vulndb"` | With the prepared cache, exit 0 and report records the explicit file database and its snapshot age. Row 2 separately proves no network attempts and missing-cache refusal under denied transport. Offline success never claims current online data. |
-| 5 | check +neighbour | `bash scripts/tests/go-analysis.sh lint && bash scripts/go-analysis.sh lint && statusgen --root . --lint && statusgen --root . --consumers --brief desk-tools/35` | exit 0; correctness coverage survives, consumers match the implementation diff. |
-| 6 | gate:model +flow | `gh run list --repo medici-finance/assay --workflow ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,headSha,event,conclusion` | After human workflow application, record exact-head successful go-security job and logs proving both scanners, current database and all-module coverage. Repeat on merged main; no skipped job accepted. |
-| 7 | gate:model +dereference | `gh run list --repo medici-finance/assay --workflow ci.yml --event schedule --branch main --limit 10 --json databaseId,headSha,createdAt,conclusion` | Record a real scheduled run after the implementation merge; inspect that run's go-security logs for both scanners and fresh database access. Earlier runs do not satisfy this row. Do not dispatch a workflow to manufacture scheduled evidence. |
-| 8 | check +flow +mutation | `cd qualgen && go test -count=1 -timeout 600s ./...` | Includes a non-vacuous scanner-report → miner ingest → Store → rendered report fixture: accepted debt passes CI but remains visible; new findings fail CI and appear in report; complete repair shrinks debt. Failed/partial/stale/wrong-head input cannot render zero or clear findings; repeated import does not double-count. Preserve single-writer and existing metric tests. |
-| 9 | gate:model +flow | `gh run list --repo medici-finance/assay --workflow assay-qualgen.yml --branch main --limit 10 --json databaseId,headSha,createdAt,conclusion` | On merged main, inspect a quality-report run after implementation and its bound scanner artifact(s): source SHA/run identity and debt/delta/coverage match emitted data and the generated report. A green CI badge alone is insufficient; record red/scheduled artifact delivery evidence too. |
 
 ## Pre-mortem
 
@@ -224,8 +329,6 @@ Green ratchet hides old debt, wrong-head artifacts look current, or failed scans
 
 ## Evidence
 
-| # | Command | Result | Output | Date | Runner |
-|---|---|---|---|---|---|
 
 ## Review
 

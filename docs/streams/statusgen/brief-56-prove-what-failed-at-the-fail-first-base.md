@@ -41,29 +41,69 @@ sources:
 exec-tier: strong
 exec-tier-why: "(a, b, c, d) A recurring verification defect crosses runner, evidence and closure. An incorrect approval rule can silently accept missing isolation checks."
 consumers:
-  - "statusgen/evaluation/baseproof.go: follow-up statusgen/56 (shared base observation and legacy refusal policy)"
-  - "statusgen/evaluation/identity.go: follow-up statusgen/56 (identify the changed evaluation policy)"
-  - "statusgen/consumers.go: follow-up statusgen/56 (render typed results at the CLI boundary)"
-  - "statusgen/containerbaseline.go: follow-up statusgen/56 (import protected comparisons through the same Base reader)"
-  - "docs/library-first.md: follow-up statusgen/56 (document the evaluator generation)"
-  - "statusgen/evaluation/selectedclosure.go: follow-up statusgen/56 (one pure proof decision)"
-  - "statusgen/failfirst.go: follow-up statusgen/56 (classify base observations)"
-  - "statusgen/verifyrun.go: follow-up statusgen/56 (bind head and base)"
-  - "statusgen/containerbracket.go: follow-up statusgen/56 (same decision on import)"
-  - "statusgen/witnessgate.go: follow-up statusgen/56 (check proof at closure)"
-  - "statusgen/consumerdelivery.go: follow-up statusgen/56 (distinguish refusal and evaluated mismatch)"
-  - "statusgen/hostbaseline.go: follow-up statusgen/56 (host base run uses the same observations)"
-  - "statusgen/protectedbaseline.go: follow-up statusgen/56 (protected parent comparison reads the base state)"
-  - "statusgen/heldscope.go: follow-up statusgen/56 (parses the Base cell)"
-  - "statusgen/acceptanceadoption.go: follow-up statusgen/56 (reads the base state; adoption rules unchanged)"
-  - "statusgen/acceptancecontrols.go: follow-up statusgen/56 (reads the base state; coordinator authority unchanged)"
-  - "statusgen/controlpairs.go: follow-up statusgen/56 (extract the shared comparison steps; coordinator inventory unchanged)"
-  - "statusgen/protectedclosure.go: follow-up statusgen/56 (only if ruling 1 widens R-original-table-closure)"
-  - "statusgen/evaluation/coverage.go: follow-up statusgen/56 (credits the result; shared with the I-2 slice of statusgen/37)"
-  - "docs/witness-readers.md: follow-up statusgen/56 (reader inventory held by TestWitnessReaderCensus)"
+  - "statusgen/runner/base.go: follow-up statusgen/56 (classify parent observations)"
+  - "statusgen/runner/runner.go: follow-up statusgen/56 (keep the test watch active on the parent)"
+  - "statusgen/runner/order.go: follow-up statusgen/56 (reject unsupported pod claims)"
+  - "statusgen/gate/checks.go: follow-up statusgen/56 (review recorded results on both credit paths)"
+  - "statusgen/board/wait.go: follow-up statusgen/56 (report the same gaps as the gate)"
+  - "statusgen/evaluation/comparison.go: follow-up statusgen/56 (validate independently supplied comparisons)"
   - "docs/protected-paths.md: follow-up statusgen/56 (only if ruling 1 widens R-original-table-closure)"
   - "docs/contracts.md: follow-up statusgen/56 (extend S-evidence-coverage; amend R-original-table-closure only under ruling 1)"
   - "existing Verify tables, marked or not: out-of-scope (each amendment needs separate review and landed approval)"
+files:
+    - statusgen/needs/consumers.go
+    - statusgen/runner/base.go
+    - statusgen/runner/runner.go
+    - statusgen/runner/order.go
+    - statusgen/gate/checks.go
+    - statusgen/board/wait.go
+    - statusgen/evaluation/baseproof.go
+    - statusgen/evaluation/comparison.go
+    - docs/contracts.md
+    - docs/protected-paths.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test ./evaluation -count=1 -v -run ''^TestFailFirstProofMatrix$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstProofMatrix '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exercise all four incident groups and all four subject states, including unavailable setup, absent subject, prior green and an executed mismatch
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstRefusalGuard$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstRefusalGuard '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: plant a second false red at an independent witness import site and reject it. Cover raw consumer exit 2, explicit unavailable exit 2, a genuine unrelated assertion with exit 2, missing script exit 127, empty selection exit 0 and exact named Go PASS
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstCustody$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstCustody '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: reject a swapped runner, an escaped path, a missing control and a forged output digest
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstDC26$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstDC26 '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: run all eight DC/26 cases through synthetic base, delivery and closure. Keep row 10 unchanged and hold on incomplete evidence
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstRangeAndPreservation$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstRangeAndPreservation '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: require the selected policy on each proof, a rejected planted route or parity fault, the clean rerun and rejection of wrong pins, inert faults, unapproved substitutes and approval below the ruled bar. Repeat on a marked and an unmarked table. On both, reject an approval from an App, an agent or an unmapped account, an edited approval, an approval for another row, a single run, two runs by one model, two runs with no strong model and a run admitted before the approval. With no bar ruled, both tables hold. Under ruling 2, neither replacement earns credit
+  - id: "6"
+    class: ci
+    tags: [flow, neighbour]
+    run: 'cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' EXIT && go test . -count=1 -v -run ''^TestFailFirstClosureAgreement$'' > "$out" 2>&1 && grep -F -- ''--- PASS: TestFailFirstClosureAgreement '' "$out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: round-trip host and container observations through import, lint, brief-info and selected flip. Reject stale approvals and replays. Every reader listed in `consumers:` returns the same result. Preserve closed history, the coordinator results, protected and cross-repository controls
 ---
 
 # Brief 56 — Prove what failed at the fail-first base
@@ -99,9 +139,10 @@ design-fit:
 
 ## Human decision
 
-**Ruled on 2026-12-22.** [Option 1b](https://github.com/medici-finance/assay/issues/9527#issuecomment-7966305300)
-applies to both kinds of table. See [DR-fail-first-proof](../decisions/DR-fail-first-proof.md).
-This authorizes implementation only. Keep all approval and evidence gates for each row.
+[Option 1b](https://github.com/medici-finance/assay/issues/9527#issuecomment-8001121024)
+authorizes implementation on marked and unmarked tables. The [decision
+record](../decisions/DR-fail-first-proof.md) grants no check approval or
+acceptance. The alternatives below document the original question.
 
 A failed check at the previous revision can mean either a missing feature or a
 broken test setup. A check for unchanged behaviour should normally pass there.
@@ -216,16 +257,6 @@ Default if no answer: none — blocks until answered
    - Do not depend on the proposed check schema in statusgen/54 or its converter statusgen/55, or introduce another runner executable.
    - Retire #5910's dependence on the tested checkout for the harness and its missing-file exit as evidence. Preserve its positive controls. Replace the recurring manual pins from #1908 and #8576 with the existing delivery-binding path where approved. Keep explicit historical coordinates and require protected amendments for old rows. Update the S-evidence-coverage row in `docs/contracts.md`.
 
-### Additional regression coverage under the ruling
-
-Exercise graph-execution/41 without changing its Verify table. Row 3 must
-first qualify as preservation with both actual trees green. A reviewed
-forbidden import must reach the embedded-engine assertion. Row 6 must retain
-the original delivery and parent. Reject the historical ancestry refusal as
-proof and test a missing and restored consumer route in a separate fixture.
-Neither row has an approved replacement result. Keep the rest of the table
-and its mandatory supplemental grants execution intact.
-
 ### First acceptance case
 
 Use synthetic reproductions of desk-containers/26 at `bfcfe9a6f0f56673b7590ee2577775a480be0b2d` with parent `045546c4d0cf02f67e0bb63ea88c2b4f47ea12e8`. The harness arrived after both. Verify-desk owns all live evidence.
@@ -239,14 +270,6 @@ Use synthetic reproductions of desk-containers/26 at `bfcfe9a6f0f56673b7590ee257
 | 11a | Use the exact pair above. Distinguish an unavailable range from the controlled loss of one consumer declaration. Require a separately approved amendment before changing any pin. The controlled comparison earns credit only under ruling 1, once the bar for unmarked tables is met. |
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +dereference | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test ./evaluation -count=1 -v -run '^TestFailFirstProofMatrix$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstProofMatrix ' "$out"` | exit 0 — exercise all four incident groups and all four subject states, including unavailable setup, absent subject, prior green and an executed mismatch |
-| 2 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstRefusalGuard$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstRefusalGuard ' "$out"` | exit 0 — plant a second false red at an independent witness import site and reject it. Cover raw consumer exit 2, explicit unavailable exit 2, a genuine unrelated assertion with exit 2, missing script exit 127, empty selection exit 0 and exact named Go PASS |
-| 3 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstCustody$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstCustody ' "$out"` | exit 0 — reject a swapped runner, an escaped path, a missing control and a forged output digest |
-| 4 | check:ci +flow | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstDC26$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstDC26 ' "$out"` | exit 0 — run all eight DC/26 cases through synthetic base, delivery and closure. Keep row 10 unchanged and hold on incomplete evidence |
-| 5 | check:ci +mutation | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstRangeAndPreservation$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstRangeAndPreservation ' "$out"` | exit 0 — require the selected policy on each proof, a rejected planted route or parity fault, the clean rerun and rejection of wrong pins, inert faults, unapproved substitutes and approval below the ruled bar. Repeat on a marked and an unmarked table. On both, reject an approval from an App, an agent or an unmapped account, an edited approval, an approval for another row, a single run, two runs by one model, two runs with no strong model and a run admitted before the approval. With no bar ruled, both tables hold. Under ruling 2, neither replacement earns credit |
-| 6 | check:ci +flow +neighbour | `cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' EXIT && go test . -count=1 -v -run '^TestFailFirstClosureAgreement$' > "$out" 2>&1 && grep -F -- '--- PASS: TestFailFirstClosureAgreement ' "$out"` | exit 0 — round-trip host and container observations through import, lint, brief-info and selected flip. Reject stale approvals and replays. Every reader listed in `consumers:` returns the same result. Preserve closed history, the coordinator results, protected and cross-repository controls |
 
 ## Evidence
 <!-- Independent verifier appends evidence after delivery. -->

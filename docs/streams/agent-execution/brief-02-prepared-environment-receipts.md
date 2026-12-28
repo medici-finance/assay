@@ -19,6 +19,52 @@ outcome: "none"
 consumers: ["loopadmin/workspace: fixed-here", "loopadmin/runner: fixed-here (exports DecodeStrict and CheckPreservation for reuse)", "loopadmin/supervisor: follow-up agent-execution/03", "workflow/executionqualification: follow-up agent-execution/04", "loopadmin/adapters/axcompat: follow-up agent-execution/06", "workflow/workspace: out-of-scope (candidate freeze and acceptance remain graph-execution/23 and /28)"]
 version: 4
 id: "d3782f80-bb6f-4b7d-9ed5-36994224e9d9"
+files:
+    - spec/prepared-environment-v1.md
+    - schemas/prepared-environment-v1.json
+    - loopadmin/workspace/
+    - loopadmin/testdata/workspace/
+    - loopadmin/testdata/mutations.json
+    - loopadmin/README.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReadyFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReadyFlow " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; request through preparation port returns ready only for exact revisions, recipe and effective policy; mutation: skip effective repository revision validation — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReuseAndPartialFailure$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReuseAndPartialFailure " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; changed invocation/policy requires rebinding; partial preparation and uncertain release preserve unpublished files; mutation: reuse a ready receipt without checking current policy — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentSchemaAndSecrets$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentSchemaAndSecrets " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; schema drift, wrong invocation/allocation and credential-bearing receipt data fail with sanitized errors; mutation: omit credential exclusion on a nested receipt field — the named test must fail'
+  - id: "4"
+    class: ci
+    run: 'git merge-base --is-ancestor f5d9e0a570619970e1be8173a110fbfce3ac23ab HEAD && o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief agent-execution/02 --delivery f5d9e0a570619970e1be8173a110fbfce3ac23ab --base 2af225dad6ad798435fb5d595745bc3fffc6da77 > "$o" 2>&1 && grep -F -e ''summary: 5 corroborated, 0 disproved, 1 unchecked,'' "$o" && test "$(grep -c -F -e ''  CORROBORATED  loopadmin/workspace: fixed-here'' -e ''  CORROBORATED  loopadmin/runner: fixed-here'' -e ''  CORROBORATED  loopadmin/supervisor: follow-up agent-execution/03'' -e ''  CORROBORATED  workflow/executionqualification: follow-up agent-execution/04'' -e ''  CORROBORATED  loopadmin/adapters/axcompat: follow-up agent-execution/06'' -e ''  UNCHECKED     workflow/workspace: out-of-scope'' "$o")" -eq 6'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'HEAD contains the delivery merge f5d9e0a5 (PR #7866), and the consumers check runs over that merge against its first parent 2af225da, the pre-merge base; summary 5 corroborated, 0 disproved, 1 unchecked; the two fixed-here sites (loopadmin/workspace, loopadmin/runner) are touched by the delivery diff and the three follow-up references (agent-execution/03, /04, /06) corroborate; the workflow/workspace out-of-scope judgment remains UNCHECKED and reviewer-owned; PRODUCER-DELIVERY stays COULD-NOT-CHECK, so completeness is not proved'
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./runner/... -run ''^TestDeskWorkspaceBinding$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskWorkspaceBinding '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskWorkspaceBinding \('}
+    text: 'Named test executes (zero matching tests is not a pass); Two same-role instances reuse compatible cell preparation without sharing writable workspaces; swapped instance readiness and unsupported continuity refuse. Mutation: use the role workspace for both instances makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: two same-role instances reuse a compatible cell preparation without sharing writable workspaces; swapped instance readiness and unsupported continuity are refused'
+      - 'Mutation, not run by this command: use the role workspace for both instances; the test must fail'
 ---
 
 # Brief 02 — Prepared-environment receipts and reusable workspace port
@@ -70,13 +116,6 @@ A pinned caller/invocation, profile and externally validated ownership enter. Ty
 
 These named tests, fixtures and mutations are deliverables of this brief; they have not been run at authoring time. Each row must exercise the production path and fail under its named mutation, rather than merely checking a file exists. Reports use the resulting evidence; independent review owns design adequacy. The consumer row runs on the delivery branch against its pre-merge base; post-merge verification uses that retained branch/base, not an empty main-to-main diff.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReadyFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReadyFlow " "$execution_out")` | exit 0; named PASS; request through preparation port returns ready only for exact revisions, recipe and effective policy; mutation: skip effective repository revision validation — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReuseAndPartialFailure$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReuseAndPartialFailure " "$execution_out")` | exit 0; named PASS; changed invocation/policy requires rebinding; partial preparation and uncertain release preserve unpublished files; mutation: reuse a ready receipt without checking current policy — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentSchemaAndSecrets$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentSchemaAndSecrets " "$execution_out")` | exit 0; named PASS; schema drift, wrong invocation/allocation and credential-bearing receipt data fail with sanitized errors; mutation: omit credential exclusion on a nested receipt field — the named test must fail |
-| 4 | check:ci | `git merge-base --is-ancestor f5d9e0a570619970e1be8173a110fbfce3ac23ab HEAD && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief agent-execution/02 --delivery f5d9e0a570619970e1be8173a110fbfce3ac23ab --base 2af225dad6ad798435fb5d595745bc3fffc6da77 > "$o" 2>&1 && grep -F -e 'summary: 5 corroborated, 0 disproved, 1 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  loopadmin/workspace: fixed-here' -e '  CORROBORATED  loopadmin/runner: fixed-here' -e '  CORROBORATED  loopadmin/supervisor: follow-up agent-execution/03' -e '  CORROBORATED  workflow/executionqualification: follow-up agent-execution/04' -e '  CORROBORATED  loopadmin/adapters/axcompat: follow-up agent-execution/06' -e '  UNCHECKED     workflow/workspace: out-of-scope' "$o")" -eq 6` | exit 0; HEAD contains the delivery merge f5d9e0a5 (PR #7866), and the consumers check runs over that merge against its first parent 2af225da, the pre-merge base; summary 5 corroborated, 0 disproved, 1 unchecked; the two fixed-here sites (loopadmin/workspace, loopadmin/runner) are touched by the delivery diff and the three follow-up references (agent-execution/03, /04, /06) corroborate; the workflow/workspace out-of-scope judgment remains UNCHECKED and reviewer-owned; PRODUCER-DELIVERY stays COULD-NOT-CHECK, so completeness is not proved |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./runner/... -run '^TestDeskWorkspaceBinding$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskWorkspaceBinding ' "$o")` | Named test executes (zero matching tests is not a pass); Two same-role instances reuse compatible cell preparation without sharing writable workspaces; swapped instance readiness and unsupported continuity refuse. Mutation: use the role workspace for both instances makes the test fail. |
 
 ## Pre-mortem and dispatch checks
 
@@ -86,12 +125,6 @@ The plausible wrong deliveries are precisely the mutations listed in Verify. Eac
 
 <!-- Independent verifier appends exact command, exit, named result, subject/environment and date. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReadyFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReadyFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReuseAndPartialFailure$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReuseAndPartialFailure " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentSchemaAndSecrets$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentSchemaAndSecrets " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| I1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./runner/... -run '^TestDeskWorkspaceBinding$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskWorkspaceBinding ' "$o")` | pass exit=0 sandbox=container-netns | sha256:131d83f14aa4 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:1fc3789db683ef830a08b305c7d0f0d2c8f594b89bc29c40177e387cde2e231e
 Container-Image: sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -108,20 +141,9 @@ The witness block above is the closed container-netns admission bracket, kept by
 - **Row 4** was kept out of the container run by that `--rows` selection. It is recorded below as could-not-run.
 - **Close step.** The first `--close-bracket`, run from a scratch working directory, refused with "the receipt admits brief docs/streams/agent-execution/brief-02-prepared-environment-receipts.md, but this run's brief is docs/streams/agent-execution/brief-02-prepared-environment-receipts.md" and appended nothing. That is the cwd-relative path resolution tracked in medici-finance/assay#5182. The same command, run from inside the verifier home, closed the bracket.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 4 | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved | could-not-run (check-definition). The row is check:ci, and the darwin host has no network sandbox. The container lane carries no git metadata for the merge-base. The authored command is also branch-relative: on merged main, merge-base origin/main HEAD equals HEAD, so the diff is empty. The brief's own Verify preamble says post-merge verification uses the retained branch and base "not an empty main-to-main diff", and the row carries no --delivery/--base binding for that. Supplemental probe S1 below shows exit 2 with COULD-NOT-CHECK for the authored command. The cause class is tracked in medici-finance/assay#6099 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 
 The supplemental observations below get no acceptance credit and discharge no Verify row. They were run by hand on the host, in a scratch shared clone of the checkout base detached at afc01d2f9a24, outside the verifier home, in the declared verifier Git environment.
 
-| Probe | Command | Observed | Date | Runner |
-|-------|---------|----------|------|--------|
-| S1 (row 4 as authored) | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)`, with origin/main set to afc01d2f9a24 | exit 2. "COULD-NOT-CHECK: assay:assay:agent-execution:02 is not in the diff against afc01d2f9a2450a9ae6bbafa67fe36e7640178ff, so this run carries no evidence about its claims" | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| S2 (row 4 bound to the delivery) | `statusgen --consumers --brief agent-execution/02 --delivery f5d9e0a570619970e1be8173a110fbfce3ac23ab --base 2af225dad6ad798435fb5d595745bc3fffc6da77` | exit 0. "summary: 5 corroborated, 0 disproved, 1 unchecked". The two fixed-here sites (loopadmin/workspace, loopadmin/runner) and the three follow-ups (agent-execution/03, /04, /06) are CORROBORATED. workflow/workspace out-of-scope is UNCHECKED. It also printed "PRODUCER-DELIVERY: COULD-NOT-CHECK" | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| M1 (row 1 mutation) | apply the loopadmin mutation map entry for TestPreparedEnvironmentReadyFlow (port.go: the repositories check forced true), then run the row 1 test | exit 1; "--- FAIL: TestPreparedEnvironmentReadyFlow"; "wrong effective revision: got ready, want not-ready on repositories". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| M2 (row 2 mutation) | apply the map entry for TestPreparedEnvironmentReuseAndPartialFailure (port.go: the prior-policy comparison deleted), then run the row 2 test | exit 1; "--- FAIL: TestPreparedEnvironmentReuseAndPartialFailure"; "changed policy: got ready applies=1, want a rebind to ready". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| M3 (row 3 mutation) | apply the map entry for TestPreparedEnvironmentSchemaAndSecrets (receipt.go: the pointer branch of credentialPath returns empty), then run the row 3 test | exit 1; "--- FAIL: TestPreparedEnvironmentSchemaAndSecrets"; "inputs.restore.source.id: got nil, want ErrCredential". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| M4 (row I1 mutation) | apply the map entry for TestDeskWorkspaceBinding (port.go: the workspace key drops the instance id and generation), then run the row I1 test in ./runner/... | exit 1; "--- FAIL: TestDeskWorkspaceBinding"; "instance w2: prepared-environment: receipt does not belong to this binding: receipt.inputs.instance". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 
 Each of M1 to M4 failed in its named test body ("--- FAIL" line), not at build time. After each restore, git status in the scratch clone was clean.
 
@@ -153,12 +175,6 @@ rows_passed=4 rows_total=5
 
 **VERIFY: BLOCKED** — 4 of 5 rows pass at afc01d2f9a24 in the network-off container bracket (rows 1, 2, 3 and I1), and each row's named mutation turns its test red. No acceptance obligation was observed to fail. Row 4 (consumers) could not run: it is check:ci, it is branch-relative with an empty diff on merged main, and it has no --delivery/--base binding (check-definition, medici-finance/assay#6099). The status is unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReadyFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReadyFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReuseAndPartialFailure$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReuseAndPartialFailure " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentSchemaAndSecrets$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentSchemaAndSecrets " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| I1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./runner/... -run '^TestDeskWorkspaceBinding$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskWorkspaceBinding ' "$o")` | pass exit=0 sandbox=container-netns | sha256:131d83f14aa4 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:86aa8e022f83ca98c8f920a5b263a57422d6931127686fdd0233dda5adf16dea
 Container-Image: sha256:4fb5caeee10f1c289d315dffd3b2e0fb62b169c25439ac4b614418a5d547a42b
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -174,20 +190,9 @@ The witness block above is the closed container-netns admission bracket, kept by
 - **Rows 1, 2, 3 and I1** are the four rows of the witness above, selected with `--rows 1,2,3,I1`. Each passed with exit 0, and each command's own grep checks for its named `--- PASS:` line, so a run that matched zero tests would have failed.
 - **Row 4** was kept out of the container run by that `--rows` selection, because the container lane has no git metadata for the home. The disjoint host run `statusgen verifyrun --rows 4 --dry-run` refused it as could-not-run, recorded below.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 4 | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved | could-not-run (check-definition). The host run `statusgen verifyrun --rows 4 --dry-run` exited 2 and printed "check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses unshare --net, a Linux facility, and this host is darwin". The container lane carries no git metadata for the merge-base. The authored command is also branch-relative: on merged main, merge-base origin/main HEAD equals HEAD, so the diff is empty (probe S1). The brief's Verify preamble says post-merge verification uses the retained branch and base, "not an empty main-to-main diff", and the row carries no --delivery/--base binding for that. Row blocker medici-finance/assay#7946; cause class medici-finance/assay#6099 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
 
 The supplemental observations below get no acceptance credit and discharge no Verify row. They ran on the host at d78ad5a18857 in the declared verifier Git environment, without a network sandbox: S1 and S2 read the verifier home, and M1 to M4 ran in a scratch copy of the loopadmin and perfrec trees exported with git archive, outside the home, with GOPROXY=off. The home was clean after each.
 
-| Probe | Command | Observed | Date | Runner |
-|-------|---------|----------|------|--------|
-| S1 (row 4 as authored) | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)` | exit 2. "COULD-NOT-CHECK: assay:assay:agent-execution:02 is not in the diff against d78ad5a18857a78fb9aee62c7f746e8f02b564f1, so this run carries no evidence about its claims" | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
-| S2 (row 4 bound to the delivery) | `statusgen --consumers --brief agent-execution/02 --delivery f5d9e0a570619970e1be8173a110fbfce3ac23ab --base 2af225dad6ad798435fb5d595745bc3fffc6da77` | exit 0. "summary: 5 corroborated, 0 disproved, 1 unchecked". The two fixed-here sites (loopadmin/workspace, loopadmin/runner) and the three follow-ups (agent-execution/03, /04, /06) are CORROBORATED. workflow/workspace out-of-scope is UNCHECKED. It also printed "PRODUCER-DELIVERY: COULD-NOT-CHECK" | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
-| M1 (row 1 mutation) | `GOWORK=off go run ./mutate -map testdata/mutations.json -test TestPreparedEnvironmentReadyFlow`, in the loopadmin copy | exit 0; "KILLED TestPreparedEnvironmentReadyFlow (agent-execution/02 row 1: skip the effective repository revision validation)" | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
-| M2 (row 2 mutation) | the same tool with `-test TestPreparedEnvironmentReuseAndPartialFailure` | exit 0; "KILLED ... (agent-execution/02 row 2: reuse a ready receipt without checking current policy)" | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
-| M3 (row 3 mutation) | the same tool with `-test TestPreparedEnvironmentSchemaAndSecrets` | exit 0; "KILLED ... (agent-execution/02 row 3: omit credential exclusion on a nested (pointer) field)" | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
-| M4 (row I1 mutation) | the same tool with `-test TestDeskWorkspaceBinding` | exit 0; "KILLED TestDeskWorkspaceBinding (agent-execution/02 row I1: use the role workspace for both instances)" | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
 
 The mutation tool builds an unmutated control copy first, applies the one map replacement, and counts a mutant as killed only when the named test fails; a mutant that does not compile is reported as an error, not a kill.
 
@@ -219,12 +224,6 @@ rows_passed=4 rows_total=5
 
 **VERIFY: BLOCKED** — 4 of 5 rows pass at d78ad5a18857 in the network-off container bracket (rows 1, 2, 3 and I1), and each row's named mutation is killed. No acceptance obligation was observed to fail. Row 4 (consumers) could not run: it is check:ci with no network sandbox on this host, it is branch-relative with an empty diff on merged main, and it has no --delivery/--base binding (check-definition, medici-finance/assay#7946). The status is unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReadyFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReadyFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReuseAndPartialFailure$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReuseAndPartialFailure " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentSchemaAndSecrets$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentSchemaAndSecrets " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| I1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./runner/... -run '^TestDeskWorkspaceBinding$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskWorkspaceBinding ' "$o")` | pass exit=0 sandbox=container-netns | sha256:9e6b27639a29 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:96ab83aeaba40a753bec7729c75b8ec5f6bd703cb2ea58a39f4338863c9a709c
 Container-Image: sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
@@ -242,20 +241,9 @@ The witness block above is the closed container-netns admission bracket, kept by
 - **Rows 1, 2, 3 and I1** are the four rows of the witness above, selected with `--rows 1,2,3,I1`. Each passed with exit 0, and each command's own grep checks for its named `--- PASS:` line, so a run that matched zero tests would have failed.
 - **Row 4** was kept out of the container run by that `--rows` selection, because the container lane has no git metadata for the home and the authored command is branch-relative. The disjoint host run `statusgen verifyrun --rows 4 --dry-run`, made before the bracket opened, refused it as could-not-run, recorded below.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 4 | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved | could-not-run (check-definition). The host run `statusgen verifyrun --rows 4 --dry-run` exited 2 and printed "check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses unshare --net, a Linux facility, and this host is darwin". The container lane carries no git metadata for the merge-base. The authored command is also branch-relative: on merged main, merge-base origin/main HEAD equals HEAD, so the diff is empty (probe S1). The brief's Verify preamble says post-merge verification uses the retained branch and base, "not an empty main-to-main diff", and the row carries no --delivery/--base binding for that. Row blocker medici-finance/assay#7946 (open); cause class medici-finance/assay#6099 (open) | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (on-behalf-of human:ian) (forge-identity) |
 
 The supplemental observations below get no acceptance credit and discharge no Verify row. They ran on the host at af683a2dfcd0 in the declared verifier Git environment, without a network sandbox, before the bracket opened: S1 and S2 read the verifier home, and M1 to M4 ran in a scratch copy of the loopadmin and perfrec trees exported with git archive, outside the home, with GOPROXY=off. The home was clean after each.
 
-| Probe | Command | Observed | Date | Runner |
-|-------|---------|----------|------|--------|
-| S1 (row 4 as authored) | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)` | exit 2. "COULD-NOT-CHECK: assay:assay:agent-execution:02 is not in the diff against af683a2dfcd041f36b9a0a210cb3e69009bdc867, so this run carries no evidence about its claims" | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (on-behalf-of human:ian) (forge-identity) |
-| S2 (row 4 bound to the delivery) | `statusgen --consumers --brief agent-execution/02 --delivery f5d9e0a570619970e1be8173a110fbfce3ac23ab --base 2af225dad6ad798435fb5d595745bc3fffc6da77` | exit 0. "summary: 5 corroborated, 0 disproved, 1 unchecked". The two fixed-here sites (loopadmin/workspace, loopadmin/runner) and the three follow-ups (agent-execution/03, /04, /06) are CORROBORATED. workflow/workspace out-of-scope is UNCHECKED. It also printed "PRODUCER-DELIVERY: COULD-NOT-CHECK" | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (on-behalf-of human:ian) (forge-identity) |
-| M1 (row 1 mutation) | `GOWORK=off GOPROXY=off go run ./mutate -map testdata/mutations.json -test TestPreparedEnvironmentReadyFlow`, in the loopadmin copy | exit 0; "KILLED TestPreparedEnvironmentReadyFlow (agent-execution/02 row 1: skip the effective repository revision validation)" | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (on-behalf-of human:ian) (forge-identity) |
-| M2 (row 2 mutation) | the same tool with `-test TestPreparedEnvironmentReuseAndPartialFailure` | exit 0; "KILLED TestPreparedEnvironmentReuseAndPartialFailure (agent-execution/02 row 2: reuse a ready receipt without checking current policy)" | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (on-behalf-of human:ian) (forge-identity) |
-| M3 (row 3 mutation) | the same tool with `-test TestPreparedEnvironmentSchemaAndSecrets` | exit 0; "KILLED TestPreparedEnvironmentSchemaAndSecrets (agent-execution/02 row 3: omit credential exclusion on a nested (pointer) field)" | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (on-behalf-of human:ian) (forge-identity) |
-| M4 (row I1 mutation) | the same tool with `-test TestDeskWorkspaceBinding` | exit 0; "KILLED TestDeskWorkspaceBinding (agent-execution/02 row I1: use the role workspace for both instances)" | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (on-behalf-of human:ian) (forge-identity) |
 
 The mutation tool builds an unmutated control copy first, applies the one map replacement, and counts a mutant as killed only when the named test fails; a mutant that does not compile is reported as an error, not a kill.
 
@@ -287,13 +275,6 @@ rows_passed=4 rows_total=5
 
 **VERIFY: BLOCKED** — 4 of 5 rows pass at af683a2dfcd0 in the network-off container bracket (rows 1, 2, 3 and I1), and each row's named mutation is killed. No acceptance obligation was observed to fail. Row 4 (consumers) could not run: it is check:ci with no network sandbox on this host, it is branch-relative with an empty diff on merged main, and it has no --delivery/--base binding (check-definition, medici-finance/assay#7946). The status is unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReadyFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReadyFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReuseAndPartialFailure$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReuseAndPartialFailure " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentSchemaAndSecrets$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentSchemaAndSecrets " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `git merge-base --is-ancestor f5d9e0a570619970e1be8173a110fbfce3ac23ab HEAD && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief agent-execution/02 --delivery f5d9e0a570619970e1be8173a110fbfce3ac23ab --base 2af225dad6ad798435fb5d595745bc3fffc6da77 > "$o" 2>&1 && grep -F -e 'summary: 5 corroborated, 0 disproved, 1 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  loopadmin/workspace: fixed-here' -e '  CORROBORATED  loopadmin/runner: fixed-here' -e '  CORROBORATED  loopadmin/supervisor: follow-up agent-execution/03' -e '  CORROBORATED  workflow/executionqualification: follow-up agent-execution/04' -e '  CORROBORATED  loopadmin/adapters/axcompat: follow-up agent-execution/06' -e '  UNCHECKED     workflow/workspace: out-of-scope' "$o")" -eq 6` | pass exit=0 sandbox=container-netns | sha256:9ff29a233201 | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| I1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./runner/... -run '^TestDeskWorkspaceBinding$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskWorkspaceBinding ' "$o")` | pass exit=0 sandbox=container-netns | sha256:9e6b27639a29 | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9b7bdd015326d488fa4b5033e3b693f2c82a00af6a85e9437c67ab5131dd25af
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
@@ -314,12 +295,6 @@ The witness block above is the closed container-netns admission bracket, kept by
 
 The supplemental observations below get no acceptance credit and discharge no Verify row. They ran on the host at 6c9b2bdfe7d7 in the declared verifier Git environment, with GOPROXY=off, after the bracket closed. M1 to M4 ran in a scratch copy of the loopadmin and perfrec trees exported with git archive, outside the home. The home was clean after each.
 
-| Probe | Command | Observed | Date | Runner |
-|-------|---------|----------|------|--------|
-| M1 (row 1 mutation) | `GOWORK=off GOPROXY=off go run ./mutate -map testdata/mutations.json -test TestPreparedEnvironmentReadyFlow`, in the loopadmin copy | exit 0; "KILLED TestPreparedEnvironmentReadyFlow (agent-execution/02 row 1: skip the effective repository revision validation)" | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (on-behalf-of human:ian) |
-| M2 (row 2 mutation) | the same tool with `-test TestPreparedEnvironmentReuseAndPartialFailure` | exit 0; "KILLED TestPreparedEnvironmentReuseAndPartialFailure (agent-execution/02 row 2: reuse a ready receipt without checking current policy)" | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (on-behalf-of human:ian) |
-| M3 (row 3 mutation) | the same tool with `-test TestPreparedEnvironmentSchemaAndSecrets` | exit 0; "KILLED TestPreparedEnvironmentSchemaAndSecrets (agent-execution/02 row 3: omit credential exclusion on a nested (pointer) field)" | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (on-behalf-of human:ian) |
-| M4 (row I1 mutation) | the same tool with `-test TestDeskWorkspaceBinding` | exit 0; "KILLED TestDeskWorkspaceBinding (agent-execution/02 row I1: use the role workspace for both instances)" | 2026-12-18 | assay-verifier-app[bot] @ 6c9b2bdfe7d7 (on-behalf-of human:ian) |
 
 The mutation tool builds an unmutated control copy first and applies the one map replacement. It counts a mutant as killed only when the named test fails, and reports a mutant that does not compile as an error, not a kill.
 
@@ -354,3 +329,9 @@ rows_passed=5 rows_total=5
 ## Review
 
 Gate: model. Review exact-subject evidence, compatibility, independent failure controls and cross-component flow. Implementation verification grants no live activation or merge authority.
+
+## For the next verification
+
+This brief was verified before these were asked, and its passes stand. Whoever verifies it again answers them too.
+
+- **Check F1:** Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: use the role workspace for both instances makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.

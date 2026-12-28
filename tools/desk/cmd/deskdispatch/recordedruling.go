@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -117,13 +118,8 @@ func readRecordedRuling(root, brief, shown string) (*recordedRuling, error) {
 	inFence, fence := false, ""
 	lines := strings.Split(string(raw), "\n")
 	start := 0
-	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimSpace(lines[i]) == "---" {
-				start = i + 1
-				break
-			}
-		}
+	if end := fact.FrontEnd(lines); end > 0 {
+		start = end + 1
 	}
 	for i := start; i < len(lines); i++ {
 		t := strings.TrimSpace(lines[i])

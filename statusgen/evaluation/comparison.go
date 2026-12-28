@@ -1,6 +1,21 @@
 package evaluation
 
-import "strings"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
+	"strings"
+)
+
+var (
+	hex64Re    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	objectIDRe = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+)
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
 
 // ComparisonSubject is fixed by the reviewed definition and delivery resolver.
 // It is never derived from a row's output. Digests are full lowercase hex.

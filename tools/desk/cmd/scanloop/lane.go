@@ -148,7 +148,12 @@ func RealExec(dir, name string, args ...string) (string, error) {
 	case "deskpr":
 		cmd = exec.Command("deskpr", args...)
 	case "deskscanbody":
-		cmd = exec.Command("deskscanbody", args...)
+		// It judges text that is about to be public, so a program that only has its name must not.
+		scan, err := deskkit.OwnProgram("deskscanbody")
+		if err != nil {
+			return "", err
+		}
+		cmd = exec.Command(scan, args...)
 	case "deskfile":
 		cmd = exec.Command("deskfile", args...)
 	default:

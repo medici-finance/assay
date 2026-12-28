@@ -32,6 +32,55 @@ consumers:
   - ".cursor/skills/intake-desk/SKILL.md: fixed-here"
   - ".cursor/assay-managed.json: fixed-here"
   - "plugins/assay/skills/author-brief/SKILL.md: out-of-scope (class briefs use its existing rules 9d and 14 and design-fit; nothing is added there)"
+files:
+    - plugins/assay/references/intake-class-pass.md
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - .cursor/skills/intake-desk/SKILL.md
+    - .cursor/assay-managed.json
+    - tools/desk/cmd/scanloop/class_examples_test.go
+    - tools/desk/cmd/scanloop/testdata/class-pass-plant.md
+    - changelog/intake-class-pass.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference, flow]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestClassPassExamples$'' ./cmd/scanloop > "$o" && grep -q -- ''--- PASS: TestClassPassExamples '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; the worked batch's records decode and assess as stated, and all four outcomes are present
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestClassPassFlagsPlant$'' ./cmd/scanloop > "$o" && grep -q -- ''--- PASS: TestClassPassFlagsPlant '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; a quarantined item that was routed is reported
+  - id: "3"
+    class: ci
+    env: tree
+    run: test "$(wc -l < plugins/assay/skills/intake-desk/SKILL.md)" -le 712 && grep -c 'references/intake-class-pass.md' plugins/assay/skills/intake-desk/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: exit 0; prints 1 or more; the skill grew by two lines at most and points at the reference
+  - id: "4"
+    class: ci
+    env: tree
+    run: (cd tools/skillslint && GOWORK=off go test -count=1 ./...)
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "ok"
+  - id: "5"
+    class: ci
+    env: tree
+    run: statusgen --consumers --delivery 58af60249fb8e9195adb01296626a75649ed4f91 --base b14e2ff73cdc2bc2d31c5c242f94ac2f899442ed --brief assay:assay:intake-class-routing:04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: exit 0; output contains "0 disproved"
 ---
 
 # Brief 04 — Work the owed batch by class
@@ -86,13 +135,6 @@ design-fit:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +dereference +flow | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestClassPassExamples$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestClassPassExamples ' "$o")` | exit 0 and the named PASS; the worked batch's records decode and assess as stated, and all four outcomes are present |
-| 2 | check:ci +mutation | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestClassPassFlagsPlant$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestClassPassFlagsPlant ' "$o")` | exit 0 and the named PASS; a quarantined item that was routed is reported |
-| 3 | check:ci | tree | `test "$(wc -l < plugins/assay/skills/intake-desk/SKILL.md)" -le 712 && grep -c 'references/intake-class-pass.md' plugins/assay/skills/intake-desk/SKILL.md` | exit 0; prints 1 or more; the skill grew by two lines at most and points at the reference |
-| 4 | check:ci | tree | `(cd tools/skillslint && GOWORK=off go test -count=1 ./...)` | exit 0; output contains "ok" |
-| 5 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:04` | exit 0; output contains "0 disproved" |
 
 Failure modes mapped: an example record the shipped code would not accept → row 1; an outcome missing from the procedure → row 1; quarantined text routed → row 2; the skill growing or losing its pointer → row 3; a stale generated copy → row 4. Whether a real session groups well is not checkable here: it is judged at review of each class brief it produces, and measured by milestone m-02 in the scoping document.
 
@@ -100,21 +142,12 @@ Failure modes mapped: an example record the shipped code would not accept → ro
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestClassPassExamples$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestClassPassExamples ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestClassPassFlagsPlant$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestClassPassFlagsPlant ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `test "$(wc -l < plugins/assay/skills/intake-desk/SKILL.md)" -le 712 && grep -c 'references/intake-class-pass.md' plugins/assay/skills/intake-desk/SKILL.md` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/skillslint && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:7abc332221d6 | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7cfc256c7b4590e7e5b1a9f54296a203f927f0f91b9585705d579af019d71098
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#7097 run=8bfc32f3ee0929568c79311aacff5a19180f6ae0419b4d20ba5bf46a397f9f7b source=62a6169dc364b3d2968b0ab3144c70eac9743778 brief=docs/streams/intake-class-routing/brief-04-work-the-owed-batch-by-class.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=8bfc32f3ee0929568c79311aacff5a19180f6ae0419b4d20ba5bf46a397f9f7b source=62a6169dc364b3d2968b0ab3144c70eac9743778 tree=sha256:7cfc256c7b4590e7e5b1a9f54296a203f927f0f91b9585705d579af019d71098 witness=sha256:41d27e13f7e8bded21817c33c9cc4cf0ce0883fe65e712d84d6400353806400b opened=2026-11-19T00:56:17Z closed=2026-11-19T00:59:08Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 5 | `statusgen --consumers --brief assay:assay:intake-class-routing:04` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-19 | assay-verifier-app[bot] @ 62a6169dc364 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7097 run=8bfc32f3ee0929568c79311aacff5a19180f6ae0419b4d20ba5bf46a397f9f7b source=62a6169dc364b3d2968b0ab3144c70eac9743778 brief=docs/streams/intake-class-routing/brief-04-work-the-owed-batch-by-class.md model=claude-opus-5-5 tier=strong
 
 Row notes (observer: assay-verifier-app[bot], claude-opus-5-5, strong tier, 2026-11-19). The first table is the closed container-netns witness for rows 1 to 4, bytes verbatim, from the release-pinned verify-runner v1.0.87 image (`--network none`, read-only root, read-only module cache, GOPROXY=off, GOTOOLCHAIN=local) at merged main 62a6169dc364b3d2968b0ab3144c70eac9743778. The second table is the host witness for row 5. The two selections are disjoint and cover all five rows. Delivery: merge 58af60249fb8 (PR #6308), whose first parent is b14e2ff73cdc; the Verify table is unchanged between that base and this source.

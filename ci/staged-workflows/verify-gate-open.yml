@@ -1,78 +1,55 @@
 name: verify-gate-open
-# Opens one self-contained "human sign-off" GitHub issue per brief that is
-# gate: human AND newly eligible (README-row status `verified`, or `implemented`
-# for an irreversible brief with a recorded model verify pass — the one-step
-# path) AND has no verify-gate issue yet (open OR closed). statusgen is the
-# single brain; this workflow is thin glue. Idempotent: the marker check spans
-# ALL existing verify-gate issues, open and closed, so a re-run on a later push
-# creates nothing new.
+# Opens one self-contained "human sign-off" issue per brief that a person's yes
+# would finish and that has no such card yet, open or closed. statusgen is the
+# single brain: it decides which briefs are due and writes the text; this
+# workflow is thin glue. A re-run on a later push opens nothing twice.
 #
-# The paired closer is verify-gate-close.yml, which advances the brief
-# verified → done when an allowlisted HUMAN closes the issue this one files.
-# Together they are the only sign-off surface a `gate: human` brief has; without
-# them such a brief rots at `verified` with no way to reach `done`.
+# When an allowlisted HUMAN closes the issue this one files, verify-gate-close.yml
+# says on it what the close means, and the board job (assay-statusgen.yml) records
+# the brief as done. Together they are the sign-off surface of a `gate: human` brief.
 #
-# statusgen is BUILT FROM THIS REPO'S OWN SOURCE (statusgen/), exactly as the
-# board workflow builds it — this is the repo statusgen lives in, so a released
-# binary would lag the very source a PR is changing, and there is no pinned-tool
-# install action here to consume one with.
+# WHO OPENS THE CARD. The board-writer App, and nobody else: the gate counts a
+# close only on a card that this App opened, because every workflow, and every
+# account that may write issues, can open one that looks the same. A card opened
+# with the workflow's own token would ask a person for a yes that approves
+# nothing. The App needs `issues: write` for it (minted below, for the one step
+# that opens cards). Without that grant the mint fails and the job is red.
+#
+# WHO READS. The list is made with the job's own token, which can only read, and
+# with the roster: people with their account ids, and the Apps, among them
+# `board-writer=<slug>:<id>`. A read that fails ends the job red: a shorter list
+# would leave a person unasked, and nobody would notice.
+#
+# statusgen is built from this repo's own source (statusgen/), exactly as the
+# board workflow builds it.
 on:
   push:
     branches: [main]
   workflow_dispatch:
-  issue_comment:
-    types: [created]
 
 permissions:
   contents: read
-  issues: write
 
 env:
   GO_VERSION: "1.27.5"
 
 jobs:
   open:
-    # A comment run is admitted only when a HUMAN on the bless roster
-    # (vars.ASSAY_BLESS_LOGIN, `login:id` or bare logins, comma- or
-    # space-separated: the same roster verify-gate-close admits) wrote it. Title
-    # and body prefixes alone are text anyone can type, and an admitted run
-    # enters the concurrency group below, where it would displace a pending
-    # issuer or adjudication run. The login match is bounded on both sides: the
-    # roster is padded with a space, a login is preceded by a space or comma and
-    # followed by `:`, a comma or a space, so no login matches inside another.
-    # GitHub expression string comparison ignores case, as logins do.
-    if: >-
-      github.event_name != 'issue_comment' ||
-      (github.event.issue.pull_request == null &&
-       github.event.comment.user.type == 'User' &&
-       startsWith(github.event.issue.title, 'Acceptance preparation: ') &&
-       startsWith(github.event.comment.body, 'Approve acceptance-adjudication v1') &&
-       (contains(format(' {0} ', vars.ASSAY_BLESS_LOGIN), format(' {0}:', github.event.comment.user.login)) ||
-        contains(format(' {0} ', vars.ASSAY_BLESS_LOGIN), format(',{0}:', github.event.comment.user.login)) ||
-        contains(format(' {0} ', vars.ASSAY_BLESS_LOGIN), format(' {0},', github.event.comment.user.login)) ||
-        contains(format(' {0} ', vars.ASSAY_BLESS_LOGIN), format(',{0},', github.event.comment.user.login)) ||
-        contains(format(' {0} ', vars.ASSAY_BLESS_LOGIN), format(' {0} ', github.event.comment.user.login)) ||
-        contains(format(' {0} ', vars.ASSAY_BLESS_LOGIN), format(',{0} ', github.event.comment.user.login))))
-    # Serialise runs of this emitter: the marker check-then-act window sits between
-    # "collect existing markers" and "create issue", so two overlapping runs both
-    # miss each other's issue and file duplicates. Keyed on the event class — NOT
-    # the ref — so a workflow_dispatch from any branch serialises against main
-    # pushes too. No cancel-in-progress, so a running run is never cancelled: a
-    # cancelled run could die mid-create and leave the gate un-filed. GitHub keeps
-    # at most one pending run per group, so within one event class a newer pending
-    # run replaces an older pending one. The group is set on the job, not the
-    # workflow, so it is entered only once the `if:` above admits the run: a
-    # comment from anyone off the bless roster never queues in the group and so
-    # cannot displace a pending issuer or adjudication run. The group is keyed
-    # by event class: issuer runs (push, dispatch) file ordinary cards only for
-    # briefs the full hold scan does not hold, and adjudication runs (comment)
-    # file a card only for a brief that scan does hold, so at one source the
-    # two never claim one marker, and a main push can no longer displace a
-    # pending adjudication run, nor a comment an issuer run.
+    # The App's key is held in this environment, which only main may use.
+    environment: board-writer
+    # Serialise runs: two that overlap would both miss the card the other one is
+    # about to open. Never cancel one that runs, or it could stop half-way. A
+    # newer pending run replaces an older one and lists the same briefs.
     concurrency:
-      group: verify-gate-open-${{ github.event_name == 'issue_comment' && 'adjudication' || 'issuer' }}
+      group: verify-gate-open
       cancel-in-progress: false
     runs-on: medici-builder-public
+    # What deskread asks for: the briefs' history, cards and questions, and the
+    # pull requests with their reviews.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,20 +73,16 @@ jobs:
         run: |
           set -euo pipefail
           go version
-          ( cd statusgen && go build -o "${RUNNER_TEMP}/statusgen" . )
-
-      - name: Build the adjudication reader
-        if: github.event_name == 'issue_comment'
-        run: |
-          set -euo pipefail
-          ( cd tools/desk && go build -o "${RUNNER_TEMP}/deskread" ./cmd/deskread )
-          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+          umask 022 # statusgen starts deskread only from a folder that nobody else can write
+          mkdir "${RUNNER_TEMP}/bin"
+          ( cd statusgen && go build -o "${RUNNER_TEMP}/bin/statusgen" . )
+          ( cd tools/desk && go build -o "${RUNNER_TEMP}/bin/deskread" ./cmd/deskread )
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
       # The self-hosted runner image does not ship the gh CLI. Install a pinned,
       # sha256-verified release to $GITHUB_PATH when it is missing (same release
-      # and digest the board workflow uses). Durable alternative: bake gh into
-      # the runner image.
-      - name: Ensure gh CLI is available (pinned, checksum-verified)
+      # and digest the board workflow uses).
+      - name: Install gh CLI if missing (pinned, checksum-verified)
         run: |
           set -euo pipefail
           if command -v gh >/dev/null 2>&1; then
@@ -126,60 +99,50 @@ jobs:
           tar -C "${RUNNER_TEMP}" -xzf "${RUNNER_TEMP}/gh.tar.gz"
           echo "${RUNNER_TEMP}/gh_2.63.2_linux_amd64/bin" >> "${GITHUB_PATH}"
 
-      - name: Read all canonical verify-gate issues
+      # Read-only. The cards that are there already come from the same read of the
+      # forge, and only those the App opened count.
+      - name: List the sign-off cards to open
+        id: list
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?labels=verify-gate&state=all&per_page=100" \
-            --jq '.[] | select(.pull_request == null) | .body' > "${RUNNER_TEMP}/markers.txt"
-
-      - name: Compute newly-eligible ordinary verify-gate issues
-        if: github.event_name != 'issue_comment'
-        run: |
-          set -euo pipefail
-          # A brief the full hold scan holds is accepted only through the
-          # adjudicated route below (#4993), so no ordinary card is filed for it.
-          "${RUNNER_TEMP}/statusgen" --root . --verify-issues \
-            --existing-markers "${RUNNER_TEMP}/markers.txt" \
-            | jq 'map(select(.adjudicationRoute != true))' \
-            > "${RUNNER_TEMP}/issues.json"
-
-      - name: Compute the adjudicated acceptance card
-        if: github.event_name == 'issue_comment'
-        env:
-          GH_TOKEN: ${{ github.token }}
           DESKREAD_CI_WORKFLOW_TOKEN: ${{ github.token }}
-          PREPARATION: ${{ github.event.issue.number }}
-          RULING: ${{ github.event.comment.html_url }}
           ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
           ASSAY_TRUSTED_LOGINS: ${{ vars.ASSAY_TRUSTED_LOGINS }}
           ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
           ASSAY_ALLOWED_REPOS: ${{ vars.ASSAY_ALLOWED_REPOS }}
           ASSAY_HUMAN_LOGIN_MAP: ${{ vars.ASSAY_HUMAN_LOGIN_MAP }}
+          ASSAY_STRONG_MODELS: ${{ vars.ASSAY_STRONG_MODELS }}
+          ASSAY_VERIFIER_PUBKEY: ${{ vars.ASSAY_VERIFIER_PUBKEY }}
         run: |
           set -euo pipefail
-          # No brief flag: the issuer reads the brief the preparation binds, then
-          # authenticates that preparation and refuses any other brief.
-          "${RUNNER_TEMP}/statusgen" acceptance-route issue --root . \
-            --preparation "$PREPARATION" --ruling "$RULING" \
-            --existing-markers "${RUNNER_TEMP}/markers.txt" --acceptance-forge > "${RUNNER_TEMP}/issues.json"
+          "${RUNNER_TEMP}/bin/statusgen" --root . --verify-issues --forge --ci-workflow-token > "${RUNNER_TEMP}/issues.json"
+          count="$(jq 'length' "${RUNNER_TEMP}/issues.json")"
+          echo "${count} card(s) to open"
+          echo "count=${count}" >> "${GITHUB_OUTPUT}"
 
-      - name: Create one issue per eligible brief
+      - name: Mint assay-board-writer App token
+        if: ${{ steps.list.outputs.count != '0' }}
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.BOARD_APP_ID }}
+          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+          # Narrowed to what the next step does. With no owner input the token
+          # covers this repository only.
+          permission-issues: write
+
+      # The only step that holds a token that can write. It runs no statusgen.
+      - name: Open the cards as the board-writer App
+        if: ${{ steps.list.outputs.count != '0' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          COUNT: ${{ steps.list.outputs.count }}
         run: |
           set -euo pipefail
-          count=$(jq 'length' "${RUNNER_TEMP}/issues.json")
-          if [ "$count" -eq 0 ]; then
-            echo "no newly-eligible briefs — nothing to open"
-            exit 0
-          fi
-          for i in $(seq 0 $((count - 1))); do
+          for i in $(seq 0 $((COUNT - 1))); do
             title=$(jq -r ".[$i].title" "${RUNNER_TEMP}/issues.json")
             labels=$(jq -r ".[$i].labels | join(\",\")" "${RUNNER_TEMP}/issues.json")
             jq -r ".[$i].body" "${RUNNER_TEMP}/issues.json" > "${RUNNER_TEMP}/body.md"
-            echo "creating issue: $title"
+            echo "opening: $title"
             gh issue create --repo "$GITHUB_REPOSITORY" \
               --title "$title" --label "$labels" --body-file "${RUNNER_TEMP}/body.md"
           done

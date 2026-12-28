@@ -43,6 +43,61 @@ consumers:
   - "docs/streams/forge-gitlab/README.md: fixed-here (the status row)"
 version: 1
 id: cce224ba-25ea-4db2-b322-126f0fdd0eb3
+files:
+    - docs/adopting-assay-gitlab.md
+    - statusgen/init.go
+    - docs/streams/forge-gitlab/README.md
+    - changelog/forge-gitlab-15-gitlab-runbook-missing-keys.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c 'ASSAY_REPO_FORGES' docs/adopting-assay-gitlab.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: '`1` or more — the forge-binding key is named in the GitLab runbook'
+  - id: "2"
+    class: host
+    run: grep -c 'STATUSGEN_PUSH_TOKEN' docs/adopting-assay-gitlab.md
+    expect:
+      - {kind: stdout, op: '>=', value: "4"}
+    text: '`4` or more — the credential has a subsection, not a single pointer'
+  - id: "3"
+    class: host
+    run: '! grep -n -e ''token custody'' docs/adopting-assay-gitlab.md | grep -q -e ''§2'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no `token custody` line still points at §2, so the wrong pointer is gone. Gating on the exit status, not on a count, because a count of zero exits non-zero on the success path
+  - id: "4"
+    class: model
+    tags: [dereference, flow]
+    run: S=$(sed -n 's/.*with the \([a-z_]*\) scope.*/\1/p' statusgen/init.go | head -1); test -n "$S" && grep -c -- "$S" docs/adopting-assay-gitlab.md
+    text: '`$S` non-empty and the count `1` or more — the scope literal is LIFTED out of the generated job''s own refusal text and then required in the runbook, so a scope written from memory makes this row red. This is the row that can fail on a well-formed but wrong document'
+  - id: "5"
+    class: model
+    tags: [dereference]
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestArtifactPin -v -timeout 120s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — the pin-reader behaviour the new subsection describes is the behaviour the reader has
+  - id: "6"
+    class: host
+    run: grep -c 'adopting-assay.md' docs/adopting-assay-gitlab.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: '`1` or more — the source-pin lane is cross-referenced, not forked'
+  - id: "7"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "8"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `LINT: PASS`'
 ---
 
 # Brief 15 — The GitLab runbook's missing keys
@@ -141,16 +196,6 @@ subsection must state a minimum role rather than only a scope. No new degradatio
    the refusal itself is unchanged.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `grep -c 'ASSAY_REPO_FORGES' docs/adopting-assay-gitlab.md` | `1` or more — the forge-binding key is named in the GitLab runbook | check |
-| 2 | `grep -c 'STATUSGEN_PUSH_TOKEN' docs/adopting-assay-gitlab.md` | `4` or more — the credential has a subsection, not a single pointer | check |
-| 3 | `! grep -n -e 'token custody' docs/adopting-assay-gitlab.md \| grep -q -e '§2'` | exit 0 — no `token custody` line still points at §2, so the wrong pointer is gone. Gating on the exit status, not on a count, because a count of zero exits non-zero on the success path | check |
-| 4 | `S=$(sed -n 's/.*with the \([a-z_]*\) scope.*/\1/p' statusgen/init.go \| head -1); test -n "$S" && grep -c -- "$S" docs/adopting-assay-gitlab.md` | `$S` non-empty and the count `1` or more — the scope literal is LIFTED out of the generated job's own refusal text and then required in the runbook, so a scope written from memory makes this row red. This is the row that can fail on a well-formed but wrong document | gate:model +dereference +flow |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestArtifactPin -v -timeout 120s` | exit 0; output contains `PASS` — the pin-reader behaviour the new subsection describes is the behaviour the reader has | gate:model +dereference |
-| 6 | `grep -c 'adopting-assay.md' docs/adopting-assay-gitlab.md` | `1` or more — the source-pin lane is cross-referenced, not forked | check |
-| 7 | `statusgen --root . --consumers` | exit 0 | check |
-| 8 | `statusgen --root . --lint` | exit 0; output contains `LINT: PASS` | check |
 
 ### Pre-mortem → detection map
 | Failure mode of the work | Caught by |
@@ -181,16 +226,6 @@ subsection must state a minimum role rather than only a scope. No new degradatio
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline (KUBECONFIG=/dev/null). No live GitLab API calls.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | forge-binding key documented | >=1 | count=3, incl. value shape and location | 2026-09-15 | sonnet-5-verifier |
-| 2 | credential has its own subsection | >=4 | count=7, spread across a real subsection, not a single pointer | 2026-09-15 | sonnet-5-verifier |
-| 3 | no stale token-custody-points-at-section-2 pointer | exit 0 | exit 0, no line pairs "token custody" with the old section number | 2026-09-15 | sonnet-5-verifier |
-| 4 | scope literal lifted from source, not memory | non-empty + count>=1 | independently extracted S=write_repository from init.go's own refusal text; count=7 in the doc, exact match, no drift | 2026-09-15 | sonnet-5-verifier |
-| 5 | pin-reader behavior test | exit 0 PASS | exit 0, PASS | 2026-09-15 | sonnet-5-verifier |
-| 6 | source-pin lane cross-referenced not forked | >=1 | count=5, cross-references the shared doc's section rather than restating | 2026-09-15 | sonnet-5-verifier |
-| 7 | consumers routing | exit 0 | exit 0 | 2026-09-15 | sonnet-5-verifier |
-| 8 | pinned lint | exit 0 | exit 0, LINT: PASS | 2026-09-15 | sonnet-5-verifier |
 
 RISK-VALUE: DERIVED -- the credential-scope literal (row 4, the highest-consequence row: an over-grant would be a security risk, an under-grant an operational failure) was independently re-extracted from the source-of-truth generated refusal text and found character-for-character identical to what the runbook documents -- no drift in either direction, genuine match not coincidental.
 
