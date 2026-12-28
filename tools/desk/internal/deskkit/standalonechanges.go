@@ -124,12 +124,12 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 }
 
 type standaloneOriginTransport struct {
-	host string
-	next http.RoundTripper
+	scheme, host string
+	next         http.RoundTripper
 }
 
 func (t standaloneOriginTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.Scheme != "https" || req.URL.Host != t.host {
+	if req.URL.Scheme != t.scheme || req.URL.Host != t.host {
 		return nil, errors.New("forge request left its configured HTTPS origin")
 	}
 	resp, err := t.next.RoundTrip(req)
@@ -153,7 +153,7 @@ func standaloneBoundHTTP(client *http.Client, base string) *http.Client {
 		rt = http.DefaultTransport
 	}
 	u, _ := url.Parse(base)
-	c.Transport = standaloneOriginTransport{host: u.Host, next: rt}
+	c.Transport = standaloneOriginTransport{scheme: u.Scheme, host: u.Host, next: rt}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return c
 }
