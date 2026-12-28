@@ -48,7 +48,7 @@ func (c *Controller) startEffects(ctx context.Context, wg *sync.WaitGroup) error
 		FROM effects e JOIN jobs j ON j.id=e.job_id
 		WHERE e.state='wanted' AND e.not_before<=now() AND NOT EXISTS (SELECT 1 FROM effects o WHERE o.lane=e.lane AND o.state='wanted' AND o.id<e.id)
 		AND ($1 OR e.kind<>'approve_pr')
-		ORDER BY (e.kind='land') DESC, e.id LIMIT 64`, c.Reviewer != nil)
+		ORDER BY (e.kind='land') DESC, e.id LIMIT 64`, c.Reviewer != nil && !c.badReviewer.Load())
 	if err != nil {
 		return err
 	}

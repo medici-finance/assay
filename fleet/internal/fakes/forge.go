@@ -1,4 +1,4 @@
-// Package fakes stands in for GitHub and for the Anthropic API in tests. Nothing here may be used with real credentials.
+// Package fakes stands in for GitHub or GitLab and for the Anthropic API in tests. Nothing here may be used with real credentials.
 package fakes
 
 import (
@@ -60,6 +60,7 @@ type PR struct {
 	MergedAt  *time.Time `json:"merged_at"`
 	Reviews   []Review   `json:"reviews,omitempty"`
 	User      User       `json:"user"`
+	Versions  []Version  `json:"versions,omitempty"` // only as GitLab
 }
 
 // User is an account.
@@ -68,11 +69,12 @@ type User struct {
 }
 
 type Review struct {
-	ID       int    `json:"id"`
-	State    string `json:"state"`
-	Body     string `json:"body"`
-	CommitID string `json:"commit_id"`
-	User     User   `json:"user"`
+	ID       int       `json:"id"`
+	State    string    `json:"state"`
+	Body     string    `json:"body"`
+	CommitID string    `json:"commit_id"`
+	User     User      `json:"user"`
+	At       time.Time `json:"submitted_at"`
 }
 
 type CheckRun struct {
@@ -120,7 +122,7 @@ type ForgeState struct {
 	NextID         int                          `json:"next_id"`
 }
 
-// Forge behaves like GitHub for the calls the fleet makes. Bare repositories live in <dir>/<owner>/<name>.git.
+// Forge behaves like GitHub, or after AsGitLab like GitLab, for the calls the fleet makes. Bare repositories live in <dir>/<owner>/<name>.git.
 type Forge struct {
 	dir, token, backend string
 
@@ -131,6 +133,9 @@ type Forge struct {
 	busy  int
 
 	maxConcurrent, writesPerHour int
+
+	gitlab bool
+	behind time.Duration
 }
 
 // SetLimits sets when the secondary rate limit answers: more requests than this at once, or more writes in an hour.
@@ -170,9 +175,13 @@ func NewForge(dir, token string) (*Forge, error) {
 	if f.st.Refs == nil {
 		f.st.Refs = map[string]map[string]string{}
 	}
-	repos, err := filepath.Glob(filepath.Join(dir, "*", "*.git"))
-	if err != nil {
-		return nil, err
+	var repos []string
+	for _, deep := range []string{"*/*.git", "*/*/*.git", "*/*/*/*.git"} { // GitLab has groups inside groups
+		l, err := filepath.Glob(filepath.Join(dir, deep))
+		if err != nil {
+			return nil, err
+		}
+		repos = append(repos, l...)
 	}
 	for _, path := range repos {
 		rel, _ := filepath.Rel(dir, path)
@@ -258,6 +267,9 @@ func (f *Forge) sync(repo string) error {
 				pr.State, pr.ClosedAt = "closed", &at
 			} else {
 				pr.Head.SHA = now[name]
+				if f.gitlab {
+					f.moved(pr, now[name], at)
+				}
 			}
 		}
 	}
@@ -359,6 +371,10 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.leave()
 	if limit != "" {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		if f.gitlab {
+			http.Error(w, "Retry later", http.StatusTooManyRequests)
+			return
+		}
 		if isGit { // git shows a plain text answer to the user
 			http.Error(w, limit, http.StatusForbidden)
 			return
@@ -384,6 +400,19 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		repo, _, _ = strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), ".git/")
 	} else if m := apiPath.FindStringSubmatch(r.URL.Path); m != nil {
 		repo = m[1]
+	}
+	if f.gitlab && !isGit {
+		serve = f.labAPI
+		if repo, _ = labRepo(r); repo == "" && !write {
+			switch r.URL.Path {
+			case "/api/v4/user":
+				reply(w, 200, labUser(f.login(r)))
+				return
+			case "/api/v4/personal_access_tokens/self":
+				reply(w, 200, map[string]any{"id": 1, "name": "fleet", "scopes": []string{"api"}, "expires_at": time.Now().AddDate(0, 0, 90).Format(time.DateOnly)})
+				return
+			}
+		}
 	}
 	if !goodRepo.MatchString(repo) || !f.hasRepo(repo) {
 		fail(w, 404, "Not Found")
@@ -420,16 +449,22 @@ func (f *Forge) authorized(r *http.Request) bool { return f.login(r) != "" }
 // login says who asks: the token itself is one account, "<token>-<app>" is the App of that name.
 func (f *Forge) login(r *http.Request) string {
 	kind, tok, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	if _, pass, ok := r.BasicAuth(); ok {
+	if own := r.Header.Get("PRIVATE-TOKEN"); f.gitlab && own != "" {
+		tok = own
+	} else if _, pass, ok := r.BasicAuth(); ok {
 		tok = pass
 	} else if !strings.EqualFold(kind, "bearer") && !strings.EqualFold(kind, "token") {
 		return ""
 	}
+	bot := "[bot]"
+	if f.gitlab {
+		bot = ""
+	}
 	if tok == f.token {
-		return "fleet[bot]"
+		return "fleet" + bot
 	}
 	if app, ok := strings.CutPrefix(tok, f.token+"-"); ok && app != "" {
-		return app + "[bot]"
+		return app + bot
 	}
 	return ""
 }
@@ -487,7 +522,10 @@ func (f *Forge) roll(name string, p float64) bool {
 func (f *Forge) smartHTTP(w http.ResponseWriter, r *http.Request) {
 	name, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), ".git/")
 	config := []string{"safe.directory", "*", "receive.autogc", "false", "uploadpack.allowReachableSHA1InWant", "true"}
-	env := []string{"GIT_PROJECT_ROOT=" + f.dir, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fake", "GIT_CONFIG_NOSYSTEM=1",
+	if f.gitlab {
+		config = append(config, "core.hooksPath", filepath.Join(f.dir, "hooks"))
+	}
+	env := []string{"GIT_PROJECT_ROOT=" + f.dir, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fake", "FAKE_LOGIN=" + f.login(r), "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_PROTOCOL=" + r.Header.Get("Git-Protocol"), "GIT_CONFIG_COUNT=" + strconv.Itoa(len(config)/2)}
 	for i := 0; i < len(config); i += 2 {
 		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i/2, config[i]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i/2, config[i+1]))
@@ -501,7 +539,7 @@ func (f *Forge) smartHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 var (
-	goodRepo = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	goodRepo = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*){1,3}$`)
 	apiPath  = regexp.MustCompile(`^/repos/([^/]+/[^/]+)(/.*)?$`)
 	refPath  = regexp.MustCompile(`^/git/ref/heads/(.+)$`)
 	prPath   = regexp.MustCompile(`^/pulls/(\d+)(/reviews)?$`)
@@ -707,7 +745,7 @@ func (f *Forge) review(w http.ResponseWriter, r *http.Request, pr *PR) {
 		return
 	}
 	f.st.NextID++
-	rev := Review{ID: f.st.NextID, State: state, Body: in.Body, CommitID: in.CommitID, User: who}
+	rev := Review{ID: f.st.NextID, State: state, Body: in.Body, CommitID: in.CommitID, User: who, At: time.Now().UTC()}
 	pr.Reviews = append(pr.Reviews, rev)
 	f.applied(w, 200, rev, "review", pr.Repo, strconv.Itoa(pr.Number), state)
 }

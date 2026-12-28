@@ -66,6 +66,10 @@ spec:
             # Absent when a GitHub App key is used (volume forge-app, setting FORGE_APP_KEY_FILE).
             - name: FORGE_TOKEN
               valueFrom: {secretKeyRef: {name: fleet-secrets, key: FORGE_TOKEN, optional: true}}
+            # Only on GitLab, where the reviewer has no App.
+            - name: REVIEWER_FORGE_TOKEN
+              valueFrom: {secretKeyRef: {name: fleet-secrets, key: REVIEWER_FORGE_TOKEN, optional: true}}
+            - {name: FORGE_CA_FILE, value: /etc/fleet/forge/ca.pem}
             - {name: REVIEWER_FORGE_APP_KEY_FILE, value: /etc/fleet/forge/reviewer.pem}
           # First start clones the repository, which can take minutes.
           startupProbe:
@@ -108,3 +112,4 @@ spec:
             items:
               - {key: FORGE_APP_KEY, path: app.pem}
               - {key: REVIEWER_FORGE_APP_KEY, path: reviewer.pem}
+              - {key: FORGE_CA, path: ca.pem}

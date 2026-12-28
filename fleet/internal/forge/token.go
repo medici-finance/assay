@@ -34,19 +34,20 @@ func (t StaticToken) Token(context.Context) (string, error) {
 	return string(t), nil
 }
 
-// TokenFromEnv reads FORGE_TOKEN, or FORGE_APP_ID, FORGE_INSTALLATION_ID and FORGE_APP_KEY_FILE. forgeURL is the REST root.
-func TokenFromEnv(forgeURL, repo string) (TokenSource, error) { return TokenFor("", forgeURL, repo) }
-
-// TokenFor reads the same names with a prefix, for a second identity.
-func TokenFor(prefix, forgeURL, repo string) (TokenSource, error) {
+// TokenFor reads the credential of one account from the environment: <prefix>FORGE_TOKEN, or on GitHub <prefix>FORGE_APP_ID,
+// FORGE_INSTALLATION_ID and FORGE_APP_KEY_FILE.
+func TokenFor(prefix string, s Site) (TokenSource, error) {
 	if tok := strings.TrimSpace(os.Getenv(prefix + "FORGE_TOKEN")); tok != "" {
 		return StaticToken(tok), nil
+	}
+	if s.Kind == GitLab {
+		return nil, fmt.Errorf("set %sFORGE_TOKEN to an access token of the GitLab account", prefix)
 	}
 	app, installation, file := os.Getenv(prefix+"FORGE_APP_ID"), os.Getenv(prefix+"FORGE_INSTALLATION_ID"), os.Getenv(prefix+"FORGE_APP_KEY_FILE")
 	if app == "" || installation == "" || file == "" {
 		return nil, fmt.Errorf("set %[1]sFORGE_TOKEN, or %[1]sFORGE_APP_ID, %[1]sFORGE_INSTALLATION_ID and %[1]sFORGE_APP_KEY_FILE", prefix)
 	}
-	return NewAppToken(forgeURL, app, installation, file, repo)
+	return NewAppToken(s.API, app, installation, file, s.Repo)
 }
 
 type appToken struct {

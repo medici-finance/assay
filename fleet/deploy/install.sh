@@ -2,7 +2,8 @@
 # Install or update the fleet.
 #
 #   install.sh --context NAME --set FLEET_REPO=owner/name [--image REGISTRY/fleet:TAG] [--set KEY=VALUE]...
-#   install.sh --context NAME --test        fake forge and fake model, for a throwaway cluster
+#   install.sh --context NAME --test        fake GitHub and fake model, for a throwaway cluster
+#   install.sh --context NAME --test-gitlab the same with a fake GitLab
 #
 # Without --context it shows the current cluster and asks you to type its name.
 # Keys come from the environment or files, else it asks:
@@ -10,27 +11,35 @@
 #                                   --set FORGE_APP_ID=... --set FORGE_INSTALLATION_ID=...
 #   MODEL_KEY   / MODEL_KEY_FILE
 #   REVIEWER_FORGE_APP_KEY_FILE, only with --set REVIEWER=...
-# All other secrets are generated. Existing secret values are never changed or printed.
+# On a GitLab server (--set FORGE=gitlab --set FORGE_URL=https://...) instead of App keys:
+#   FORGE_TOKEN / FORGE_TOKEN_FILE and, with --set REVIEWER=..., REVIEWER_FORGE_TOKEN / REVIEWER_FORGE_TOKEN_FILE
+#   FORGE_CA_FILE (PEM), only if no public authority signed the server's certificate
+# All other secrets are generated. Existing secret values are never printed, and changed only with
+#   --renew KEY   as in --renew FORGE_TOKEN, when that token runs out
 # --set keys are listed in base/fleet.env. Settings already in the cluster are kept unless set again
-# (not with --test, which always uses overlays/test/fleet.env).
+# (not with --test and --test-gitlab, which always use the fleet.env of their overlays).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2; }
-context= test= image= sets= timeout=300s
+usage() { sed -n '2,24s/^# \{0,1\}//p' "$0"; exit 2; }
+context= test= image= sets= renew= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
-    --context|--image|--set|--timeout) [ $# -ge 2 ] || usage ;;
+    --context|--image|--set|--timeout|--renew) [ $# -ge 2 ] || usage ;;
   esac
   case $1 in
     --context) context=$2; shift ;;
     --image) image=$2; shift ;;
     --timeout) timeout=$2; shift ;;
+    --renew)
+      case $2 in FORGE_TOKEN|REVIEWER_FORGE_TOKEN|FORGE_APP_KEY|REVIEWER_FORGE_APP_KEY|FORGE_CA|MODEL_KEY) renew+=" $2" ;; *) die "--renew: $2 is not a key that comes from you" ;; esac
+      shift ;;
     --set)
       grep -qE "^${2%%=*}=" "$here/base/fleet.env" || die "unknown setting '${2%%=*}' (see base/fleet.env)"
       case $2 in *=*) ;; *) usage ;; esac
       sets+="$2"$'\n'; shift ;;
-    --test) test=1 ;;
+    --test) test=test ;;
+    --test-gitlab) test=test-gitlab ;;
     *) usage ;;
   esac
   shift
@@ -52,7 +61,7 @@ have=
 [ -n "$fresh" ] || have=$(k -n fleet get secret fleet-secrets --ignore-not-found -o go-template='{{range $k,$v := .data}}{{$k}} {{end}}')
 has() { case " $have " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 overlay=../base database=../components/bundled-database
-[ -z "$test" ] || { overlay=../overlays/test; database=; } # that overlay has the database already
+[ -z "$test" ] || { overlay=../overlays/$test; database=; } # that overlay has the database already
 live=
 if [ -z "$fresh$test" ]; then
   live=$(k -n fleet get configmap fleet-config --ignore-not-found -o go-template='{{range $k,$v := .data}}{{$k}}={{$v}}{{"\n"}}{{end}}')
@@ -60,7 +69,17 @@ if [ -z "$fresh$test" ]; then
   live=$(printf '%s\n' "$live" | grep -vx 'FLEET_URL=http://fleet-controller.fleet.svc:8080' || true)
 fi
 [ -z "$image" ] || live+=$'\n'"WORKER_IMAGE=$image"
-if [ -z "$test" ] && { [ -n "${FORGE_APP_KEY_FILE:-}" ] || has FORGE_APP_KEY; }; then
+setting() { printf '%s\n%s' "$live" "$sets" | sed -n "s/^$1=//p" | tail -1; }
+gitlab=
+if [ -z "$test" ]; then
+  case $(setting FORGE) in
+    gitlab) gitlab=1; [ -n "$(setting FORGE_URL)" ] || die "FORGE=gitlab also needs --set FORGE_URL=https://..., the address of the server" ;;
+    ""|github) ;;
+    *) die "FORGE must be github or gitlab" ;;
+  esac
+fi
+[ -z "$gitlab" ] || [ -z "${FORGE_APP_KEY_FILE:-}${REVIEWER_FORGE_APP_KEY_FILE:-}" ] || die "App keys are for GitHub; on GitLab give FORGE_TOKEN and REVIEWER_FORGE_TOKEN"
+if [ -z "$test$gitlab" ] && { [ -n "${FORGE_APP_KEY_FILE:-}" ] || has FORGE_APP_KEY; }; then
   live+=$'\n'"FORGE_APP_KEY_FILE=/etc/fleet/forge/app.pem"
 fi
 # Later lines win.
@@ -94,7 +113,7 @@ kubectl kustomize "$tmp" >"$tmp/all.yaml"
 mkdir "$tmp/new"
 # ask KEY PROMPT: from $KEY, else the file $KEY_FILE, else the terminal.
 ask() {
-  has "$1" && return
+  case " $renew " in *" $1 "*) ;; *) ! has "$1" || return 0 ;; esac
   local value=${!1:-} file=$1_FILE
   [ -n "$value" ] || [ -z "${!file:-}" ] || value=$(cat "${!file}")
   if [ -z "$value" ] && [ -n "$test" ]; then value=$(openssl rand -hex 24); fi
@@ -102,10 +121,18 @@ ask() {
   [ -n "$value" ] || die "$1 is needed: set $1 or $1_FILE"
   printf %s "$value" >"$tmp/new/$1"
 }
-if [ -z "$test" ] && [ -n "${FORGE_APP_KEY_FILE:-}" ]; then ask FORGE_APP_KEY "GitHub App key"
+if [ -n "$gitlab" ]; then
+  ask FORGE_TOKEN "GitLab access token of the account that lands"
+  [ -z "${FORGE_CA_FILE:-}${FORGE_CA:-}" ] || ask FORGE_CA "Certificate"
+elif [ -z "$test" ] && [ -n "${FORGE_APP_KEY_FILE:-}" ]; then ask FORGE_APP_KEY "GitHub App key"
 elif ! has FORGE_APP_KEY; then ask FORGE_TOKEN "Forge token"; fi
 ask MODEL_KEY "Model API key"
-[ -n "$test" ] || ! grep -q "^REVIEWER=." "$tmp/settings.env" || ask REVIEWER_FORGE_APP_KEY "GitHub App key of the reviewer"
+[ -n "$test" ] || ! grep -q "^REVIEWER=." "$tmp/settings.env" ||
+  if [ -n "$gitlab" ]; then ask REVIEWER_FORGE_TOKEN "GitLab access token of the reviewer"
+  else ask REVIEWER_FORGE_APP_KEY "GitHub App key of the reviewer"; fi
+for key in $renew; do
+  [ -f "$tmp/new/$key" ] || die "--renew $key: give the new one in $key or ${key}_FILE; and only a key that this installation uses can be renewed"
+done
 for key in OPERATOR_TOKEN ATTEMPT_SECRET; do
   has $key || openssl rand -hex 32 | tr -d '\n' >"$tmp/new/$key"
 done
@@ -133,7 +160,7 @@ if [ -n "$(ls "$tmp/new")" ]; then
       printf '}}'; } >"$tmp/patch.json"
     k -n fleet patch secret fleet-secrets --patch-file "$tmp/patch.json" >/dev/null
   fi
-  echo "secret fleet-secrets: added $(ls "$tmp/new" | tr '\n' ' ')"
+  echo "secret fleet-secrets: set $(ls "$tmp/new" | tr '\n' ' ')"
 fi
 existed=$(k -n fleet get deployment -l app.kubernetes.io/part-of=assay-fleet -o name)
 k apply -f "$tmp/all.yaml"

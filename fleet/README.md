@@ -29,14 +29,14 @@ While the old tools still run beside it, both take the same claim before they bu
 for this repository (`ASSAY_REPO_ALIASES`), or the two will not see each other's claims. A job waits as long as someone else holds
 its brief, however old that claim is; its reason on the board says who, and how to end it.
 
-To approve pull requests, the fleet needs one more GitHub App, a reviewer. Set `REVIEWER`, its App ids and `FLEET_ON_BEHALF_OF` (see
+To approve pull requests, the fleet needs one more GitHub App, or on GitLab one more account, a reviewer. Set `REVIEWER`, its App ids and `FLEET_ON_BEHALF_OF` (see
 `deploy/base/fleet.env`), and pass the key as `REVIEWER_FORGE_APP_KEY_FILE`. Without it nothing is approved there, and the board says how
 many approvals are owed.
 
 The fleet writes nothing into the briefs or their records. Whether a landed brief counts as verified on main is still decided by
 `statusgen verifyrun` and the verify desk (see "Records of runs" in [DESIGN.md](DESIGN.md)).
 
-For the first run on real GitHub, follow [SETUP.md](SETUP.md).
+For the first run on real GitHub or on a GitLab server, follow [SETUP.md](SETUP.md). `FORGE` chooses which of the two it is.
 
 ## With your own database and secrets
 

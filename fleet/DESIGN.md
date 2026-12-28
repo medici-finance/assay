@@ -10,7 +10,7 @@ the result on the exact commit that will land, lands it once, and records everyt
 | `fleet controller` | Deployment `fleet-controller`, 2 replicas (one leads, one stands by), namespace `fleet` | database DSN, forge key, model key, attempt-token secret | no |
 | `fleet worker` | bare Pod per attempt, namespace `fleet-work`, no service-account token | its own attempt token only | yes |
 | `fleet stop / resume / status / submit / approve / import` | operator command line, over the controller's HTTP API (`stop` can also write the database directly) | operator token | no |
-| `fleet-fakes` | test only: fake GitHub and fake model | nothing real | no |
+| `fleet-fakes` | test only: fake GitHub or GitLab and fake model | nothing real | no |
 
 Workers never hold a forge key or a model key. They reach only the controller (NetworkPolicy), which serves read-only git, a
 metered model proxy, and the attempt API. Each request carries the attempt token. The controller refuses it once the attempt

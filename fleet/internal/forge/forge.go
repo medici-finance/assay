@@ -25,8 +25,9 @@ type PR struct {
 	Body   string `json:"body"`
 }
 
-// Any other error means the outcome is unknown: look before trying again.
-type Forge interface {
+// API is the part that each forge has calls of its own for. Any other error than those above means the outcome is unknown: look before
+// trying again.
+type API interface {
 	// Ref returns the commit of refs/heads/<branch>, "" when absent.
 	Ref(ctx context.Context, repo, branch string) (string, error)
 	// FindPR returns the number of the pull request for a head branch in any state, 0 when none.
@@ -41,11 +42,21 @@ type Forge interface {
 	Approved(ctx context.Context, repo string, n int, sha, login string) (bool, error)
 	// Approve posts an approving review of exactly this commit.
 	Approve(ctx context.Context, repo string, n int, sha, body string) error
+	// OpenPRs lists the open pull requests.
+	OpenPRs(ctx context.Context, repo string) ([]PR, error)
+}
+
+// Forge is all that the controller needs. A pull request is called a merge request on GitLab.
+type Forge interface {
+	API
+	Git
+}
+
+// Git is the part that goes by way of git, the same on every forge.
+type Git interface {
 	// Push sets refs/heads/<branch> to sha from the local repository dir. When old is not nil the push is a
 	// compare-and-swap: *old must be the current commit ("" = must not exist), and the update must be a fast-forward.
 	Push(ctx context.Context, dir, repo, branch, sha string, old *string) error
-	// OpenPRs lists the open pull requests.
-	OpenPRs(ctx context.Context, repo string) ([]PR, error)
 	// Branches lists the names under refs/heads. The old tools read a branch named after a brief as somebody's claim on it.
 	Branches(ctx context.Context, repo string) ([]string, error)
 	// FetchRef brings the object at a ref outside refs/heads into dir and returns its id, "" when the ref is absent.

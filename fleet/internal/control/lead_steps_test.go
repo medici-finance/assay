@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/fleet/internal/forge"
 	"github.com/medici-finance/assay/fleet/internal/kube"
 )
 
@@ -133,7 +134,7 @@ func TestSettingsReachPodAndWorker(t *testing.T) {
 	c.Pods = pods
 	c.Cfg.URL, c.Cfg.Image, c.Cfg.CPU, c.Cfg.Memory, c.Cfg.MemoryLimit, c.Cfg.Disk, c.Cfg.CPULimit = "http://c", "image", "1", "2Gi", "3Gi", "4Gi", "5"
 	c.Cfg.RuntimeClass, c.Cfg.NodeSelector, c.Cfg.WorkerEnv = "gvisor", map[string]string{"pool": "work"}, map[string]string{"A": "b"}
-	c.Cfg.Origin, c.Cfg.Model, c.Cfg.Lease, c.Cfg.BuildLimit, c.Cfg.CheckLimit = "https://forge/o/r", "model", 12*time.Second, time.Hour, 2*time.Hour
+	c.Cfg.Site, c.Cfg.Model, c.Cfg.Lease, c.Cfg.BuildLimit, c.Cfg.CheckLimit = forge.Site{Git: "https://forge", Repo: "o/r"}, "model", 12*time.Second, time.Hour, 2*time.Hour
 	for kind, limit := range map[string]int{"build": 3600, "review": 3600, "check": 7200} {
 		ok(t, c.create(ctx, 7, 5, kind, "p-"+kind))
 		want := kube.PodSpec{Name: "p-" + kind, Image: "image", CPU: "1", Memory: "2Gi", MemoryLimit: "3Gi", Disk: "4Gi", CPULimit: "5", RuntimeClass: "gvisor",

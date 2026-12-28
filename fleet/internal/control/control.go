@@ -29,7 +29,7 @@ type Config struct {
 	Self          string        // host:port at which the other controllers reach this one; "" when there is no other
 	Settle        time.Duration // a new controller waits this long before it starts or writes anything
 	Repo          string        // owner/name
-	Origin        string        // its git URL on the forge
+	Site          forge.Site    // the forge it is on
 	URL           string        // how workers reach the controller
 	Image         string
 	CPU, Memory   string
@@ -92,6 +92,10 @@ type Controller struct {
 	pauseTo  time.Time
 	halted   bool
 	leads    atomic.Bool
+
+	accountNote atomic.Pointer[string]
+	badReviewer atomic.Bool // the reviewer is the wrong account
+
 	watch    time.Duration   // how often the stop is read when nobody says that it changed
 	go_      context.Context // forge writes run under this; a stop cancels it
 	cancelGo context.CancelFunc
@@ -126,6 +130,8 @@ func (c *Controller) Run(ctx context.Context) error {
 	defer wg.Wait()
 	wg.Add(1)
 	go func() { defer wg.Done(); c.watchStop(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); c.accounts(ctx) }()
 	if c.Cfg.Self != "" {
 		wg.Add(1)
 		go func() { defer wg.Done(); c.warm(ctx) }()
@@ -614,7 +620,7 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 	if err := c.seen(ctx, attempt, true); err != nil {
 		return api.Spec{}, err
 	}
-	s := api.Spec{Attempt: attempt, RepoPath: "/git/repo", Origin: c.Cfg.Origin, SubjectRef: attemptRef(attempt), Model: c.Cfg.Model, LeaseSecs: int(c.Cfg.Lease.Seconds())}
+	s := api.Spec{Attempt: attempt, RepoPath: "/git/repo", Origin: c.Cfg.Site.Origin(), SubjectRef: attemptRef(attempt), Model: c.Cfg.Model, LeaseSecs: int(c.Cfg.Lease.Seconds())}
 	var checks []byte
 	var cpSHA string
 	var cp []byte

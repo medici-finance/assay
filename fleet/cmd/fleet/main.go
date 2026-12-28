@@ -312,7 +312,7 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		return nil, control.Config{}, server.Config{}, err
 	}
 	need = map[string]string{}
-	for _, k := range []string{"DATABASE_URL", "OPERATOR_TOKEN", "ATTEMPT_SECRET", "FLEET_REPO", "WORKER_IMAGE", "FORGE_URL", "MODEL_URL"} {
+	for _, k := range []string{"DATABASE_URL", "OPERATOR_TOKEN", "ATTEMPT_SECRET", "FLEET_REPO", "WORKER_IMAGE", "MODEL_URL"} {
 		if need[k] = os.Getenv(k); need[k] == "" {
 			return fail(fmt.Errorf("%s is not set", k))
 		}
@@ -352,7 +352,9 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 	if lease > api.MaxLease {
 		errs = append(errs, fmt.Errorf("LEASE_SECONDS may be %d at most: a stop must end every worker within %s", int(api.MaxLease.Seconds()), api.StopWithin))
 	}
-	cfg = control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Origin: strings.TrimRight(env("FORGE_GIT_URL", need["FORGE_URL"]), "/") + "/" + need["FLEET_REPO"] + ".git", URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
+	at, err := site(need["FLEET_REPO"])
+	errs = append(errs, err)
+	cfg = control.Config{Settle: 3 * time.Second, Repo: need["FLEET_REPO"], Site: at, URL: need["FLEET_URL"], Image: need["WORKER_IMAGE"], AttemptSecret: []byte(need["ATTEMPT_SECRET"]),
 		CPU: env("WORKER_CPU", "500m"), Memory: env("WORKER_MEMORY", "1Gi"), MemoryLimit: env("WORKER_MEMORY_LIMIT", "4Gi"), Disk: env("WORKER_DISK", "10Gi"),
 		CPULimit: os.Getenv("WORKER_CPU_LIMIT"), RuntimeClass: os.Getenv("WORKER_RUNTIME_CLASS"),
 		Model: os.Getenv("MODEL"), Lease: lease, BuildLimit: secs("BUILD_LIMIT_SECONDS", 7200), CheckLimit: secs("CHECK_LIMIT_SECONDS", 3600),
@@ -396,12 +398,15 @@ func controller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := forge.TokenFromEnv(need["FORGE_URL"], cfg.Repo)
+	tokens, err := forge.TokenFor("", cfg.Site)
 	if err != nil {
 		return err
 	}
-	gitURL := env("FORGE_GIT_URL", need["FORGE_URL"])
-	reviewer, err := reviewer(need["FORGE_URL"], gitURL, cfg.Repo, cfg.Principal)
+	lands, err := forge.New(cfg.Site, tokens)
+	if err != nil {
+		return err
+	}
+	reviewer, err := reviewer(cfg.Site, cfg.Principal)
 	if err != nil {
 		return err
 	}
@@ -419,7 +424,7 @@ func controller(ctx context.Context) error {
 		return err
 	}
 	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Reviewer: reviewer,
-		Forge: forge.NewGitHub(need["FORGE_URL"], gitURL, tokens)})
+		Forge: lands})
 	srv := server.NewHTTP(env("LISTEN", ":8080"), (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()

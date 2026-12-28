@@ -485,20 +485,31 @@ func TestApprovalIsForOneCommitAndOneAccount(t *testing.T) {
 	}
 }
 
-func TestTokenFromEnv(t *testing.T) {
+func TestTokenFor(t *testing.T) {
 	for _, k := range []string{"FORGE_TOKEN", "FORGE_APP_ID", "FORGE_INSTALLATION_ID", "FORGE_APP_KEY_FILE"} {
 		t.Setenv(k, "")
 	}
-	if _, err := forge.TokenFromEnv("http://x", "o/r"); err == nil {
-		t.Error("no credential was accepted")
+	for _, kind := range []string{forge.GitHub, forge.GitLab} {
+		s := forge.Site{Kind: kind, API: "http://x", Repo: "o/r"}
+		if _, err := forge.TokenFor("", s); err == nil {
+			t.Errorf("%s: no credential was accepted", kind)
+		}
+		t.Setenv("FORGE_TOKEN", "abc\n")
+		src, err := forge.TokenFor("", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tok, err := src.Token(t.Context()); tok != "abc" || err != nil {
+			t.Error(kind, tok, err)
+		}
+		t.Setenv("FORGE_TOKEN", "")
 	}
-	t.Setenv("FORGE_TOKEN", "abc\n")
-	src, err := forge.TokenFromEnv("http://x", "o/r")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tok, err := src.Token(t.Context()); tok != "abc" || err != nil {
-		t.Error(tok, err)
+	// An App is something that only GitHub has.
+	t.Setenv("FORGE_APP_ID", "1")
+	t.Setenv("FORGE_INSTALLATION_ID", "2")
+	t.Setenv("FORGE_APP_KEY_FILE", "/nowhere")
+	if _, err := forge.TokenFor("", forge.Site{Kind: forge.GitLab, Repo: "o/r"}); err == nil || !strings.Contains(err.Error(), "FORGE_TOKEN") {
+		t.Error(err)
 	}
 }
 
@@ -552,7 +563,7 @@ func TestAppToken(t *testing.T) {
 		}
 		return tok
 	}
-	src, err := forge.TokenFromEnv(srv.URL, "o/r")
+	src, err := forge.TokenFor("", forge.Site{API: srv.URL, Repo: "o/r"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,12 +571,12 @@ func TestAppToken(t *testing.T) {
 		t.Error("token was not cached")
 	}
 	for _, repo := range []string{"", "r", "o/", "/r", "o/r/x"} {
-		if _, err := forge.TokenFromEnv(srv.URL, repo); err == nil {
+		if _, err := forge.TokenFor("", forge.Site{API: srv.URL, Repo: repo}); err == nil {
 			t.Errorf("a token for %q was accepted; it would reach every repository of the App", repo)
 		}
 	}
 	life = 4 * time.Minute // inside the five minutes: never good for a second use
-	src, _ = forge.TokenFromEnv(srv.URL, "o/r")
+	src, _ = forge.TokenFor("", forge.Site{API: srv.URL, Repo: "o/r"})
 	if get(src) != "t2" || get(src) != "t3" {
 		t.Error("expiring token was reused")
 	}

@@ -1,7 +1,10 @@
 # First real run
 
 What you need, and every step in order. Do it on a **test repository** first: a private copy of the real one. The fleet has
-not run on real GitHub or with a real model yet, so expect to stop at the first surprise.
+not run on real GitHub, on a company's GitLab or with a real model yet, so expect to stop at the first surprise.
+
+It works with GitHub and with a GitLab server of your own; the setting `FORGE` chooses. One installation works on one repository. For
+GitLab, do [2 and 3 for GitLab](#2-and-3-for-gitlab) instead of steps 2 and 3, and use the second command in step 5.
 
 Keys go from your computer straight into the cluster. Never paste one into a chat, an issue or a pull request.
 
@@ -57,6 +60,32 @@ the installation), and make a **private key** (a `.pem` file). For Reviews also 
 gh api 'users/APP-NAME%5Bbot%5D' --jq .id
 ```
 
+## 2 and 3 for GitLab
+
+**A project.** Take a small one, or make one, with a `main` branch that has the files Assay needs (`docs/streams/...`). Look at these settings
+of the project:
+
+| Setting | Value | Why |
+|---|---|---|
+| Repository → Protected branches, `main` | *Allowed to push*: Maintainers. *Force push*: off | The fleet pushes the commit it checked itself. If "No one" may push, no job can land. |
+| Merge requests → *Delete source branch* | either | |
+| CI/CD | as you like | A pipeline that runs on `main` runs for the fleet's commits too. |
+| Merge requests → Approvals, only in paid editions | nothing required, or 1 | The reviewer's approval counts as one. The fleet lands with a push, which does not ask for approvals, and the board does. |
+
+**Two accounts.** They must differ, as with GitHub: the one that writes code may not vouch for it, and GitLab alone does not stop an author from
+approving. Use service accounts or ordinary users, not your own.
+
+| Account | Role in the project | Token | Does |
+|---|---|---|---|
+| Landing | Maintainer | scope `api` | pushes job branches, opens merge requests, lands approved jobs |
+| Reviews | Developer | scope `api` | approves the commit it reviewed |
+
+Make them members of this project only, not of the group. For each, make an access token (*User settings → Access tokens*) with an end date of at
+most three months, and save it in a file. When a token ends, the fleet stops writing and says so, and nothing is lost; `install.sh --renew FORGE_TOKEN`
+(or `REVIEWER_FORGE_TOKEN`) puts the new one in. For Reviews, note the user name and the number that *User ID* shows on its profile.
+
+**The way there.** The cluster has to reach the server over https. If no public authority signed its certificate, get the one that signed it as a PEM file.
+
 ## 4. Build the images and push them
 
 The worker image needs the tools that your checks run. This one has Go, git, bash, make, jq and Python, and the Go modules of the
@@ -86,7 +115,23 @@ fleet/deploy/install.sh --context CLUSTER \
   --set FLEET_ON_BEHALF_OF=ROSTER-NAME
 ```
 
-Delete the `.pem` files afterwards. After this, nothing runs yet: no model budget is set and no brief is taken in.
+On GitLab:
+
+```sh
+FORGE_TOKEN_FILE=landing.token \
+REVIEWER_FORGE_TOKEN_FILE=reviews.token \
+fleet/deploy/install.sh --context CLUSTER \
+  --image REGISTRY/fleet:trial1 --set WORKER_IMAGE=REGISTRY/fleet-worker-go:trial1 \
+  --set FORGE=gitlab --set FORGE_URL=https://GITLAB-SERVER \
+  --set FLEET_REPO=GROUP/PROJECT \
+  --set REVIEWER=USER-NAME:USER-NUMBER \
+  --set FLEET_ON_BEHALF_OF=ROSTER-NAME
+```
+
+Put `FORGE_CA_FILE=authority.pem` in front if the server's certificate needs it. A server below a path is given with it, as in
+`https://example.com/gitlab`, and a project inside several groups as `GROUP/SUBGROUP/PROJECT`.
+
+Delete the `.pem` and `.token` files afterwards. After this, nothing runs yet: no model budget is set and no brief is taken in.
 
 ## 6. Check that workers are shut in
 
@@ -119,7 +164,7 @@ kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet set int
 ```
 
 The fleet now takes the briefs that can start. When a job shows up under *Needs you* on the board, read its pull request and approve it there.
-**Approve on the board, not with GitHub's merge button**: the fleet lands the exact commit it checked.
+**Approve on the board, not with the merge button of GitHub or GitLab**: the fleet lands the exact commit it checked.
 
 ## 8. Before you raise the numbers
 

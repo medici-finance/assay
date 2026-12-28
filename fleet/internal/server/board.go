@@ -23,10 +23,11 @@ const stateSQL = `SELECT json_build_object(
  'usd_today', (SELECT coalesce(sum(usd),0) FROM usage WHERE at>=date_trunc('day',now())),
  'usd_total', (SELECT coalesce(sum(usd),0) FROM usage),
  'worker_losses', (SELECT count(*) FROM attempts WHERE outcome='lost'),
+ 'forge', json_build_object('kind',$2::text,'page',$3::text,'note',$4::text),
  'stop', (SELECT json_build_object('at',max(at)) FROM events WHERE kind='stop'))::text`
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
-	return s.sql(w, r, stateSQL, s.C.Reviewer != nil)
+	return s.sql(w, r, stateSQL, s.C.Reviewer != nil, s.C.Cfg.Site.Kind, s.C.Cfg.Site.Page(), s.C.AccountNote())
 }
 
 func (s *Server) job(w http.ResponseWriter, r *http.Request) error {

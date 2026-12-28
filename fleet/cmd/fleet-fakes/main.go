@@ -1,4 +1,4 @@
-// fleet-fakes runs a fake GitHub and a fake Anthropic API for the test cluster. Never give it a real credential.
+// fleet-fakes runs a fake GitHub or GitLab and a fake Anthropic API for the test cluster. Never give it a real credential.
 package main
 
 import (
@@ -17,7 +17,7 @@ import (
 )
 
 const usage = `usage:
-  fleet-fakes forge --addr :8081 --dir DIR --token TOKEN
+  fleet-fakes forge --addr :8081 --dir DIR --token TOKEN [--as gitlab]
   fleet-fakes model --addr :8082 --scripts DIR --key KEY [--latency 0s --overloaded 0 --broken 0]
   fleet-fakes seed  --dir DIR --repo owner/name --from REPO_OR_BUNDLE [--ref HEAD]`
 
@@ -40,6 +40,8 @@ func run(args []string) error {
 		token := fs.String("token", os.Getenv("FAKE_FORGE_TOKEN"), "accepted token (or FAKE_FORGE_TOKEN)")
 		conc := fs.Int("max-concurrent", 16, "requests at once before the secondary rate limit")
 		writes := fs.Int("writes-per-hour", 500, "writes in an hour before the secondary rate limit")
+		as := fs.String("as", "github", "github or gitlab")
+		behind := fs.Duration("behind", time.Second, "how long a merge request takes to hear of a push, only with gitlab")
 		_ = fs.Parse(args[1:])
 		if *dir == "" {
 			return errors.New("--dir is required")
@@ -49,6 +51,13 @@ func run(args []string) error {
 			return err
 		}
 		f.SetLimits(*conc, *writes)
+		if *as == "gitlab" {
+			if err := f.AsGitLab(*behind); err != nil {
+				return err
+			}
+		} else if *as != "github" {
+			return fmt.Errorf("--as is github or gitlab, not %q", *as)
+		}
 		return serve(*addr, f)
 	case "model":
 		m := &fakes.Model{}

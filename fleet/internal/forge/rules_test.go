@@ -121,7 +121,7 @@ func TestAppKeyIsCheckedAtTheStart(t *testing.T) {
 			t.Setenv(k, map[string]string{"FORGE_APP_ID": "7", "FORGE_INSTALLATION_ID": "42", "FORGE_APP_KEY_FILE": keyFile(t)}[k])
 		}
 		t.Setenv(missing, "")
-		if _, err := forge.TokenFromEnv("http://x", "o/r"); err == nil {
+		if _, err := forge.TokenFor("", forge.Site{API: "http://x", Repo: "o/r"}); err == nil {
 			t.Error("started without", missing)
 		}
 	}
@@ -152,7 +152,7 @@ func TestAppTokenRefresh(t *testing.T) {
 	for k, v := range map[string]string{"FORGE_TOKEN": "landing", "X_FORGE_TOKEN": "", "X_FORGE_APP_ID": "7", "X_FORGE_INSTALLATION_ID": "42", "X_FORGE_APP_KEY_FILE": file} {
 		t.Setenv(k, v)
 	}
-	src, err := forge.TokenFor("X_", s.URL, "o/r")
+	src, err := forge.TokenFor("X_", forge.Site{API: s.URL, Repo: "o/r"})
 	if err != nil {
 		t.Fatal(err)
 	}

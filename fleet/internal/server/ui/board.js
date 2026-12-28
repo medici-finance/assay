@@ -279,6 +279,8 @@ function draw() {
   drawTrouble();
   const st = state;
   st.stages = st.stages || st.jobs.map(j => stageOf(j, st.control));
+  const note = st.forge && st.forge.note || '';
+  put($('accounts'), note); show($('accounts'), !!note);
   drawStop(st); drawWorkers(st); drawPipe(st); drawNeeds(st); drawWeeks(st); drawNumbers(st); drawJobs(st); drawSettings(st); drawDetail();
 }
 
@@ -334,13 +336,16 @@ $('resume-btn').addEventListener('click', async () => {
   if (source.live) poll(); else draw();
 });
 
+// The code host. A recording made before there was a choice says nothing, and is of GitHub.
+const host = st => st.forge && st.forge.kind === 'gitlab' ? 'GitLab' : 'GitHub';
+
 function drawStop(st) {
   const c = st.control, b = $('stop-btn'), r = $('resume-btn'), on = c.stopped;
   attr($('stop'), 'data-on', on ? 'yes' : 'no');
   put($('stop-h'), (source.live && trouble ? 'Last seen: ' : '') + (on ? 'stopped' : 'running'));
   put($('stop-text'), on
-    ? 'Since ' + clock(c.stopped_at) + ' (' + ago(c.stopped_at, st.now) + '), by ' + by(c.stopped_by) + '. No worker runs, no model is called and nothing is written to GitHub. Unfinished jobs carry on after you resume.'
-    : st.live.length ? 'Stop halts every worker, every model call and every GitHub write at once. Unfinished jobs go back in the queue.' : 'No worker is busy right now.');
+    ? 'Since ' + clock(c.stopped_at) + ' (' + ago(c.stopped_at, st.now) + '), by ' + by(c.stopped_by) + '. No worker runs, no model is called and nothing is written to ' + host(st) + '. Unfinished jobs carry on after you resume.'
+    : st.live.length ? 'Stop halts every worker, every model call and every ' + host(st) + ' write at once. Unfinished jobs go back in the queue.' : 'No worker is busy right now.');
   show(b, !on); show(r, on);
   put(b, stopper.phase === 'ask' ? 'Stop everything? ' + stopper.left : stopper.phase === 'sending' ? 'Stopping…' : 'Stop everything');
   attr(b, 'data-ask', stopper.phase === 'ask' ? '' : null);
@@ -586,7 +591,7 @@ function drawNumbers(st) {
     {k: 'Passed first time', v: done ? Math.round(100 * first / done) + '%' : 'None yet', n: done ? first + ' of ' + plural(done, 'finished job') + ', last 26 weeks.' + (anyReal ? '' : ' Practice jobs only.') : 'No job has finished yet.'},
     {k: 'Model spend today', v: money(st.usd_today), n: (cap ? 'Of ' + money(cap) + ' allowed.' + (Number(st.usd_today) >= cap ? ' Used up: workers wait until midnight UTC.' : '') : 'The budget is $0, so the model is switched off. Raise it in Settings.') + fakeMoney, m: cap ? st.usd_today / cap : 1},
     {k: 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney},
-    {k: 'GitHub writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
+    {k: host(st) + ' writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
     ...(c.intake ? [{k: 'Taking in briefs', v: c.intake === 'on' ? 'On' : 'Off', n: c.intake !== 'on' ? 'Briefs on main become jobs only when someone submits them. To change it: fleet set intake=on' : (c.intake_note || 'Not read yet.') + (c.intake_at ? ' Last read ' + ago(c.intake_at, st.now) + '.' : '')}] : []),
     ...(st.owed && st.owed.approvals ? [{k: 'Approvals not posted yet', v: String(st.owed.approvals), n: st.owed.reviewer ? 'They are on their way.' : 'No reviewer account is set up, so they stay here.'}] : []),
     {k: 'Workers lost', v: String(st.worker_losses), n: 'Crashed or killed, since the start. Each is replaced, and it does not use up a try.'},
@@ -668,7 +673,7 @@ function drawDetail() {
   put($('detail-h'), j.title || j.key);
   const wasOpen = new Set([...body.querySelectorAll('details[open]')].map(x => x.dataset.k)), top = body.scrollTop, fold = (k, sum, ...kids) => h('details', {'data-k': k, open: wasOpen.has(k)}, h('summary', {}, sum), ...kids);
   const focus = body.contains(document.activeElement) ? [...body.querySelectorAll('button,summary,a')].indexOf(document.activeElement) : -1;
-  const repo = d && (d.repo || d.job && d.job.repo), real = isReal(j) && /^[\w.-]+\/[\w.-]+$/.test(repo || '');
+  const repo = d && (d.repo || d.job && d.job.repo), page = st.forge && /^https?:\/\//.test(st.forge.page) ? st.forge.page : 'https://github.com/' + repo + '/pull/', real = isReal(j) && /^[\w.-]+(\/[\w.-]+)+$/.test(repo || '');
   const fact = (k, v, mono) => v ? h('div', {}, h('dt', {}, k), h('dd', {class: mono ? 'mono' : null}, v)) : null;
   const out = [
     h('p', {class: 'stage-line'}, h('span', {class: 'stage', 'data-tone': tone(stage)}, STAGE[stage]), ' ', ['approval', 'held', 'failed'].includes(stage) ? whyNeeds(j, stage, st) : j.reason || ''),
@@ -676,7 +681,7 @@ function drawDetail() {
   detailActs = buttons(); detailActs.update(j, stage); out.push(detailActs);
   if (!source.live) out.push(h('p', {class: 'note'}, RECORDED_WHY));
   out.push(h('dl', {class: 'facts'}, fact('Job', j.key), tagFor(j, true) ? fact('Kind', tagFor(j, true)) : null,
-    j.pr ? fact('Pull request', real ? h('a', {href: 'https://github.com/' + repo + '/pull/' + j.pr, target: '_blank', rel: 'noopener noreferrer'}, 'Open ' + j.pr + ' on GitHub') : String(j.pr)) : null,
+    j.pr ? fact(host(st) === 'GitLab' ? 'Merge request' : 'Pull request', real ? h('a', {href: page + j.pr, target: '_blank', rel: 'noopener noreferrer'}, 'Open ' + j.pr + ' on ' + host(st)) : String(j.pr)) : null,
     fact('Commit', j.head_sha, true), fact('You approved', j.approved_sha, true), fact('Merged as', j.landed_sha, true),
     fact('Sent back', j.tries ? j.tries + ' of ' + j.max_tries + ' tries used' : 'Never'), d ? fact('Model spend', money(d.usd) + (source.live ? '' : ' (whole job, made-up prices)')) : null));
   if (!d) out.push(h('p', {class: 'note'}, detailErr || (source.live ? 'Loading the history…' : 'The recording has no history for this job.')));
@@ -764,7 +769,7 @@ let timer = 0, turn = 0, polls = 0;
 function askToken(message) {
   clearTimeout(timer); turn++;
   source = null; state = null; closeDetail();
-  for (const id of ['main', 'loading', 'trouble', 'sign-out', 'needs-link']) show($(id), false);
+  for (const id of ['main', 'loading', 'trouble', 'accounts', 'sign-out', 'needs-link']) show($(id), false);
   put($('link-state'), ''); put($('login-error'), message || ''); show($('login'), true); $('token').focus();
 }
 function lostToken(e) { sessionStorage.removeItem(TOKEN); askToken(e.message + ' Check it and type it again.'); }
