@@ -6,5 +6,5 @@
   `deskboard dispatch` and `verifyloop plan` follow them, `deskroster width` applies a limit,
   `deskboot` prints them, and the new `deskboard orders` shows what is in force and what has ended.
   Only the driver's own merge can free anything; what cannot be read stops new work. A repository
-  without the folder sees no change.
+  that never had the folder sees no change.
 - `statusgen --lint` has a new rule, `order-reads`: an order reads, and names work that exists.
