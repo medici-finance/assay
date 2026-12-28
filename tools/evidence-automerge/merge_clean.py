@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -506,3 +507,7 @@ def run(call=command_json):
     except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         print("::error::could-not-check or refused clean merge: " + str(error))
         return 1
+
+
+if __name__ == "__main__":
+    sys.exit(run())

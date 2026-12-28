@@ -420,6 +420,14 @@ class CleanMergeTests(unittest.TestCase):
                 self.assertEqual(self.writes(), [])
                 self.metadata[key] = old
 
+    def test_the_file_started_as_a_program_does_the_work(self):
+        # Without its last lines it would do nothing and exit 0: a lane that is green and never merges.
+        env = {k: v for k, v in os.environ.items() if k not in ("REPO", "PR", "PR_NODE_ID")}
+        result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/evidence-automerge/merge_clean.py")],
+                                env=env, text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error::could-not-check", result.stdout)
+
     def test_empty_review_decision_counts_only_where_the_caller_says_no_rule_requires_one(self):
         # (NO_REVIEW_RULE, GitHub's answer, merges written)
         cases = [(None, None, 0), (None, "", 0), ("", None, 0), ("false", None, 0),
