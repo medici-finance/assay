@@ -625,6 +625,10 @@ func TestComparableBodyIgnoresTheTrailerOnly(t *testing.T) {
 		t.Fatalf("a caller body holding its own on-behalf-of line did not compare equal to what was posted from it:\n posted=%q\n caller=%q",
 			reviewComparableBody(string(postedPlanted)), reviewComparableBody(planted))
 	}
+	slashed := okReviewBody + "\n/usr/bin/tool is missing\n"
+	if reviewBodyDigest([]byte(deskkit.GitLabText(slashed))) != reviewBodyDigest([]byte(slashed)) {
+		t.Fatal("a review as GitLab holds it does not match the caller body that it was posted from")
+	}
 	if reviewBodyDigest(postBody) != reviewBodyDigest([]byte(okReviewBody)) {
 		t.Fatal("the digest the duplicate check compares differs between a caller body and the body posted from it")
 	}

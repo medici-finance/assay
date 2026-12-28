@@ -3113,7 +3113,7 @@ func (g *GitLabForge) CreateDraftChange(repo ForgeRepo, in DraftChangeInput) (*P
 	path := fmt.Sprintf("/projects/%s/merge_requests", g.projectPath(repo))
 	opts := &gitlab.CreateMergeRequestOptions{
 		Title:        gitlab.Ptr(title),
-		Description:  gitlab.Ptr(in.Body),
+		Description:  gitlab.Ptr(GitLabText(in.Body)),
 		SourceBranch: gitlab.Ptr(in.Head),
 		TargetBranch: gitlab.Ptr(in.Base),
 	}
@@ -3191,7 +3191,7 @@ func (g *GitLabForge) PostComment(repo ForgeRepo, number int, body string) (*Com
 	if kind.IsPullRequest {
 		path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", g.projectPath(repo), number)
 		note, _, perr := cl.Notes.CreateMergeRequestNote(repo.Slug(), int64(number),
-			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(body)})
+			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 		if perr != nil {
 			return nil, g.mapErr(http.MethodPost, path, perr)
 		}
@@ -3199,7 +3199,7 @@ func (g *GitLabForge) PostComment(repo ForgeRepo, number int, body string) (*Com
 	}
 	path := fmt.Sprintf("/projects/%s/issues/%d/notes", g.projectPath(repo), number)
 	note, _, perr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),
-		&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(body)})
+		&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 	if perr != nil {
 		return nil, g.mapErr(http.MethodPost, path, perr)
 	}
@@ -3226,7 +3226,7 @@ func (g *GitLabForge) PostCommentTyped(repo ForgeRepo, number int, kind TargetKi
 	case TargetIssue:
 		path := fmt.Sprintf("/projects/%s/issues/%d/notes", g.projectPath(repo), number)
 		note, _, perr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),
-			&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(body)})
+			&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 		if perr != nil {
 			return nil, g.mapErr(http.MethodPost, path, perr)
 		}
@@ -3234,7 +3234,7 @@ func (g *GitLabForge) PostCommentTyped(repo ForgeRepo, number int, kind TargetKi
 	case TargetChange:
 		path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", g.projectPath(repo), number)
 		note, _, perr := cl.Notes.CreateMergeRequestNote(repo.Slug(), int64(number),
-			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(body)})
+			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 		if perr != nil {
 			return nil, g.mapErr(http.MethodPost, path, perr)
 		}
@@ -3290,7 +3290,7 @@ func (g *GitLabForge) PostReview(repo ForgeRepo, number int, in ReviewInput) err
 	if in.Body != "" {
 		notePath := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", proj, number)
 		_, _, nerr := cl.Notes.CreateMergeRequestNote(repo.Slug(), int64(number),
-			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(in.Body)})
+			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(in.Body))})
 		if nerr != nil {
 			return g.mapErr(http.MethodPost, notePath, nerr)
 		}
@@ -3486,7 +3486,7 @@ func (g *GitLabForge) OpenMergeHold(repo ForgeRepo, number int) (string, error) 
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions", g.projectPath(repo), number)
 	disc, _, derr := cl.Discussions.CreateMergeRequestDiscussion(repo.Slug(), int64(number),
-		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(mergeHoldMarkerBody)})
+		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(GitLabText(mergeHoldMarkerBody))})
 	if derr != nil {
 		return "", g.mapErr(http.MethodPost, path, derr)
 	}
@@ -3619,7 +3619,7 @@ func (g *GitLabForge) SetMergeHold(repo ForgeRepo, number int, in MergeHoldUpdat
 		}
 		body := mergeHoldReleasedMarker + "\n" + mergeHoldHeadPrefix + head
 		if _, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), hold.ID,
-			&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(body)}); nerr != nil {
+			&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(GitLabText(body))}); nerr != nil {
 			return g.mapErr(http.MethodPost, notePath, nerr)
 		}
 		if _, _, rerr := cl.Discussions.ResolveMergeRequestDiscussion(repo.Slug(), int64(number), hold.ID,
@@ -3641,7 +3641,7 @@ func (g *GitLabForge) SetMergeHold(repo ForgeRepo, number int, in MergeHoldUpdat
 	}
 	body := mergeHoldRearmedMarker + "\n" + reason
 	if _, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), hold.ID,
-		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(body)}); nerr != nil {
+		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(GitLabText(body))}); nerr != nil {
 		return Unverifiable(fmt.Sprintf(
 			"could-not-check: !%d in %s's merge-hold thread was re-armed (the server-side gate is back up), "+
 				"but posting the re-arm reply failed — the state is correct, its record is not: %v",
@@ -3757,7 +3757,7 @@ func (g *GitLabForge) FileIssue(repo ForgeRepo, in IssueInput) (*IssueRef, error
 	path := fmt.Sprintf("/projects/%s/issues", g.projectPath(repo))
 	iss, _, err := cl.Issues.CreateIssue(repo.Slug(), &gitlab.CreateIssueOptions{
 		Title:       gitlab.Ptr(in.Title),
-		Description: gitlab.Ptr(in.Body),
+		Description: gitlab.Ptr(GitLabText(in.Body)),
 	})
 	if err != nil {
 		return nil, g.mapErr(http.MethodPost, path, err)
@@ -3782,7 +3782,7 @@ func (g *GitLabForge) CloseIssue(repo ForgeRepo, number int, stateReason string)
 		notePath := fmt.Sprintf("/projects/%s/issues/%d/notes", proj, number)
 		_, _, nerr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),
 			&gitlab.CreateIssueNoteOptions{
-				Body: gitlab.Ptr(fmt.Sprintf("closed as: %s", stateReason)),
+				Body: gitlab.Ptr(GitLabText(fmt.Sprintf("closed as: %s", stateReason))),
 			})
 		if nerr != nil {
 			return g.mapErr(http.MethodPost, notePath, nerr)
@@ -3857,7 +3857,7 @@ func (g *GitLabForge) EditChange(repo ForgeRepo, number int, in EditChangeInput)
 		opts.Title = gitlab.Ptr(in.Title)
 	}
 	if in.Body != "" {
-		opts.Description = gitlab.Ptr(in.Body)
+		opts.Description = gitlab.Ptr(GitLabText(in.Body))
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d", g.projectPath(repo), number)
 	_, _, uerr := cl.MergeRequests.UpdateMergeRequest(repo.Slug(), int64(number), opts)
@@ -4280,7 +4280,7 @@ func (g *GitLabForge) EditComment(repo ForgeRepo, commentID, body string) error 
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes/%d", g.projectPath(repo), iid, noteID)
 	_, _, uerr := cl.Notes.UpdateMergeRequestNote(repo.Slug(), int64(iid), noteID,
-		&gitlab.UpdateMergeRequestNoteOptions{Body: gitlab.Ptr(body)})
+		&gitlab.UpdateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 	return g.mapErr(http.MethodPut, path, uerr)
 }
 
