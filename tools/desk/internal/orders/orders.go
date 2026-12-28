@@ -35,7 +35,7 @@ const (
 type Forge interface {
 	ListCommitChanges(repo deskkit.ForgeRepo, sha string) ([]int, error)
 	GetPullRequest(repo deskkit.ForgeRepo, number int) (*deskkit.PullRequest, error)
-	GetIssue(repo deskkit.ForgeRepo, number int) (*deskkit.Issue, error)
+	GetIssueTyped(repo deskkit.ForgeRepo, number int, kind deskkit.TargetKind) (*deskkit.Issue, error)
 	ListFileCommits(repo deskkit.ForgeRepo, ref, file string, limit int) ([]deskkit.RepoCommit, error)
 }
 
@@ -349,7 +349,7 @@ func merged(f Forge, r deskkit.ForgeRepo, n int) (bool, error) {
 }
 
 func closed(f Forge, r deskkit.ForgeRepo, n int) (bool, error) {
-	i, err := f.GetIssue(r, n)
+	i, err := f.GetIssueTyped(r, n, deskkit.TargetIssue)
 	if err != nil || i == nil {
 		return false, cannot(err)
 	}

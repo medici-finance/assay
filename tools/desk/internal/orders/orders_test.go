@@ -110,7 +110,10 @@ func (w *world) GetPullRequest(_ deskkit.ForgeRepo, n int) (*deskkit.PullRequest
 	return nil, errors.New("no such pull request")
 }
 
-func (w *world) GetIssue(_ deskkit.ForgeRepo, n int) (*deskkit.Issue, error) {
+func (w *world) GetIssueTyped(_ deskkit.ForgeRepo, n int, kind deskkit.TargetKind) (*deskkit.Issue, error) {
+	if kind != deskkit.TargetIssue {
+		w.t.Errorf("issue %d read as %q", n, kind)
+	}
 	if err := w.read("issue %d", n); err != nil {
 		return nil, err
 	}

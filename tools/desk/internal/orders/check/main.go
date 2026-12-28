@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -38,9 +40,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	deskkit.SetToolClass(deskkit.ClassForTool(true))
 	repo, token := os.Getenv("GITHUB_REPOSITORY"), os.Getenv("ORDERS_TOKEN")
-	if !deskkit.InCI() || repo == "" || token == "" || deskkit.EffectiveConfig().Bless.ID == 0 {
-		_, _ = fmt.Fprintln(stderr, "could not check: this runs in a workflow, with GITHUB_REPOSITORY, ORDERS_TOKEN and ASSAY_BLESS_LOGIN (login:id) set")
+	if os.Getenv("GITHUB_EVENT_NAME") == "pull_request_target" {
+		_, _ = fmt.Fprintln(stderr, "could not check: this job may run for a fork, and the token is not used there")
 		return deskkit.ExitUnverifiable
+	}
+	if _, err := strconv.ParseUint(os.Getenv("GITHUB_RUN_ID"), 10, 64); err != nil || !deskkit.InCI() || repo == "" || token == "" || deskkit.EffectiveConfig().Bless.ID == 0 {
+		_, _ = fmt.Fprintln(stderr, "could not check: this runs in a workflow job, with GITHUB_REPOSITORY, ORDERS_TOKEN and ASSAY_BLESS_LOGIN (login:id) set")
+		return deskkit.ExitUnverifiable
+	}
+	for _, item := range fs.Args() {
+		if of := item[:max(0, strings.IndexAny(item, "#:"))]; !strings.EqualFold(of, repo) {
+			_, _ = fmt.Fprintf(stderr, "could not check: %q is no item of %s, and no other orders are read here\n", item, repo)
+			return deskkit.ExitUnverifiable
+		}
 	}
 	err := orders.Load(orders.Options{
 		Roots:  []deskkit.RootConfig{{Repo: repo, Path: *root}},

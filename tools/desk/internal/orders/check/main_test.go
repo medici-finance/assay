@@ -59,7 +59,8 @@ func TestCheck(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Cleanup(deskkit.SetCITokenAPIBaseForTest(srv.URL))
-	for k, v := range map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "example-org/app", "ORDERS_TOKEN": "ghs_test0000",
+	for k, v := range map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "12", "GITHUB_EVENT_NAME": "schedule",
+		"GITHUB_REPOSITORY": "example-org/app", "ORDERS_TOKEN": "ghs_test0000",
 		deskkit.EnvBlessLogin: "driver:1", deskkit.EnvRepoForges: "example-org/app=github"} {
 		t.Setenv(k, v)
 	}
@@ -77,17 +78,23 @@ func TestCheck(t *testing.T) {
 	check(deskkit.ExitRefused, "The repair comes first", "example-org/app#6", "example-org/app#5")
 	check(deskkit.ExitOK, "", "example-org/app#6")
 	check(deskkit.ExitUnverifiable, "no item", "release")
+	check(deskkit.ExitUnverifiable, "no item", "example-org/other#5")
+	check(deskkit.ExitUnverifiable, "no item", "example-org/app#6", "example-org/other#6")
 	check(deskkit.ExitUnverifiable, "usage")
 	merged = true
 	check(deskkit.ExitOK, "", "example-org/app:release")
 
-	sent = 0
-	for _, k := range []string{"GITHUB_ACTIONS", "GITHUB_REPOSITORY", "ORDERS_TOKEN", deskkit.EnvBlessLogin} {
-		t.Run(k, func(t *testing.T) {
-			t.Setenv(k, "")
+	for _, bad := range [][2]string{
+		{"GITHUB_ACTIONS", ""}, {"GITHUB_REPOSITORY", ""}, {"GITHUB_REPOSITORY", "example-org/other"}, {"ORDERS_TOKEN", ""},
+		{"ORDERS_TOKEN", "ghp_test0000"}, {"GITHUB_RUN_ID", ""}, {"GITHUB_RUN_ID", "x"}, {"GITHUB_EVENT_NAME", "pull_request_target"},
+		{deskkit.EnvBlessLogin, ""},
+	} {
+		t.Run(strings.Join(bad[:], "="), func(t *testing.T) {
+			t.Setenv(bad[0], bad[1])
+			sent = 0
 			var out bytes.Buffer
 			if got := run([]string{"--root", root, "example-org/app#6"}, &out, &out); got != deskkit.ExitUnverifiable || sent != 0 {
-				t.Errorf("without it: exit %d, %d requests\n%s", got, sent, &out)
+				t.Errorf("exit %d, %d requests\n%s", got, sent, &out)
 			}
 		})
 	}
