@@ -19,7 +19,7 @@ An agent may ask the question and prepare the command. You run it yourself.
 ## Where the answer is
 
 In one place: the repository variable `AUTOMERGE_CATEGORIES` on GitHub. Each repository has its own.
-One that is set for the whole organisation does not count.
+One that is set for the whole organisation or in an Environment does not count.
 
 | | Command |
 |---|---|
@@ -119,6 +119,10 @@ not be the one who reviewed it. An agent can prepare step 4 as a draft pull requ
    `gh api 'users/SLUG[bot]' --jq .id`. Whoever can write this variable decides whose approval counts, so
    it needs the same care as the answer, and `writeguard` refuses the usual commands for it too. Everything that
    reads the variable treats an App in it as one of yours.
+   Set a variable of the same name and value in the Environment `release-app` too:
+   `gh variable set ASSAY_TRUSTED_BOT_SLUGS -R OWNER/REPO --env release-app --body VALUE`. The job that merges runs
+   there and takes that one first; everybody with write access to the repository can change the repository's own.
+   Keep that one as well, because the job that finds the pull requests has no Environment. Change both together.
 4. Copy [`workflow-for-your-repository.yml`](../tools/evidence-automerge/workflow-for-your-repository.yml)
    to `.github/workflows/evidence-automerge.yml`. Set `HELPER` in it to the commit of the Assay release that you use:
    `gh api repos/medici-finance/assay/commits/vX.Y.Z --jq .sha`. The release has to contain this workflow file.

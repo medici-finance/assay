@@ -1466,6 +1466,21 @@ class OtherRepositoriesTests(unittest.TestCase):
         self.assertEqual({line.split(":")[0] for line in lines(whole) - lines(env)}, {"ASSAY_BLESS_LOGIN", "ORDERS_TOKEN", "DESKTRAIN_TOKEN"})
         self.assertEqual(lines(env) - lines(whole), set())
 
+    def test_only_the_merging_job_runs_in_the_environment(self):
+        # The set-up asks for the roles in the repository and in the Environment: each job reads its own.
+        roles = "          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}\n"
+        for path, merging in ((self.FILE, "merge"), (WORKFLOW, "enable")):
+            with self.subTest(path=path.name, job=merging):
+                top, jobs = path.read_text().split("\njobs:\n")
+                find, merge = jobs.split("\n  " + merging + ":\n")
+                self.assertTrue(find.startswith("  discover:\n"))
+                self.assertNotRegex(find, r"(?m)^    environment:")
+                self.assertEqual(re.findall(r"(?m)^    environment:.*$", merge), ["    environment: release-app"])
+                self.assertNotRegex(merge, r"(?m)^  [\w-]+:")
+                self.assertEqual((find.count(roles), merge.count(roles)), (1, 1))
+                self.assertNotIn("vars.", top)
+                self.assertNotIn("ASSAY_BLESS_LOGIN", find)
+
     def test_the_helper_comes_from_one_fixed_commit(self):
         text = self.FILE.read_text()
         self.assertEqual(re.findall(r"^  HELPER: (.+)$", text, re.M), ["PUT-THE-COMMIT-HERE"])

@@ -118,11 +118,16 @@ First see which of the three roles this repository names already, with the read-
    wants them there, for an App with contents write alone. Do not activate it with this key.
 3. Add the roles that are missing to the variable `ASSAY_TRUSTED_BOT_SLUGS`, and keep what stands in it. `release` is the
    App of step 1. The number is that of its account: `gh api 'users/SLUG[bot]' --jq .id`.
-   Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`. Once `main`
+   Set a variable `ASSAY_TRUSTED_BOT_SLUGS` with the same value in the Environment `release-app` too: the merging
+   job runs there, and takes the value of the Environment before that of the repository. The repository
+   variable stays, because the job that finds the pull requests has no Environment. Change both together.
+   Check that the repository variable `ASSAY_BLESS_LOGIN` is set, as `login:id`, and set the same in the
+   Environment; in this workflow only the merging job reads it. Once `main`
    has the reader of the orders, that reader cannot decide without it, and every merge of
    the lane fails. Then the operator answers what may merge, in their own terminal:
    `gh variable set AUTOMERGE_CATEGORIES -R OWNER/REPO --body evidence,versions`. Without this
-   step nothing merges.
+   step nothing merges. The answer counts only as a repository variable, so don't copy it into the Environment.
+   Everybody with write access to the repository can change it.
 4. Add the App to "Restrict who can push" of `main`. Add it to no ruleset bypass list. `main`
    has two rulesets that matter here, one for the approval and one for the required checks,
    and each has its own bypass list. Look at both.
