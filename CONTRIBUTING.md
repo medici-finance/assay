@@ -17,6 +17,8 @@ Thanks for your interest. A few expectations up front, so nobody is surprised:
   summon the bots.
 - **CI for pull requests from forks requires maintainer approval** before it runs. This is
   intentional, and matches the fork-PR approval policy recorded for this repository.
+- **A pull request carries a changelog fragment.** A required check fails without one. It is
+  one file with one line; see [Changelog fragment](#changelog-fragment) below.
 - **Consumers pin versions; this repo does not promise a moving main.** This repository is
   consumed by tag or commit SHA. `main` is the development tip and may shift; a release tag
   is the supported artifact. Anything you build against this work should pin a tag, and
@@ -132,18 +134,47 @@ Every pull request opens against a short template with two prompts: which factua
 description makes and how you checked each one, and whether the change was produced with the
 help of an AI coding tool or agent. Neither is checkable by any tool here — the point is that
 an honest answer costs you nothing and a false one is a specific statement a reviewer can
-point at. Fill it in; it is deliberately short.
+point at. Fill it in; it is deliberately short. The template also carries a short reminder
+of the changelog fragment described next.
 
-## Changelog for fork pull requests
+## Changelog fragment
 
-Most pull requests record a notable change with one fragment file under `changelog/` (see
-`changelog/README.md`), and a required check fails a pull request that is missing one. If your
-pull request comes from a fork, maintainers cannot push a fragment to your branch to fix a red
-check the way they could on a branch in this repository — so you don't have to. When that
-applies, a maintainer lands the fragment on the base branch on your pull request's behalf
-instead, and the check picks it up from there. You are welcome to include your own fragment in
-the pull request if you'd like to suggest the wording, but a missing one on a fork pull request
-is not something you need to fix yourself.
+A required check named `changelog` fails a pull request that adds no changelog fragment. A
+fragment is one small file, added by the pull request itself:
+
+```
+changelog/<your-branch-name>.md
+```
+
+It holds at least one line that starts with `- ` and says what changed for a user:
+
+```markdown
+### Fixed
+- `widget` no longer drops the last frame.
+```
+
+- **The heading is optional, the `- ` line is not.** Use `### Added`, `### Fixed` or
+  `### Changed`; a file with no `- ` line is rejected.
+- **Name it after the last part of your branch name.** A branch `fix/widget-frame-drop` gets
+  `changelog/widget-frame-drop.md`. The file sits directly in `changelog/`, never in a folder
+  under it.
+- **Do not edit `CHANGELOG.md`.** The release workflow writes it from these files.
+- **`changelog:skip` is a maintainer's label**, for a change not worth a line in the release
+  notes, such as a typo fix. You cannot apply it yourself. If you think your change
+  qualifies, say so in the pull request and leave the fragment out.
+- **You do not write your name in the file.** An outside contributor is thanked in the
+  release notes by GitHub login. "Credit in the release notes" in `changelog/README.md` says
+  how to opt out.
+
+If the check fails, its error message names the exact file to create. The full rules are in
+`changelog/README.md`.
+
+### If your pull request comes from a fork
+
+Add the fragment yourself, as above: it is one file on your own branch, and you choose the
+wording. If you do not, a red `changelog` check on a fork pull request is not something you
+need to fix. Maintainers cannot push to your branch, so a maintainer adds the fragment on the
+base branch on your pull request's behalf and re-runs the check, which then passes.
 
 ## Go implementation choices
 

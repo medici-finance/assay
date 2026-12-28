@@ -26,3 +26,12 @@ checked its output against CONTRIBUTING's "What must not appear" list.
 ## Linked issue
 
 <!-- Fixes #___ — see CONTRIBUTING.md's issue-first guideline. -->
+
+## Changelog
+
+<!--
+Add one file, changelog/<your-branch-name>.md, holding one line that starts
+with "- " and says what changed. The required `changelog` check fails without
+it. If the change needs no release note, say so here instead. See
+CONTRIBUTING.md, "Changelog fragment".
+-->
