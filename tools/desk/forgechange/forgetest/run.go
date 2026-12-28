@@ -35,6 +35,7 @@ type Client interface {
 // Outcomes are the client's own errors, where they aren't those of forgechange.
 type Outcomes struct {
 	Refused error
+	Moved   error
 	// Paused returns the pause that an error asks for.
 	Paused func(error) (time.Duration, bool)
 }
@@ -47,6 +48,9 @@ type suite struct {
 
 // Run holds a client to its promises on one kind of forge, github or gitlab.
 func Run(t *testing.T, kind string, dial func(*testing.T, forgechange.LandingConfig) Client, out Outcomes) {
+	if out.Moved == nil {
+		out.Moved = forgechange.ErrMoved
+	}
 	if out.Refused == nil {
 		out.Refused = forgechange.ErrRefused
 	}
@@ -138,6 +142,19 @@ func (s suite) hidden(t *testing.T) {
 	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) { http.Error(w, "{}", http.StatusNotFound) })
 	if sha, err := c.Ref(t.Context(), "main"); err == nil {
 		t.Fatalf("got %q for a branch of a repository that the account can't see", sha)
+	}
+	if s.kind != "gitlab" {
+		return
+	}
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) { // the project is there, but not its code
+		if strings.Contains(r.URL.Path, "/repository/") {
+			http.Error(w, `{"message":"404 Repository Not Found"}`, http.StatusNotFound)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if sha, err := c.Ref(t.Context(), "main"); err == nil {
+		t.Fatalf("got %q for a branch that the account can't see", sha)
 	}
 }
 
@@ -235,7 +252,9 @@ func (s suite) approve(t *testing.T) {
 
 	f.Push("a", two)
 	must(t, false)(c.Approved(t.Context(), n, two, reviewer))
-	_ = r.Approve(t.Context(), n, one, "late") // GitHub keeps it for the old commit, GitLab refuses it
+	if err := r.Approve(t.Context(), n, one, "late"); !errors.Is(err, s.out.Moved) {
+		t.Fatalf("approving the commit before: %v", err)
+	}
 	must(t, false)(c.Approved(t.Context(), n, two, reviewer))
 	ok(t, r.Approve(t.Context(), n, two, ""))
 	must(t, true)(c.Approved(t.Context(), n, two, reviewer))
@@ -256,7 +275,7 @@ func (s suite) behind(t *testing.T) {
 	f.Push("a", two)
 	must(t, false)(c.Approved(t.Context(), n, two, reviewer))
 	if err := r.Approve(t.Context(), n, two, "second"); err != nil {
-		if s.unknown(t, err); errors.Is(err, forgechange.ErrMoved) {
+		if s.unknown(t, err); errors.Is(err, s.out.Moved) {
 			t.Fatalf("nothing moved: %v", err)
 		}
 		must(t, false)(c.Approved(t.Context(), n, two, reviewer))
@@ -534,21 +553,30 @@ func (s suite) credentials(t *testing.T) {
 	}
 }
 
-// hidden finds the credential of an account in an error, and any part of it that would help to guess the rest.
-// hidden looks into the errors within, too: a caller may write them down one by one.
-func hidden(t *testing.T, err error, login string) {
-	t.Helper()
+// Within gives every error inside an error, at any depth: a caller may write them down one by one.
+func Within(err error) (all []error) {
+	var next []error
 	switch in := err.(type) {
 	case interface{ Unwrap() error }:
 		if e := in.Unwrap(); e != nil {
-			hidden(t, e, login)
+			next = []error{e}
 		}
 	case interface{ Unwrap() []error }:
-		for _, e := range in.Unwrap() {
-			hidden(t, e, login)
-		}
+		next = in.Unwrap()
 	}
+	for _, e := range next {
+		all = append(append(all, e), Within(e)...)
+	}
+	return all
+}
+
+// hidden finds the credential of an account in an error or within it, and any part of it that would help to guess the rest.
+func hidden(t *testing.T, err error, login string) {
+	t.Helper()
 	text := err.Error()
+	for _, e := range Within(err) {
+		text += "\n" + e.Error()
+	}
 	for _, secret := range []string{Token(login), basic("x-access-token", Token(login)), basic("oauth2", Token(login))} {
 		for i := 0; i+10 <= len(secret); i++ {
 			if strings.Contains(text, secret[i:i+10]) {

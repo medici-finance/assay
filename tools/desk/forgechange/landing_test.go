@@ -207,6 +207,120 @@ func TestGitLabConflictWithoutAMove(t *testing.T) {
 	}
 }
 
+// GitLab may give a 409 for something else than the commit. Looking again wouldn't end that.
+func TestGitLabOtherConflict(t *testing.T) {
+	f, c, n := gitlabChange(t)
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/approve") {
+			http.Error(w, `{"message":"the diff has changed"}`, http.StatusConflict)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := c.Approve(t.Context(), n, one, ""); !errors.Is(err, forgechange.ErrRefused) || !strings.Contains(err.Error(), "the diff has changed") {
+		t.Error(err)
+	}
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/approve") {
+			f.Push("a", two)
+			http.Error(w, `{"message":"the diff has changed"}`, http.StatusConflict)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := c.Approve(t.Context(), n, one, ""); !errors.Is(err, forgechange.ErrMoved) {
+		t.Error(err)
+	}
+
+	// Nobody knows where the branch is when the look for it fails.
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"paused": func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "30")
+			http.Error(w, "Retry later", http.StatusTooManyRequests)
+		},
+		"broken": func(http.ResponseWriter) { panic(http.ErrAbortHandler) },
+		"failed": func(w http.ResponseWriter) { http.Error(w, "{}", http.StatusInternalServerError) },
+	} {
+		f, c, n := gitlabChange(t)
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/approve"):
+				http.Error(w, `{"message":"the diff has changed"}`, http.StatusConflict)
+			case strings.Contains(r.URL.Path, "/repository/branches/"):
+				answer(w)
+			default:
+				forge.ServeHTTP(w, r)
+			}
+		})
+		err := c.Approve(t.Context(), n, one, "")
+		var l forgechange.RateLimited
+		if err == nil || errors.Is(err, forgechange.ErrRefused) || errors.Is(err, forgechange.ErrMoved) || errors.As(err, &l) != (name == "paused") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Nobody can tell where the branch of a fork is, so its change never counts as moved.
+func TestApprovingAFork(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Push("a", one)
+		n := f.Open(forgetest.Change{Branch: "a", Fork: true})
+		err := landing(t, f.Config(reviewer)).Approve(t.Context(), n, two, "")
+		if err == nil || errors.Is(err, forgechange.ErrMoved) || errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+}
+
+// Another change than the one asked for, or one of another kind, is no answer.
+func TestOddChanges(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Push("a", one)
+		f.Open(forgetest.Change{Branch: "z"})
+		c := landing(t, f.Config("worker"))
+		f.Open(forgetest.Change{Branch: "a", Base: "other"})
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			switch {
+			case r.Method == "POST" && kind == "github":
+				http.Error(w, `{"message":"A pull request already exists"}`, http.StatusUnprocessableEntity)
+			case r.Method == "POST":
+				http.Error(w, `{"message":"Another open merge request already exists"}`, http.StatusConflict)
+			default:
+				r.URL.Path = strings.Replace(r.URL.Path, "/3", "/1", 1)
+				r.URL.RawPath = strings.Replace(r.URL.RawPath, "/3", "/1", 1)
+				forge.ServeHTTP(w, r)
+			}
+		})
+		if n, err := c.OpenPR(t.Context(), "a", "t", ""); err == nil || errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %d against another branch: %v", kind, n, err)
+		}
+		if open, err := c.IsOpen(t.Context(), 3); err == nil || !strings.Contains(err.Error(), "another number") {
+			t.Errorf("%s: another change is open: %v, %v", kind, open, err)
+		}
+	}
+	f := forgetest.New(t, "github")
+	f.Push("a", one)
+	f.Open(forgetest.Change{Branch: "a"})
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if r.Method == "POST" {
+			http.Error(w, `{"message":"Validation Failed: no commits between main and a"}`, http.StatusUnprocessableEntity)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if n, err := landing(t, f.Config("worker")).OpenPR(t.Context(), "a", "t", ""); !errors.Is(err, forgechange.ErrRefused) {
+		t.Errorf("another 422 gave %d, %v", n, err)
+	}
+	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) { // its fork is gone
+		_, _ = fmt.Fprint(w, `[{"number":1,"state":"open","head":{"ref":"a","repo":null},"base":{"ref":"main"}}]`)
+	})
+	if n, err := landing(t, f.Config("worker")).FindPR(t.Context(), "a"); n != 0 || err != nil {
+		t.Errorf("a deleted fork's change: %d, %v", n, err)
+	}
+}
+
 func TestApprovalRefused(t *testing.T) {
 	for _, kind := range kinds {
 		f := forgetest.New(t, kind)
@@ -467,11 +581,170 @@ func TestGitHubApproval(t *testing.T) {
 		})
 		approved(t, c, n, one, false)
 	}
-	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if r.Method == "GET" {
+			forge.ServeHTTP(w, r)
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"state":"APPROVED","commit_id":%q}`, two)
 	})
-	if err := c.Approve(t.Context(), n, one, ""); err == nil {
+	if err := c.Approve(t.Context(), n, one, ""); err == nil || !strings.Contains(err.Error(), "another commit") {
 		t.Error("the review is of another commit")
+	}
+}
+
+// Before it approves, it looks where the change is. An old commit isn't approved, and a change that lags behind its branch is no move.
+func TestGitHubApprovesOnlyTheHead(t *testing.T) {
+	f := forgetest.New(t, "github")
+	f.Push("a", two)
+	n := f.Open(forgetest.Change{Branch: "a"})
+	c := landing(t, f.Config(reviewer))
+	try := func(sha string, moved bool) {
+		t.Helper()
+		f.Requests()
+		if err := c.Approve(t.Context(), n, sha, ""); err == nil || errors.Is(err, forgechange.ErrMoved) != moved || errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %v", sha[:8], err)
+		}
+		if all := strings.Join(f.Requests(), "\n"); strings.Contains(all, "POST") {
+			t.Errorf("%s: wrote:\n%s", sha[:8], all)
+		}
+	}
+	try(one, true)
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, fmt.Sprint("/pulls/", n)) {
+			_, _ = fmt.Fprintf(w, `{"number":%d,"state":"open","head":{"ref":"a","sha":%q,"repo":{"full_name":"example-org/service"}},"base":{"ref":"main"}}`, n, one)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	try(two, false)
+}
+
+// The text of an error may show the forge's answer. The errors within may not, since a caller who checks the text doesn't see them.
+// Every request of every call gets each of these answers once.
+func TestAnswerStaysOutOfInnerErrors(t *testing.T) {
+	const marker = "words-of-the-forge"
+	bodies := []string{marker, `{"message":"` + marker + `","error":"` + marker + `"}`, `[{"message":"` + marker + `"}`}
+	calls := map[string]func(ctx context.Context, c *forgechange.Landing, old, current int) error{
+		"Ref": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.Ref(ctx, "a")
+			return err
+		},
+		"no Ref": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.Ref(ctx, "none")
+			return err
+		},
+		"FindPR": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.FindPR(ctx, "a")
+			return err
+		},
+		"OpenPR": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.OpenPR(ctx, "new", "t", "b")
+			return err
+		},
+		"again": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.OpenPR(ctx, "a", "t", "b")
+			return err
+		},
+		"ClosePR": func(ctx context.Context, c *forgechange.Landing, old, _ int) error { return c.ClosePR(ctx, old) },
+		"IsOpen": func(ctx context.Context, c *forgechange.Landing, old, _ int) error {
+			_, err := c.IsOpen(ctx, old)
+			return err
+		},
+		"Approved": func(ctx context.Context, c *forgechange.Landing, _, current int) error {
+			_, err := c.Approved(ctx, current, one, reviewer)
+			return err
+		},
+		"Approve": func(ctx context.Context, c *forgechange.Landing, old, _ int) error {
+			return c.Approve(ctx, old, two, "b")
+		},
+		"Approve old": func(ctx context.Context, c *forgechange.Landing, old, _ int) error {
+			return c.Approve(ctx, old, one, "b")
+		},
+		"OpenPRs": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.OpenPRs(ctx)
+			return err
+		},
+		"Who": func(ctx context.Context, c *forgechange.Landing, _, _ int) error { _, err := c.Who(ctx); return err },
+	}
+	for _, kind := range kinds {
+		shown := 0
+		for op, call := range calls {
+			for _, status := range []int{200, 303, 400, 401, 403, 404, 409, 422, 429, 500} {
+				for b, body := range bodies {
+					if status != 200 && b != 1 {
+						continue // only a good status makes the client read the body as what it asked for
+					}
+					for fail := 1; ; fail++ {
+						f := forgetest.New(t, kind)
+						c := landing(t, f.Config(reviewer))
+						f.Push("a", one)
+						f.Push("b", one)
+						f.Push("new", one)
+						old, current := f.Open(forgetest.Change{Branch: "a"}), f.Open(forgetest.Change{Branch: "b"})
+						for _, n := range []int{old, current} {
+							if err := c.Approve(t.Context(), n, one, ""); err != nil {
+								t.Fatal(err)
+							}
+						}
+						f.Push("a", two)
+						if op == "OpenPRs" { // two pages, and the look back
+							for i := range 100 {
+								f.Open(forgetest.Change{Branch: fmt.Sprint("c", i)})
+							}
+						}
+						asked := 0
+						f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+							if asked++; asked != fail {
+								forge.ServeHTTP(w, r)
+								return
+							}
+							w.WriteHeader(status)
+							_, _ = io.WriteString(w, body)
+						})
+						err := call(t.Context(), c, old, current)
+						for _, in := range forgetest.Within(err) {
+							if strings.Contains(in.Error(), marker) {
+								t.Errorf("%s: %s, request %d, %d, body %d: within the error: %v", kind, op, fail, status, b, in)
+							}
+						}
+						if err != nil && strings.Contains(err.Error(), marker) {
+							shown++
+						}
+						if asked < fail {
+							break
+						}
+					}
+				}
+			}
+		}
+		if shown == 0 {
+			t.Errorf("%s: no error had the answer in its text, so this test looked at nothing", kind)
+		}
+	}
+}
+
+func TestLandingPauseHasAnEnd(t *testing.T) {
+	for value, want := range map[string]time.Duration{
+		"7200": time.Hour, "9223372036854775807": time.Hour, "99999999999999999999999": time.Hour, "1e400": time.Hour,
+		time.Now().Add(100 * 24 * time.Hour).UTC().Format(http.TimeFormat): time.Hour,
+		"-5": time.Second, "NaN": time.Minute, "soon": time.Minute, "": time.Hour,
+	} {
+		for _, kind := range kinds {
+			f := forgetest.New(t, kind)
+			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+				w.Header().Set("Retry-After", value)
+				w.Header().Set("RateLimit-Reset", "9223372036854775807")
+				w.Header().Set("X-RateLimit-Reset", "9223372036854775807")
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				http.Error(w, "Retry later", http.StatusTooManyRequests)
+			})
+			_, err := landing(t, f.Config(reviewer)).Ref(t.Context(), "a")
+			var l forgechange.RateLimited
+			if !errors.As(err, &l) || l.After != want {
+				t.Errorf("%s %q: %v; want %v", kind, value, err, want)
+			}
+		}
 	}
 }
 
@@ -498,10 +771,30 @@ func TestGitHubLimits(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// GitHub sends the end of its window with every answer. While requests remain, that isn't what the limit is about.
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+		for _, ends := range []time.Duration{3 * time.Second, 50 * time.Minute} {
+			for remaining, least := range map[string]time.Duration{"4000": time.Minute, "": time.Minute, "0": max(ends-10*time.Second, time.Second)} {
+				f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+					if remaining != "" {
+						w.Header().Set("X-Ratelimit-Remaining", remaining)
+					}
+					w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(time.Now().Add(ends).Unix(), 10))
+					http.Error(w, `{"message":"You have exceeded a secondary rate limit"}`, status)
+				})
+				_, err := c.OpenPR(t.Context(), "a", "t", "b")
+				var l forgechange.RateLimited
+				if !errors.As(err, &l) || l.After < least || l.After > max(least, ends) && remaining == "0" || l.After != least && remaining != "0" {
+					t.Errorf("%d, %q remaining, the window ends in %v: %v", status, remaining, ends, err)
+				}
+			}
+		}
+	}
 	reset := strconv.FormatInt(time.Now().Add(90*time.Second).Unix(), 10)
 	for kind, header := range map[string]string{"github": "X-Ratelimit-Reset", "gitlab": "RateLimit-Reset"} {
 		f := forgetest.New(t, kind)
 		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			w.Header().Set("X-Ratelimit-Remaining", "0")
 			w.Header().Set(header, reset)
 			http.Error(w, "Retry later", http.StatusTooManyRequests)
 		})
@@ -576,6 +869,9 @@ func TestGitHubApprovalTakenBack(t *testing.T) {
 		"changes requested":           {row("CHANGES_REQUESTED", one, reviewer), false},
 		"the same at another commit":  {row("CHANGES_REQUESTED", two, reviewer), false},
 		"that request was dismissed":  {row("DISMISSED", one, reviewer), false},
+		"a state that nobody knows":   {row("REVOKED", one, reviewer), false},
+		"no state":                    {row("", one, reviewer), false},
+		"not sent yet":                {row("PENDING", one, reviewer), true},
 		"approved again":              {row("CHANGES_REQUESTED", one, reviewer) + "," + row("APPROVED", one, reviewer), true},
 		"a comment":                   {row("COMMENTED", one, reviewer), true},
 		"another commit approved too": {row("APPROVED", two, reviewer), true},

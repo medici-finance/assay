@@ -48,7 +48,8 @@ type LandingConfig struct {
 	// HTTPClient brings the transport, with a proxy or an authority of its own if need be. Without one it is Go's default,
 	// which takes the proxy from the environment. Nothing else is read from the environment or the disk.
 	HTTPClient *http.Client
-	// AllowHTTP lets the credential travel unencrypted: inside a cluster, or to a fake in a test.
+	// AllowHTTP lets the credential travel unencrypted to an http:// address, whatever host that is. It is meant for a server
+	// inside the same cluster and for a fake in a test.
 	AllowHTTP bool
 }
 
