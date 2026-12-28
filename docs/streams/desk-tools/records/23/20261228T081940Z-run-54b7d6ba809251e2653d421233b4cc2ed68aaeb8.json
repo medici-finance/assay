@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/23",
+  "at": "2026-12-28T08:19:40Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "13",
+        "hash": "5a7a9cf17f326cc23b75878f2aa1fde8ae6d75a1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2dd674cc60279ef3ece50de1686ea275c642609bb99333e06051b6e760cae77a",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "014a7775eb779bb12750b15728bbe450ab4758c1",
+        "result": "fail",
+        "answer": {
+          "asked": "028c6fdb75ef3dfc99c828407b50b940eebbbecb",
+          "path": "docs/streams/desk-tools/brief-23-usage-and-timing-telemetry.md",
+          "lines": "388-395",
+          "reason": "No. Lines 368-369 say the record \"carries exactly these fields and no others\"; 388-395 exclude repo, PR/issue number, session tag and host name with no limit to a default profile. The words \"workflow profile\" occur in the brief only in this question (line 211), and no brief is named as having added the fields, though perfrec/v4.go carries sessionId, agentId and work under ProfileWorkflow."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:16:46Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
