@@ -120,6 +120,36 @@
       "file": "internal/repin/rules.go",
       "old": "kinds != 1",
       "new": "kinds < 1"
+    },
+    {
+      "name": "a failed read makes the pull request again",
+      "file": "internal/repin/site.go",
+      "old": "if err == nil || errors.Is(err, ErrUnread) {",
+      "new": "if err == nil {"
+    },
+    {
+      "name": "a branch that has moved is made again",
+      "file": "internal/repin/site.go",
+      "old": "if errors.Is(err, errMoved) {",
+      "new": "if false {"
+    },
+    {
+      "name": "a failed fetch is an answer",
+      "file": "internal/repin/site.go",
+      "old": "\tif err := s.Fetch(\"+\" + from + \":\" + to); err != nil {\n\t\treturn \"\", unread(err)",
+      "new": "\tif err := s.Fetch(\"+\" + from + \":\" + to); err != nil {\n\t\treturn \"\", err"
+    },
+    {
+      "name": "a file of the release that could not be read is an answer",
+      "file": "internal/repin/repin.go",
+      "old": "\t\traw, err := b.Source(e.Mirror)\n\t\tif err != nil {\n\t\t\treturn nil, unread(err)",
+      "new": "\t\traw, err := b.Source(e.Mirror)\n\t\tif err != nil {\n\t\t\treturn nil, err"
+    },
+    {
+      "name": "a status that could not be read is an answer",
+      "file": "internal/repin/site.go",
+      "old": "s.Status(at, r.Status)\n\tif err != nil {\n\t\treturn \"\", unread(err)",
+      "new": "s.Status(at, r.Status)\n\tif err != nil {\n\t\treturn \"\", err"
     }
   ]
 }

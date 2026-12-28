@@ -20,6 +20,9 @@ const (
 	refRecord = "refs/assay-repin/record"
 )
 
+// errMoved: the branch is not at the commit that was asked about.
+var errMoved = fmt.Errorf("%w: its branch has moved", ErrDiffers)
+
 // Site is one repository whose pins follow the releases.
 type Site struct {
 	Repo *gitcore.Repo // a clone of it with its history
@@ -56,10 +59,10 @@ func (s *Site) input(rel Release, base string) Input {
 
 func (s *Site) fetch(from, to string) (string, error) {
 	if err := s.Fetch("+" + from + ":" + to); err != nil {
-		return "", err
+		return "", unread(err)
 	}
 	id, err := s.Repo.Resolve(to)
-	return id.String(), err
+	return id.String(), unread(err)
 }
 
 func (s *Site) record(r *RecordRules, branch string) (string, error) {
@@ -72,7 +75,7 @@ func (s *Site) record(r *RecordRules, branch string) (string, error) {
 	}
 	state, by, err := s.Status(at, r.Status)
 	if err != nil {
-		return "", err
+		return "", unread(err)
 	}
 	if state != "success" || by != r.By {
 		return "", fmt.Errorf("%s on %s is %q from %q, not success from %q", r.Status, at, state, by, r.By)
@@ -82,15 +85,20 @@ func (s *Site) record(r *RecordRules, branch string) (string, error) {
 
 // Make makes the change to rel on top of main. open is the head of the pull request that is
 // open, or "". When that is still right, Make returns it unchanged, so that its checks and its
-// approval stay.
+// approval stay. Only the answer that it isn't right any more leads to a new one: when something
+// could not be read, or the branch has moved from open meanwhile, that is Make's error.
 func (s *Site) Make(rel Release, open string) (Change, error) {
 	main, err := s.fetch("refs/heads/"+s.Main, refMain)
 	if err != nil {
 		return Change{}, err
 	}
 	if open != "" {
-		if c, err := s.check(rel, open, "refs/heads/"+Branch, main); err == nil {
-			return c, nil
+		c, err := s.check(rel, open, "refs/heads/"+Branch, main)
+		if errors.Is(err, errMoved) {
+			return Change{}, unread(err)
+		}
+		if err == nil || errors.Is(err, ErrUnread) {
+			return c, err
 		}
 	}
 	return Build(s.input(rel, main))
@@ -116,11 +124,11 @@ func (s *Site) check(rel Release, head, from, main string) (Change, error) {
 		return Change{}, err
 	}
 	if got != head {
-		return Change{}, fmt.Errorf("%w: %s is at %s and not at %s", ErrDiffers, from, got, head)
+		return Change{}, fmt.Errorf("%w: %s is at %s and not at %s", errMoved, from, got, head)
 	}
 	base, err := s.Repo.MergeBase(main, head)
 	if err != nil {
-		return Change{}, err
+		return Change{}, unread(err)
 	}
 	return Check(s.input(rel, base), head, main)
 }

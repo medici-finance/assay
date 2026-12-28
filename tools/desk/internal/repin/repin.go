@@ -22,6 +22,39 @@ var ErrDone = errors.New("already pinned")
 // ErrDiffers: the pull request is not what the release and the rules give.
 var ErrDiffers = errors.New("the pull request is not the recomputed one")
 
+// ErrUnread: something could not be read, so nothing is known about the pull request.
+var ErrUnread = errors.New("could not be read")
+
+func unread(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrUnread, err)
+}
+
+// file returns the text of the file at p in rev. That there is none is an answer, and any other
+// error is ErrUnread.
+func file(r *gitcore.Repo, rev, p string) (string, error) {
+	if _, err := entry(r, rev, p); err != nil {
+		return "", err
+	}
+	text, err := r.FileAt(rev, p)
+	return text, unread(err)
+}
+
+// entry returns the object id of what lies at p in rev, in the same way.
+func entry(r *gitcore.Repo, rev, p string) (string, error) {
+	id, err := r.EntryID(rev, p)
+	if err != nil {
+		return "", unread(err)
+	}
+	if id == "" {
+		return "", fmt.Errorf("there is no %s in %s", p, rev)
+	}
+	_, id, _ = strings.Cut(id, " ")
+	return id, nil
+}
+
 // Input is what a change is made from. Repo holds Base and, if there is one, Record.
 type Input struct {
 	Repo    *gitcore.Repo
@@ -74,7 +107,7 @@ func (b *build) run() (Change, error) {
 	if b.rel.Commit == "" {
 		return none, errors.New("the release was not checked")
 	}
-	raw, err := b.Repo.FileAt(b.Base, RulesPath)
+	raw, err := file(b.Repo, b.Base, RulesPath)
 	if err != nil {
 		return none, err
 	}
@@ -93,6 +126,9 @@ func (b *build) run() (Change, error) {
 	}
 	for _, w := range b.rules.Wait {
 		if _, err := b.find(b.Base, w); err != nil {
+			if errors.Is(err, ErrUnread) {
+				return none, err
+			}
 			return none, fmt.Errorf("%w: %w", ErrNotYet, err)
 		}
 	}
@@ -125,7 +161,7 @@ func (b *build) run() (Change, error) {
 // find returns the only group (or, without one, the whole) of the only match.
 func (b *build) find(rev string, p Place) (string, error) {
 	b.paths[p.Path] = true
-	text, err := b.Repo.FileAt(rev, p.Path)
+	text, err := file(b.Repo, rev, p.Path)
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +220,7 @@ func (b *build) readRecord() error {
 		return fmt.Errorf("%d files match %s", len(found), pattern)
 	}
 	b.record, b.report = at, found[0]
-	text, err := b.Repo.FileAt(at, b.report)
+	text, err := file(b.Repo, at, b.report)
 	if err != nil {
 		return err
 	}
@@ -204,11 +240,11 @@ func (b *build) readRecord() error {
 	}
 	for _, p := range r.Same {
 		b.paths[p] = true
-		there, err := b.Repo.TreeishID(at, p)
+		there, err := entry(b.Repo, at, p)
 		if err != nil {
 			return err
 		}
-		here, err := b.Repo.TreeishID(b.Base, p)
+		here, err := entry(b.Repo, b.Base, p)
 		if err != nil {
 			return err
 		}
@@ -227,7 +263,7 @@ func glob(r *gitcore.Repo, rev, pattern string) ([]string, error) {
 	}
 	files, err := r.Files(rev)
 	if err != nil {
-		return nil, err
+		return nil, unread(err)
 	}
 	var out []string
 	for _, f := range files {
@@ -291,7 +327,7 @@ func (b *build) edit(at, p string, e Edit) ([]gitcore.TreeChange, error) {
 		if err != nil {
 			return nil, err
 		}
-		id, err := b.Repo.TreeishID(b.record, from)
+		id, err := entry(b.Repo, b.record, from)
 		if err != nil {
 			return nil, err
 		}
@@ -299,7 +335,7 @@ func (b *build) edit(at, p string, e Edit) ([]gitcore.TreeChange, error) {
 	}
 	if e.New != "" {
 		if there, err := b.Repo.EntryID(at, p); err != nil {
-			return nil, err
+			return nil, unread(err)
 		} else if there != "" {
 			return nil, errors.New("is there already")
 		}
@@ -309,7 +345,7 @@ func (b *build) edit(at, p string, e Edit) ([]gitcore.TreeChange, error) {
 		}
 		return content(s)
 	}
-	old, err := b.Repo.FileAt(at, p)
+	old, err := file(b.Repo, at, p)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +356,7 @@ func (b *build) edit(at, p string, e Edit) ([]gitcore.TreeChange, error) {
 		}
 		raw, err := b.Source(e.Mirror)
 		if err != nil {
-			return nil, err
+			return nil, unread(err)
 		}
 		return content(string(raw))
 	case e.Write != "":
@@ -377,11 +413,11 @@ func Check(in Input, head, main string) (Change, error) {
 	for _, p := range c.Paths {
 		then, err := in.Repo.EntryID(in.Base, p)
 		if err != nil {
-			return Change{}, err
+			return Change{}, unread(err)
 		}
 		now, err := in.Repo.EntryID(main, p)
 		if err != nil {
-			return Change{}, err
+			return Change{}, unread(err)
 		}
 		if then != now {
 			return Change{}, fmt.Errorf("%w: %s has changed on main since", ErrDiffers, p)

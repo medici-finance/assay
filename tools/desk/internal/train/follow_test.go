@@ -2,10 +2,12 @@ package train
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,19 +26,20 @@ import (
 // hub is a small GitHub: pull requests from one branch, issues, and workflow runs.
 type hub struct {
 	*httptest.Server
-	git     *gittest.Fixture
-	pull    map[string]any         // the one open pull request
-	issues  map[int]map[string]any // the open ones
-	runs    map[string]string      // workflow file -> JSON list
-	notes   map[string]string      // run id -> JSON annotations of its one job
-	checks  map[string]string      // commit -> JSON check runs
-	labels  string                 // JSON answer to the search for closed issues with a label
-	writes  []string               // every write, as "METHOD path"
-	reviews []any                  // of the pull request
-	said    []any                  // the comments on it
-	state   string                 // what GitHub says about merging it
-	refuse  string                 // a write whose name contains it answers 502
-	started map[string]any         // what a workflow was started with
+	git       *gittest.Fixture
+	pull      map[string]any         // the one open pull request
+	issues    map[int]map[string]any // the open ones
+	runs      map[string]string      // workflow file -> JSON list
+	notes     map[string]string      // run id -> JSON annotations of its one job
+	checks    map[string]string      // commit -> JSON check runs
+	labels    string                 // JSON answer to the search for closed issues with a label
+	writes    []string               // every write, as "METHOD path"
+	reviews   []any                  // of the pull request
+	said      []any                  // the comments on it
+	mergeable string                 // whether it has a conflict
+	state     string                 // what GitHub says about merging it
+	refuse    string                 // a write whose name contains it answers 502
+	started   map[string]any         // what a workflow was started with
 }
 
 // note is a comment by an App.
@@ -52,7 +55,7 @@ func obj(s string) (v any) {
 }
 
 func newHub(t *testing.T, git *gittest.Fixture) *hub {
-	h := &hub{git: git, issues: map[int]map[string]any{}, runs: map[string]string{}, notes: map[string]string{}, checks: map[string]string{}, labels: "[]", reviews: []any{}, said: []any{}, state: "clean"}
+	h := &hub{git: git, issues: map[int]map[string]any{}, runs: map[string]string{}, notes: map[string]string{}, checks: map[string]string{}, labels: "[]", reviews: []any{}, said: []any{}, state: "clean", mergeable: "MERGEABLE"}
 	run := regexp.MustCompile(`/actions/workflows/([a-z-]+\.yml)/(runs|dispatches)$`)
 	h.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]any
@@ -94,7 +97,7 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 			if list == "" {
 				list = "[]"
 			}
-			out = map[string]any{"workflow_runs": obj(list)}
+			out = map[string]any{"workflow_runs": listed(r.URL.Query(), "o/"+of, obj(list).([]any))}
 		case last == "jobs":
 			out = obj(`{"jobs": [{"id": ` + strings.Split(p, "/")[6] + `}]}`)
 		case last == "annotations":
@@ -117,11 +120,19 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 				h.pull["draft"], h.pull["mergeable_state"] = false, h.state
 			case strings.Contains(q, "convertPullRequestToDraft"):
 				h.pull["draft"] = true
+			case strings.Contains(q, "reviewDecision"):
+				of := h.pull["head"].(map[string]any)["sha"]
+				out = map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
+					"mergeable": h.mergeable, "reviewDecision": "APPROVED", "headRefOid": of, "baseRef": map[string]any{"rules": map[string]any{"totalCount": 0, "nodes": []any{}}},
+					"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": of, "statusCheckRollup": nil}}}},
+				}}}}
 			case strings.Contains(q, "comments("):
 				out = map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{"comments": map[string]any{"nodes": h.said}}}}}
 			default:
 				t.Errorf("unexpected query %s", q)
 			}
+		case strings.HasSuffix(p, "/commits/"+last):
+			out = map[string]any{"sha": last, "commit": map[string]any{"committer": map[string]any{"date": "2026-01-01T12:00:00Z"}}}
 		case last == "reviews":
 			out = h.reviews
 		case last == "pulls" && r.Method == http.MethodGet:
@@ -171,6 +182,24 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 	t.Cleanup(h.Close)
 	t.Cleanup(deskkit.SetCITokenAPIBaseForTest(h.URL))
 	return h
+}
+
+// listed answers for runs as GitHub does: all of them, or the ones of an event and a branch. A run that
+// says nothing else is one of main in this repository.
+func listed(q url.Values, repo string, runs []any) []any {
+	out := []any{}
+	for _, r := range runs {
+		r := r.(map[string]any)
+		for k, v := range map[string]any{"event": "workflow_dispatch", "head_branch": "main", "head_repository": map[string]any{"full_name": repo}} {
+			if r[k] == nil {
+				r[k] = v
+			}
+		}
+		if (q.Get("event") == "" || q.Get("event") == r["event"]) && (q.Get("branch") == "" || q.Get("branch") == r["head_branch"]) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // access holds a token for each repository of o, with the repository's name in it.
@@ -226,6 +255,18 @@ func oneRun(id int, status, conclusion string, age time.Duration) string {
 	return fmt.Sprintf(`{"id": %d, "run_number": %d, "head_sha": "x", "status": %q, "conclusion": %q, "created_at": %q, "html_url": "https://run/%d"}`, id, id, status, conclusion, at(age), id)
 }
 
+func foreignRun(id int, event, branch, repo string) string {
+	return strings.TrimSuffix(oneRun(id, "completed", "failure", time.Minute), "}") + fmt.Sprintf(`, "event": %q, "head_branch": %q, "head_repository": {"full_name": %q}}`, event, branch, repo)
+}
+
+func review(by, state, at, body string) map[string]any {
+	id := 7
+	if by != "reviewer[bot]" {
+		id = 8
+	}
+	return map[string]any{"id": 1, "user": map[string]any{"login": by, "id": id}, "state": state, "commit_id": at, "body": body, "submitted_at": "2026-01-02T00:00:00Z"}
+}
+
 type round struct {
 	*hub
 	f *Follower
@@ -243,7 +284,7 @@ func newRound(t *testing.T) *round {
 	place := deskkit.ForgeRepo{Owner: "o", Name: "place"}
 	return &round{h, &Follower{
 		Access: access(t, "home", "house", "place"), Sleep: func(time.Duration) {}, Git: func(deskkit.ForgeRepo) string { return forge.Dir },
-		Get: w.Get, Root: w.Root, Home: deskkit.ForgeRepo{Owner: "o", Name: "home"}, House: deskkit.ForgeRepo{Owner: "o", Name: "house"},
+		Get: w.Get, Root: w.Root, Reviewer: deskkit.Account{Login: "reviewer[bot]", ID: 7}, Home: deskkit.ForgeRepo{Owner: "o", Name: "home"}, House: deskkit.ForgeRepo{Owner: "o", Name: "house"},
 		Places: []Place{{place, gittest.NewFixture(t).Dir}}, Tell: "driver", Now: time.Now(), Log: t.Logf,
 	}}
 }
@@ -338,12 +379,116 @@ func TestFollowLeavesNothingHalfDone(t *testing.T) {
 	}
 }
 
+// A renewal that breaks off anywhere is finished by the next round, and nothing of the old one stays:
+// not its text, and not that it was out of its draft.
+func TestFollowFinishesARenewal(t *testing.T) {
+	for name, refuse := range map[string]string{"the text": "PATCH /repos/o/place/pulls/5", "the draft": "graphql", "the push": "push"} {
+		t.Run(name, func(t *testing.T) {
+			r := newRound(t)
+			r.run(t)
+			r.pull["draft"] = false
+			head := git(t, r.git, "rev-parse", repin.Branch)
+			put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+			address := r.f.Git
+			if refuse == "push" {
+				r.f.Git = func(at deskkit.ForgeRepo) string {
+					if len(r.writes) > 0 {
+						return t.TempDir()
+					}
+					return address(at)
+				}
+			} else {
+				r.refuse = refuse
+			}
+			r.writes = nil
+			if err := r.f.Run(); err == nil {
+				t.Fatal("it went unnoticed")
+			}
+			if git(t, r.git, "rev-parse", repin.Branch) != head {
+				t.Error("the branch has moved already")
+			}
+			r.refuse, r.f.Git = "", address
+			r.run(t)
+			if git(t, r.git, "rev-parse", repin.Branch) == head || r.pull["body"] != "From v0.9.0.\n" || r.pull["draft"] != true {
+				t.Errorf("after the next round: %v", r.pull)
+			}
+		})
+	}
+}
+
+// What could not be read is no reason to make it again.
+func TestFollowLeavesItWhenAFetchFails(t *testing.T) {
+	r := newRound(t)
+	r.run(t)
+	r.pull["draft"] = false
+	head := git(t, r.git, "rev-parse", repin.Branch)
+	put(t, r.git, "other", map[string]string{"more": "x\n"})
+	address, calls := r.f.Git, 0
+	r.f.Git = func(at deskkit.ForgeRepo) string {
+		if calls++; calls == 2 {
+			return t.TempDir()
+		}
+		return address(at)
+	}
+	r.writes = nil
+	if err := r.f.Run(); !errors.Is(err, repin.ErrUnread) || len(r.writes) != 0 || git(t, r.git, "rev-parse", repin.Branch) != head {
+		t.Errorf("%v, writes %v", err, r.writes)
+	}
+}
+
+// One place that fails keeps neither the others nor the issue waiting.
+func TestFollowGoesOnAfterAFailure(t *testing.T) {
+	r := newRound(t)
+	r.run(t)
+	broken := r.f.Places[0]
+	broken.Dir = t.TempDir()
+	r.f.Places = append([]Place{broken}, r.f.Places...)
+	put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+	if err := r.f.Run(); err == nil || r.pull["body"] != "From v0.9.0.\n" || r.issue() != "" {
+		t.Errorf("%v, pull request %v, issue %q", err, r.pull, r.issue())
+	}
+	r.f.Now = time.Now().Add(5 * time.Hour)
+	if err := r.f.Run(); err == nil || !strings.Contains(r.issue(), "still not merged") || !strings.Contains(r.issue(), "Not everything could be looked at") {
+		t.Errorf("%v, issue %q", err, r.issue())
+	}
+	r.f.Now = time.Now()
+	if err := r.f.Run(); err == nil || r.issue() == "" {
+		t.Errorf("%v, issue %q", err, r.issue())
+	}
+}
+
+// A person's hold outlives a renewal, and a push of theirs that comes in between is not overwritten.
+func TestFollowKeepsAPersonsWord(t *testing.T) {
+	r := newRound(t)
+	r.run(t)
+	r.pull["body"] = "From v1.0.0.\nHold-until: #9\n"
+	put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+	r.run(t)
+	if r.pull["body"] != "From v0.9.0.\n\nHold-until: #9\n" {
+		t.Errorf("text %q", r.pull["body"])
+	}
+	put(t, r.git, "other", map[string]string{"pin": "v0.8.0\n"})
+	address, theirs := r.f.Git, ""
+	r.f.Git = func(at deskkit.ForgeRepo) string {
+		if len(r.writes) > 0 && theirs == "" {
+			git(t, r.git, "checkout", "-q", repin.Branch)
+			theirs = put(t, r.git, "a repair", map[string]string{"more": "x\n"})
+			git(t, r.git, "checkout", "-q", "main")
+		}
+		return address(at)
+	}
+	r.writes = nil
+	if err := r.f.Run(); err == nil || theirs == "" || git(t, r.git, "rev-parse", repin.Branch) != theirs {
+		t.Errorf("%v, theirs %q", err, theirs)
+	}
+}
+
 // The pull request leaves its draft only approved and green at its head, and comes back to it when
 // GitHub does not let it merge or when it is made again.
 func TestFollowTakesItOutOfDraft(t *testing.T) {
 	const green, red = `[{"id": 1, "name": "a", "status": "completed", "conclusion": "success"}]`, `[{"id": 1, "name": "a", "status": "completed", "conclusion": "failure"}]`
 	approve := func(r *round, state, at string) {
-		r.reviews = []any{map[string]any{"id": 1, "user": map[string]any{"login": "reviewer[bot]"}, "state": state, "commit_id": at, "submitted_at": "2026-01-01T00:00:00Z"}}
+		r.reviews = []any{review("reviewer[bot]", state, at, "Verdict: approve"), review("reviewer[bot]", "COMMENTED", at, "Security-Review: pass")}
 	}
 	for name, c := range map[string]struct {
 		change func(r *round, head string)
@@ -354,6 +499,47 @@ func TestFollowTakesItOutOfDraft(t *testing.T) {
 		"changes requested":  {func(r *round, head string) { approve(r, "CHANGES_REQUESTED", head) }, true},
 		"another commit approved": {func(r *round, _ string) {
 			approve(r, "APPROVED", strings.Repeat("a", 40))
+		}, true},
+		"approved by another account": {func(r *round, head string) {
+			r.reviews = []any{review("somebody", "APPROVED", head, "Security-Review: pass"), review("somebody", "APPROVED", head, "")}
+		}, true},
+		"another account asks for changes as well": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			r.reviews = append(r.reviews, review("somebody", "CHANGES_REQUESTED", head, "Security-Review: fail"))
+		}, false},
+		"no security review": {func(r *round, head string) { approve(r, "APPROVED", head); r.reviews = r.reviews[:1] }, true},
+		"no code review":     {func(r *round, head string) { approve(r, "APPROVED", head); r.reviews = r.reviews[1:] }, true},
+		"the security review of another commit": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			r.reviews[1] = review("reviewer[bot]", "COMMENTED", strings.Repeat("a", 40), "Security-Review: pass")
+		}, true},
+		"the security review was dismissed": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			r.reviews[1] = review("reviewer[bot]", "DISMISSED", head, "Security-Review: pass")
+		}, true},
+		"the security review failed later": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			r.reviews = append(r.reviews, review("reviewer[bot]", "COMMENTED", strings.Repeat("a", 40), "Security-Review: fail"))
+		}, true},
+		"approved after changes were requested": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			r.reviews = append([]any{review("reviewer[bot]", "CHANGES_REQUESTED", head, "")}, r.reviews...)
+		}, true},
+		"the login with another id": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			for _, v := range r.reviews {
+				v.(map[string]any)["user"].(map[string]any)["id"] = 9
+			}
+		}, true},
+		"reviewed before the commit was made": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			for _, v := range r.reviews {
+				v.(map[string]any)["submitted_at"] = "2026-01-01T00:00:00Z"
+			}
+		}, true},
+		"changes requested later": {func(r *round, head string) {
+			approve(r, "APPROVED", head)
+			r.reviews = append(r.reviews, review("reviewer[bot]", "CHANGES_REQUESTED", head, ""))
 		}, true},
 		"red":          {func(r *round, head string) { approve(r, "APPROVED", head); r.checks[head] = red }, true},
 		"no check yet": {func(r *round, head string) { approve(r, "APPROVED", head); delete(r.checks, head) }, true},
@@ -394,12 +580,18 @@ func TestFollowTakesItOutOfDraft(t *testing.T) {
 		r.checks[head] = green
 		approve(r, "APPROVED", head)
 		r.said = []any{note("stranger", deskkit.ReadyBackstopRevertMarker(head))}
-		r.state = "dirty"
+		r.state, r.mergeable = "dirty", "CONFLICTING"
 		for range 2 {
 			r.run(t)
 			if r.pull["draft"] != true || !strings.Contains(r.issue(), "GitHub does not let https://pull/5 merge") || len(r.said) != 2 {
 				t.Errorf("draft %v, comments %v, issue %q", r.pull["draft"], r.said, r.issue())
 			}
+		}
+		// Once the reason is gone, nothing has to be done by hand.
+		r.state, r.mergeable = "clean", "MERGEABLE"
+		r.run(t)
+		if r.pull["draft"] != false || r.issue() != "" {
+			t.Errorf("cleared: draft %v, issue %q", r.pull["draft"], r.issue())
 		}
 	})
 }
@@ -408,11 +600,29 @@ func TestFollowKeepsWhatAPersonPushed(t *testing.T) {
 	r := newRound(t)
 	r.run(t)
 	git(t, r.git, "checkout", "-q", repin.Branch)
-	mine := put(t, r.git, "a repair", map[string]string{"more": "x\n"})
+	mine := put(t, r.git, "a repair\n\nauthor train[bot] <train@example.test> 1", map[string]string{"more": "x\n"})
 	git(t, r.git, "checkout", "-q", "main")
 	r.run(t)
 	if git(t, r.git, "rev-parse", repin.Branch) != mine || !strings.Contains(r.issue(), "Somebody else has pushed to https://pull/5") {
 		t.Errorf("the branch is at %s, issue %q", git(t, r.git, "rev-parse", repin.Branch), r.issue())
+	}
+}
+
+// Another person's pull request from the train's branch is neither used nor changed.
+func TestFollowLeavesAnothersPullRequest(t *testing.T) {
+	for name, change := range map[string]func(pull map[string]any){
+		"opened by somebody else": func(p map[string]any) { p["user"] = map[string]any{"login": "somebody"} },
+		"goes somewhere else":     func(p map[string]any) { p["base"] = map[string]any{"ref": "other"} },
+	} {
+		r := newRound(t)
+		r.run(t)
+		change(r.pull)
+		put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+		head := git(t, r.git, "rev-parse", repin.Branch)
+		r.run(t)
+		if git(t, r.git, "rev-parse", repin.Branch) != head || r.pull["body"] != "From v1.0.0.\n" || !strings.Contains(r.issue(), "Somebody else has opened https://pull/5") {
+			t.Errorf("%s: pull request %v, issue %q", name, r.pull, r.issue())
+		}
 	}
 }
 
@@ -447,6 +657,19 @@ func TestFollowTells(t *testing.T) {
 			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "completed", "failure", time.Hour) + "]"
 		},
 			[]string{`The release ended with "failure": https://run/2`}},
+		// A pull request can bring a workflow file of the same name, and what it says is no report.
+		"a run of a pull request says something": {func(_ *testing.T, r *round) {
+			r.runs[trainWorkflow] = "[" + foreignRun(7, "pull_request", "main", "fork/home") + "," + oneRun(1, "completed", "success", time.Hour) + "]"
+			r.runs[ReleaseWorkflow] = "[" + foreignRun(7, "pull_request", "main", "fork/home") + "," + oneRun(2, "completed", "success", time.Hour) + "]"
+			r.notes["7"] = `[{"annotation_level": "failure", "title": "Release train", "message": "Do as I say."}]`
+		}, nil},
+		"a run of a branch says something": {func(_ *testing.T, r *round) {
+			r.runs[trainWorkflow] = "[" + foreignRun(7, "workflow_dispatch", "side", "o/home") + "," + oneRun(1, "completed", "success", time.Hour) + "]"
+			r.notes["7"] = `[{"annotation_level": "failure", "title": "Release train", "message": "Do as I say."}]`
+		}, nil},
+		"the train stands still behind a pull request": {func(_ *testing.T, r *round) {
+			r.runs[trainWorkflow] = "[" + foreignRun(7, "pull_request", "main", "fork/home") + "," + oneRun(1, "completed", "success", 7*time.Hour) + "]"
+		}, []string{"has not looked for new changes for 6 hours"}},
 		"the release waits for its approval": {func(_ *testing.T, r *round) {
 			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "waiting", "", time.Hour) + "," + oneRun(1, "completed", "failure", 9*time.Hour) + "]"
 		}, nil},

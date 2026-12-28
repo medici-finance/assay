@@ -29,6 +29,7 @@ type station struct {
 	started map[string]any
 	calls   int
 	git     func(...string)
+	main    string // where main is on the forge
 	program string // answers for the standing orders
 }
 
@@ -57,7 +58,11 @@ func newStation(t *testing.T) *station {
 	commit(map[string]string{".github/workflows/release.yml": "jobs:\n  smoke-gate:\n"})
 	commit(map[string]string{"statusgen/x.go": "x\n", "changelog/x.md": "### Fixed\n- x\n"})
 
-	s := &station{git: git, program: filepath.Join(t.TempDir(), "orders-check"), root: f.Dir, runs: "[]", check: `"status": "completed", "conclusion": "success"`}
+	head, err := f.Git("rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &station{git: git, main: strings.TrimSpace(head), program: filepath.Join(t.TempDir(), "orders-check"), root: f.Dir, runs: "[]", check: `"status": "completed", "conclusion": "success"`}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.calls++
 		switch p := r.URL.Path; {
@@ -69,7 +74,16 @@ func newStation(t *testing.T) *station {
 			s.runs = `[{"id": 9, "event": "workflow_dispatch", "head_branch": "main", "created_at": "2999-01-01T00:00:00Z", "actor": {"login": "github-actions[bot]"}, "html_url": "https://run/9"}]`
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(p, "/runs"):
-			_, _ = w.Write([]byte(`{"total_count": 1, "workflow_runs": ` + s.runs + `}`))
+			runs := s.runs
+			if e := r.URL.Query().Get("event"); s.started == nil {
+				runs = strings.ReplaceAll(runs, `{"id"`, `{"event": "`+e+`", "head_branch": "main", "head_repository": {"full_name": "medici-finance/assay"}, "id"`)
+				if e != "workflow_dispatch" {
+					runs = "[]"
+				}
+			}
+			_, _ = w.Write([]byte(`{"total_count": 1, "workflow_runs": ` + runs + `}`))
+		case strings.HasSuffix(p, "/commits/main"):
+			_, _ = w.Write([]byte(`{"sha": "` + s.main + `"}`))
 		case strings.HasSuffix(p, "/issues"):
 			_, _ = w.Write([]byte("[]"))
 		case strings.HasSuffix(p, "/check-runs"):
@@ -90,7 +104,7 @@ func newStation(t *testing.T) *station {
 
 // orders sets what the program that reads the standing orders says.
 func (s *station) orders(code int, out, errs string) {
-	text := fmt.Sprintf("#!/bin/sh\n[ \"$*\" = \"--root %s medici-finance/assay:release\" ] && [ \"$ORDERS_TOKEN\" = ghs_test ] || exit 9\necho '%s'; echo '%s' >&2; exit %d\n", s.root, out, errs, code)
+	text := fmt.Sprintf("#!/bin/sh\n[ \"$*\" = \"--root %s medici-finance/assay:release\" ] && [ \"$ORDERS_TOKEN\" = ghs_test ] && [ -z \"$DESKTRAIN_TOKEN\" ] || exit 9\necho '%s'; echo '%s' >&2; exit %d\n", s.root, out, errs, code)
 	if out == "" {
 		text = strings.Replace(text, "echo ''; ", "", 1)
 	}
@@ -106,6 +120,7 @@ func (s *station) start(args ...string) (int, string) {
 }
 
 func TestStart(t *testing.T) {
+	t.Setenv(tokenEnv, "ghs_test") // the reader of the orders gets its own, and not this one
 	s := newStation(t)
 	if code, out := s.start("--dry-run"); code != 0 || s.started != nil || !strings.Contains(out, "A release of v1.0.2 is due.") {
 		t.Fatalf("dry run: exit %d, started %v, %s", code, s.started, out)
@@ -143,7 +158,9 @@ func TestStartStaysPut(t *testing.T) {
 			}
 			s.git("commit", "-q", "-a", "-m", "x")
 		}, deskkit.ExitUnverifiable, "does not wait for the smoke test"},
-		"no clone": {func(s *station) { s.root = "/nowhere"; s.orders(0, "", "") }, deskkit.ExitUnverifiable, "/nowhere"},
+		"main has moved on":   {func(s *station) { s.main = strings.Repeat("a", 40) }, 0, "main has moved on"},
+		"main cannot be read": {func(s *station) { s.main = "" }, deskkit.ExitUnverifiable, "could not be checked"},
+		"no clone":            {func(s *station) { s.root = "/nowhere"; s.orders(0, "", "") }, deskkit.ExitUnverifiable, "/nowhere"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStation(t)
@@ -157,7 +174,7 @@ func TestStartStaysPut(t *testing.T) {
 }
 
 func TestCommandLine(t *testing.T) {
-	for _, args := range [][]string{{"follow"}, {"follow", "--house", "o/r"}, {"follow", "--house", "o", "--place", "o/r=d"}, {"follow", "--house", "o/r", "--place", "o/r"}, {"follow", "--house", "o/r", "--place", "../x=d"}, {"start"}, {"start", "--orders-check", "x", "x"}, {"merge"}} {
+	for _, args := range [][]string{{"follow"}, {"follow", "--house", "o/r", "--reviewer", "x[bot]:7"}, {"follow", "--house", "o", "--place", "o/r=d", "--reviewer", "x[bot]:7"}, {"follow", "--house", "o/r", "--place", "o/r", "--reviewer", "x[bot]:7"}, {"follow", "--house", "o/r", "--place", "../x=d", "--reviewer", "x[bot]:7"}, {"follow", "--house", "o/r", "--place", "o/r=d"}, {"follow", "--house", "o/r", "--place", "o/r=d", "--reviewer", "somebody:7"}, {"follow", "--house", "o/r", "--place", "o/r=d", "--reviewer", "x[bot]"}, {"follow", "--house", "o/r", "--place", "o/r=d", "--reviewer", "x[bot]:0"}, {"start"}, {"start", "--orders-check", "x", "x"}, {"merge"}} {
 		s := newStation(t)
 		var out bytes.Buffer
 		if code := execute(args, &out, &out, s.d); code != deskkit.ExitRefused || s.calls != 0 {
@@ -184,7 +201,7 @@ func TestFollowTakesOneTokenForEachRepository(t *testing.T) {
 			s.d.token = c.tokens
 			s.d.get = func(string) ([]byte, error) { return nil, errors.New("down") }
 			var out, errs bytes.Buffer
-			code := execute([]string{"follow", "--house", "o/r", "--place", "o/r=" + s.root}, &out, &errs, s.d)
+			code := execute([]string{"follow", "--house", "o/r", "--place", "o/r=" + s.root, "--reviewer", "x[bot]:7"}, &out, &errs, s.d)
 			if code != deskkit.ExitUnverifiable || s.calls != 0 || !strings.Contains(errs.String(), c.want) || strings.Contains(errs.String()+out.String(), "secret") {
 				t.Errorf("exit %d after %d calls, want %q: %s%s", code, s.calls, c.want, &out, &errs)
 			}

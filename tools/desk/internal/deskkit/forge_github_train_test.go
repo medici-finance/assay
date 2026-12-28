@@ -1,7 +1,9 @@
 package deskkit
 
 import (
+	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -64,6 +66,41 @@ func TestReleaseTrainForgeChecksItsWrites(t *testing.T) {
 	}
 	if err := f.SetIssueBody(repo, 1, "All is well."); err != nil || calls != 1 {
 		t.Errorf("a clean text: %v after %d calls", err, calls)
+	}
+}
+
+// The runs of a workflow file that a pull request, a branch or a fork brings are not the train's, and
+// many of them don't hide its own.
+func TestWorkflowRunsAreMains(t *testing.T) {
+	one := func(id int, event, branch, repo string) string {
+		return fmt.Sprintf(`{"id": %d, "status": "completed", "created_at": "2026-01-0%dT00:00:00Z", "event": %q, "head_branch": %q, "head_repository": {"full_name": %q}}`, id, id, event, branch, repo)
+	}
+	all := strings.Join([]string{one(1, "schedule", "main", "o/r"), one(2, "push", "v1.0.0", "o/r"), one(3, "workflow_dispatch", "main", "O/r"),
+		one(4, "pull_request", "main", "fork/r"), one(5, "workflow_dispatch", "side", "o/r"), one(6, "push", "main", "fork/r"), one(7, "pull_request_target", "main", "o/r")}, ",")
+	asked := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked[r.URL.Query().Get("event")] = r.URL.Query().Get("branch")
+		_, _ = w.Write([]byte(`{"workflow_runs": [` + all + `]}`))
+	}))
+	defer srv.Close()
+	defer SetCITokenAPIBaseForTest(srv.URL)()
+	f, err := ReleaseTrainForge("ghs_x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := all
+	for _, all = range []string{one(1, "", "main", "o/r"), one(1, "push", "v1.0.0", "")} {
+		if runs, err := f.WorkflowRuns(ForgeRepo{Owner: "o", Name: "r"}, "release.yml"); err == nil {
+			t.Errorf("a run that does not say where it comes from was taken for none: %v", runs)
+		}
+	}
+	all = was
+	runs, err := f.WorkflowRuns(ForgeRepo{Owner: "o", Name: "r"}, "release.yml")
+	if err != nil || len(runs) != 3 || runs[0].ID != "3" || runs[1].ID != "2" || runs[2].ID != "1" {
+		t.Errorf("%+v, %v", runs, err)
+	}
+	if want := map[string]string{"schedule": "main", "workflow_dispatch": "main", "push": ""}; !maps.Equal(asked, want) {
+		t.Errorf("asked for %v", asked)
 	}
 }
 

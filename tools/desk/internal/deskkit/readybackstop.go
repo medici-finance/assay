@@ -425,16 +425,16 @@ func HasReadyBackstopRevert(body, head string) bool {
 }
 
 // trustedRevertsAt returns every comment that carries the revert marker for head and was
-// written by a trusted identity (TrustedAuthor: the backstop posts as a role App). A marker from
+// written by an identity that trusted admits (the backstop posts as a role App). A marker from
 // any other author is ignored, so a stranger cannot hold a change out of ready by planting one.
 // A revert comment that records a viewer-relative state and names no unmet requirement (a
 // BLOCKED revert an earlier release posted on the state alone, #6508) is ignored too: that read
 // was never evidence against the head, and the next flip's backstop judges the head's
 // requirements again.
-func trustedRevertsAt(comments []Comment, head string) []readyBackstopRevert {
+func trustedRevertsAt(comments []Comment, head string, trusted func(login string) bool) []readyBackstopRevert {
 	var out []readyBackstopRevert
 	for _, c := range comments {
-		if TrustedAuthor(c.Author.Login) && HasReadyBackstopRevert(c.Body, head) && !stateOnlyRevert(c.Body) {
+		if trusted(c.Author.Login) && HasReadyBackstopRevert(c.Body, head) && !stateOnlyRevert(c.Body) {
 			r, _ := revertMarkerFor(c.Body, head)
 			r.Comment = c
 			out = append(out, r)
@@ -445,7 +445,7 @@ func trustedRevertsAt(comments []Comment, head string) []readyBackstopRevert {
 
 // FindReadyBackstopRevert returns the first trusted revert comment for head (trustedRevertsAt).
 func FindReadyBackstopRevert(comments []Comment, head string) (Comment, bool) {
-	if rs := trustedRevertsAt(comments, head); len(rs) > 0 {
+	if rs := trustedRevertsAt(comments, head, TrustedAuthor); len(rs) > 0 {
 		return rs[0].Comment, true
 	}
 	return Comment{}, false
@@ -476,7 +476,13 @@ func FindReadyBackstopRevert(comments []Comment, head string) (Comment, bool) {
 // shown is the head as the calling verb prints it (each verb abbreviates a SHA its own way); the
 // match itself always uses the full head.
 func NotRevertedHold(comments []Comment, pr int, head, shown string, reread func() (*MergeRequirements, error)) (string, bool) {
-	reverts := trustedRevertsAt(comments, head)
+	return NotRevertedHoldFrom(TrustedAuthor, comments, pr, head, shown, reread)
+}
+
+// NotRevertedHoldFrom is NotRevertedHold for a caller that has no roster and knows by itself whose
+// revert comments count: its own.
+func NotRevertedHoldFrom(trusted func(login string) bool, comments []Comment, pr int, head, shown string, reread func() (*MergeRequirements, error)) (string, bool) {
+	reverts := trustedRevertsAt(comments, head, trusted)
 	if len(reverts) == 0 {
 		return "", false
 	}

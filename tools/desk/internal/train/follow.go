@@ -51,10 +51,12 @@ type Follower struct {
 	Home   deskkit.ForgeRepo // publishes the releases
 	House  deskkit.ForgeRepo // runs the smoke test and holds the issue
 	Places []Place
-	Tell   string // the login that the issue mentions
-	Now    time.Time
-	Log    func(format string, a ...any)
-	Sleep  func(time.Duration) // nil: the clock's
+	// Reviewer is the App whose two reviews take a pull request out of its draft.
+	Reviewer deskkit.Account
+	Tell     string // the login that the issue mentions
+	Now      time.Time
+	Log      func(format string, a ...any)
+	Sleep    func(time.Duration) // nil: the clock's
 }
 
 // Run does one round. An error means that the round itself could not be done.
@@ -72,21 +74,30 @@ func (f *Follower) Run() error {
 	if err != nil {
 		return err
 	}
-	var needs []string
+	var (
+		needs  []string
+		failed error
+	)
 	for _, p := range f.Places {
 		s, err := f.pin(rel, p)
 		if err != nil {
-			return fmt.Errorf("%s: %w", p.Repo.Slug(), err)
+			failed = errors.Join(failed, fmt.Errorf("%s: %w", p.Repo.Slug(), err))
 		}
 		if s != "" {
 			needs = append(needs, s)
 		}
 	}
 	more, err := f.runs()
-	if err != nil {
-		return err
+	failed = errors.Join(failed, err)
+	needs = append(needs, more...)
+	if failed != nil {
+		// What was not found out may still stand in the issue, so it isn't closed.
+		if len(needs) == 0 {
+			return failed
+		}
+		needs = append(needs, "Not everything could be looked at this time, so more may be waiting.")
 	}
-	return f.tell(append(needs, more...))
+	return errors.Join(failed, f.tell(needs))
 }
 
 // Check proves, for the job that merges, that head is still the last commit of pull request number
@@ -151,20 +162,38 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 			return fmt.Sprintf("%s does not get %s: %v.", slug, rel.Tag, err), nil
 		}
 		return "", nil
+	case errors.Is(err, repin.ErrUnread):
+		return "", err
 	case err != nil:
 		return fmt.Sprintf("The pull request for %s in %s could not be made: %v.", rel.Tag, slug, err), nil
 	}
+	if open != nil && (!strings.HasPrefix(c.Author, open.Author.Login+" <") || open.BaseRef != site.Main) {
+		return fmt.Sprintf("Somebody else has opened %s from the train's branch, or changed where it goes. A person has to close it.", open.URL), nil
+	}
 	if c.Head != head {
-		if head != "" {
+		const branch = ":refs/heads/" + repin.Branch
+		var still []string
+		if open != nil {
+			still = []string{head + branch}
 			raw, err := repo.RawCommit(head)
 			if err != nil {
 				return "", err
 			}
-			if !strings.Contains(string(raw), "\nauthor "+c.Author+" ") {
+			if header, _, _ := strings.Cut(string(raw), "\n\n"); !strings.Contains(header, "\nauthor "+c.Author+" ") {
 				return fmt.Sprintf("Somebody else has pushed to %s. The train leaves it alone from here, so a person has to finish it.", open.URL), nil
 			}
+			// The push comes last. Until then the head is the old one, so the next round does again
+			// whatever broke off here.
+			if !open.Draft {
+				if err := with.Forge.ConvertToDraft(open.NodeID); err != nil {
+					return "", err
+				}
+			}
+			if err := with.Forge.EditChange(p.Repo, open.Number, deskkit.EditChangeInput{Title: c.Title, Body: deskkit.KeepHoldUntil(c.Body, open.Body)}); err != nil {
+				return "", err
+			}
 		}
-		if err := repo.Push(gitcore.PushOpts{URL: f.Git(p.Repo), RefSpecs: []string{c.Head + ":refs/heads/" + repin.Branch}, Auth: gitcore.BasicAuth(with.Token), Force: true}); err != nil {
+		if err := repo.Push(gitcore.PushOpts{URL: f.Git(p.Repo), RefSpecs: []string{c.Head + branch}, Auth: gitcore.BasicAuth(with.Token), Force: true, RequireRemoteRefs: still}); err != nil {
 			return "", err
 		}
 	}
@@ -177,13 +206,7 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 		return "", nil
 	}
 	if c.Head != head {
-		if err := with.Forge.EditChange(p.Repo, open.Number, deskkit.EditChangeInput{Title: c.Title, Body: c.Body}); err != nil {
-			return "", err
-		}
 		f.Log("%s: made %s again.", slug, open.URL)
-		if !open.Draft {
-			return "", with.Forge.ConvertToDraft(open.NodeID)
-		}
 	} else if open.Draft {
 		if s, err := f.ready(p.Repo, open); err != nil || s != "" {
 			return s, err
@@ -203,8 +226,18 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 	if err != nil {
 		return "", err
 	}
-	if !slices.ContainsFunc(reviews, func(r deskkit.Review) bool { return r.State == "APPROVED" && r.CommitID == pull.HeadSHA }) {
-		f.Log("%s waits for its review.", pull.URL)
+	missing, err := deskkit.ReviewerGrants(reviews, f.Reviewer, pull.HeadSHA, func() (time.Time, error) {
+		c, err := forge.GetCommit(repo, pull.HeadSHA)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return time.Parse(time.RFC3339, c.CommittedDate)
+	})
+	if err != nil {
+		return "", err
+	}
+	if missing != "" {
+		f.Log("%s waits for %s.", pull.URL, missing)
 		return "", nil
 	}
 	checks, err := forge.ChecksAtHead(repo, pull.HeadSHA)
@@ -219,9 +252,13 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 	if err != nil {
 		return "", err
 	}
-	if slices.ContainsFunc(said, func(c deskkit.Comment) bool {
-		return c.Author.Login == pull.Author.Login && deskkit.HasReadyBackstopRevert(c.Body, pull.HeadSHA)
-	}) {
+	own := func(login string) bool { return login == pull.Author.Login }
+	reread := func() (*deskkit.MergeRequirements, error) { return forge.MergeRequirements(repo, pull.Number) }
+	why, held := deskkit.NotRevertedHoldFrom(own, said, pull.Number, pull.HeadSHA, pull.HeadSHA, reread)
+	if why != "" {
+		f.Log("%s", why)
+	}
+	if held {
 		return fmt.Sprintf("GitHub does not let %s merge, though it is approved and green. Its last comment says why.", pull.URL), nil
 	}
 	if err := deskkit.HoldUntilGate(pull.Body, repo, forge); err != nil {

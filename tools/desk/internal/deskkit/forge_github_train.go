@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -27,33 +29,54 @@ type WorkflowRun struct {
 	URL        string
 }
 
-// WorkflowRuns returns the newest runs of a workflow file, newest first, at most 100.
+// WorkflowRuns returns the newest runs of a workflow file that this repository started from main or from
+// a pushed tag, newest first. GitHub lists every run of a file of that name, so each of these events is
+// asked for by itself. Then other runs cannot crowd them out of the page either.
 func (t TrainForge) WorkflowRuns(repo ForgeRepo, workflow string) ([]WorkflowRun, error) {
 	wf, err := validateGitHubWorkflow(workflow)
 	if err != nil {
 		return nil, err
 	}
-	var page struct {
-		WorkflowRuns []struct {
-			ID         int64     `json:"id"`
-			RunNumber  int       `json:"run_number"`
-			HeadSHA    string    `json:"head_sha"`
-			Status     string    `json:"status"`
-			Conclusion string    `json:"conclusion"`
-			CreatedAt  time.Time `json:"created_at"`
-			HTMLURL    string    `json:"html_url"`
-		} `json:"workflow_runs"`
-	}
-	if err := t.hub.doJSON(http.MethodGet, fmt.Sprintf("/repos/%s/%s/actions/workflows/%s/runs?per_page=100", repo.Owner, repo.Name, url.PathEscape(wf)), nil, &page); err != nil {
-		return nil, err
+	type run struct {
+		ID         int64     `json:"id"`
+		RunNumber  int       `json:"run_number"`
+		Event      string    `json:"event"`
+		HeadBranch string    `json:"head_branch"`
+		HeadSHA    string    `json:"head_sha"`
+		Status     string    `json:"status"`
+		Conclusion string    `json:"conclusion"`
+		CreatedAt  time.Time `json:"created_at"`
+		HTMLURL    string    `json:"html_url"`
+		HeadRepo   struct {
+			FullName string `json:"full_name"`
+		} `json:"head_repository"`
 	}
 	var out []WorkflowRun
-	for _, r := range page.WorkflowRuns {
-		if r.ID == 0 || r.Status == "" || r.CreatedAt.IsZero() {
-			return nil, Unverifiable("a run of "+wf+" came without its id, its state or its time", nil)
+	for event, branch := range map[string]string{"schedule": "main", "workflow_dispatch": "main", "push": ""} {
+		q := url.Values{"event": {event}, "per_page": {"100"}}
+		if branch != "" {
+			q.Set("branch", branch)
 		}
-		out = append(out, WorkflowRun{ID: strconv.FormatInt(r.ID, 10), Number: r.RunNumber, SHA: r.HeadSHA, Status: r.Status, Conclusion: r.Conclusion, Created: r.CreatedAt, URL: r.HTMLURL})
+		var page struct {
+			WorkflowRuns []run `json:"workflow_runs"`
+		}
+		if err := t.hub.doJSON(http.MethodGet, fmt.Sprintf("/repos/%s/%s/actions/workflows/%s/runs?%s", repo.Owner, repo.Name, url.PathEscape(wf), q.Encode()), nil, &page); err != nil {
+			return nil, err
+		}
+		for _, r := range page.WorkflowRuns {
+			if r.Event == "" || r.HeadRepo.FullName == "" {
+				return nil, Unverifiable("a run of "+wf+" came without what started it or its repository", nil)
+			}
+			if r.Event != event || branch != "" && r.HeadBranch != branch || !strings.EqualFold(r.HeadRepo.FullName, repo.Slug()) {
+				continue
+			}
+			if r.ID == 0 || r.Status == "" || r.CreatedAt.IsZero() {
+				return nil, Unverifiable("a run of "+wf+" came without its id, its state or its time", nil)
+			}
+			out = append(out, WorkflowRun{ID: strconv.FormatInt(r.ID, 10), Number: r.RunNumber, SHA: r.HeadSHA, Status: r.Status, Conclusion: r.Conclusion, Created: r.CreatedAt, URL: r.HTMLURL})
+		}
 	}
+	slices.SortStableFunc(out, func(a, b WorkflowRun) int { return b.Created.Compare(a.Created) })
 	return out, nil
 }
 

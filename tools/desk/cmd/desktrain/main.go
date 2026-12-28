@@ -7,8 +7,8 @@
 //	desktrain check    in each of them: proves, right before a merge, that such a pull request is
 //	                   still exactly what the latest release gives
 //
-// It approves nothing and merges nothing. A person approves the release, and the job that merges
-// (tools/evidence-automerge) asks check first.
+// It approves nothing and merges nothing. A person approves the release. No job in this repository
+// merges these pull requests: the house has its own, which asks check first.
 //
 // The token comes from DESKTRAIN_TOKEN and from nowhere else. For follow that holds one token for
 // each repository, so that none of them reaches further than its own.
@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,9 +48,10 @@ const rootLong = `desktrain runs the release train of assay.
       is set, no release is under way, and the checks on main are green. A repair goes out after
       2 quiet hours, at most once a day. Other changes go out after 7 days at the latest. The
       label ` + train.NowLabel + ` on a merged pull request skips the waiting.
-  desktrain follow --house <owner/name> --place <owner/name>=<dir>... [--tell <login>]
+  desktrain follow --house <owner/name> --place <owner/name>=<dir>... --reviewer <login>:<id> [--tell <login>]
       Open or renew the pull request that pins the latest release in every place, and keep one
-      issue in the house while something needs a person.
+      issue in the house while something needs a person. A pull request leaves its draft when the
+      code review and the security review of the reviewer's App both stand at its head.
   desktrain check --repo <owner/name> --pr <n> --head <sha> [--root <dir>]
       Prove that head is still the last commit of that pull request, and exactly the commit that
       the latest release gives. Exit 5 when it isn't; standard output says why.
@@ -120,6 +122,7 @@ func newTree(stdout, stderr io.Writer, d deps) *cobra.Command {
 	fset := cli.Declare(follow,
 		cli.Binding{Key: "place", Kind: cli.StringArray, Flag: "place", Usage: "a repository that pins releases, and a clone of it: `owner/name=dir` (repeatable)"},
 		cli.Binding{Key: "house", Kind: cli.String, Flag: "house", Default: "", Usage: "the `repository` that runs the smoke test and holds the issue"},
+		cli.Binding{Key: "reviewer", Kind: cli.String, Flag: "reviewer", Default: "", Usage: "the App whose reviews count, as `login[bot]:id`"},
 		cli.Binding{Key: "tell", Kind: cli.String, Flag: "tell", Default: "", Usage: "the `login` that the issue mentions"})
 	follow.RunE = func(*cobra.Command, []string) error {
 		v, err := fset.Resolve(cli.Inputs{})
@@ -134,6 +137,11 @@ func newTree(stdout, stderr io.Writer, d deps) *cobra.Command {
 		}
 		if f.House, err = repoOf(v.String("house")); err != nil {
 			return refuse(stderr, fmt.Errorf("--house: %w", err))
+		}
+		login, id, _ := strings.Cut(v.String("reviewer"), ":")
+		f.Reviewer.Login = login
+		if f.Reviewer.ID, err = strconv.ParseInt(id, 10, 64); err != nil || f.Reviewer.ID <= 0 || !strings.HasSuffix(login, "[bot]") {
+			return refuse(stderr, fmt.Errorf("--reviewer %q is not the login and id of an App", v.String("reviewer")))
 		}
 		places := v.Strings("place")
 		if len(places) == 0 {
@@ -299,6 +307,22 @@ func (d deps) start(ordersCheck, root string, dry bool, out io.Writer) error {
 		_, err = fmt.Fprintf(out, "A release of %s is due. %s Nothing was started.\n", facts.Version, due.Why)
 		return err
 	default:
+		// What was looked at is what is released: main as this clone has it.
+		head, err := repo.HeadID()
+		if err != nil {
+			return err
+		}
+		now, err := forge.GetCommit(home, "main")
+		if err != nil {
+			return err
+		}
+		if now.SHA == "" {
+			return deskkit.Unverifiable("where main is now could not be read", nil)
+		}
+		if now.SHA != head {
+			_, err = fmt.Fprintln(out, "No release: main has moved on meanwhile. The next look decides.")
+			return err
+		}
 		run, err := forge.RunWorkflow(home, deskkit.RunWorkflowInput{Workflow: train.ReleaseWorkflow, Ref: "main", Actor: startedBy, Inputs: map[string]string{"version": facts.Version}})
 		if err != nil {
 			return err

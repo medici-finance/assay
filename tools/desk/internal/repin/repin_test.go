@@ -218,6 +218,35 @@ func TestMakeThenCheck(t *testing.T) {
 	if again, err := tw.site.Make(rel, c.Head); err != nil || again.Head != c.Head {
 		t.Errorf("made again needlessly: %v, %v", again.Head, err)
 	}
+	// What could not be read is no answer: the pull request is not made again for it.
+	fetch, get, state := tw.site.Fetch, tw.site.Get, tw.site.Status
+	for name, spoil := range map[string]func(){
+		"the branch": func() {
+			tw.site.Fetch = func(specs ...string) error {
+				if strings.Contains(specs[0], Branch) {
+					return errors.New("no answer")
+				}
+				return fetch(specs...)
+			}
+		},
+		"a file of the release": func() {
+			tw.site.Get = func(string) ([]byte, error) { return nil, errors.New("no answer") }
+		},
+		"the status of the record": func() {
+			tw.site.Status = func(_, _ string) (string, string, error) { return "", "", errors.New("no answer") }
+		},
+	} {
+		spoil()
+		if got, err := tw.site.Make(rel, c.Head); !errors.Is(err, ErrUnread) || got.Head != "" {
+			t.Errorf("without %s: %v, %v", name, got.Head, err)
+		}
+		tw.site.Fetch, tw.site.Get, tw.site.Status = fetch, get, state
+	}
+	git(t, tw.forge, "update-ref", "refs/heads/"+Branch, "main")
+	if got, err := tw.site.Make(rel, c.Head); !errors.Is(err, ErrUnread) || got.Head != "" {
+		t.Errorf("when the branch has moved: %v, %v", got.Head, err)
+	}
+	tw.open(t, c.Head)
 	// main changes a file that the change touches: it is made again.
 	put(t, tw.forge, map[string]string{"copy.sh": "echo other\n"}, "copy")
 	if _, err := tw.site.Check(5, c.Head); !errors.Is(err, ErrDiffers) || !strings.Contains(err.Error(), "copy.sh has changed on main") {

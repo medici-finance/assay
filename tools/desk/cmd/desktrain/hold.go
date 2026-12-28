@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -16,7 +17,7 @@ import (
 // this command never learns from its environment who the driver is.
 func held(program, root, token string) (string, error) {
 	c := exec.Command(program, "--root", root, deskkit.DefaultReleaseHome+":release") //nolint:gosec // the workflow has just built it
-	c.Env = append(os.Environ(), "ORDERS_TOKEN="+token)
+	c.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, tokenEnv+"=") }), "ORDERS_TOKEN="+token)
 	var out, errs bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errs
 	err := c.Run()
