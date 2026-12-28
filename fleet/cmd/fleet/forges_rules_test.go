@@ -40,7 +40,7 @@ func TestWordsAboutAWrongSite(t *testing.T) {
 		{kind: "gitlab", api: "https://WWW.GitHub.com/x", repo: "g/p", fail: "FORGE=gitlab, but FORGE_URL is https://WWW.GitHub.com/x"},
 		{kind: "gitlab", api: lab, git: "https://github.com", repo: "g/p", fail: "FORGE=gitlab, but FORGE_GIT_URL is https://github.com"},
 		{kind: "gitlab", api: "lab.example.com", repo: "g/p", fail: "FORGE_URL" + own},
-		{kind: "gitlab", api: "ssh://lab.example", repo: "g/p", fail: "FORGE_URL" + own},
+		{kind: "gitlab", api: "ftp://lab.example.com", repo: "g/p", fail: "FORGE_URL" + own},
 		{kind: "gitlab", api: "https:///x", repo: "g/p", fail: "FORGE_URL" + own},
 		{kind: "gitlab", api: "https://me:pw@lab.example.com", repo: "g/p", fail: "FORGE_URL" + own},
 		{kind: "gitlab", api: lab, git: lab + "?a=b", repo: "g/p", fail: "FORGE_GIT_URL" + own},
