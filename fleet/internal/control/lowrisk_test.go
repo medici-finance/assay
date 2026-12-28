@@ -15,7 +15,7 @@ import (
 func TestOnlyLowRiskLandsByItself(t *testing.T) {
 	r, c := trainRig(t)
 	c.Cfg.Protected, c.Cfg.Scope, c.Cfg.NotLow = brief.CheckPaths, brief.Undeclared, brief.NotLow
-	r.queue(t, c, "low", "more")
+	r.queue(t, c, "low", "more", "wait")
 	r.sql(t, `UPDATE jobs SET brief=$1`, "---\nfiles: [low.go]\n---\n")
 	main, err := c.Main(t.Context())
 	ok(t, err)
@@ -37,7 +37,7 @@ func TestOnlyLowRiskLandsByItself(t *testing.T) {
 		}
 		send("review", head, api.Result{Rows: []api.RowResult{{ID: "review", Pass: true, OutputSHA: strings.Repeat("a", 64)}, {ID: "security", Pass: true, OutputSHA: strings.Repeat("a", 64)}}})
 	}
-	r.expect(t, "after the review", "low ready model , more ready human The brief changed. Not low risk: it changes files that its brief does not name: more.go.",
+	r.expect(t, "after the review", "low ready model , more ready human The brief changed. Not low risk: it changes files that its brief does not name: more.go., wait queued model ",
 		`SELECT string_agg(key||' '||state||' '||gate||' '||reason,', ' ORDER BY key) FROM jobs`)
 	r.train(t, c)
 	r.expect(t, "in the train", "low", `SELECT string_agg(j.key,',') FROM candidates k JOIN jobs j ON j.id=k.job_id`)

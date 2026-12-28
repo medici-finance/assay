@@ -200,10 +200,14 @@ func TestStopIsWrittenOnceAndForSure(t *testing.T) {
 		CREATE TRIGGER trouble BEFORE UPDATE ON control FOR EACH ROW EXECUTE FUNCTION trouble()`)
 	db.must(t, `INSERT INTO jobs (id,repo,key,title,brief,checks,checks_sha,state) VALUES (1,'r','a','','','[]','','building'), (2,'r','b','','','[]','','reviewing')`)
 	db.must(t, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (1,'build',1,'s','p'), (2,'review',1,'s','q')`)
+	db.must(t, `UPDATE jobs SET updated_at=now()-interval '1 hour'`)
 	for range 2 {
 		if err := db.Stop(t.Context(), "kim"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if got := db.text(t, `SELECT string_agg((updated_at>now()-interval '5 minutes')::text,' ' ORDER BY id) FROM jobs`); got != "true false" {
+		t.Error("the board says of the jobs that they changed just now:", got)
 	}
 	for range 2 {
 		if err := db.Resume(t.Context(), "kim"); err != nil {
@@ -351,5 +355,17 @@ func TestStopWaitsWithoutHoldingUpOthers(t *testing.T) {
 				t.Error("two presses at once were counted:", got)
 			}
 		})
+	}
+}
+
+// Whoever has given up waiting changes nothing any more.
+func TestATransactionEndsWithItsCaller(t *testing.T) {
+	db := open(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	if err := db.Tx(ctx, func(pgx.Tx) error { cancel(); return nil }); err == nil {
+		t.Error("committed for a caller who is gone")
+	}
+	if err := db.Tx(ctx, func(pgx.Tx) error { t.Error("begun for a caller who is gone"); return nil }); err == nil {
+		t.Error("no error")
 	}
 }

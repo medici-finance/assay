@@ -131,13 +131,24 @@ func TestConflictIsNoWrongResult(t *testing.T) {
 	r.ready(t, c, "b", main, "shared", "b\n")
 	r.train(t, c)
 	r.expect(t, "in each other's way", "a ready 0 0, b ready 0 0", jobStates)
-	r.push(t, "main moves", "", map[string]string{"shared": "c\n"})
+	r.push(t, "main moves", "", map[string]string{"shared": "c\n", "other": "c\n", "1": "", "2": "", "3": "", "4": ""})
 	r.sql(t, `UPDATE jobs SET bounces=9 WHERE key='b'`)
 	r.train(t, c)
 	r.expect(t, "main is in the way", "a queued 0 1, b held 0 10", jobStates)
-	if s := r.text(t, `SELECT feedback FROM jobs WHERE key='a'`); !strings.Contains(s, "shared") {
-		t.Errorf("the worker is not told which file: %q", s)
+	r.expect(t, "what the worker is told", "the change no longer merges with main; redo it on the current main. Paths involved:\n1\n2\n3\n4\nother\nshared", `SELECT feedback FROM jobs WHERE key='a'`)
+	// A long list is cut.
+	many, want := map[string]string{"shared": "d\n"}, "1\n2\n3\n4\nother"
+	for i := range 45 {
+		p := fmt.Sprintf("p/%02d", i)
+		many[p] = "x"
+		if i < 35 {
+			want += "\n" + p
+		}
 	}
+	r.push(t, "main moves far", "", many)
+	r.sql(t, `UPDATE jobs SET state='ready' WHERE key='a'`)
+	r.train(t, c)
+	r.expect(t, "of a long list", want, `SELECT split_part(feedback,E'involved:\n',2) FROM jobs WHERE key='a'`)
 }
 
 // A merge follows a rename on main and would change a file that no reviewer saw in this job. The change is redone instead.

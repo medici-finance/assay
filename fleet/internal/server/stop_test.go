@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -103,4 +104,29 @@ func TestOwnersWordReachesTheJob(t *testing.T) {
 			t.Errorf("%s: %d, %s", c.path, code, got)
 		}
 	}
+}
+
+// The pods go on being deleted while whoever pressed the stop has the answer already, but not without end.
+func TestTheStopGoesOnDeletingPods(t *testing.T) {
+	f := setup(t, 1, "build", Config{OperatorToken: "op"})
+	pods := &slowlyGone{end: make(chan string, 1)}
+	f.c.Pods = pods
+	if code, b := f.do(t.Context(), "POST", "/api/stop", "op", nil); code != 200 {
+		t.Errorf("%d %s", code, b)
+	}
+	if got := <-pods.end; got != "<nil> within a minute true" {
+		t.Error(got)
+	}
+}
+
+type slowlyGone struct {
+	kube.Pods
+	end chan string
+}
+
+func (p *slowlyGone) DeleteAll(ctx context.Context) error {
+	time.Sleep(700 * time.Millisecond)
+	at, limited := ctx.Deadline()
+	p.end <- fmt.Sprint(ctx.Err(), " within a minute ", limited && time.Until(at) <= time.Minute)
+	return nil
 }

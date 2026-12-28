@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 const (
@@ -64,7 +66,9 @@ func testMain() int {
 	if d, err := time.ParseDuration(os.Getenv("TEST_ROW_TIMEOUT")); err == nil {
 		cfg.RowTimeout = d
 	}
-	err := Run(context.Background(), cfg)
+	ctx, end := signal.NotifyContext(context.Background(), syscall.SIGTERM) // as the program does
+	defer end()
+	err := Run(ctx, cfg)
 	fmt.Fprintln(os.Stderr, "run:", err)
 	return exitCode(err)
 }
@@ -153,6 +157,11 @@ func (c *controller) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
+	// The real one answers nothing else than this.
+	ctype := map[string]string{"/attempt": "GET ", "/attempt/heartbeat": "POST ", "/attempt/checkpoint": "POST application/octet-stream", "/attempt/result": "POST application/json", "/model/v1/messages": "POST application/json"}
+	if got, want := r.Method+" "+r.Header.Get("Content-Type"), ctype[r.URL.Path]; want != "" && got != want {
+		c.t.Errorf("%s: %q, want %q", r.URL.Path, got, want)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	code, answer := 200, "{}"
@@ -201,7 +210,7 @@ func (c *controller) start() *exec.Cmd {
 		c.t.Fatal(err)
 	}
 	bin := filepath.Join(c.dir, "worker")
-	if err := os.WriteFile(bin, self, 0o755); err != nil {
+	if err := testprog.Write(bin, self); err != nil {
 		c.t.Fatal(err)
 	}
 	cmd := exec.Command(bin)
@@ -669,6 +678,14 @@ func TestOutageDuringResult(t *testing.T) {
 	if len(c.results) != 1 {
 		t.Fatalf("%d sends after a refusal", len(c.results))
 	}
+
+	c = newController(t, "check") // the stop comes while no controller takes the result
+	c.spec.Checks = []api.Check{ck("1", "true")}
+	c.result = func(int) int {
+		c.heartbeat = func() (int, string) { return 200, `{"stop":true}` }
+		return 502
+	}
+	c.wait(c.start(), ExitStopped)
 }
 
 // An outside agent in a review that tries to send its own verdict has nothing to send it with, and none
@@ -788,7 +805,7 @@ func (c *controller) asPID1() *exec.Cmd {
 			c.t.Skip("needs root for new namespaces, or FLEET_TEST_IMAGE")
 		}
 		self, _ := os.ReadFile("/proc/self/exe")
-		if err := os.WriteFile(filepath.Join(c.dir, "worker"), self, 0o755); err != nil {
+		if err := testprog.Write(filepath.Join(c.dir, "worker"), self); err != nil {
 			c.t.Fatal(err)
 		}
 		// The host's shared directories are covered, as the worker empties what it finds there.

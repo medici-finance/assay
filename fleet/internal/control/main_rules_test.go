@@ -45,7 +45,7 @@ func TestWhenWorkOnMainIsRepaired(t *testing.T) {
 			($1,$2,'l','check','8','cmd',1,false,false,'before'), ($1,$2,'m','review','review','',1,false,false,'said'), ($1,$2,'m','check','5','cmd',0,true,false,'fine')`,
 		"no tool": `($1,$2,'m','check','1','cmd',127,false,false,'no such'), ($1,$2,'m','check','2','cmd',1,false,false,'bad')`,
 		"broken": `($1,$2,'m','check','7','seven',1,false,false,'bad seven'), ($1,$2,'m','check','6','six',2,false,false,'bad six'), ($1,$2,'m','check','5','cmd',0,true,false,'fine'),
-			($1,$2,'l','check','8','cmd',1,false,false,'before'), ($1,$2,'m','review','review','',1,false,false,'said')`,
+			($1,$2,'l','check','8','cmd',127,false,false,'before'), ($1,$2,'m','review','review','',127,false,false,'said')`,
 	} {
 		r.sql(t, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,command,exit_code,pass,unknown,output) VALUES `+rows, r.count(t, `SELECT id FROM jobs WHERE key=$1`, id), r.attempt(t, id, "check", "m"))
 	}

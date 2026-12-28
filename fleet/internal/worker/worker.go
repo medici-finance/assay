@@ -193,11 +193,11 @@ func Run(ctx context.Context, cfg Config) error {
 	var a answer
 	select {
 	case a = <-done:
-		if a.err != nil && work.Err() != nil {
-			a = answer{err: context.Cause(work)}
-		}
 	case <-work.Done():
-		a.err = context.Cause(work)
+		a.err = work.Err()
+	}
+	if a.err != nil && work.Err() != nil {
+		a = answer{err: context.Cause(work)} // whatever failed then, failed because of it
 	}
 	w.procs.killAll()
 	if a.err != nil {

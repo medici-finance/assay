@@ -360,7 +360,7 @@ func (s *Server) spec(w http.ResponseWriter, r *http.Request, id int64) error {
 	if err != nil {
 		return err
 	}
-	free, err := take(r.Context(), s.lim.mem, min(size*storeFactor, memBudget), slotWait)
+	free, err := take(r.Context(), s.lim.mem, size*storeFactor, slotWait)
 	if err != nil {
 		return err
 	}

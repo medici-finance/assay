@@ -15,6 +15,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/forge"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 // A server or proxy that repeats the request's credential in its answer: git prints that answer, and it must not get into an error,
@@ -182,7 +183,7 @@ func TestNoSecretInAnyError(t *testing.T) {
 	list = append(list, fakes.Secret{Name: "the credential for git", Text: encoded, Core: encoded})
 	bin, says := t.TempDir(), filepath.Join(t.TempDir(), "says")
 	script := "#!/bin/sh\n[ -z \"$TO_STDERR\" ] || exec >&2\nenv | grep GIT_CONFIG_VALUE\ncat '" + says + "'\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(bin, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))

@@ -1,6 +1,9 @@
 package kube
 
 import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -59,9 +62,12 @@ func TestClusterMustProveItself(t *testing.T) {
 	if _, err := cluster(t, answer, func(*httptest.Server) []byte { return other }).List(t.Context()); err == nil || len(asked) != 0 {
 		t.Errorf("a server that the cluster's CA did not sign was trusted, and got %q", asked)
 	}
-	c := cluster(t, answer, own)
-	if tr, is := c.http.Transport.(*http.Transport); !is || tr.Proxy != nil {
-		t.Error("the account's token can go through a proxy")
+	var srvCert *x509.Certificate
+	c := cluster(t, answer, func(s *httptest.Server) []byte { srvCert = s.Certificate(); return own(s) })
+	only := x509.NewCertPool()
+	only.AddCert(srvCert)
+	if tr, is := c.http.Transport.(*http.Transport); !is || tr.Proxy != nil || !tr.TLSClientConfig.RootCAs.Equal(only) || tr.TLSClientConfig.MinVersion < tls.VersionTLS12 {
+		t.Error("the account's token can go through a proxy, to a server that some other CA signed, or over old TLS")
 	}
 	if _, err := c.List(t.Context()); err != nil || len(asked) != 1 || asked[0] != "Bearer account-token" {
 		t.Errorf("the real one: %v, got %q", err, asked)
@@ -71,7 +77,7 @@ func TestClusterMustProveItself(t *testing.T) {
 // Code that nobody trusts runs in these pods, so every field of one is a rule: no account, no privileges, no names to
 // look up, a limit to all it uses, and an end that comes also when its node is dead.
 func TestWorkerPod(t *testing.T) {
-	const want = `{"apiVersion": "v1", "kind": "Pod",
+	want := `{"apiVersion": "v1", "kind": "Pod",
 		"metadata": {"name": "a-7", "labels": {"app.kubernetes.io/managed-by": "assay-fleet", "app.kubernetes.io/name": "fleet-worker", "job": "7"}},
 		"spec": {"restartPolicy": "Never", "serviceAccountName": "worker", "automountServiceAccountToken": false, "enableServiceLinks": false,
 			"dnsPolicy": "None", "dnsConfig": {"nameservers": ["127.0.0.1"]}, "terminationGracePeriodSeconds": 1, "activeDeadlineSeconds": 9,
@@ -84,28 +90,36 @@ func TestWorkerPod(t *testing.T) {
 				"securityContext": {"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": {"drop": ["ALL"]}},
 				"volumeMounts": [{"name": "work", "mountPath": "/work"}, {"name": "tmp", "mountPath": "/tmp"}]}],
 			"volumes": [{"name": "work", "emptyDir": {"sizeLimit": "2Gi"}}, {"name": "tmp", "emptyDir": {"sizeLimit": "2Gi"}}]}}`
+	// Where and how a worker is isolated is the cluster owner's choice. What is not set, above, is left to the cluster.
+	placed := strings.NewReplacer(`"spec": {`, `"spec": {"runtimeClassName": "sandboxed", "nodeSelector": {"pool": "jobs"}, `, `"limits": {`, `"limits": {"cpu": "2", `).Replace(want)
 	var asked string
-	var got, all any
+	var got any
 	c := cluster(t, func(w http.ResponseWriter, r *http.Request) {
 		asked = r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Content-Type")
+		got = nil
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Error(err)
 		}
 		w.WriteHeader(http.StatusCreated)
 	}, own)
-	if err := json.Unmarshal([]byte(want), &all); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Create(t.Context(), PodSpec{Name: "a-7", Image: "i", LimitSecs: 9, CPU: "1", Memory: "1Gi", MemoryLimit: "3Gi", Disk: "2Gi",
-		Env: map[string]string{"FLEET_URL": "u"}, Labels: map[string]string{"job": "7"}}); err != nil {
-		t.Fatal(err)
-	}
-	if asked != "POST /api/v1/namespaces/work/pods application/json" {
-		t.Errorf("asked for %q", asked)
-	}
-	if !reflect.DeepEqual(got, all) {
-		raw, _ := json.MarshalIndent(got, "", " ")
-		t.Errorf("the pod is %s", raw)
+	s := PodSpec{Name: "a-7", Image: "i", LimitSecs: 9, CPU: "1", Memory: "1Gi", MemoryLimit: "3Gi", Disk: "2Gi", Env: map[string]string{"FLEET_URL": "u"}, Labels: map[string]string{"job": "7"}}
+	at := s
+	at.RuntimeClass, at.NodeSelector, at.CPULimit = "sandboxed", map[string]string{"pool": "jobs"}, "2"
+	for want, s := range map[string]PodSpec{want: s, placed: at} {
+		var all any
+		if err := json.Unmarshal([]byte(want), &all); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Create(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		if asked != "POST /api/v1/namespaces/work/pods application/json" {
+			t.Errorf("asked for %q", asked)
+		}
+		if !reflect.DeepEqual(got, all) {
+			raw, _ := json.MarshalIndent(got, "", " ")
+			t.Errorf("the pod is %s", raw)
+		}
 	}
 }
 
@@ -116,6 +130,7 @@ func TestPodStates(t *testing.T) {
 		{"metadata":{"name":"runs","creationTimestamp":"` + made + `"},"status":{"phase":"Running","containerStatuses":[{"state":{"running":{}}}]}},
 		{"metadata":{"name":"waits","creationTimestamp":"` + made + `"},"status":{"phase":"Pending","containerStatuses":[{"state":{"waiting":{"reason":"ImagePullBackOff"}}}]}},
 		{"metadata":{"name":"ended","creationTimestamp":"` + made + `","deletionTimestamp":"` + made + `"},"status":{"phase":"Failed","reason":"x","containerStatuses":[{"state":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}},
+		{"metadata":{"name":"done","creationTimestamp":"` + made + `"},"status":{"phase":"Succeeded","containerStatuses":[{"state":{"terminated":{"reason":"Completed","exitCode":0}}}]}},
 		{"metadata":{"name":"evicted","creationTimestamp":"` + made + `"},"status":{"phase":"Failed","reason":"Evicted","containerStatuses":[{"state":{}}]}}]}`
 	code := 200
 	c := cluster(t, func(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +142,8 @@ func TestPodStates(t *testing.T) {
 	}, own)
 	at, _ := time.Parse(time.RFC3339, made)
 	want := []Pod{{Name: "runs", Phase: "Running", Created: at, Ready: true}, {Name: "waits", Phase: "Pending", Created: at, Reason: "ImagePullBackOff"},
-		{Name: "ended", Phase: "Failed", Created: at, Leaving: true, Reason: "OOMKilled (exit 137)", Exit: 137}, {Name: "evicted", Phase: "Failed", Created: at, Reason: "Evicted"}}
+		{Name: "ended", Phase: "Failed", Created: at, Leaving: true, Reason: "OOMKilled (exit 137)", Exit: 137},
+		{Name: "done", Phase: "Succeeded", Created: at, Reason: "Completed (exit 0)"}, {Name: "evicted", Phase: "Failed", Created: at, Reason: "Evicted"}}
 	if got, err := c.List(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v %v", got, err)
 	}
@@ -150,6 +166,10 @@ func TestAccountOfTheController(t *testing.T) {
 	if _, err := fromAccount(dir, "work"); err == nil || !strings.Contains(err.Error(), "ca.crt") {
 		t.Error(err)
 	}
+	_ = os.WriteFile(dir+"ca.crt", []byte("no certificate"), 0o600)
+	if c, err := fromAccount(dir, "work"); err == nil {
+		t.Errorf("a CA that nobody can read: %+v", c)
+	}
 	ca, _ := os.ReadFile("testdata/other-ca.crt")
 	_ = os.WriteFile(dir+"ca.crt", ca, 0o600)
 	c, err := fromAccount(dir, "work")
@@ -158,30 +178,6 @@ func TestAccountOfTheController(t *testing.T) {
 	}
 	if err := c.Create(t.Context(), PodSpec{Name: "a"}); err == nil || !strings.Contains(err.Error(), "token") {
 		t.Errorf("asked without a token: %v", err)
-	}
-}
-
-// Where and how a worker is isolated is the cluster owner's choice. What is not set is left to the cluster.
-func TestWorkerPlacement(t *testing.T) {
-	var raw string
-	c := cluster(t, func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		raw = string(b)
-		w.WriteHeader(http.StatusCreated)
-	}, own)
-	set := []string{`"runtimeClassName":"sandboxed"`, `"nodeSelector":{"pool":"jobs"}`, `"cpu":"2"`}
-	for _, s := range []PodSpec{{Name: "a"}, {Name: "a", RuntimeClass: "sandboxed", NodeSelector: map[string]string{"pool": "jobs"}, CPULimit: "2"}} {
-		if err := c.Create(t.Context(), s); err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range set {
-			if strings.Contains(raw, want) != (s.CPULimit != "") {
-				t.Errorf("%+v: wrong for %s: %s", s, want, raw)
-			}
-		}
-		if s.CPULimit == "" && (strings.Contains(raw, "runtimeClassName") || strings.Contains(raw, "nodeSelector")) {
-			t.Errorf("set although not asked: %s", raw)
-		}
 	}
 }
 
@@ -210,7 +206,11 @@ func TestPodCallsSortTheAnswers(t *testing.T) {
 			t.Errorf("asked for %q", last)
 		}
 	}
-	code, body, urls = 200, "{}", nil
+	code, body = 200, "{}"
+	if err := c.Delete(t.Context(), "../nodes?x"); err != nil || urls[len(urls)-1] != "DELETE /api/v1/namespaces/work/pods/..%2Fnodes%3Fx?gracePeriodSeconds=0" { // a name is never a path
+		t.Errorf("%v, asked for %q", err, urls[len(urls)-1])
+	}
+	urls = nil
 	if err := c.DeleteAll(t.Context()); err != nil {
 		t.Error(err)
 	}
@@ -220,6 +220,52 @@ func TestPodCallsSortTheAnswers(t *testing.T) {
 	const only = "labelSelector=app.kubernetes.io%2Fmanaged-by%3Dassay-fleet"
 	if !slices.Equal(urls, []string{"DELETE /api/v1/namespaces/work/pods?gracePeriodSeconds=0&" + only, "GET /api/v1/namespaces/work/pods?" + only}) {
 		t.Errorf("asked for %q", urls)
+	}
+}
+
+// Whatever keeps a call from being answered is an error of that call, and a call that nobody waits for any more is given up.
+func TestAnUnansweredCallHasFailed(t *testing.T) {
+	pages := strings.Repeat(`{"metadata":{"name":"a-pod-of-some-length"}},`, 20000) // a list of a megabyte is no mistake
+	cut, hang := true, make(chan struct{})
+	c := cluster(t, func(w http.ResponseWriter, r *http.Request) {
+		if !cut {
+			<-hang
+			return
+		}
+		if r.Method == "GET" {
+			w.Header().Set("Content-Length", "100")
+			_, _ = io.WriteString(w, `{"items":[]}`)
+			_ = http.NewResponseController(w).Flush() // so that it looks like a good answer up to here
+		}
+		panic(http.ErrAbortHandler)
+	}, own)
+	ctx := t.Context()
+	calls := map[string]func() error{
+		"create": func() error { return c.Create(ctx, PodSpec{Name: "a"}) }, "delete": func() error { return c.Delete(ctx, "a") },
+		"delete all": func() error { return c.DeleteAll(ctx) }, "list": func() error { _, err := c.List(ctx); return err }}
+	for what, call := range calls {
+		if err := call(); err == nil {
+			t.Errorf("%s: cut off, and no error", what)
+		}
+	}
+	cut = false
+	for what, call := range calls {
+		var end func()
+		ctx, end = context.WithTimeout(t.Context(), 20*time.Millisecond)
+		at := time.Now()
+		if err := call(); err == nil || time.Since(at) > 10*time.Second {
+			t.Errorf("%s: %v after %s", what, err, time.Since(at))
+		}
+		end()
+	}
+	close(hang)
+	big := cluster(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"items":[`+pages+`{}]}`) }, own)
+	if got, err := big.List(t.Context()); err != nil || len(got) != 20001 {
+		t.Errorf("a long list: %d pods, %v", len(got), err)
+	}
+	refuses := cluster(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }, own)
+	if err := refuses.DeleteAll(t.Context()); err == nil {
+		t.Error("deleting every worker was refused, and no error")
 	}
 }
 

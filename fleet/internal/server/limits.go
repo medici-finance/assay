@@ -32,6 +32,8 @@ const (
 	gitTime     = 10 * time.Minute
 	storeFactor = 5 // peak memory per body byte: the body, its decoded bundle, and the database driver's copies
 	parseFactor = 4
+
+	_ = uint(memBudget - maxResult*storeFactor) // the largest result fits, or it would wait for ever
 )
 
 // errBusy: a limit stayed full for the whole wait. The caller should try again.

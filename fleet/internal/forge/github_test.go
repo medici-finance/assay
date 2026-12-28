@@ -27,6 +27,7 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 const (
@@ -410,7 +411,7 @@ func TestCredentialStaysOutOfArgvConfigAndErrors(t *testing.T) {
 	}
 	bin, logFile := t.TempDir(), filepath.Join(t.TempDir(), "argv")
 	script := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> '%s'\nexec '%s' \"$@\"\n", logFile, real)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(bin, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))

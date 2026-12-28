@@ -78,6 +78,26 @@ func TestClaimFieldStopsAtTheNote(t *testing.T) {
 	}
 }
 
+// A claim that was just written holds from now on: when it is to be renewed, and when the work must end, is counted from there.
+func TestAClaimCountsFromItsWriting(t *testing.T) {
+	r, c := claimRig(t)
+	r.queue(t, c, "s/0")
+	ok(t, c.claims(context.Background()))
+	r.act(t, c)
+	r.expect(t, "since", "true", `SELECT coalesce(claim_at BETWEEN now()-interval '2 minutes' AND now(),false)::text FROM jobs`)
+}
+
+// What the owner reads when somebody else holds the brief: who, since when, where the work is, and the command that ends the claim.
+func TestWordsAboutAForeignClaim(t *testing.T) {
+	r, c := claimRig(t)
+	r.queue(t, c, "s/0")
+	r.hold(t, c, "r--s--0", "desk-7", time.Date(2026, 3, 4, 23, 6, 7, 0, time.UTC))
+	ok(t, c.claims(context.Background()))
+	r.act(t, c)
+	r.expect(t, "the job says", "desk-7 holds refs/dispatch/r--s--0 since 2026-03-04 23:06 UTC (state dispatched, branch feat/x). This job waits until that claim is gone. "+
+		"If that work has ended, run: deskclaim-ref release r--s--0 --repo o/r --owner desk-7", `SELECT reason FROM jobs`)
+}
+
 // A claim keeps everyone else from the brief, so there are never more than workers for them, for the jobs that would start first.
 func TestClaimsOnlyWhatCouldStartNow(t *testing.T) {
 	r, c := claimRig(t)
@@ -325,4 +345,19 @@ func TestWhatAClaimLeaves(t *testing.T) {
 	r.sql(t, `UPDATE effects SET state='dropped', done_at=now() WHERE id=$1`, late.id)
 	ok(t, c.finishClaim(ctx, late, map[string]any{"at": 1700000000}))
 	r.expect(t, "a claim that came too late is to be given back, and only that", "true false", `SELECT string_agg(claimed::text,' ' ORDER BY id) FROM jobs`)
+}
+
+// Nobody else can work on a brief while it is claimed, so none is claimed that still waits for another: only one that is done ends the wait.
+func TestAWaitingBriefIsNotClaimed(t *testing.T) {
+	r := newRig(t)
+	r.claim = "r"
+	c := r.still(t)
+	set(t, c, "auto", 10, 1000)
+	r.queue(t, c, "s/1", "s/2<s/1")
+	for _, state := range []string{"queued", "building", "publishing", "reviewing", "ready", "landing", "held", "cancelled", "failed", "done"} {
+		r.sql(t, `DELETE FROM effects`)
+		r.sql(t, `UPDATE jobs SET claimed=false, claim_at=NULL, state=CASE key WHEN 's/1' THEN $1 ELSE state END, landed_sha=CASE $1 WHEN 'done' THEN 'x' ELSE '' END`, state)
+		ok(t, c.claims(context.Background()))
+		r.expect(t, "the second when the first is "+state, map[bool]string{true: "1", false: "0"}[state == "done"], `SELECT count(*)::text FROM effects e JOIN jobs j ON j.id=e.job_id WHERE j.key='s/2'`)
+	}
 }

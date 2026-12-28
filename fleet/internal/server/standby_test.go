@@ -40,8 +40,8 @@ func TestStandby(t *testing.T) {
 		code, _ := f.do(context.Background(), method, path, "op", nil)
 		return code
 	}
-	if code := ask("GET", "/api/state"); code != 503 {
-		t.Errorf("without a leader: %d", code)
+	if got := f.whole("GET", "/api/state", nil, ""); got != "503\nContent-Type: text/plain; charset=utf-8\nRetry-After: 1\nX-Content-Type-Options: nosniff\nclosed\n\nno controller leads at the moment; try again" {
+		t.Errorf("without a leader:\n%s", got)
 	}
 	f.exec(`UPDATE control SET leader=$1`, strings.TrimPrefix(leader.URL, "http://"))
 	for _, p := range []string{"/attempt", "/git/repo/info/refs?service=git-upload-pack", "/api/jobs/1?x=y"} {
@@ -77,10 +77,10 @@ func TestStopReachesAWaitingWorker(t *testing.T) {
 	for try := 1; ; try++ { // on a busy machine a try can be slow for reasons of its own
 		code, b := f.do(context.Background(), "POST", "/attempt/heartbeat?wait", f.c.Token(1), nil)
 		took := time.Since(start)
-		if code != 200 || !strings.Contains(b, `"stop":true`) || took < 250*time.Millisecond || took > 2*time.Second && try == 5 {
+		if code != 200 || !strings.Contains(b, `"stop":true`) || took < 250*time.Millisecond || took > 800*time.Millisecond && try == 6 {
 			t.Fatalf("%d %s after %s", code, b, took)
 		}
-		if took <= 2*time.Second {
+		if took <= 800*time.Millisecond {
 			break
 		}
 		f.c.Halt(false)
@@ -101,7 +101,7 @@ func TestStopReachesAWaitingWorker(t *testing.T) {
 		t.Error("an answer was held back though nobody asked for that")
 	}
 	start = time.Now()
-	if code, b := f.do(context.Background(), "POST", "/attempt/heartbeat?wait", f.c.Token(1), nil); code != 200 || !strings.Contains(b, `"stop":false`) || time.Since(start) < 2*time.Second {
+	if code, b := f.do(context.Background(), "POST", "/attempt/heartbeat?wait", f.c.Token(1), nil); code != 200 || !strings.Contains(b, `"stop":false`) || time.Since(start) < 2*time.Second || time.Since(start) > 20*time.Second {
 		t.Errorf("without a stop: %d %s after %s", code, b, time.Since(start))
 	}
 }
@@ -190,5 +190,28 @@ func TestLeaderAnswersItself(t *testing.T) {
 	eventually(t, "it leads", f.c.Leads)
 	if code, b := f.do(t.Context(), "GET", "/api/state", "op", nil); code != 200 {
 		t.Errorf("%d %s", code, b)
+	}
+}
+
+// A database that keeps a controller waiting does not keep its callers waiting: they ask again, perhaps another one.
+func TestStandingByWithASlowDatabase(t *testing.T) {
+	t.Parallel()
+	f := setup(t, 1, "build", Config{OperatorToken: "op"})
+	f.c.Cfg.Self = "10.0.0.1:8080"
+	h := httptest.NewServer(f.s.Handler())
+	defer h.Close()
+	f.url = h.URL
+	tx, err := f.db.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `SET LOCAL idle_in_transaction_session_timeout=0; LOCK TABLE control`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if code, _ := f.do(ctx, "GET", "/api/state", "op", nil); code != 503 {
+		t.Errorf("answered %d", code)
 	}
 }

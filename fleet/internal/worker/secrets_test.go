@@ -17,6 +17,7 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/redact"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 // The token of the attempt reaches git's fetches through their environment, and nothing else: no file of the worker holds it, since
@@ -28,7 +29,7 @@ func TestTokenIsOnlyLentToTheFetches(t *testing.T) {
 	}
 	bin, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
 	script := fmt.Sprintf("#!/bin/sh\n[ \"$1\" = http-backend ] && exec '%[3]s' \"$@\" # the controller of the test\nlent=no; env | grep -q '%[1]s' && lent=yes\nprintf '%%s ' \"$lent\" \"$@\" >> '%[2]s'; echo >> '%[2]s'\nexec '%[3]s' \"$@\"\n", token, seen, real)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(bin, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))

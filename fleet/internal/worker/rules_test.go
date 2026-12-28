@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
@@ -100,8 +101,8 @@ func TestEndOfACommand(t *testing.T) {
 		t.Errorf("by a signal: %+v %v", r, err)
 	}
 	at := time.Now()
-	r, err := w.sh(ctx, "echo $$; exec sleep 300", 200*time.Millisecond)
-	if err != nil || !r.timedOut || time.Since(at) > time.Minute || alive(string(r.output)) {
+	r, err := w.sh(ctx, "echo $$; exec sleep 300", time.Second)
+	if err != nil || !r.timedOut || time.Since(at) < time.Second || time.Since(at) > 9*time.Second || alive(string(r.output)) {
 		t.Errorf("time limit: %+v %v after %s", r, err, time.Since(at))
 	}
 	r, err = w.sh(ctx, "sleep 300 & echo $!", time.Minute)
@@ -774,7 +775,7 @@ func TestAlterablePlaces(t *testing.T) {
 	}
 	self, err := os.ReadFile("/proc/self/exe")
 	bin := filepath.Join(top, "worker")
-	if err = errors.Join(err, os.WriteFile(bin, self, 0o755), os.Chmod(filepath.Dir(top), 0o755)); err != nil {
+	if err = errors.Join(err, testprog.Write(bin, self), os.Chmod(filepath.Dir(top), 0o755)); err != nil {
 		t.Fatal(err)
 	}
 	var places []string
@@ -797,7 +798,7 @@ func TestAlterablePlaces(t *testing.T) {
 	}
 }
 
-// The build cache of the image is used only if no child can change it.
+// The build cache, the modules and the programs of the image are used only if no child can change them.
 func TestBuildCacheOfTheImage(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("needs root to make a place that another user cannot change")
@@ -809,8 +810,10 @@ func TestBuildCacheOfTheImage(t *testing.T) {
 		if err := errors.Join(os.WriteFile(filepath.Join(top, "seed"), nil, 0o644), os.Chmod(top, mode)); err != nil {
 			t.Fatal(err)
 		}
-		c.env = []string{"GOCACHE=" + top}
-		c.spec.Checks = []api.Check{ck("1", `[ -e "$GOCACHE/seed" ] && echo yes || echo no`, "lines contains "+want)}
+		c.env = []string{"GOCACHE=" + top, "GOMODCACHE=" + top, "GOPROXY=" + top, "PATH=" + os.Getenv("PATH") + ":" + top}
+		c.spec.Checks = []api.Check{ck("1", `[ -e "$GOCACHE/seed" ] && echo yes || echo no`, "lines contains "+want),
+			ck("2", `env | grep -q "^GOMODCACHE=.*BuildCache" && echo yes || echo no`, "lines contains "+want),
+			ck("3", `env | grep -q "^PATH=.*BuildCache" && echo yes || echo no`, "lines contains "+want)}
 		if r := c.finish(); r.Outcome != "ok" {
 			t.Errorf("mode %o: %+v", mode, r.Rows)
 		}
@@ -966,7 +969,7 @@ func TestWhatCannotBeDeletedIsTold(t *testing.T) {
 	top := t.TempDir()
 	self, err := os.ReadFile("/proc/self/exe")
 	bin, locked, free := filepath.Join(top, "worker"), filepath.Join(top, "locked"), filepath.Join(top, "free")
-	if err := errors.Join(err, os.WriteFile(bin, self, 0o755), os.Chmod(filepath.Dir(top), 0o755), os.Chmod(top, 0o755), os.MkdirAll(filepath.Join(locked, "mine"), 0o755), os.Mkdir(free, 0o755),
+	if err := errors.Join(err, testprog.Write(bin, self), os.Chmod(filepath.Dir(top), 0o755), os.Chmod(top, 0o755), os.MkdirAll(filepath.Join(locked, "mine"), 0o755), os.Mkdir(free, 0o755),
 		os.Chown(filepath.Join(locked, "mine"), 65534, 65534), os.Chown(free, 65534, 65534)); err != nil {
 		t.Fatal(err)
 	}

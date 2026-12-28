@@ -311,11 +311,14 @@ func TestForgePauseIsForAll(t *testing.T) {
 	r.queue(t, c, "s/0")
 	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('push:1',1,'push','{"sha":"x"}')`)
 	r.act(t, c)
+	r.expect(t, "the job", "queued wanted t rate limited for 1h0m0s", `SELECT concat_ws(' ',j.state,e.state,e.not_before>now()+interval '59 minutes',substr(e.error,strpos(e.error,'rate'))) FROM jobs j JOIN effects e ON e.job_id=j.id`)
 	r.act(t, c)
 	if f.looks != 1 {
 		t.Errorf("%d requests, want 1", f.looks)
 	}
-	r.expect(t, "the job", "queued wanted", `SELECT j.state||' '||e.state FROM jobs j JOIN effects e ON e.job_id=j.id`)
+	if d := time.Until(c.pauseTo); d < 59*time.Minute || d > time.Hour {
+		t.Errorf("a pause of %s", d)
+	}
 }
 
 // A stop that nobody answered is asked again. It must arrive before a new controller writes or starts anything.

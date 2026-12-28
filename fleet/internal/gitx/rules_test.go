@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 var at = time.Unix(1700000000, 0)
@@ -252,7 +254,7 @@ func TestNoLockStays(t *testing.T) {
 	}
 	lock := filepath.Join(string(r), "refs/heads/a.lock")
 	script := "#!/bin/sh\ntrap 'rm " + lock + "; exit 1' TERM\n: > " + lock + "\nsleep 300 &\necho $! > " + bin + "/child\nwait\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(bin, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	path := os.Getenv("PATH")

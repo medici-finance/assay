@@ -12,6 +12,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 // A worker's word does not count where there is nothing to check it by, and its text cannot fill the database.
@@ -102,6 +103,10 @@ func TestWhatAResultLeaves(t *testing.T) {
 	head, bundle := r.work(t, main, func(d string) { ok(t, os.WriteFile(filepath.Join(d, "new"), []byte("x"), 0o644)) })
 	send("build", "", api.Result{Outcome: "ok", Head: head, Bundle: bundle})
 	r.expect(t, "after the build", "publishing model 0 <> ", job)
+	r.expect(t, "its commit", head, `SELECT head_sha FROM jobs`)
+	if got := git(t, string(c.Mirror), "rev-parse", headRef(1)); got != head {
+		t.Errorf("%s is %s, want %s", headRef(1), got, head)
+	}
 	r.expect(t, "saved", "head t t t", `SELECT string_agg(concat_ws(' ',kind,sha=$1,length(data)=$2,at>now()-interval '1 hour'),',') FROM bundles`, head, len(bundle))
 
 	r.sql(t, `UPDATE jobs SET state='reviewing', losses=3, ready_at='2020-01-01'`)
@@ -166,7 +171,7 @@ func TestOnlyTheBundlesOwnFaultCounts(t *testing.T) {
 	} {
 		// Git does as always until it is to take a bundle in.
 		script := "#!/bin/sh\ncase \" $* \" in *\" fetch \"*) " + does + ";; esac\nexec " + real + " \"$@\"\n"
-		ok(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
+		ok(t, testprog.Write(filepath.Join(bin, "git"), []byte(script)))
 		t.Setenv("PATH", bin+":"+path)
 		if does == "" {
 			t.Setenv("PATH", t.TempDir())

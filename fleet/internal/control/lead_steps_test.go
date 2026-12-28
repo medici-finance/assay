@@ -155,3 +155,24 @@ func TestSettingsReachPodAndWorker(t *testing.T) {
 		t.Errorf("the worker is told\n%v, want\n%v", got, want)
 	}
 }
+
+// A controller that stands by keeps near main, and leaves a forge that does not answer in peace.
+func TestStandingByIsNoFlood(t *testing.T) {
+	r := newRig(t)
+	c := r.still(t)
+	f := &faulty{Forge: r.forge, err: errLost}
+	c.Forge = f
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	c.warm(ctx)
+	if n := f.count["Fetch"]; n != 1 {
+		t.Errorf("%d requests in less than half a second", n)
+	}
+	c.Forge = r.forge
+	ctx, cancel = context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	c.warm(ctx)
+	if c.main != r.head(t) {
+		t.Errorf("it is at %q", c.main)
+	}
+}

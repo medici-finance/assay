@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/brief"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 	workerside "github.com/medici-finance/assay/fleet/internal/worker"
 )
 
@@ -98,7 +99,7 @@ func TestRealClaudeCodeThroughTheTunnel(t *testing.T) {
 	f.exec(`UPDATE jobs SET base_sha=$1`, main)
 	dir := t.TempDir()
 	script := fmt.Sprintf("#!/bin/bash\nexport NODE_EXTRA_CA_CERTS=%s IS_SANDBOX=1\nexec %s \"$@\"\n", ca, bin) // the second lets root run it here
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(dir, "claude"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))

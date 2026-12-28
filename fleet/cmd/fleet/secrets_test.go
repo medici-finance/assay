@@ -14,7 +14,7 @@ import (
 
 // The program hides its own secrets in all that it prints about a failure, whatever they look like and whoever repeats them.
 func TestOwnSecretsAreNotPrinted(t *testing.T) {
-	secrets := map[string]string{"DATABASE_URL": "postgres://fleet:odd-database-word@db.invalid/fleet", "OPERATOR_TOKEN": "odd-operator-word", "ATTEMPT_SECRET": "odd-attempt-word", "MODEL_KEY": "odd-model-word",
+	secrets := map[string]string{"DATABASE_URL": "postgres://fleet:odd-database-word@db.invalid/fleet", "OPERATOR_TOKEN": "odd-operator-word", "ATTEMPT_SECRET": "odd-attempt-word", "MODEL_KEY": "odd-model-word", "CLAUDE_CODE_OAUTH_TOKEN": "odd-login-word",
 		"FORGE_TOKEN": "odd-forge-word", "REVIEWER_FORGE_TOKEN": "odd-reviewer-word"}
 	all := ""
 	for _, v := range secrets {

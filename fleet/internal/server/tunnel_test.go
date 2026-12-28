@@ -113,15 +113,19 @@ func TestTunnelIsCut(t *testing.T) {
 
 // A stop that comes while Anthropic is still being dialled leaves no tunnel open.
 func TestTunnelIsNotOpenedAfterAStop(t *testing.T) {
-	for name, end := range map[string]string{"stop": `UPDATE control SET stopped=true`, "replaced": `UPDATE attempts SET live=false, ended_at=now(), outcome='lost'`} {
+	for name, end := range map[string]string{"stop": `UPDATE control SET stopped=true`, "replaced": `UPDATE attempts SET live=false, ended_at=now(), outcome='lost'`, "halt": ``} {
 		f, _ := subscribed(t, 1, "build")
 		dial := f.s.Cfg.Dial
 		f.s.Cfg.Dial = func(ctx context.Context, n, addr string) (net.Conn, error) {
-			f.exec(end)
+			if f.exec(end); name == "halt" { // this controller knows of a stop that it cannot read
+				f.c.Halt(true)
+			}
 			return dial(ctx, n, addr)
 		}
-		if _, _, code := f.connect(f.c.ModelToken(1), loginHost); code != 410 {
-			t.Errorf("%s: %d", name, code)
+		c, r, code := f.connect(f.c.ModelToken(1), loginHost)
+		_ = c.SetReadDeadline(time.Now().Add(tunnelLook / 2))
+		if rest, _ := io.ReadAll(r); code != 410 || strings.Contains(string(rest), "established") {
+			t.Errorf("%s: %d, then %q", name, code, rest)
 		}
 	}
 }
@@ -142,6 +146,14 @@ func TestLoginIsForThoseThatNeedIt(t *testing.T) {
 			t.Errorf("board: %d %.300s", code, b)
 		}
 	}
+	g, _ := subscribed(t, 1, "review")
+	main := seed(t, g, "refs/heads/main", "main")
+	g.exec(`UPDATE attempts SET subject=$1`, main)
+	g.exec(`UPDATE jobs SET built=true, base_sha=$1`, main)
+	g.exec(`ALTER TABLE usage RENAME TO away`)
+	if code, b := g.do(t.Context(), "GET", "/attempt", g.c.Token(1), nil); code == 200 {
+		t.Errorf("nobody knows what is left of the day, and the work begins: %s", b)
+	}
 	f := setup(t, 1, "build", Config{})
 	if _, _, code := f.connect(f.c.ModelToken(1), loginHost); code != 403 {
 		t.Errorf("a fleet with a key has a tunnel: %d", code)
@@ -161,10 +173,13 @@ func TestUseOfThePlanIsCounted(t *testing.T) {
 	use := func(body string) (int, string) {
 		return f.do(t.Context(), "POST", "/attempt/usage", f.c.Token(1), strings.NewReader(body))
 	}
-	for _, bad := range []string{`{"usd":-1}`, `{"usd":1e9}`, `{"usd":1,"input_tokens":-1}`, `{"usd":1,"problem":"other"}`, `{"usd":1,"job":3}`} {
-		if code, _ := use(bad); code == 200 {
-			t.Error(bad)
+	for _, bad := range []string{`{"usd":-1}`, `{"usd":1e9}`, `{"usd":1,"input_tokens":-1}`, `{"usd":1,"output_tokens":-1}`, `{"usd":1,"problem":"other"}`} {
+		if code, b := use(bad); code != 400 || strings.Contains(b, "{") {
+			t.Error(bad, code, b)
 		}
+	}
+	if code, _ := use(`{"usd":1,"job":3}`); code != 409 {
+		t.Errorf("an unknown word: %d", code)
 	}
 	if spent, _ := f.usd(); spent != 0 {
 		t.Errorf("%v from refused reports", spent)
@@ -173,10 +188,17 @@ func TestUseOfThePlanIsCounted(t *testing.T) {
 	if code, b := use(`{"usd":12.5,"input_tokens":10,"output_tokens":2,"problem":"limit"}`); code != 200 || strings.TrimSpace(b) != `{"usd":7.5}` {
 		t.Errorf("%d %s", code, b)
 	}
-	if spent, _ := f.usd(); spent != 12.5 || !strings.Contains(f.s.PlanNote(), "limit") {
+	var row string
+	if err := f.db.QueryRow(t.Context(), `SELECT concat_ws(' ',job_id,attempt_id,model,input_tokens,output_tokens,usd) FROM usage`).Scan(&row); err != nil || row != "1 1 claude-opus-5-6 10 2 12.5" {
+		t.Errorf("%s %v", row, err)
+	}
+	if _, b := f.do(t.Context(), "GET", "/api/state", "op", nil); !strings.Contains(b, `"note" : "The subscription's usage limit is reached.`) {
+		t.Errorf("the board does not tell: %.300s", b)
+	}
+	if spent, _ := f.usd(); spent != 12.5 || f.s.PlanNote() != "The subscription's usage limit is reached. Work goes on by itself when the plan allows it again." {
 		t.Errorf("%v, %q", spent, f.s.PlanNote())
 	}
-	if _, b := use(`{"usd":9,"problem":"login"}`); strings.TrimSpace(b) != `{"usd":0}` || !strings.Contains(f.s.PlanNote(), "setup-token") {
+	if _, b := use(`{"usd":9,"problem":"login"}`); strings.TrimSpace(b) != `{"usd":0}` || !strings.Contains(f.s.PlanNote(), "claude setup-token, and store it with: install.sh --renew CLAUDE_CODE_OAUTH_TOKEN") {
 		t.Errorf("%s, %q", b, f.s.PlanNote())
 	}
 	marks := func() (s string) {
@@ -188,12 +210,27 @@ func TestUseOfThePlanIsCounted(t *testing.T) {
 	if m := marks(); m != "tt" {
 		t.Errorf("after a refusal: %s", m)
 	}
-	defer func() {
-		if m := marks(); m != "ft" {
-			t.Errorf("after a run that went well: %s", m)
-		}
-	}()
 	if _, _ = use(`{"usd":0}`); f.s.PlanNote() != "" {
 		t.Errorf("still %q", f.s.PlanNote())
+	}
+	if m := marks(); m != "ft" {
+		t.Errorf("after a run that went well: %s", m)
+	}
+	// Yesterday's use is not today's, and a run without a price still counts.
+	f.exec(`UPDATE usage SET at=at-interval '1 day'`)
+	if _, b := use(`{"input_tokens":3}`); strings.TrimSpace(b) != `{"usd":20}` {
+		t.Error(b)
+	}
+	if err := f.db.QueryRow(t.Context(), `SELECT count(*)||' '||max(input_tokens) FROM usage WHERE usd=0`).Scan(&row); err != nil || row != "1 3" {
+		t.Errorf("%s %v", row, err)
+	}
+	f.s.C.Cfg.Model = ""
+	if _, _ = use(`{"usd":1}`); f.db.QueryRow(t.Context(), `SELECT model FROM usage ORDER BY id DESC LIMIT 1`).Scan(&row) != nil || row != defaultModel {
+		t.Errorf("model %q", row)
+	}
+	f.exec(`DELETE FROM usage`)
+	f.exec(`DELETE FROM attempts`)
+	if code, _ := use(`{"usd":1}`); code == 200 {
+		t.Error("the use of an attempt that is gone")
 	}
 }

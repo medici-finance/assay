@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
@@ -55,10 +56,11 @@ func TestOwnerHearsWhatSaysNothing(t *testing.T) {
 	r.sql(t, `UPDATE jobs SET state='ready', head_sha=$1, base_sha=$2, approved_sha=$1, approved_by='kim', ready_at=now()`, head, main)
 	r.train(t, c)
 	cand := r.text(t, `SELECT sha FROM candidates`)
+	notes := "Nobody notices f."
 	check := func(look string) {
 		t.Helper()
 		r.sql(t, `UPDATE candidates SET verdict=''`)
-		res := api.Result{Outcome: "ok", Subject: cand, Look: look, Idle: []string{"3", "2", "not mine"}, Notes: "Nobody notices f."}
+		res := api.Result{Outcome: "ok", Subject: cand, Look: look, Idle: []string{"3", "2", "not mine"}, Notes: notes}
 		for _, id := range []string{"1", "2", "3"} {
 			res.Rows = append(res.Rows, api.RowResult{ID: id, Command: "look", Pass: true})
 		}
@@ -80,6 +82,10 @@ func TestOwnerHearsWhatSaysNothing(t *testing.T) {
 	check("")
 	r.expect(t, "it goes on", "ready true "+says, `SELECT state||' '||(approved_sha=head_sha)||' '||idle FROM jobs`)
 	r.expect(t, "the history", "check: "+says, `SELECT detail FROM events WHERE kind='attempt-ok' ORDER BY id DESC LIMIT 1`)
+	notes = strings.Repeat("n", 9000)
+	check("") // the board shows it, for every job
+	r.expect(t, "a long word", "2000", `SELECT length(idle)::text FROM jobs`)
+	notes = "Nobody notices f."
 	check("Look here.")
 	r.expect(t, "asked again", "ready false Look here. "+says, `SELECT state||' '||(approved_sha=head_sha)||' '||reason FROM jobs`)
 	r.sql(t, `UPDATE jobs SET state='reviewing'`)

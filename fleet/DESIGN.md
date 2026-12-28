@@ -181,13 +181,17 @@ readiness probe and `board.js`; `internal/api/stop_test.go` adds them up and fai
 
 | Case | At most | Made of |
 |---|---|---|
-| nothing dead | 1.6 s | another controller sees the row (0.5) and answers the heartbeats it holds back (0.1), kill (1) |
+| nothing dead | 1.6 s, and for a pod that was being started 6 s from the start of its process | another controller sees the row (0.5) and answers the heartbeats it holds back (0.1), kill (1) |
 | both controllers killed | 13 s | lease (12), kill (1); less when a new controller is up before |
 | leader frozen | 12.5 s | it gets no new connection (4, and 1 to spread), next press (1), a heartbeat that hangs on it (5), pause (0.5), kill (1) |
 | both frozen | 13 s | lease (12), kill (1); the row can only be written with `fleet stop --db`, but the workers end without it |
 | leader frozen in a transaction | 12.5 s | the database ends the transaction after 2 s, which is over before the frozen controller is taken out |
 | database restarted | 14.6 s | it is back just before the lease ends (12), next press (1), then as with nothing dead (1.6). If it stays away: 13 s |
 
+* A pod that was being started at the press is the last to go. The stop deletes it from the cluster at once, but Kubernetes still brings its
+  process up, 0 to 2 s after the press, and as a rule no answer reaches it any more. It asks for 5 s and ends (`FirstContact`); nothing else has
+  run in it. Measured on a cluster that made 14 to 20 pods at the press: of about 140 processes 7 were left after 1 s, all in such pods, and
+  the last one was gone after 5.1 to 6.8 s.
 * A worker counts its lease from the moment when it sent its last answered heartbeat, and begins to do so before it asks for its job. One
   that no controller has answered at all ends 5 s after its process started. So a pod that Kubernetes starts more than 9 s after the press,
   while both controllers are frozen, is there later than 15 s: for 6 s, with nothing in it but `fleet worker`, which asks and ends.

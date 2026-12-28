@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 const login = "the-owners-login-0123456789"
@@ -19,7 +20,7 @@ func standIn(t *testing.T, w *worker, script string) (told func(name string) str
 	t.Helper()
 	dir := t.TempDir()
 	s := "#!/bin/bash\nd=" + dir + "\nn=$(ls $d | grep -c '^in')\nprintf '%s\\n' \"$@\" >$d/args; env >$d/env; cat >$d/in$n\n" + script + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(s), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(dir, "claude"), []byte(s)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
@@ -91,8 +92,9 @@ func TestThePlansLimitIsWaitedFor(t *testing.T) {
 		}
 		seen <- false
 	}()
-	if out, err := w.newAgent("build").ask(t.Context(), "do it"); err != nil || out != "all done" {
-		t.Fatalf("%q %v", out, err)
+	from := time.Now()
+	if out, err := w.newAgent("build").ask(t.Context(), "do it"); err != nil || out != "all done" || time.Since(from) < planWait {
+		t.Fatalf("%q %v after %s", out, err, time.Since(from))
 	}
 	if !<-seen || w.waiting.Load() {
 		t.Error("the wait was not marked, or still is")
@@ -151,13 +153,15 @@ func TestClaudeCodeFails(t *testing.T) {
 // Work with the login in it is not sent on: it would be pushed for others to read.
 func TestTheLoginIsNotCommitted(t *testing.T) {
 	for do, wrong := range map[string]bool{
-		`printf 'x\0%s' "$CLAUDE_CODE_OAUTH_TOKEN" >notes.txt`:                   true,
-		`printf 'x\0%s' "$CLAUDE_CODE_OAUTH_TOKEN" >a.tmp`:                       false, // ignored by git
-		`echo x >"a$CLAUDE_CODE_OAUTH_TOKEN.txt"`:                                true,
-		`mkdir "$CLAUDE_CODE_OAUTH_TOKEN"; echo x >"$CLAUDE_CODE_OAUTH_TOKEN/b"`: true,
-		`ln -s "/tmp/$CLAUDE_CODE_OAUTH_TOKEN" l`:                                true,
-		`git config color.ui always; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`:         true,
-		`echo '* -diff' >.gitattributes; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`:     true,
+		`printf 'x\0%s' "$CLAUDE_CODE_OAUTH_TOKEN" >notes.txt`:                                                 true,
+		`printf 'x\0%s' "$CLAUDE_CODE_OAUTH_TOKEN" >a.tmp`:                                                     false, // ignored by git
+		`echo x >"a$CLAUDE_CODE_OAUTH_TOKEN.txt"`:                                                              true,
+		`mkdir "$CLAUDE_CODE_OAUTH_TOKEN"; echo x >"$CLAUDE_CODE_OAUTH_TOKEN/b"`:                               true,
+		`ln -s "/tmp/$CLAUDE_CODE_OAUTH_TOKEN" l`:                                                              true,
+		`git config color.ui always; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`:                                       true,
+		`git config diff.x.textconv true; echo '* diff=x' >.gitattributes; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`: true,
+		`git config diff.external true; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`:                                    true,
+		`echo '* -diff' >.gitattributes; echo "$CLAUDE_CODE_OAUTH_TOKEN" >c`:                                   true,
 	} {
 		c := newController(t, "build")
 		w := inside(t, c)

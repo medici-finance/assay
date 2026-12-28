@@ -41,10 +41,7 @@ func New(s Site, token TokenSource) (Forge, error) {
 		if err != nil {
 			return nil, err
 		}
-		pool, err := x509.SystemCertPool()
-		if err != nil {
-			return nil, err
-		}
+		pool := x509.NewCertPool() // and no other, as git takes the file too
 		if !pool.AppendCertsFromPEM(pem) {
 			return nil, errors.New("the file with the certificate of the forge has none")
 		}
@@ -192,32 +189,15 @@ func on[T any](a api, repo string, f func() (T, error)) (T, error) {
 	return got, outcome(err)
 }
 
-// names refuses a branch that git would take but that nothing here makes.
-func names(branch string) error {
-	if !branchName.MatchString(branch) || strings.Contains(branch, "..") {
-		return fmt.Errorf("bad branch name %q", branch)
-	}
-	return nil
-}
-
 func (a api) Ref(ctx context.Context, repo, branch string) (string, error) {
-	if err := names(branch); err != nil {
-		return "", err
-	}
 	return on(a, repo, func() (string, error) { return a.c.Ref(ctx, branch) })
 }
 
 func (a api) FindPR(ctx context.Context, repo, branch string) (int, error) {
-	if err := names(branch); err != nil {
-		return 0, err
-	}
 	return on(a, repo, func() (int, error) { return a.c.FindPR(ctx, branch) })
 }
 
 func (a api) OpenPR(ctx context.Context, repo, branch, title, body string) (int, error) {
-	if err := names(branch); err != nil {
-		return 0, err
-	}
 	return on(a, repo, func() (int, error) { return a.c.OpenPR(ctx, branch, title, body) })
 }
 

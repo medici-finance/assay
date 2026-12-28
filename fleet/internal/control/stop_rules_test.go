@@ -59,6 +59,30 @@ func TestNoWorkerStartsWhileAStopIsWritten(t *testing.T) {
 	}
 }
 
+// Nor does a job land on what was so before the stop, or before the owner held it.
+func TestNoLandingWhileAStopIsWritten(t *testing.T) {
+	for what, change := range map[string]string{"a stop": `UPDATE control SET stopped=true`, "a hold": `UPDATE jobs SET state='held'`} {
+		r, c := trainRig(t)
+		ctx := context.Background()
+		r.queue(t, c, "s/0")
+		r.sql(t, `UPDATE jobs SET state='ready', head_sha='head', approved_sha='head'`)
+		r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha,verdict) VALUES (1,'good','p','head','pass')`)
+		tx, err := r.db.Begin(ctx)
+		ok(t, err)
+		_, err = tx.Exec(ctx, change)
+		ok(t, err)
+		done := make(chan error, 1)
+		go func() { done <- c.wantLand(ctx, trainJob{id: 1, head: "head", cand: "good", candParent: "p"}) }()
+		eventually(t, "the landing waits", func() bool {
+			return len(done) > 0 || r.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) == 1
+		})
+		ok(t, tx.Commit(ctx))
+		if err := <-done; err == nil || r.count(t, `SELECT count(*) FROM effects`) != 0 {
+			t.Errorf("%s: it lands: %v", what, err)
+		}
+	}
+}
+
 // A worker that found no controller did nothing: its attempt gets another pod, and nothing is lost. Each pod waits twice as long as the
 // one before. An attempt that never comes to anything ends all the same, and so does one whose worker had its job.
 func TestAWorkerThatFoundNoControllerIsStartedAgain(t *testing.T) {

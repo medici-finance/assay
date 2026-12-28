@@ -14,12 +14,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
 
-// `fleet stop --db` takes no lock that a backup, a controller or somebody's open transaction could stand in the way of: only the rows
-// that it changes. Applying the schema would wait for all of them.
-func TestStopThroughTheDatabaseWaitsForNoTable(t *testing.T) {
+// database makes one that is gone after the test.
+func database(t *testing.T) (dsn string) {
+	t.Helper()
 	admin := os.Getenv("FLEET_TEST_DSN")
 	if admin == "" {
 		t.Skip("FLEET_TEST_DSN is not set: these tests need a disposable PostgreSQL")
@@ -28,16 +29,22 @@ func TestStopThroughTheDatabaseWaitsForNoTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("fleet_cmd_%d", os.Getpid())
+	name := fmt.Sprintf("fleet_cmd_%d_%d", os.Getpid(), time.Now().UnixNano())
 	if _, err := conn.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		_, _ = conn.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
 		_ = conn.Close(context.Background())
-	}()
+	})
 	a := conn.Config()
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", a.User, a.Password, a.Host, a.Port, name)
+	return fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", a.User, a.Password, a.Host, a.Port, name)
+}
+
+// `fleet stop --db` takes no lock that a backup, a controller or somebody's open transaction could stand in the way of: only the rows
+// that it changes. Applying the schema would wait for all of them.
+func TestStopThroughTheDatabaseWaitsForNoTable(t *testing.T) {
+	dsn := database(t)
 	db, err := store.Open(t.Context(), dsn, 20*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -60,9 +67,9 @@ func TestStopThroughTheDatabaseWaitsForNoTable(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("not stopped while the tables are in use: %v (%v) %s", err, ctx.Err(), out)
 	}
-	var stopped bool
-	if err := db.QueryRow(t.Context(), `SELECT stopped FROM control`).Scan(&stopped); err != nil || !stopped {
-		t.Errorf("stopped %v, %v", stopped, err)
+	var state string
+	if err := db.QueryRow(t.Context(), `SELECT concat_ws(' ', stopped, stopped_by, (SELECT string_agg(kind||' '||actor,',') FROM events)) FROM control`).Scan(&state); err != nil || state != "t owner stop owner" {
+		t.Errorf("%q, %v", state, err)
 	}
 }
 
@@ -87,6 +94,23 @@ func TestStopDoesNotWaitForADeadController(t *testing.T) {
 	if err := stop(t.Context()); err != nil || time.Since(begin) > time.Minute {
 		t.Errorf("%v after %s", err, time.Since(begin))
 	}
+}
+
+// The first request is sent at once, not when it is time to ask again. One try of a few is enough: this machine may be busy.
+func TestStopIsSentAtOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) }))
+	defer srv.Close()
+	t.Setenv("FLEET_URL", srv.URL)
+	for range 5 {
+		begin := time.Now()
+		if err := stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if time.Since(begin) < api.StopAgain {
+			return
+		}
+	}
+	t.Error("the stop waits before it asks")
 }
 
 func TestStopSaysWhenItDidNotWork(t *testing.T) {

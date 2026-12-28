@@ -66,3 +66,22 @@ func TestAStopStaysBelowFifteenSeconds(t *testing.T) {
 		t.Error("one lost request must not end a worker")
 	}
 }
+
+// The numbers themselves, for what no sum shows.
+func TestTimesOfAStop(t *testing.T) {
+	if StopWithin != 15*time.Second {
+		t.Errorf("a stop may take %s", StopWithin)
+	}
+	if FirstContact > StopWithin/2 {
+		t.Errorf("a pod that starts late looks for a controller for %s", FirstContact)
+	}
+	if BeatHold < 2*time.Second {
+		t.Errorf("hundreds of workers ask every %s", BeatHold)
+	}
+	if KillTime < 500*time.Millisecond {
+		t.Errorf("%s are not enough to kill a busy pod", KillTime)
+	}
+	if ExitAlone <= 10 || ExitAlone > 125 { // 10 is a worker that was stopped, above 125 speaks the shell or a signal
+		t.Errorf("exit code %d says something else", ExitAlone)
+	}
+}

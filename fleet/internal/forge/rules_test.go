@@ -26,6 +26,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/forge"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 // says is a forge that answers what the test tells it to, and keeps the requests.
@@ -110,8 +111,9 @@ func TestAppKeyIsCheckedAtTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, file := range map[string]string{"absent": plain + "y", "no PEM": plain, "not RSA": pemFile(t, "PRIVATE KEY", der), "garbage": pemFile(t, "PRIVATE KEY", []byte("x"))} {
-		if _, err := forge.NewAppToken("http://x", "7", "42", file, "o/r"); err == nil {
-			t.Error("accepted a key file that is", what)
+		_, err := forge.NewAppToken("http://x", "7", "42", file, "o/r")
+		if want := map[string]string{"absent": "open " + file + ": no such file or directory", "no PEM": file + ": no PEM block", "not RSA": file + ": not an RSA key", "garbage": file + ": asn1: "}[what]; err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("a key file that is %s: %v, want %s", what, err, want)
 		}
 	}
 	names := []string{"FORGE_APP_ID", "FORGE_INSTALLATION_ID", "FORGE_APP_KEY_FILE"}
@@ -121,8 +123,8 @@ func TestAppKeyIsCheckedAtTheStart(t *testing.T) {
 			t.Setenv(k, map[string]string{"FORGE_APP_ID": "7", "FORGE_INSTALLATION_ID": "42", "FORGE_APP_KEY_FILE": keyFile(t)}[k])
 		}
 		t.Setenv(missing, "")
-		if _, err := forge.TokenFor("", forge.Site{API: "http://x", Repo: "o/r"}); err == nil {
-			t.Error("started without", missing)
+		if _, err := forge.TokenFor("", forge.Site{API: "http://x", Repo: "o/r"}); err == nil || err.Error() != "set FORGE_TOKEN, or FORGE_APP_ID, FORGE_INSTALLATION_ID and FORGE_APP_KEY_FILE" {
+			t.Error("started without", missing, err)
 		}
 	}
 }
@@ -232,8 +234,13 @@ func TestOddNamesAreNotSent(t *testing.T) {
 	s := newSays(t, func(*http.Request) (int, string) { return 200, "{}" })
 	f := s.forge()
 	for _, c := range [][2]string{{"acme/../x", "a"}, {"acme", "a"}, {repo, "a?b"}, {repo, "../a"}, {repo, "a..b"}, {repo, "-a"}, {repo, ""}} {
-		if _, err := f.Ref(t.Context(), c[0], c[1]); err == nil {
-			t.Error("accepted", c)
+		_, ref := f.Ref(t.Context(), c[0], c[1])
+		_, find := f.FindPR(t.Context(), c[0], c[1])
+		_, open := f.OpenPR(t.Context(), c[0], c[1], "t", "b")
+		for _, err := range []error{ref, find, open} {
+			if err == nil || !strings.HasPrefix(err.Error(), fmt.Sprintf("bad branch name %q", c[1])) && err.Error() != fmt.Sprintf("bad repository name %q: this is the forge of %s", c[0], repo) {
+				t.Error("accepted", c, err)
+			}
 		}
 	}
 	dir := t.TempDir()
@@ -453,7 +460,7 @@ func TestWhatGitSaysAboutAPush(t *testing.T) {
 	bin := t.TempDir()
 	saw := filepath.Join(bin, "env")
 	script := "#!/bin/sh\nenv > " + saw + "\necho \"$@\" >> " + saw + "\nprintf '%s\\n' \"$SAY_OUT\"\nprintf '%s\\n' \"$SAY_ERR\" >&2\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(bin, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -533,7 +540,7 @@ func TestSwapNeedsWhatIsThere(t *testing.T) {
 func TestCancelReachesTheHelpersOfGit(t *testing.T) {
 	bin := t.TempDir()
 	pid := filepath.Join(bin, "pid")
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nsleep 300 &\necho $! > "+pid+".new; mv "+pid+".new "+pid+"\nwait\n"), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(bin, "git"), []byte("#!/bin/sh\nsleep 300 &\necho $! > "+pid+".new; mv "+pid+".new "+pid+"\nwait\n")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))

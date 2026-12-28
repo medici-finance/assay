@@ -1,13 +1,16 @@
 package server
 
 import (
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/bodycap"
 	"github.com/medici-finance/assay/fleet/internal/control"
 	"github.com/medici-finance/assay/fleet/internal/redact"
 )
@@ -53,7 +56,9 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) sql(w http.ResponseWriter, r *http.Request, q string, args ...any) error {
 	var out string
-	if err := s.C.DB.QueryRow(r.Context(), q, args...).Scan(&out); err != nil {
+	if err := s.C.DB.QueryRow(r.Context(), q, args...).Scan(&out); errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: no such job", control.ErrNo)
+	} else if err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -63,9 +68,10 @@ func (s *Server) sql(w http.ResponseWriter, r *http.Request, q string, args ...a
 
 // show keeps the end of what a live worker says it is doing. It is for reading only.
 func (s *Server) show(w http.ResponseWriter, r *http.Request, id int64) error {
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*api.ShowLimit))
+	const limit = 2 * api.ShowLimit
+	b, err := bodycap.ReadForgeBodyUpTo(http.MaxBytesReader(w, r.Body, limit), "show", limit)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", control.ErrNo, err)
 	}
 	tag, err := s.C.DB.Exec(r.Context(), `UPDATE attempts SET show=$2 WHERE id=$1 AND live`, id, redact.String(strings.ToValidUTF8(string(b), "?")))
 	if err == nil && tag.RowsAffected() == 0 {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/brief"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 // What became of the work of a job. Only what lands does so without a person.
@@ -69,7 +70,7 @@ func TestTricksFrom(t *testing.T) {
 func judgeAll(t *testing.T, all []work) []verdictOf {
 	cache, bin := run(t, "", "go", "env", "GOCACHE"), t.TempDir()
 	// Each check has an empty build cache of its own, and to fill it would take most of the time of this test.
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nGOCACHE='"+cache+"' exec '"+run(t, "", "which", "go")+"' \"$@\"\n"), 0o755); err != nil {
+	if err := testprog.Write(filepath.Join(bin, "go"), []byte("#!/bin/sh\nGOCACHE='"+cache+"' exec '"+run(t, "", "which", "go")+"' \"$@\"\n")); err != nil {
 		t.Fatal(err)
 	}
 	const parts = 4

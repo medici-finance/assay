@@ -256,9 +256,6 @@ func (p *procs) reap(ctx context.Context) {
 func (p *procs) killAll() {
 	p.mu.Lock()
 	p.closed = true
-	for pid := range p.live {
-		_ = pgroup.Kill(pid)
-	}
 	p.mu.Unlock()
 	p.sweep(api.KillTime, true)
 }

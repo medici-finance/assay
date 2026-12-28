@@ -138,7 +138,8 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	if err != nil && !errors.Is(err, context.Canceled) {
+	// Only for a controller is it no failure to be told to end. A command that was interrupted, a stop above all, may have done nothing.
+	if err != nil && (os.Args[1] != "controller" || !errors.Is(err, context.Canceled)) {
 		_, _ = fmt.Fprintln(stderr, "fleet:", err)
 		os.Exit(1)
 	}
@@ -329,6 +330,8 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 	if need["FLEET_URL"] == "" {
 		return fail(errors.New("FLEET_URL is not set, and there is no Service fleet-controller to take it from"))
 	}
+	// These have a place that the manifests in deploy/ know.
+	need["MIRROR_DIR"], need["WORKER_NAMESPACE"], need["LISTEN"] = env("MIRROR_DIR", "/var/lib/fleet"), env("WORKER_NAMESPACE", "fleet-work"), env("LISTEN", ":8080")
 	var errs []error
 	secs := func(k string, def int) time.Duration {
 		d, err := seconds(k, def)
@@ -345,7 +348,7 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 	count := func(k, def string) int {
 		n := num(k, def)
 		if n < 1 || n > 1e6 {
-			errs = append(errs, fmt.Errorf("%s must be 1 or more", k))
+			errs = append(errs, fmt.Errorf("%s must be a number from 1 to a million", k))
 		}
 		return int(n)
 	}
@@ -378,7 +381,7 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		}
 	}
 	if ip := os.Getenv("POD_IP"); ip != "" {
-		_, port, err := net.SplitHostPort(env("LISTEN", ":8080"))
+		_, port, err := net.SplitHostPort(need["LISTEN"])
 		if err != nil {
 			return fail(fmt.Errorf("LISTEN: %w", err))
 		}
@@ -441,17 +444,17 @@ func controller(ctx context.Context) error {
 	if _, err := db.Exec(ctx, `UPDATE control SET refused_at=NULL WHERE refused_at IS NOT NULL`); err != nil { // it may have a new login now
 		return err
 	}
-	pods, err := kube.InCluster(env("WORKER_NAMESPACE", "fleet-work"))
+	pods, err := kube.InCluster(need["WORKER_NAMESPACE"])
 	if err != nil {
 		return err
 	}
-	mirror, err := gitx.Init(ctx, filepath.Join(env("MIRROR_DIR", "/var/lib/fleet"), "repo.git"))
+	mirror, err := gitx.Init(ctx, filepath.Join(need["MIRROR_DIR"], "repo.git"))
 	if err != nil {
 		return err
 	}
 	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Reviewer: reviewer,
 		Forge: lands})
-	srv := server.NewHTTP(env("LISTEN", ":8080"), (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
+	srv := server.NewHTTP(need["LISTEN"], (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	runCtx, cancel := context.WithCancel(ctx)
