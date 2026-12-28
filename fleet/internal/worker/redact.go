@@ -14,7 +14,7 @@ import (
 // sealed takes the secrets out of every text of a result that this worker wrote itself. The rest came from the controller and has to go
 // back as it was.
 func sealed(r api.Result) api.Result {
-	r.Detail, r.Look = redact.String(r.Detail), redact.String(r.Look)
+	r.Detail, r.Look, r.Notes = redact.String(r.Detail), redact.String(r.Look), redact.String(r.Notes)
 	r.Rows = append([]api.RowResult(nil), r.Rows...)
 	for i := range r.Rows {
 		r.Rows[i].Output = redact.String(r.Rows[i].Output)

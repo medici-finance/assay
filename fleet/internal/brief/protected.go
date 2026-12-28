@@ -123,11 +123,9 @@ var (
 		`package\.json|\.(prettier|trivy|semgrep|markdownlint|stylelint)ignore|\.markdownlint[^/]*|\.semgrep[^/]*|\.hadolint\.ya?ml|biome\.jsonc?|(jest|vitest|vite|playwright|cypress|karma|ava|eslint)\.(config|conf|workspace)\.[^/]+|\.(mocharc|eslintrc|jestrc|nycrc)[^/]*|\.eslintignore|\.?golangci\.(ya?ml|toml|json)|\.shellcheckrc|\.gitleaks\.toml|\.gitleaksignore|\.yamllint[^/]*)$`)
 	testName = regexp.MustCompile(`(?i)(^|/)(tests?|testing|testlib|__tests__|specs?)/|_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
 	// lists are data that decide what counts as wrong: what a checker leaves out, what it knows already, what it expects.
-	lists = regexp.MustCompile(`(?i)(^|[/._-])(\w*ignore|allow(list|ed)?|deny(list)?|skip(s|ped|list)?|baselines?|known|exclu\w+|exceptions?|exempt\w*|waivers?|suppress\w*|expected|golden|cases|quarantine\w*)([_-][^/.]*)*(\.(txt|json|jsonl|ya?ml|toml|csv|tsv|lst|list))?$`)
-	// modules are source that another file imports, in languages whose files can be run too.
-	modules = regexp.MustCompile(`(?i)\.(py|js|mjs|cjs|ts|rb|pl|lua|php)$`)
-	source  = regexp.MustCompile(`\.(go|rs|c|h|cc|cpp|hpp|java|kt|swift|cs|scala|md)$`)
-	aTest   = regexp.MustCompile(`(?i)_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
+	lists  = regexp.MustCompile(`(?i)(^|[/._-])(\w*ignore|allow(list|ed)?|deny(list)?|skip(s|ped|list)?|baselines?|known|exclu\w+|exceptions?|exempt\w*|waivers?|suppress\w*|expected|golden|cases|quarantine\w*)([_-][^/.]*)*(\.(txt|json|jsonl|ya?ml|toml|csv|tsv|lst|list))?$|\.snap$|(^|/)__snapshots__/`)
+	source = regexp.MustCompile(`\.(go|rs|c|h|cc|cpp|hpp|java|kt|swift|cs|scala|md)$`)
+	aTest  = regexp.MustCompile(`(?i)_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
 )
 
 // Judges sorts out which files of a change may decide what a check says. restore: those that were there and are edited or deleted. drop:
@@ -135,22 +133,19 @@ var (
 // as wrong; a new one of these only if an old script could pick it up and no check names it. The rows are run once more with the old
 // files, and a person looks when that says something else.
 //
-// Two kinds of files that the brief names are the work itself and stay. A module, when the job's checks do nothing but run tests that
-// they name and the change brings: the same is always done with Go source. And the one file that the brief is about: without it nothing
-// is left of the change, and that the checks fail then has been seen already.
+// The one file that a brief is about is the work itself and stays: without it nothing is left of the change, and that the checks fail then
+// has been seen already. The worker leaves out more, when it has measured that a check notices wrong results of the work.
 func Judges(text string, changed, existing []string, checks []api.Check) (restore, drop []string) {
 	var commands strings.Builder
 	for _, c := range checks {
 		commands.WriteString(c.Run + "\n")
 	}
 	foreign, _ := outside(text, changed)
-	tested := onlyNamedTests(changed, checks)
 	for _, p := range changed {
 		off := switches.MatchString(p)
 		judge, there := off || judgeName.MatchString(p) || testName.MatchString(p), slices.Contains(existing, p)
 		mine := !slices.Contains(foreign, p)
 		switch {
-		case mine && tested && modules.MatchString(p) && !off && !testName.MatchString(p):
 		case there && (judge || !mine || lists.MatchString(p)):
 			restore = append(restore, p)
 		case there:
@@ -170,48 +165,6 @@ func Judges(text string, changed, existing []string, checks []api.Check) (restor
 	}
 	return restore, drop
 }
-
-// onlyNamedTests: apart from commands that only look, the checks run nothing but tests of Python or Node, and each names its files, all of
-// which the change adds or edits. So no script that was there before can be steered by what else the change edits.
-func onlyNamedTests(changed []string, checks []api.Check) bool {
-	var tests []string
-	for _, p := range changed {
-		if aTest.MatchString(p) {
-			tests = append(tests, path.Base(p), strings.TrimSuffix(path.Base(p), path.Ext(p)))
-		}
-	}
-	found := false
-	for _, c := range checks {
-		for _, words := range commands(c.Run) {
-			if looks(words) {
-				continue
-			}
-			m := testRun.FindString(strings.Join(words, " "))
-			if m == "" {
-				return false
-			}
-			named := false
-			for _, w := range strings.Fields(strings.Join(words, " ")[len(m):]) {
-				name := path.Base(w)
-				if strings.Contains(m, "unittest") { // test_a.Class.test
-					name, _, _ = strings.Cut(name, ".")
-				}
-				if slices.Contains(tests, name) {
-					named = true
-				} else if modules.MatchString(w) || w == "discover" || strings.HasPrefix(w, "/") || strings.HasPrefix(w, "-r") || w == "--require" || w == "--import" {
-					return false
-				}
-			}
-			if !named {
-				return false
-			}
-			found = true
-		}
-	}
-	return found
-}
-
-var testRun = regexp.MustCompile(`^(python3?( -[BIu])* -m (unittest|pytest)|pytest|node( --[a-z-]+)*? --test)\b`)
 
 // Foreign are those of the files that the brief does not name.
 func Foreign(text string, changed []string) []string {

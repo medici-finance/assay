@@ -133,7 +133,7 @@ func TestSecretsLeaveNoWorker(t *testing.T) {
 func TestEveryTextOfAResultIsSealed(t *testing.T) {
 	asGiven := []string{"Outcome", "Head", "Bundle", "Subject", "ID", "Command", "ExitCode", "Pass", "Unknown", "OutputSHA", "Idle"} // fixed words, hashes, or the controller's own text
 	for _, s := range fakes.Secrets() {
-		in := api.Result{Detail: s.Text, Look: s.Text, Rows: []api.RowResult{{Command: "x", Output: "a"}, {Output: s.Text}}}
+		in := api.Result{Detail: s.Text, Look: s.Text, Notes: s.Text, Rows: []api.RowResult{{Command: "x", Output: "a"}, {Output: s.Text}}}
 		out := sealed(in)
 		for _, v := range []reflect.Value{reflect.ValueOf(out), reflect.ValueOf(out.Rows[1])} {
 			for i := range v.NumField() {

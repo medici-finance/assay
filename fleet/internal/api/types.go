@@ -58,8 +58,9 @@ type Result struct {
 	Bundle  []byte      `json:"bundle,omitempty"`  // build: git bundle Base..Head (ref refs/heads/result)
 	Subject string      `json:"subject,omitempty"` // review/check: commit actually examined
 	Rows    []RowResult `json:"rows,omitempty"`
-	Look    string      `json:"look,omitempty"` // check: every row passed, but a person must look first, and why
-	Idle    []string    `json:"idle,omitempty"` // check: those that pass without the change too
+	Look    string      `json:"look,omitempty"`  // check: every row passed, but a person must look first, and why
+	Idle    []string    `json:"idle,omitempty"`  // check: those that pass without the change too
+	Notes   string      `json:"notes,omitempty"` // check: what no check notices or nobody could try, for whoever reviews the job next
 }
 
 // Heartbeat is the reply to POST /attempt/heartbeat.

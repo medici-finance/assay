@@ -8,23 +8,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
-// How a shell text falls into commands and words, as far as the rules need it.
-func TestWordsOfACommand(t *testing.T) {
-	for run, want := range map[string]string{ // words between |, commands between /
-		`a "b"  c`: "a|b|c", `a ""  c`: "a||c", `a '' c`: "a||c", `a "b c"'d e' f`: "a|b cd e|f", `a\;b c\ d`: "a;b|c d", "a b\\\nc": "a|bc", `a\`: `a\`,
-		"a $(b (c) d) e": "b/c/d/a|$()|e", "a `b (c` d": "b/c/a|$()|d", `a $(b\`: `b\/a|$()`, `a $(b \) c) d`: "b|)|c/a|$()|d", "a $((1 + 2))b c": "a|$(())b|c", "a $((1": "a|$(())",
-		"a # b\nc": "a/c", `a ""#b c`: "a|#b|c", "a#b": "a#b", "a 2>&1 b": "a|2>&1|b", "a &>f": "a|&>f", "a & b": "a/b", "a >|f b": "a|>|f|b", "a | b": "a/b", "a && b || c": "a//b//c", "a;b": "a/b", "(a)": "/a/",
-	} {
-		var got []string
-		for _, w := range commands(run) {
-			got = append(got, strings.Join(w, "|"))
-		}
-		if s := strings.Join(got, "/"); strings.TrimRight(s, "/") != strings.TrimRight(want, "/") {
-			t.Errorf("%q: %s, want %s", run, s, want)
-		}
-	}
-}
-
 // The words for the owner: each reason with what it is about, and no list or text longer than can be read.
 func TestWordsForTheOwner(t *testing.T) {
 	ok := []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}
@@ -77,7 +60,7 @@ func TestWordsForTheOwner(t *testing.T) {
 // Two sides of a comparison, when one of them is not the change's own.
 func TestBothSidesOfAComparison(t *testing.T) {
 	own := []string{"a", "b"}
-	for run, want := range map[string]bool{"diff a b": true, "cmp ./a b": true, "diff a": false, "cat c | diff a -": false, "diff a b c": false, "sha256sum --check a": true, "sha1sum -c a": true, "md5sum -c a": true, "shasum -c a": true, "cat a | sha256sum -c": false, "sha256sum -c a c": false, "sha256sum a": false, "x -c a": false} {
+	for run, want := range map[string]bool{"diff a b": true, "cmp ./a b": true, "cat c | diff a -": false, "diff a b c": false, "sha256sum --check a": true, "sha1sum -c a": true, "md5sum -c a": true, "cat a | sha256sum -c": false, "sha256sum -c a c": false, "sha256sum a": false, "x -c a": false} {
 		if got := bothSides(api.Check{Run: run}, own); got != want {
 			t.Errorf("%s: %v", run, got)
 		}

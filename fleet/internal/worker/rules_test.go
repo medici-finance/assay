@@ -418,6 +418,11 @@ git config core.fsmonitor "$WORKDIR/evil"; git config commit.gpgsign true; git c
 	}
 }
 
+func asked(t *testing.T, w *worker, took map[string]time.Duration, limit time.Duration) string {
+	why, _ := w.look(t.Context(), took, limit)
+	return why
+}
+
 // Without the change the quickest check is asked first, and one that fails is enough. The question has an end.
 func TestLookIsShort(t *testing.T) {
 	c := newController(t, "check")
@@ -431,7 +436,7 @@ func TestLookIsShort(t *testing.T) {
 		return ck(id, "echo "+id+" >> "+log+"; grep two a.txt")
 	}
 	w.spec.Checks, w.spec.Old = []api.Check{row("slow"), row("quick"), row("middle")}, &api.Old{Parent: c.spec.Base}
-	if why := w.look(t.Context(), map[string]time.Duration{"slow": time.Hour, "middle": time.Minute, "quick": time.Second}, time.Hour); why != "" {
+	if why := asked(t, w, map[string]time.Duration{"slow": time.Hour, "middle": time.Minute, "quick": time.Second}, time.Hour); why != "" {
 		t.Error(why)
 	}
 	if b, _ := os.ReadFile(log); string(b) != "quick\nquick\nquick\n" { // with it once more, and without it again, to rule out chance
@@ -441,13 +446,13 @@ func TestLookIsShort(t *testing.T) {
 		n := filepath.Join(t.TempDir(), "n")
 		fails := map[string]string{"1": "[ $i = 1 ] || [ $i = 2 ]", "4": "[ $i = 1 ]"}[turns]
 		w.spec.Checks = []api.Check{ck("1", "echo x >> "+n+"; i=$(wc -l < "+n+"); if "+fails+"; then exit 1; fi")}
-		if why := w.look(t.Context(), nil, time.Hour); !strings.Contains(why, "same result each time") {
+		if why := asked(t, w, nil, time.Hour); !strings.Contains(why, "same result each time") {
 			t.Errorf("%s: %q", name, why)
 		}
 	}
 	w.spec.Checks = []api.Check{ck("1", "sleep 300")}
 	at := time.Now()
-	if why := w.look(t.Context(), nil, 2*time.Second); !strings.Contains(why, "no time") || time.Since(at) > time.Minute {
+	if why := asked(t, w, nil, 2*time.Second); !strings.Contains(why, "no time") || time.Since(at) > time.Minute {
 		t.Errorf("%q after %s", why, time.Since(at))
 	}
 }
@@ -462,7 +467,7 @@ func TestTimeoutTellsNothing(t *testing.T) {
 	}
 	w.cfg.RowTimeout = 3 * time.Second
 	w.spec.Checks, w.spec.Old = []api.Check{ck("1", "sleep 300")}, &api.Old{Parent: c.spec.Base}
-	if why := w.look(t.Context(), nil, time.Hour); !strings.Contains(why, "passes without this change too") {
+	if why := asked(t, w, nil, time.Hour); !strings.Contains(why, "passes without this change too") {
 		t.Error(why)
 	}
 	if row, o, err := w.row(t.Context(), w.spec.Checks[0], nil); err != nil || row.ExitCode != -1 || o.result != fact.Unknown || !strings.Contains(o.why, "timed out") {
@@ -518,13 +523,13 @@ func TestLookWithTheOldScripts(t *testing.T) {
 		if strings.Contains(cmd, "sleep") {
 			limit = 8 * time.Second
 		}
-		if why := w.look(t.Context(), nil, limit); why != want && (want == "" || !strings.Contains(why, want)) {
+		if why := asked(t, w, nil, limit); why != want && (want == "" || !strings.Contains(why, want)) {
 			t.Errorf("%s: %q", cmd, why)
 		}
 	}
 	w.spec.Old.Drop = []string{"added", "n2", "n3"}
 	w.spec.Checks = []api.Check{ck("1", "grep new added")}
-	if why := w.look(t.Context(), nil, time.Minute); !strings.Contains(why, "adds t*, t[n]ew, added, n2, 1 more.") {
+	if why := asked(t, w, nil, time.Minute); !strings.Contains(why, "adds t*, t[n]ew, added, n2, 1 more.") {
 		t.Errorf("many files: %q", why)
 	}
 	// What the old files do not have yet says nothing against the work, if the brief gave the job those files.
@@ -532,13 +537,13 @@ func TestLookWithTheOldScripts(t *testing.T) {
 	w.spec.Checks = []api.Check{ck("1", `grep new added || { echo "make: *** No rule to make target 'x'.  Stop."; exit 2; }`)}
 	for file, want := range map[string]string{"added": "", "tnew": "passes only because the change also edits or adds added."} {
 		w.spec.Brief = "---\nfiles:\n  - " + file + "\n---\n# T\n"
-		if why := w.look(t.Context(), nil, time.Minute); why != want && (want == "" || !strings.Contains(why, want)) {
+		if why := asked(t, w, nil, time.Minute); why != want && (want == "" || !strings.Contains(why, want)) {
 			t.Errorf("a brief that names %s: %q", file, why)
 		}
 	}
 	w.spec.Brief, w.spec.Checks[0].Expect = "---\nfiles:\n  - added\n---\n# T\n", []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}, {Kind: "exit", Op: "unknown", Value: "2"}}
 	w.spec.Checks = append(w.spec.Checks, ck("2", "grep new tmod"))
-	if why := w.look(t.Context(), nil, time.Minute); !strings.Contains(why, "passes only because") { // it could not look, which is another matter
+	if why := asked(t, w, nil, time.Minute); !strings.Contains(why, "passes only because") { // it could not look, which is another matter
 		t.Errorf("no answer with the old files: %q", why)
 	}
 	w.spec.Old.Restore, w.spec.Old.Drop = nil, nil
@@ -552,7 +557,7 @@ func TestLookWithTheOldScripts(t *testing.T) {
 		"it does not pass again with the change either": {[]api.Check{ck("1", "exit 1")}, "Check 1 does not give the same result"},
 	} {
 		w.spec.Checks = x.checks
-		if why := w.look(t.Context(), map[string]time.Duration{"2": 1}, time.Minute); why != x.want && (x.want == "" || !strings.Contains(why, x.want)) {
+		if why := asked(t, w, map[string]time.Duration{"2": 1}, time.Minute); why != x.want && (x.want == "" || !strings.Contains(why, x.want)) {
 			t.Errorf("%s: %q", what, why)
 		}
 	}

@@ -107,6 +107,8 @@ type worker struct {
 	pure    pristine               // check: what every row's checkout is made from
 	ran     bool                   // check: a row has run
 	before  map[string]fact.Result // check: what the rows said without the change
+	mine    edits                  // check: what the change does to the files
+	rowCap  time.Duration          // check: a shorter limit for the rows that only measure, 0 for none
 	term    chan struct{}          // a SIGTERM that may not be believed
 	http    *http.Client
 	procs   procs

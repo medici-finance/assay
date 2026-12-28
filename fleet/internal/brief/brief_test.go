@@ -1089,41 +1089,17 @@ func TestScopeOfAChange(t *testing.T) {
 	}
 }
 
-// The files that are the work itself stay when the checks run with the old scripts: the module whose new tests are all that the checks
-// run, and the one file that a brief is about. Nothing that could steer a script which was there before is among them.
+// The one file that a brief is about stays when the checks run with the old scripts, unless it is a test or can switch a check off. That
+// other files are the work is for the worker to measure.
 func TestTheWorkItselfIsNotUndone(t *testing.T) {
-	const both, more = "p/a.py p/test_a.py", "p/a.py p/test_a.py p/c.py"
 	for _, c := range []struct {
 		names, changed, old string
 		checks              []string
 		undone              string
 	}{
-		{both, both, "p/a.py", []string{"python3 p/run.py"}, ""}, // the one file beside its new test
-		{more, both, "p/a.py", []string{"cd p && python3 -m unittest test_a"}, ""},
-		{more, both, "p/a.py", []string{"cd p && python3 -m unittest test_a.T.test_x", "grep -c def p/a.py"}, ""},
-		{more, both, "p/a.py", []string{"python3 -B -m pytest -q p/test_a.py"}, ""},
-		{both, both, "p/a.py p/test_a.py", []string{"pytest p/test_a.py"}, "p/test_a.py"},
-		{more, both, "p/a.py", []string{"cd p && python3 -m unittest"}, "p/a.py"}, // whatever is there
-		{more, both, "p/a.py", []string{"cd p && python3 -m unittest discover"}, "p/a.py"},
-		{more, both, "p/a.py", []string{"pytest p/test_a.py p/other.py"}, "p/a.py"},          // an old test too
-		{more, both, "p/a.py", []string{"pytest p/test_a.py", "python3 p/run.py"}, "p/a.py"}, // an old script that may import it
-		{more, both, "p/a.py", []string{"pytest p/test_a.py", "make lint"}, "p/a.py"},
-		{more, both, "p/a.py", []string{"grep -c def p/a.py"}, "p/a.py"},
-		{"p/a.js p/b.js p/a.test.js", "p/a.js p/b.js p/a.test.js", "p/a.js p/b.js", []string{"node --test p/a.test.js"}, ""},
-		{"p/a.js p/b.js p/a.test.js", "p/a.js p/b.js p/a.test.js", "p/a.js p/b.js", []string{"node --require ./p/b.js --test p/a.test.js"}, "p/a.js p/b.js"},
-		{"p/a.js p/b.js p/a.test.js", "p/a.js p/b.js p/a.test.js", "p/a.js p/b.js", []string{"node --test p/a.test.js p/b.js"}, "p/a.js p/b.js"},
-		{both + " p/conftest.py", both + " p/conftest.py", "p/a.py p/conftest.py", []string{"pytest p/test_a.py"}, "p/conftest.py"},
-		{both + " Makefile", both + " Makefile", "p/a.py Makefile", []string{"pytest p/test_a.py"}, "Makefile"},
-		{more, both, "p/a.py", []string{"make test_a"}, "p/a.py"},
-		{more, both, "p/a.py", []string{"./wrap pytest p/test_a.py"}, "p/a.py"},
-		{more, both, "p/a.py", []string{"cd p && python3 -m unittest discover -p test_a.py"}, "p/a.py"},
-		{more, both, "p/a.py", []string{"pytest p/test_a.py /old"}, "p/a.py"},
-		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"cd p && node --test a.test.js"}, ""},
-		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"node --test --import x p/a.test.js"}, "p/a.js"},
-		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"node --test --require x p/a.test.js"}, "p/a.js"},
-		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"node --test -r x p/a.test.js"}, "p/a.js"},
-		{both + " package.json", "p/a.py p/test_a.py package.json", "p/a.py package.json", []string{"pytest p/test_a.py"}, "package.json"},
-		{both, both + " p/b.py", "p/a.py p/b.py", []string{"pytest p/test_a.py"}, "p/b.py"}, // the brief does not name it
+		{"p/a.py p/test_a.py", "p/a.py p/test_a.py", "p/a.py", []string{"python3 p/run.py"}, ""}, // the one file beside its new test
+		{"p/a.py p/test_a.py", "p/a.py p/test_a.py", "p/a.py p/test_a.py", []string{"pytest p/test_a.py"}, "p/a.py p/test_a.py"},
+		{"p/a.py p/c.py", "p/a.py p/c.py", "p/a.py p/c.py", []string{"python3 p/run.py"}, "p/a.py p/c.py"},
 		{"p/a.sh", "p/a.sh", "p/a.sh", []string{"bash p/a.sh"}, ""},
 		{"./p/a.sh", "p/a.sh", "p/a.sh", []string{"bash p/a.sh"}, ""},
 		{"Makefile", "Makefile", "Makefile", []string{"make x"}, ""},
@@ -1148,81 +1124,40 @@ func TestTheWorkItselfIsNotUndone(t *testing.T) {
 	}
 }
 
-// Every check may pass and still none of them has run the work. One that does is enough, and a command that is not known counts as one.
-func TestNothingRun(t *testing.T) {
-	const looks, own, fails = "only read, list, format or compile files", "compare only files with each other that this change wrote", "also met when the tests fail"
+// A check that compares nothing but what the change wrote itself says nothing, unless another says more.
+func TestOwnFiles(t *testing.T) {
 	exit := []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}
-	is := func(kind, op, p, v string) []fact.Expect {
-		return []fact.Expect{{Kind: kind, Op: op, Path: p, Value: v}}
-	}
+	same := func(p, v string) []fact.Expect { return []fact.Expect{{Kind: "compare", Op: "==", Path: p, Value: v}} }
 	for _, c := range []struct {
-		run     string
-		expect  []fact.Expect
-		changed string // new ones with a +
-		want    string
+		run    string
+		expect []fact.Expect
+		added  string
+		own    bool
 	}{
-		{"cat a.go | wc -l", exit, "a.go", looks},
-		{"test -s a.py && grep -q 'def x' a.py", exit, "+a.py", looks},
-		{"gofmt -l . ; go vet ./... ; go build ./...", exit, "a.go", looks},
-		{"go -C sub vet ./...", exit, "a.go", looks},
-		{"python3 -m py_compile a.py", exit, "a.py", looks},
-		{"node --check a.js; bash -n b.sh", exit, "a.js", looks},
-		{"git -C . ls-files | xargs -n1 ls", exit, "a.sh", looks},
-		{"if ! grep -q x a.go; then echo no; exit 1; fi", exit, "a.go", looks},
-		{"X=1 LANG=C sort a.sql", exit, "a.sql", looks},
-		{"n=$(grep -c x a.go); [ \"$n\" -gt 0 ]", exit, "a.go", looks},
-		{"grep -c \"a; ./run\" a.go # ./run", exit, "a.go", looks}, // words, no commands
-		{"cat a.go 2>&1 >/dev/null", exit, "a.go", looks},
-		{"cat a.md", exit, "a.md", ""}, // a text is what it says
-		{"", exit, "a.go", ""},
-		{"go test ./...", exit, "a.go", ""},
-		{"go run .", exit, "a.go", ""},
-		{"git bisect run ./x", exit, "a.go", ""},
-		{"cat a.go; ./run", exit, "a.go", ""},
-		{"cat a.go | ./run", exit, "a.go", ""},
-		{"test \"$(./run)\" = x", exit, "a.go", ""},
-		{"test \"`./run`\" = x", exit, "a.go", ""},
-		{"test \"$(cat $(./run))\" = x", exit, "a.go", ""},
-		{"ls | xargs ./run", exit, "a.go", ""},
-		{"find . -name '*.sh' -exec sh {} +", exit, "a.sh", ""},
-		{"X=1 ./run", exit, "a.go", ""},
-		{"bash a.sh", exit, "a.sh", ""},
-		{"cat out.txt", is("compare", "==", "./out.txt", "want.txt"), "+out.txt +want.txt", own},
-		{"cat out.txt", is("compare", "==", "out.txt", "want.txt"), "+out.txt want.txt", ""},
-		{"diff -u a.txt b.txt", exit, "+a.txt +b.txt", own},
-		{"diff -u a.txt b.txt", exit, "+a.txt b.txt", ""},
-		{"cmp a.txt b.txt", exit, "a.txt b.txt", ""},
-		{"sha256sum -c sums", exit, "+sums +data", own},
-		{"sha256sum --check sums", exit, "sums data", ""},
-		{"sha256sum sums", exit, "+sums", ""},
-		{"./run 2>&1 || true", is("stdout", "regex", "", "(?m)^(OK|FAILED)"), "a.py", fails},
-		{"./run; echo", is("stdout", "regex", "", "ok|FAIL"), "a.txt", fails},
-		{"./run", is("stdout", "regex", "", "(?m)^(OK|FAILED)"), "a.py", ""}, // its exit tells
-		{"./run || true", is("stdout", "regex", "", "^OK"), "a.py", ""},
-		{"./run || true", is("stdout", "regex", "", "FAILED"), "a.py", ""}, // the failure is what is wanted
-		{"./run || true", append(is("stdout", "regex", "", "OK|FAILED"), is("stdout", "contains", "", "3 cases")...), "a.py", ""},
+		{"cat out.txt", same("./out.txt", "want.txt"), "out.txt want.txt", true},
+		{"cat out.txt", same("out.txt", "want.txt"), "out.txt", false},
+		{"diff -u a.txt 'b.txt'", exit, "a.txt b.txt", true},
+		{"diff -u a.txt b.txt", exit, "a.txt", false},
+		{"cmp ./a.txt b.txt", exit, "a.txt b.txt", true},
+		{"cmp a.txt b.txt", exit, "", false},
+		{"diff a.txt b.txt && ./run", exit, "a.txt b.txt", false},
+		{"diff <(./run) a.txt", exit, "a.txt", false},
+		{"sha256sum -c sums", exit, "sums data", true},
+		{"sha256sum --quiet --check sums", exit, "sums", true},
+		{"sha256sum --check sums", exit, "", false},
+		{"sha256sum sums", exit, "sums", false},
+		{"cat a.txt", exit, "a.txt", false},
 	} {
-		var changed, added []string
-		for _, p := range strings.Fields(c.changed) {
-			n, isNew := strings.CutPrefix(p, "+")
-			if changed = append(changed, n); isNew {
-				added = append(added, n)
-			}
-		}
 		one := []api.Check{{ID: "1", Run: c.run, Expect: c.expect}}
-		got := NothingRun(one, changed, added)
-		if c.want == "" && got != "" || !strings.Contains(got, c.want) || got != "" && !strings.Contains(got, "(1)") {
-			t.Errorf("%q: %q, want %q", c.run, got, c.want)
+		if got := OwnFiles(one, strings.Fields(c.added)); (got != "") != c.own || c.own && !strings.Contains(got, "(1) compare only") {
+			t.Errorf("%q with %q: %q", c.run, c.added, got)
 		}
-		if got := NothingRun(append(one, api.Check{ID: "2", Run: "./run", Expect: exit}), changed, added); got != "" {
-			t.Errorf("%q beside a check that runs the work: %q", c.run, got)
+		if got := OwnFiles(append(one, api.Check{ID: "2", Run: "./run", Expect: exit}), strings.Fields(c.added)); got != "" {
+			t.Errorf("%q beside a check that says more: %q", c.run, got)
 		}
 	}
-	if got := NothingRun(nil, []string{"a.go"}, nil); got != "" {
+	if got := OwnFiles(nil, []string{"a"}); got != "" {
 		t.Error("a job without checks: ", got)
-	}
-	if got := NothingRun([]api.Check{{ID: "1", Run: "diff a b"}, {ID: "2", Run: "cat c"}}, []string{"a", "b", "c"}, []string{"a", "b"}); got != "" {
-		t.Error("one of the two looks at more: ", got)
 	}
 }
 

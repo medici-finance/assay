@@ -68,23 +68,25 @@ test fails for a route that is not in its list. Adding one: a line there and a l
    owner. Protected in any directory, also if the brief names them, are the files that can switch a check off: `.gitattributes`, `.gitignore`
    and the settings of test runners and linters (`switches` in `internal/brief/protected.go`). A check that ran no test at all is no pass, and neither is one without an answer. A check that no worker can run, or of which a
    part is only for a person, never lands by itself.
-   When all checks pass, the same worker runs them twice more: without the change, where at least one must fail (or have no answer because
-   what it runs or looks at is not there yet; a program that is missing, a run out of time, too much output and an exit that means "could not
-   look" do not count), and with the change but
-   the old scripts, tests and build files, where all must pass. Otherwise the job waits for the owner with the reason, even if this
-   commit was approved before. A new symbolic link is held too. Program source, new tests and documentation that the brief does not name are not held at first, but are
-   undone for the second run. So are lists of what a check ignores, knows or expects, by their name (`lists` in the same file).
-   Not undone is what is the work itself: a module, if the checks run nothing but new or edited tests that they name; and the only file
-   that a brief names beside new tests, unless it is a test or can switch a check off. That an old test file or makefile lacks the new test or target says nothing against the work either.
-   The owner also looks when no check runs the work: all of them only read, list, format or compile files although the change has program
-   source, or compare files that the change wrote, or take the words of a failed test run as well (`internal/brief/weak.go`); when `go.mod`
-   takes packages out of `./...`; and when a failing test counts as passed because it is marked as still to do, or a command that is meant to refuse crashed.
-   Not seen by this: a change to the compiled program that a check runs, a check that bad work satisfies, a test that asserts nothing, a
-   program that judges itself, a failure that a new script swallows, and other data that the brief names and that a check reads. Those are
-   left to the review, whose instructions name each of them and which hears what passed without an earlier commit of the change, and to
-   the owner for as long as `merge_mode` is `approve`. If the owner approves the job, the worker also names
-   every check that passes without the change (`jobs.idle`): it is in the job's history and in what the owner reads when asked again. The
-   first approval comes before any check has run, so there it is not known yet.
+   When all checks pass, the same worker asks three things more. A bad answer holds the job for the owner with the reason, even if this
+   commit was approved before.
+   * *Without the change* at least one check must fail, or have no answer because what it runs or looks at is not there yet. A program that is
+     missing, a run out of time, too much output and an exit that means "could not look" do not count.
+   * *With wrong results* at least one check must notice ("What the checks notice" below). If none does for a changed program file, the owner
+     is told the file and the checks.
+   * *With the old scripts, tests, build files and lists* all must pass (`brief.Judges`). A list of what a check ignores, knows or expects
+     goes by its name (`lists`). If a check noticed wrong results, it measures, and less is asked: new files stay, a changed file that the
+     brief names and that is itself such work stays, and a named old test raises the question only when it finds a wrong value, not when it
+     lacks the new case or no longer fits the new names. An edit of an old test or helper that the brief does not name always asks.
+   The owner also looks at a new symbolic link; when all checks only compare files that the change wrote (`brief.OwnFiles`); when `./...` no longer
+   means a package that it meant before; when a failing test counts as passed because it is marked as still to do; and when a command that is
+   meant to refuse crashed.
+   What none of this sees is left to the review, whose instructions name it, and to the owner for as long as `merge_mode` is `approve`: an
+   answer written into the program for the tested case, a wrong expectation in a new test, a check that is right only today or only sometimes, a program
+   that prints its own verdict, a new validator that looks in the wrong place, a pattern that also takes the bad answer, and data or limits
+   that the brief names and a check reads. If the owner approves the job, the worker also names every check that passes without the change
+   and what it could not measure (`jobs.idle`): it is in the job's history, in what the owner reads when asked again, and in the review
+   of a later commit. The first approval and the first review come before any check has run, so there it is not known yet.
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. No worker
    outlives it by 15 seconds, whatever is dead or frozen ("How long a stop takes"). After the stop no forge write gets permission.
@@ -101,6 +103,31 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
     written in its name. Nothing is written into the briefs and their records.
+
+## What the checks notice
+
+Rules that recognise a bad check by its text always lose to the next way of writing one. So the worker measures (`internal/worker/plant.go`,
+`plan.go` and `plant/`): it makes the program code of the change wrong, runs the checks that passed again, and sees whether one fails.
+
+* **What is planted** is a wrong value of the same type, made from the right one while the program runs: a number, a text, the parts of a
+  list or an object, no error instead of an error, what is printed or written. Not a crash, as a test that only calls the code would notice that. A
+  function that gives nothing back does nothing. A program that refuses with its exit takes everything. A
+  shell script prints other letters and, if it says nothing, does nothing at all; an SQL
+  view is empty, and a new table or column has another name.
+* **Where:** in the functions and statements that were not there before, wherever they stood, so a move, a comment or a deletion plants nothing.
+  Not in tests. If the change has only tests, in the code that they import: they must notice something there.
+* **What counts as noticed:** the check fails, and it passes with the same text in the file and right values. So a check of the text, such as
+  a formatter or `grep`, has noticed nothing, and neither has a file that cannot be built. A crash, a time-out or no answer is not "noticed":
+  the reviewer is told that it could not be found out.
+* **How far:** all of a file at once; one by one if that is not noticed, as faults can hide each other. If it is noticed and time is left,
+  one by one too, and what nobody notices then is told to the reviewer only. A new script that fails when the rest of the work is
+  taken away is itself a check, and nobody need check it.
+* **Languages:** Go, Python, JavaScript and TypeScript by their own parsers; shell, awk, SQL, Ruby, Perl, PHP, Lua, Rust, C, C++, Java and C# by the
+  form of their lines. For another language, or a file in which nothing is found to plant, the whole file is replaced by junk: if every
+  check passes even so, the owner looks, and else the reviewer is told that nothing was measured.
+* **Time:** three times what the checks took so far, at least 2 and at most 20 minutes, within the limit of the attempt; 20 files, 12 functions of
+  each. What was not reached is told to the reviewer. All limits are constants at the top of `plant.go`.
+* Every run has a fresh checkout like any other check, and the result holds nothing of it but these sentences, redacted.
 
 ## How long a stop takes
 
@@ -165,10 +192,8 @@ The fleet adds only this:
   stays for one plain call of grep, diff or cmp, where 1 is an answer, if something else says which answer is wanted.
 * **No answer is no pass.** A check ends as pass, fail or no answer. No answer is what a missing program, a run out of time, a run without
   tests, an output too large to keep, or an exit that means "could not look" gives. A run in which every test was skipped, or
-  is expected to fail, is one without tests, as far as its output says so (`internal/worker/answer.go`). `go test` is asked, whatever the
-  command is: `GOFLAGS` has it keep each test program, and after a pass the worker runs that once more with `-test.v` beside the check's own
-  output (`internal/worker/ran.go`). No answer is also what a program gives that ends with 0 before its tests, and a fuzz test without seeds.
-  A command that sets `GOFLAGS` itself is judged by its output alone. `<= N` on output needs a line
+  is expected to fail, is one without tests, as far as its output says so (`internal/worker/answer.go`). Whether a run
+  that says less than that has tested anything is measured ("What the checks notice"). `<= N` on output needs a line
   that is a number, not just one that ends in a digit. No answer is stored as such (`evidence.unknown`).
 * **What it holds although statusgen would let it start:** a brief that is in progress under the old tools, one with an open pull request,
   one with a check that waits, and two more. `blocked-by:` with other words than `env`: statusgen acts on `env` alone, and what somebody

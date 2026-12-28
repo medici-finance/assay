@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,7 +27,10 @@ type outcome struct {
 	doubt  string // of a pass: why it may be none
 }
 
-const noVerdict = "no verdict: "
+const (
+	noVerdict = "no verdict: "
+	noTestRan = "no test ran"
+)
 
 func unknown(format string, a ...any) outcome {
 	return outcome{result: fact.Unknown, why: noVerdict + fmt.Sprintf(format, a...)}
@@ -44,10 +48,9 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 		return wrong("no checks"), nil
 	}
 	res := &api.Result{Outcome: "ok"}
-	var mine edits
 	if w.spec.Old != nil { // now, while nothing of the change has run
 		var err error
-		if mine, err = w.edits(ctx, w.spec.Old.Parent, w.spec.Subject); err != nil {
+		if w.mine, err = w.edits(ctx, w.spec.Old.Parent, w.spec.Subject); err != nil {
 			return nil, err
 		}
 	}
@@ -77,11 +80,13 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 		res.Outcome, res.Detail = "wrong", strings.Join(failed, "\n")
 	} else if w.spec.Old != nil {
 		limit := func() time.Duration { return lookTime(time.Duration(w.spec.LimitSecs)*time.Second, time.Since(began)) }
-		for _, why := range []string{w.look(ctx, took, limit()), brief.NothingRun(w.spec.Checks, mine.changed, mine.added), mine.leavesOut} {
+		look, notes := w.look(ctx, took, limit())
+		for _, why := range []string{look, brief.OwnFiles(w.spec.Checks, w.mine.added), w.mine.leavesOut} {
 			if why != "" {
 				doubts = append([]string{why}, doubts...)
 			}
 		}
+		res.Notes = strings.Join(notes, " ")
 		res.Look = strings.Join(doubts[:min(len(doubts), 6)], " ")
 		if w.spec.Old.Ask {
 			if res.Idle = w.idle(ctx, limit()); len(res.Idle) == len(w.spec.Checks) {
@@ -95,19 +100,43 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 // lookTime is what is left for look. A quarter of the attempt's time is kept for sending the result.
 func lookTime(all, spent time.Duration) time.Duration { return all*3/4 - spent }
 
-// look asks what the passes are worth: at least one row must fail without the change, and every row must pass with the scripts and
-// tests as they were before it. It gives the reason why a person must look, "" when none must. It never makes a pass a failure.
-func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit time.Duration) string {
-	old := w.spec.Old
-	ctx, cancel := w.within(ctx, limit)
-	defer cancel()
+// look asks what the passes are worth: at least one row must fail without the change, one must fail when the work gives wrong results, and
+// every row must pass with the scripts and tests as they were before it. It gives the reason why a person must look, "" when none must, and
+// what a reviewer should know. It never makes a pass a failure.
+func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit time.Duration) (string, []string) {
+	end := time.Now().Add(limit)
 	rows := slices.Clone(w.spec.Checks)
 	slices.SortStableFunc(rows, func(a, b api.Check) int { return cmp.Compare(took[a.ID], took[b.ID]) }) // the first failure is enough
+	first, cancel := w.within(ctx, limit)
+	defer cancel()
+	if why := w.tells(first, rows); why != "" {
+		return why, nil
+	}
+	var spent time.Duration
+	for _, t := range took {
+		spent += t
+	}
+	limit = plantTime(spent)
+	if w.spec.LimitSecs > 0 {
+		limit = min(limit, time.Until(end))
+	}
+	p := w.plant(ctx, rows, took, limit)
+	if p.ask != "" {
+		return p.ask, p.notes
+	}
+	last, cancel := w.within(ctx, time.Until(end))
+	defer cancel()
+	return w.asItWas(last, p.noticed), p.notes
+}
+
+func noTime(err error) string {
+	return "The checks pass, but there was no time to run them without the change (" + err.Error() + ")."
+}
+
+// tells says why the checks do not show that the change did anything.
+func (w *worker) tells(ctx context.Context, rows []api.Check) string {
 	tells := false
 	var mute []string // no answer without the change, which shows nothing either way
-	noTime := func(err error) string {
-		return "The checks pass, but there was no time to run them without the change (" + err.Error() + ")."
-	}
 	for _, c := range rows {
 		o, err := w.without(ctx, c)
 		if err != nil {
@@ -140,39 +169,61 @@ func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit 
 	if !tells {
 		return "Every check passes without this change too, so they do not show that it works."
 	}
-	if len(old.Restore)+len(old.Drop) == 0 {
+	return ""
+}
+
+// putBack undoes a part of the change: back are files as they were, gone those that were not there.
+func (w *worker) putBack(ctx context.Context, back, gone []string) error {
+	cmds := [][]string{append([]string{"--literal-pathspecs", "rm", "-rfq", "--ignore-unmatch", "--"}, slices.Concat(back, gone)...)}
+	if len(back) > 0 {
+		cmds = append(cmds, append([]string{"--literal-pathspecs", "checkout", "-q", w.spec.Old.Parent, "--"}, back...))
+	}
+	return w.gitAll(ctx, append(cmds, []string{"commit", "-q", "--allow-empty", "--no-verify", "-m", "the change, with a part as it was"})...)
+}
+
+// asItWas runs the checks with the old scripts, tests and lists, and says why a person must look when that gives another answer.
+//
+// If a check has noticed wrong results of the work (noticed, by file), it measures with what the change made of these files, and then less is
+// asked about: not a new file, and not a file that is itself such work. A named old test counts against the work only when it finds a wrong
+// value, and not when it lacks the new case or cannot be built with the new names.
+func (w *worker) asItWas(ctx context.Context, noticed map[string]string) string {
+	back, gone := w.spec.Old.Restore, w.spec.Old.Drop
+	foreign := brief.Foreign(w.spec.Brief, slices.Concat(back, gone))
+	if len(noticed) > 0 {
+		gone = nil
+		back = slices.DeleteFunc(slices.Clone(back), func(p string) bool {
+			return noticed[p] != "" && !brief.LikeTest(p) && !slices.Contains(foreign, p)
+		})
+		foreign = brief.Foreign(w.spec.Brief, back)
+	}
+	if len(back)+len(gone) == 0 {
 		return ""
 	}
-	before := func() error {
-		cmds := [][]string{append([]string{"--literal-pathspecs", "rm", "-rfq", "--ignore-unmatch", "--"}, slices.Concat(old.Restore, old.Drop)...)}
-		if len(old.Restore) > 0 {
-			cmds = append(cmds, append([]string{"--literal-pathspecs", "checkout", "-q", old.Parent, "--"}, old.Restore...))
-		}
-		return w.gitAll(ctx, append(cmds, []string{"commit", "-q", "--allow-empty", "--no-verify", "-m", "the change, with the scripts and tests as they were"})...)
-	}
-	names := slices.Concat(old.Restore, old.Drop)
-	if len(names) > 4 {
-		names = append(names[:4:4], fmt.Sprintf("%d more", len(names)-4))
-	}
-	files := strings.Join(names, ", ")
+	files := short(slices.Concat(back, gone), 4)
 	for _, c := range w.spec.Checks {
-		row, o, err := w.row(ctx, c, before)
+		row, o, err := w.row(ctx, c, func() error { return w.putBack(ctx, back, gone) })
 		if err != nil {
 			return "The change edits or adds " + files + ", and there was no time to run the checks without that (" + err.Error() + ")."
 		}
-		if o.tells() && len(brief.Foreign(w.spec.Brief, slices.Concat(old.Restore, old.Drop))) == 0 {
-			// The old files say nothing against the work if they do not have the test or the target yet. A new file with it would not be asked about either.
-			if none, err := w.notYet(ctx, row); err != nil {
-				return noTime(err)
-			} else if none {
-				continue
-			}
+		if o.result == fact.Pass || len(foreign) == 0 && (notYet(row, o) || len(noticed) > 0 && lacks(row, o, back)) {
+			continue
 		}
-		if o.result != fact.Pass {
-			return "Check " + c.ID + " passes only because the change also edits or adds " + files + ". With those as they were before, it does not (" + o.why + ")."
-		}
+		return "Check " + c.ID + " passes only because the change also edits or adds " + files + ". With those as they were before, it does not (" + o.why + ")."
 	}
 	return ""
+}
+
+var noTarget = regexp.MustCompile("(?m)^make(?:\\[\\d+\\])?: \\*\\*\\* No rule to make target [`'][^']+'\\.  Stop\\.$")
+
+// notYet: the check fails with the old files because the test that it asks for, or the target of the makefile, is not in them.
+func notYet(row api.RowResult, o outcome) bool {
+	return o.tells() && (noTarget.MatchString(row.Output) || strings.Contains(o.why, noTestRan))
+}
+
+// lacks: the check fails with the old files, but not because they find a wrong value.
+func lacks(row api.RowResult, o outcome, old []string) bool {
+	tests := !slices.ContainsFunc(old, func(p string) bool { return !brief.IsTest(p) })
+	return o.absent || brokeOff(row.Output) || tests && (row.ExitCode == 0 || !asserted.MatchString(row.Output))
 }
 
 // without runs a check as things were before the change, and notes what it said.
@@ -247,12 +298,11 @@ func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (ro
 	if d, err := time.ParseDuration(c.Timeout); err == nil { // it may ask for more time, not for less
 		limit = max(limit, d)
 	}
-	// The same shell that statusgen's runner uses.
-	env, err := w.keepTests()
-	if err != nil {
-		return row, o, err
+	if w.rowCap > 0 {
+		limit = min(limit, w.rowCap)
 	}
-	res, err := w.procs.run(ctx, command{dir: w.repo, env: env, timeout: limit, apart: true,
+	// The same shell that statusgen's runner uses.
+	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), timeout: limit, apart: true,
 		argv: []string{"bash", "-o", "pipefail", "-c", c.Run}})
 	if err != nil {
 		return row, o, err
@@ -264,11 +314,9 @@ func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (ro
 		return row, unknown("timed out after %s", limit), nil
 	}
 	if o = judge(c, res, w.repo); o.result == fact.Pass {
-		if o, err = w.tested(ctx, c); o.result == fact.Pass {
-			o.doubt = doubt(c, res)
-		}
+		o.doubt = doubt(c, res)
 	}
-	return row, o, err
+	return row, o, nil
 }
 
 // judge asks statusgen whether the result is what the check wants. What comes before and after only takes a verdict away: it catches runs
@@ -288,7 +336,7 @@ func judge(c api.Check, res ran, dir string) outcome {
 	switch runner.Judge(c, got, dir) {
 	case fact.Pass:
 		if runner.RanNoTests(c.Run, got) {
-			return unknown("no test ran, or the output does not show that one did").absentHere()
+			return unknown(noTestRan + ", or the output does not show that one did").absentHere()
 		}
 		if res.complete && allSkipped(c.Run, res.output) {
 			return unknown("every test was skipped").absentHere()

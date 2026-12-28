@@ -58,14 +58,14 @@ func TestOwnerHearsWhatSaysNothing(t *testing.T) {
 	check := func(look string) {
 		t.Helper()
 		r.sql(t, `UPDATE candidates SET verdict=''`)
-		res := api.Result{Outcome: "ok", Subject: cand, Look: look, Idle: []string{"3", "2", "not mine"}}
+		res := api.Result{Outcome: "ok", Subject: cand, Look: look, Idle: []string{"3", "2", "not mine"}, Notes: "Nobody notices f."}
 		for _, id := range []string{"1", "2", "3"} {
 			res.Rows = append(res.Rows, api.RowResult{ID: id, Command: "look", Pass: true})
 		}
 		raw, _ := json.Marshal(res)
 		ok(t, c.Accept(ctx, r.attempt(t, "a", "check", cand), raw))
 	}
-	const says = "When the checks last ran, these passed without the change too, so they say nothing about this work: 2, 3."
+	const says = "When the checks last ran, these passed without the change too, so they say nothing about this work: 2, 3. Nobody notices f."
 	for _, m := range []struct{ mode, gate, want string }{{"auto", "model", "false"}, {"auto", "human", "true"}, {"approve", "model", "true"}} {
 		set(t, c, m.mode, 5, 1000)
 		r.sql(t, `UPDATE jobs SET gate=$1`, m.gate)

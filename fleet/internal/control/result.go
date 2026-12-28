@@ -45,13 +45,13 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return fmt.Errorf("%w: %v", ErrBad, err)
 	}
-	r.Detail, r.Look = clean(r.Detail), clean(r.Look)
+	r.Detail, r.Look, r.Notes = clean(r.Detail), clean(r.Look), clean(r.Notes)
 	if r.Outcome != "ok" && r.Outcome != "wrong" {
 		return fmt.Errorf("%w: outcome %q", ErrBad, r.Outcome)
 	}
 	var hold, idle string
 	if kind == "check" && r.Outcome == "ok" {
-		idle = brief.Idle(checks, r.Idle)
+		idle = strings.TrimSpace(brief.Idle(checks, r.Idle) + " " + r.Notes)
 		r.Detail = strings.TrimSpace(r.Detail + " " + idle)
 	}
 	switch kind {
@@ -101,7 +101,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if tag, err := tx.Exec(ctx, `UPDATE candidates SET verdict=$2 WHERE sha=$1 AND job_id=$3 AND verdict=''`, subject, verdict, job); err != nil || tag.RowsAffected() == 0 || r.Outcome != "ok" {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE jobs SET idle=$2 WHERE id=$1`, job, idle); err != nil || r.Look == "" {
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET idle=left($2,2000) WHERE id=$1`, job, idle); err != nil || r.Look == "" {
 				return err
 			}
 			// Also when the owner has approved this commit: they had not been told this. Asked once for each commit.

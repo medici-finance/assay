@@ -3,9 +3,10 @@ package worker
 import (
 	"context"
 	"path"
-	"regexp"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // edits is what a change does to the files.
@@ -30,55 +31,47 @@ func (w *worker) edits(ctx context.Context, from, to string) (e edits, err error
 			e.added = append(e.added, p)
 		}
 	}
-	var why []string
-	for _, p := range e.changed {
-		if path.Base(p) != "go.mod" {
-			continue
-		}
-		text := func(commit string) string { s, _ := w.git(ctx, nil, "show", commit+":"+p); return s } // "" where it is not there
-		is := text(to)
-		if slices.Contains(e.added, p) { // a module inside another: ./... of the outer one stops before it
-			if was, err := w.git(ctx, nil, "ls-tree", "-r", "--name-only", from, "--", ":(literal)"+path.Dir(p)+"/"); err != nil {
-				return e, err
-			} else if path.Dir(p) != "." && goFile.MatchString(was) {
-				why = append(why, p+" is new and makes "+path.Dir(p)+" a module of its own")
-			}
-			continue
-		}
-		was := ignored(text(from))
-		for _, d := range ignored(is) {
-			if !slices.Contains(was, d) {
-				why = append(why, p+" now has \"ignore "+d+"\"")
-			}
-		}
+	if slices.ContainsFunc(e.changed, func(p string) bool { return path.Base(p) == "go.mod" || path.Base(p) == "go.work" }) {
+		e.leavesOut, err = w.leftOut(ctx, from, to)
 	}
-	if len(why) > 0 {
-		e.leavesOut = "The change takes packages out of what the checks test with \"./...\": " + strings.Join(why[:min(len(why), 4)], ", ") + "."
-	}
-	return e, nil
+	return e, err
 }
 
-var (
-	goFile  = regexp.MustCompile(`(?m)\.go$`)
-	comment = regexp.MustCompile(`//.*`)
-)
-
-// ignored are the directories that a go.mod names in its ignore lines.
-func ignored(mod string) (dirs []string) {
-	block := false
-	for line := range strings.Lines(mod) {
-		f := strings.Fields(comment.ReplaceAllString(line, ""))
-		switch {
-		case len(f) == 0:
-		case f[0] == ")":
-			block = false
-		case block:
-			dirs = append(dirs, f[0])
-		case f[0] == "ignore" && len(f) > 1 && f[1] == "(":
-			block = true
-		case f[0] == "ignore" && len(f) > 1:
-			dirs = append(dirs, f[1])
+// leftOut: what "./..." means to go decides which tests a check runs, and a line in go.mod or a new go.mod changes that. So go is asked,
+// before the change and with it. What it cannot say is not held against the change: then the checks could not use it either.
+func (w *worker) leftOut(ctx context.Context, from, to string) (string, error) {
+	list := func(commit string) (dirs []string, err error) {
+		if err := w.gitAll(ctx, []string{"checkout", "-q", "--detach", commit}); err != nil {
+			return nil, err
 		}
+		env := append(w.childEnv(), "GOFLAGS=-mod=mod", "GOPROXY=off")
+		res, err := w.procs.run(ctx, command{dir: w.repo, env: env, timeout: time.Minute, apart: true, argv: []string{"go", "list", "-e", "-f", "{{.Dir}}", "./..."}})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil || res.exit != 0 {
+			return nil, nil
+		}
+		for _, d := range strings.Fields(string(res.stdout)) {
+			d, _ = filepath.Rel(w.repo, d)
+			dirs = append(dirs, d)
+		}
+		return dirs, nil
 	}
-	return dirs
+	was, err := list(from)
+	if err != nil {
+		return "", err
+	}
+	is, err := list(to)
+	if err != nil || len(is) == 0 {
+		return "", err
+	}
+	out := slices.DeleteFunc(was, func(d string) bool {
+		files, _ := filepath.Glob(filepath.Join(w.repo, d, "*.go"))
+		return slices.Contains(is, d) || len(files) == 0
+	})
+	if len(out) == 0 {
+		return "", nil
+	}
+	return "The change takes packages out of what the checks test with \"./...\": " + short(out, 4) + ".", nil
 }
