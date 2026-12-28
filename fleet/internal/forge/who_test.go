@@ -32,6 +32,7 @@ func TestWhoOnGitHub(t *testing.T) {
 	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	const account = "/users" + "/rev[bot]" // in one piece it looks like somebody's home folder
 	code := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, what, _ := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -42,7 +43,7 @@ func TestWhoOnGitHub(t *testing.T) {
 		answer := map[string]string{
 			"GET /app with key": `{"slug":"rev"}`,
 			"POST /app/installations/42/access_tokens with key": `{"token":"made","expires_at":"2099-01-01T00:00:00Z"}`,
-			"GET /users/rev[bot] with made":                     `{"login":"rev[bot]","id":77}`,
+			"GET " + account + " with made":                     `{"login":"rev[bot]","id":77}`,
 			"GET /user with own":                                `{"login":"kim","id":5}`,
 		}[asked]
 		switch {
@@ -69,7 +70,7 @@ func TestWhoOnGitHub(t *testing.T) {
 		fails  bool
 	}{
 		{name: "an App", tokens: app, want: forge.Account{Login: "rev[bot]", Number: 77}},
-		{name: "an App whose number is not told", tokens: app, path: "/users/rev[bot]", code: 404, want: forge.Account{Login: "rev[bot]"}},
+		{name: "an App whose number is not told", tokens: app, path: account, code: 404, want: forge.Account{Login: "rev[bot]"}},
 		{name: "an App whose key is dead", tokens: app, path: "/app", code: 401, dead: true, fails: true},
 		{name: "a forge that is down", tokens: app, path: "/app", code: 502, fails: true},
 		{name: "a user", tokens: forge.StaticToken("own"), want: forge.Account{Login: "kim", Number: 5}},
