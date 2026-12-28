@@ -96,7 +96,14 @@ class PollTests(unittest.TestCase):
                 if "secrets.BOARD_APP_PRIVATE_KEY" in job:
                     self.assertIn("    environment: board-writer\n", job, path.name)
                     count += 1
-        self.assertEqual(count, 7)
+        # The live lane still holds the board-writer key until the staged one replaces it.
+        poll = (workflows / "evidence-automerge.yml").read_text()
+        own = "secrets.RELEASE_APP_PRIVATE_KEY" in poll
+        self.assertEqual(count, 6 if own else 7)
+        if own:
+            enable = poll.split("\n  enable:\n", 1)[1]
+            self.assertIn("    environment: release-app\n", enable)
+            self.assertNotIn("secrets.", poll.split("\n  enable:\n", 1)[0])
         # One key holder is statusgen's scheduled reconcile job (derived-board/04).
         # Pin what makes it acceptable: schedule-only, this repository only, the
         # board-writer environment, and an App token narrowed to contents write. The
@@ -188,7 +195,7 @@ class PollTests(unittest.TestCase):
                     with self.assertRaises(AssertionError):
                         self.assert_projected_workflows(workflows)
 
-    def run_step(self, name, **changes):
+    def run_step(self, name, enabled="evidence", **changes):
         fixture = {"pages": [[pr()]], "current": pr(), "files": ["docs/streams/example/brief-01.md"]}
         fixture.update(changes)
         with tempfile.TemporaryDirectory() as directory:
@@ -200,7 +207,8 @@ class PollTests(unittest.TestCase):
             env = dict(os.environ, PATH=str(tmp) + os.pathsep + os.environ["PATH"],
                        API_FIXTURE=str(tmp / "fixture.json"), API_LOG=str(tmp / "calls.jsonl"),
                        GH_TOKEN="offline-stub", REPO="example/project", PR="1", PR_NODE_ID="PR_example",
-                       EVIDENCE_AUTHOR="assay-verifier-app[bot]", RUNNER_TEMP=str(tmp), GITHUB_OUTPUT=str(tmp / "output"))
+                       EVIDENCE_AUTHOR="assay-verifier-app[bot]", VERSIONS_AUTHOR="assay-release-app[bot]",
+                       ENABLED=enabled, RUNNER_TEMP=str(tmp), GITHUB_OUTPUT=str(tmp / "output"))
             result = subprocess.run(["bash", "-e", str(tmp / "step.sh")], env=env,
                                     text=True, capture_output=True, timeout=10)
             outputs = {}
@@ -211,18 +219,33 @@ class PollTests(unittest.TestCase):
             return result, outputs
 
     def test_discovery_reads_later_pages_and_deduplicates(self):
-        result, out = self.run_step("Find ready verifier PRs on main", pages=[
+        result, out = self.run_step("Find ready PRs of the enabled kinds on main", pages=[
             [pr(user={"login": "another-author"})], [pr(), pr(number=2, node_id="PR_second"), pr()]])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(out["eligible"], "true")
         self.assertEqual(json.loads(out["matrix"])["include"], [
-            {"number": 1, "node_id": "PR_example"}, {"number": 2, "node_id": "PR_second"}])
+            {"number": 1, "node_id": "PR_example", "category": "evidence"},
+            {"number": 2, "node_id": "PR_second", "category": "evidence"}])
+
+    def test_discovery_takes_only_the_enabled_kinds(self):
+        both = [[pr(), pr(number=2, node_id="PR_pins", user={"login": "assay-release-app[bot]"})]]
+        for enabled, want in (("evidence", ["evidence"]), ("versions", ["versions"]), ("none", []),
+                              ("evidence, versions", ["evidence", "versions"])):
+            with self.subTest(enabled=enabled):
+                result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([c["category"] for c in json.loads(out["matrix"])["include"]], want)
+        for enabled in ("everything", "evidence,none"):
+            with self.subTest(enabled=enabled):
+                result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotEqual(out.get("eligible"), "true")
 
     def test_discovery_skips_ineligible_prs_and_empty_queue(self):
         for pages in ([], [[]], [[pr(user={"login": "another-author"}), pr(draft=True),
                                   pr(base={"ref": "another-branch"}), pr(state="closed")]]):
             with self.subTest(pages=pages):
-                result, out = self.run_step("Find ready verifier PRs on main", pages=pages)
+                result, out = self.run_step("Find ready PRs of the enabled kinds on main", pages=pages)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(out, {"matrix": '{"include":[]}', "eligible": "false"})
 
@@ -233,7 +256,7 @@ class PollTests(unittest.TestCase):
                  {"pages": [[pr(number=i, node_id="PR_" + str(i)) for i in range(1, 258)]]}]
         for fixture in cases:
             with self.subTest(fixture=fixture):
-                result, out = self.run_step("Find ready verifier PRs on main", **fixture)
+                result, out = self.run_step("Find ready PRs of the enabled kinds on main", **fixture)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotEqual(out.get("eligible"), "true")
 
@@ -292,7 +315,10 @@ class CleanMergeTests(unittest.TestCase):
         self.review_counter = 0
         self.reviews = [[self.review("Security-Review: pass", "COMMENTED"), self.review("Verdict: approve", "APPROVED")]]
         self.calls = []
-        self.merge_result = {"merged": True}
+        self.merge_result = {"merged": True, "sha": "c" * 40}
+        self.parents = ["d" * 40, self.head]
+        self.contents = {"repos/example/project/contents/docs?ref=main": [{"name": "streams"}]}
+        self.rules = [[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "leak-sweep"}, {"context": "test"}]}}]]
         self.pr_number = "1"
 
     def review(self, body, state, stamp="2026-10-12T00:00:00Z"):
@@ -314,6 +340,12 @@ class CleanMergeTests(unittest.TestCase):
             return self.files
         if args[-1].endswith("/reviews?per_page=100"):
             return self.reviews
+        if args[-1].endswith("/rules/branches/main?per_page=100"):
+            return self.rules
+        if "/contents/" in args[-1]:
+            return self.contents[args[-1]]
+        if "/commits/" in args[-1]:
+            return {"parents": [{"sha": sha} for sha in self.parents]}
         return self.metadata
 
     def check_response(self):
@@ -615,32 +647,199 @@ class CleanMergeTests(unittest.TestCase):
         self.assertEqual(self.run_merge(), 1)
         self.assertEqual(self.writes(), [])
         self.files = [[{"filename": "docs/streams/example/brief-01.md"}]]
-        self.merge_result = {"merged": False, "message": "head or protection changed"}
+        self.merge_result = {"merged": False, "sha": "c" * 40, "message": "head or protection changed"}
         self.assertEqual(self.run_merge(), 1)
+
+    def test_a_merge_that_came_first_is_retried_once_from_the_first_read(self):
+        for lost, want in ((1, 0), (2, 1)):
+            with self.subTest(lost=lost):
+                self.setUp()
+                attempts = []
+                def call(args, body=None):
+                    if body is not None:
+                        attempts.append(len(self.calls))
+                        if len(attempts) <= lost:
+                            self.calls.append((args, None))
+                            raise self.impl.BaseMoved("Base branch was modified. (HTTP 405)")
+                    return self.call(args, body)
+                with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
+                    self.assertEqual(self.impl.run(call), want)
+                self.assertEqual(len(attempts), 2)
+                # The second attempt read everything again: metadata, files, reviews, checks, twice.
+                self.assertGreater(attempts[1] - attempts[0], 9)
+
+    def test_a_retry_that_finds_a_new_objection_does_not_merge(self):
+        def call(args, body=None):
+            if body is not None:
+                self.reviews[0].append(self.review("Security-Review: fail", "COMMENTED", "2026-10-12T01:00:00Z"))
+                raise self.impl.BaseMoved("Base branch was modified. (HTTP 405)")
+            return self.call(args, body)
+        with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
+            self.assertEqual(self.impl.run(call), 0)
+        self.assertEqual(self.writes(), [])
+
+    def test_what_github_answers_to_a_write(self):
+        def answer(text):
+            return subprocess.CompletedProcess([], 1, "", "gh: " + text)
+        for text, kind, says in (("Base branch was modified. Review and try the merge again. (HTTP 405)", self.impl.BaseMoved, ""),
+                                 ("You're not authorized to push to this branch (HTTP 405)", RuntimeError, "list of who can push"),
+                                 ("Resource not accessible by integration (HTTP 403)", RuntimeError, "list of who can push"),
+                                 ("Head branch was modified. (HTTP 409)", RuntimeError, "Head branch")):
+            with self.subTest(text=text), patch.object(self.impl.subprocess, "run", return_value=answer(text)):
+                with self.assertRaises(kind) as caught:
+                    self.impl.command_json(["api"], {"sha": self.head})
+                self.assertIs(type(caught.exception), kind)
+                self.assertIn(says, str(caught.exception))
+
+    def test_the_merge_is_read_back(self):
+        for parents in (["d" * 40], [self.head], ["d" * 40, "e" * 40], [self.head, "d" * 40]):
+            with self.subTest(parents=parents):
+                self.parents = parents
+                self.assertEqual(self.run_merge(), 1)
+
+    def test_orders_are_in_no_category(self):
+        for kind in ("evidence", "versions"):
+            for file in ({"filename": "docs/orders/hold.md", "status": "added"}, {"filename": "docs/orders/hold.md", "status": "modified"},
+                         {"filename": "docs/orders/hold.md", "status": "removed"},
+                         {"filename": "docs/streams/example/x.md", "status": "renamed", "previous_filename": "docs/orders/hold.md"}):
+                with self.subTest(kind=kind, file=file):
+                    self.setUp()
+                    self.files = [[file]]
+                    self.assertEqual(self.run_kind(kind), 0)
+                    self.assertEqual(self.writes(), [])
+
+    def test_an_order_on_main_stops_the_lane(self):
+        docs, orders = ("repos/example/project/contents/docs" + more + "?ref=main" for more in ("", "/orders"))
+        self.contents = {docs: [{"name": "orders"}], orders: [{"name": "README.md"}]}
+        self.assertEqual(self.run_merge(), 0)
+        self.assertEqual(len(self.writes()), 1)
+        self.contents[orders].append({"name": "2026"})
+        self.calls.clear()
+        self.assertEqual(self.run_merge(), 0)
+        self.assertEqual(self.writes(), [])
+        # An order that arrives after the first look counts as well.
+        self.contents[orders].pop()
+        looks = []
+        def call(args, body=None):
+            if args[-1] == orders:
+                looks.append(args)
+                if len(looks) == 2:
+                    self.contents[orders].append({"name": "hold.md"})
+            return self.call(args, body)
+        with patch.dict(os.environ, REPO="example/project", PR="1", PR_NODE_ID="PR_example"):
+            self.assertEqual(self.impl.run(call), 0)
+        self.assertEqual((len(looks), self.writes()), (2, []))
+        # Not being able to look is not the same as no order.
+        for contents in ({}, {docs: [{"name": "orders"}]}, {docs: {"message": "Not Found"}}):
+            self.contents = contents
+            self.assertEqual(self.run_merge(), 1)
+            self.assertEqual(self.writes(), [])
+
+    def run_kind(self, kind, answers=(0, 0), **env):
+        """Runs one kind; answers are the exit codes of the comparison with the release."""
+        if kind == "versions":
+            self.metadata["user"]["login"] = "assay-release-app[bot]"
+            self.metadata["head"]["ref"] = env.pop("branch", "release-train/pins")
+        with tempfile.TemporaryDirectory() as directory:
+            tool, log = Path(directory) / "desktrain", Path(directory) / "log"
+            tool.write_text("#!/bin/sh\necho \"$* token=${GH_TOKEN-none}${GITHUB_TOKEN-none}\" >> " + str(log) + "\n"
+                            "n=$(wc -l < " + str(log) + ")\nset -- " + " ".join(map(str, answers)) + "\nshift $((n - 1))\necho reason; exit $1\n")
+            tool.chmod(0o700)
+            values = dict({"DESKTRAIN": str(tool), "CATEGORY": kind, "REPO": "example/project", "PR": "1", "GH_TOKEN": "app",
+                           "PR_NODE_ID": "PR_example", "CHECK_ROOT": directory}, **env)
+            with patch.dict(os.environ, values):
+                result = self.impl.run(self.call)
+            self.asked = log.read_text().splitlines() if log.exists() else []
+            return result
+
+    def test_a_version_pull_request_merges_when_it_is_the_rebuild(self):
+        self.files = [[{"filename": ".assay-versions", "status": "modified"}]]
+        self.assertEqual(self.run_kind("versions"), 0)
+        self.assertEqual(len(self.writes()), 1)
+        self.assertEqual(len(self.asked), 2, "asked before and again right before the write")
+        for line in self.asked:
+            self.assertIn("check --repo example/project --pr 1 --head " + self.head + " --root ", line)
+            self.assertIn("token=nonenone", line, "the merging token reached the comparison")
+
+    def test_a_version_pull_request_that_is_not_the_rebuild_is_never_merged(self):
+        self.files = [[{"filename": ".assay-versions", "status": "modified"}]]
+        for answers, want in (((5,), 0), ((0, 5), 0), ((6,), 1), ((0, 6), 1), ((1,), 1), ((127,), 1)):
+            with self.subTest(answers=answers):
+                self.calls.clear()
+                self.assertEqual(self.run_kind("versions", answers), want)
+                self.assertEqual(self.writes(), [])
+        self.calls.clear()
+        self.assertEqual(self.run_kind("versions", DESKTRAIN="/nonexistent/desktrain"), 1)
+        self.assertEqual(self.writes(), [])
+
+    def test_a_kind_takes_only_its_own_author_and_branch(self):
+        self.assertEqual(self.run_kind("versions", branch="other"), 0)
+        self.assertEqual(self.writes(), [])
+        self.setUp()
+        self.metadata["user"]["login"] = "assay-release-app[bot]"
+        self.assertEqual(self.run_kind("evidence"), 0)
+        self.assertEqual(self.writes(), [])
+        self.setUp()
+        self.assertEqual(self.run_kind("anything"), 1)
+        self.assertEqual(self.calls, [])
+
+    def test_a_version_pull_request_needs_every_required_check(self):
+        for change in ("missing", "SKIPPED", "NEUTRAL", "FAILURE"):
+            with self.subTest(change=change):
+                self.setUp()
+                self.rules[0][0]["parameters"]["required_status_checks"].append({"context": "build-test"})
+                if change != "missing":
+                    self.view["statusCheckRollup"].append(dict(self.view["statusCheckRollup"][1], name="build-test", conclusion=change))
+                self.assertEqual(self.run_kind("versions"), 0)
+                self.assertEqual(self.writes(), [])
+        # main without rules: the workflow names the checks, and naming none is no answer.
+        self.setUp()
+        self.rules = [[]]
+        self.assertEqual(self.run_kind("versions"), 1)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.run_kind("versions", REQUIRED_CHECKS="test, lint"), 0)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.run_kind("versions", REQUIRED_CHECKS="test"), 0)
+        self.assertEqual(len(self.writes()), 1)
+        # A red check that nobody requires holds it all the same.
+        self.setUp()
+        self.view["statusCheckRollup"].append(dict(self.view["statusCheckRollup"][1], name="extra", conclusion="FAILURE"))
+        self.assertEqual(self.run_kind("versions"), 0)
+        self.assertEqual(self.writes(), [])
 
     def test_clean_merge_wiring(self):
         text = WORKFLOW.read_text()
-        enable = text.split("\n  enable:\n", 1)[1]
-        self.assertIn("    permissions:\n      contents: write\n      pull-requests: write\n", enable)
-        self.assertIn("        id: request\n", enable)
-        merge = enable.split("      - name: Complete clean Evidence merge\n", 1)[1]
-        self.assertIn("steps.guard.outputs.eligible == 'true' && steps.request.outputs.clean == 'true'", merge)
-        self.assertIn("          GH_TOKEN: ${{ github.token }}\n", merge)
-        self.assertNotIn("steps.app-token.outputs.token", merge)
+        top, enable = text.split("\n  enable:\n", 1)
+        self.assertIn("  push:\n    branches: [main]\n", top)
+        for event in ("pull_request", "workflow_run", "pull_request_target", "pull_request_review"):
+            self.assertNotIn("\n  " + event + ":", top)
+        self.assertIn("      max-parallel: 1\n", enable)
+        self.assertIn("          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES || 'evidence' }}\n", top)
+        # The workflow's own token only reads; the App's is minted here, narrowed, after the guards.
+        self.assertIn("    permissions:\n      contents: read\n      pull-requests: read\n      statuses: read\n", enable)
+        self.assertNotIn("BOARD_APP", text)
+        self.assertNotIn("enablePullRequestAutoMerge", text)
+        self.assertEqual(re.findall(r"^ +(permission-[\w-]+: \w+)$", enable, re.M),
+                         ["permission-contents: write", "permission-pull-requests: write", "permission-checks: read",
+                          "permission-statuses: read", "permission-actions: read"])
+        mint = enable.split("      - name: Mint the merging App's token\n", 1)[1]
+        self.assertIn("if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'", mint)
+        merge = mint.split("      - name: Merge the reviewed pull request\n", 1)[1]
+        self.assertIn("          GH_TOKEN: ${{ steps.app-token.outputs.token }}\n", merge)
         self.assertIn("merge_clean.run()", merge)
 
-    def test_real_completion_step_uses_protected_token_and_head(self):
+    def test_real_merge_step_uses_the_app_token_and_the_head(self):
         for head_changed in (False, True):
             with self.subTest(head_changed=head_changed), tempfile.TemporaryDirectory() as directory:
                 tmp = Path(directory)
                 fixture = {"metadata": self.metadata, "view": self.view, "files": self.files,
                            "reviews": self.reviews, "checks": self.check_response(), "head_changed": head_changed}
                 (tmp / "fixture").write_text(json.dumps(fixture))
-                (tmp / "step").write_text(step("Complete clean Evidence merge"))
+                (tmp / "step").write_text(step("Merge the reviewed pull request"))
                 (tmp / "gh").write_text(r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
-assert os.environ["GH_TOKEN"] == "workflow-token", "bypass token reached direct merge"
+assert os.environ["GH_TOKEN"] == "app-token", "another token reached the merge"
 data = json.loads(Path(os.environ["MERGE_FIXTURE"]).read_text())
 args = sys.argv[1:]
 if args[:2] == ["api", "--method"]:
@@ -651,7 +850,11 @@ if args[:2] == ["api", "--method"]:
     if data["head_changed"]:
         print("head changed: merge rejected", file=sys.stderr)
         raise SystemExit(1)
-    print(json.dumps({"merged": True}))
+    print(json.dumps({"merged": True, "sha": "c" * 40}))
+elif args[-1].endswith("/contents/docs?ref=main"):
+    print(json.dumps([{"name": "streams"}]))
+elif args[-1].endswith("/commits/" + "c" * 40):
+    print(json.dumps({"parents": [{"sha": "d" * 40}, {"sha": data["metadata"]["head"]["sha"]}]}))
 elif args[:2] == ["pr", "view"]:
     print(json.dumps(data["view"]))
 elif args[-1].endswith("/files?per_page=100"):
@@ -667,7 +870,7 @@ else:
 ''')
                 (tmp / "gh").chmod(0o700)
                 env = dict(os.environ, PATH=str(tmp) + os.pathsep + os.environ["PATH"],
-                           GH_TOKEN="workflow-token", REPO="example/project", PR="1", PR_NODE_ID="PR_example",
+                           GH_TOKEN="app-token", CATEGORY="evidence", REPO="example/project", PR="1", PR_NODE_ID="PR_example",
                            MERGE_FIXTURE=str(tmp / "fixture"), MERGE_ATTEMPT=str(tmp / "attempt"))
                 result = subprocess.run(["bash", "-e", str(tmp / "step")], env=env, cwd=ROOT,
                                         text=True, capture_output=True, timeout=10)
