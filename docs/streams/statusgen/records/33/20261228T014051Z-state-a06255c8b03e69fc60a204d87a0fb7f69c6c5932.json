@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "statusgen/33",
+  "at": "2026-12-28T01:40:51.502621Z",
+  "by": {
+    "login": "assay-desk-app[bot]",
+    "uid": 306483193,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "state": {
+    "to": "withdrawn",
+    "from": "todo",
+    "why": "The files this brief names are gone and the rebuilt tool already keeps each rule's severity in one table, so the driver withdrew it on the decision issue."
+  }
+}
