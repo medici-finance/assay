@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/gitcore"
 )
@@ -161,11 +162,16 @@ func (s landingSecret) hide(in string) string {
 	return Scrub(in)
 }
 
-// text makes an answer fit to be shown and kept. It hides before it cuts: half a credential would not be found.
+// text makes an answer fit to be shown and kept. It hides before it cuts, and cuts only at white space: half a secret would not be
+// found, neither here nor by a caller who knows more secrets than this one.
 func (s landingSecret) text(in string) string {
-	in = strings.TrimSpace(s.hide(in))
-	if len(in) > 1000 {
-		in = "..." + strings.ToValidUTF8(in[len(in)-1000:], "")
+	in = strings.TrimSpace(strings.ToValidUTF8(s.hide(in), ""))
+	if from := len(in) - 1000; from > 0 {
+		space := strings.IndexFunc(in[from-1:], unicode.IsSpace)
+		if space < 0 {
+			return "..."
+		}
+		in = "..." + strings.TrimSpace(in[from-1+space:])
 	}
 	return in
 }
@@ -174,7 +180,8 @@ func (s landingSecret) text(in string) string {
 type landingError struct {
 	text   string
 	kind   error // ErrStandaloneMoved, ErrStandaloneRefused or nil
-	cause  error
+	cause  error // for callers, so without the forge's own words
+	raw    error // the library's error, which has them as they came. Not for callers.
 	status int
 }
 
@@ -240,9 +247,14 @@ type landingAnswer struct {
 type landingTransport struct {
 	next   http.RoundTripper
 	answer *landingAnswer
+	kind   ForgeKind
 }
 
 func (t landingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.kind == ForgeGitHub { // else GitHub answers in the newest version, whatever that is by then
+		r = r.Clone(r.Context())
+		r.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	}
 	resp, err := t.next.RoundTrip(r)
 	if err != nil {
 		return resp, err
@@ -277,7 +289,7 @@ func (c *StandaloneLanding) sendTo(ctx context.Context, method, path string, q u
 	}
 	var answer landingAnswer
 	client := standaloneBoundHTTP(&http.Client{Timeout: c.timeout,
-		Transport: landingTransport{forgeContextTransport{ctx, c.transport}, &answer}}, c.url)
+		Transport: landingTransport{forgeContextTransport{ctx, c.transport}, &answer, c.kind}}, c.url)
 	backend, err := newStandaloneChangeBackend(c.kind, c.repo, tok, c.url, client)
 	if err != nil {
 		return nil, err
@@ -295,7 +307,7 @@ func (c *StandaloneLanding) sendTo(ctx context.Context, method, path string, q u
 	if err != nil && ctx.Err() != nil {
 		err = errors.Join(err, ctx.Err()) // the libraries lose why it was given up
 	}
-	return answer.header, c.outcome(method+" "+path, answer, hide, err)
+	return answer.header, c.outcome(method, path, answer, hide, err)
 }
 
 func (g *GitLabForge) landingRequest(method, path string, q url.Values, in, out any) error {
@@ -314,11 +326,17 @@ func (g *GitLabForge) landingRequest(method, path string, q url.Values, in, out 
 
 var landingLimitText = regexp.MustCompile(`(?i)rate limit|abuse detection`)
 
-func (c *StandaloneLanding) outcome(what string, a landingAnswer, hide landingSecret, err error) error {
+func (c *StandaloneLanding) outcome(method, path string, a landingAnswer, hide landingSecret, err error) error {
 	if err == nil {
 		return nil
 	}
-	e := &landingError{status: a.status, cause: err, text: fmt.Sprintf("%s: forge answered %d: %s", what, a.status, hide.text(a.text))}
+	what := method + " " + path
+	e := &landingError{status: a.status, raw: err, text: fmt.Sprintf("%s: forge answered %d: %s", what, a.status, hide.text(a.text))}
+	for _, known := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, known) {
+			e.cause = known
+		}
+	}
 	switch code := a.status; {
 	case code < 300: // no answer, or one that can't be read
 		e.text = what + ": " + hide.text(err.Error())
@@ -328,7 +346,10 @@ func (c *StandaloneLanding) outcome(what string, a landingAnswer, hide landingSe
 		return StandaloneRateLimited{After: landingWait(a.header, time.Now())}
 	case code == http.StatusUnauthorized: // says nothing about this request: every one waits until the credential is mended
 		e.text = fmt.Sprintf("%s: the forge did not accept the credential (401): %s", what, hide.text(a.text))
-	case code < 500 && code != http.StatusRequestTimeout:
+	case code == http.StatusRequestTimeout || code == 499: // a proxy says 499 when it was the one to give up
+	case code < 400 && method != http.MethodGet && code != http.StatusTemporaryRedirect && code != http.StatusPermanentRedirect:
+		// "look there" can also mean that it is done. Only these two ask for the same request again.
+	case code < 500:
 		e.kind = ErrStandaloneRefused
 	}
 	return e
@@ -391,7 +412,7 @@ func (c *StandaloneLanding) Ref(ctx context.Context, branch string) (string, err
 		name, sha = strings.TrimPrefix(got.Ref, "refs/heads/"), got.Object.SHA
 	}
 	if name != branch || !standaloneSHAPattern.MatchString(sha) {
-		return "", landingDoubt("unexpected answer for branch %s: %q at %q", branch, StripControl(name), StripControl(sha))
+		return "", landingDoubt("the answer for branch %s has another name or no commit", branch)
 	}
 	return sha, nil
 }
@@ -536,6 +557,7 @@ func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body stri
 	switch errors.As(err, &failed); {
 	case c.kind == ForgeGitHub && landingStatus(err) == http.StatusUnprocessableEntity && strings.Contains(failed.text, "already exists"),
 		c.kind == ForgeGitLab && landingStatus(err) == http.StatusConflict:
+		// Nothing was written for certain, so whatever the search says is the outcome.
 		if got, err = c.find(ctx, branch); err != nil {
 			return 0, err
 		}
@@ -543,7 +565,7 @@ func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body stri
 			return 0, landingDoubt("a change of %s exists, but is not in the list", branch)
 		}
 		return got.number(), nil
-	case c.kind == ForgeGitLab && gitlabIsTransientMissingSourceBranch(err):
+	case c.kind == ForgeGitLab && failed != nil && gitlabIsTransientMissingSourceBranch(failed.raw):
 		return 0, landingDoubt("GitLab doesn't show the branch %s yet: look again", branch)
 	case err != nil:
 		return 0, err
@@ -593,7 +615,7 @@ func (c *StandaloneLanding) read(ctx context.Context, n int) (p landingChange, e
 		return p, err
 	}
 	if s := gitlabState(p.State); p.number() != n || s != "open" && s != "closed" {
-		return p, landingDoubt("unexpected answer for change %d: number %d, state %q", n, p.number(), StripControl(p.State))
+		return p, landingDoubt("the answer for change %d has another number or an unknown state", n)
 	}
 	return p, nil
 }
@@ -616,7 +638,7 @@ func (c *StandaloneLanding) ClosePR(ctx context.Context, n int) error {
 		return err
 	}
 	if err == nil && gitlabState(got.State) != "closed" { // GitLab answers 200 also when it left the state alone
-		return landingDoubt("change %d is still %q after closing it", n, StripControl(got.State))
+		return landingDoubt("change %d is not closed after closing it", n)
 	}
 	return err
 }

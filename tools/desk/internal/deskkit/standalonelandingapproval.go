@@ -65,8 +65,15 @@ func (c *StandaloneLanding) Approved(ctx context.Context, n int, sha, login stri
 	}
 	found := false
 	err := landingList(ctx, c, c.change(n)+"/reviews", url.Values{}, nil, func(r landingReview) bool {
-		found = r.State == "APPROVED" && r.Commit == sha && strings.EqualFold(r.User.Login, login)
-		return found
+		// GitHub lists the oldest first and still shows an approval that the account took back with a later review.
+		switch {
+		case !strings.EqualFold(r.User.Login, login):
+		case r.State == "APPROVED" && r.Commit == sha:
+			found = true
+		case r.State == "CHANGES_REQUESTED" || r.State == "DISMISSED":
+			found = false
+		}
+		return false
 	})
 	return found && err == nil, err
 }
@@ -156,7 +163,7 @@ func (c *StandaloneLanding) Approve(ctx context.Context, n int, sha, body string
 	var got landingReview
 	_, err := c.send(ctx, http.MethodPost, c.change(n)+"/reviews", nil, map[string]string{"event": "APPROVE", "commit_id": sha, "body": body}, &got)
 	if err == nil && (got.State != "APPROVED" || got.Commit != sha) {
-		return landingDoubt("the review of change %d came back as %q of %q", n, StripControl(got.State), StripControl(got.Commit))
+		return landingDoubt("the review of change %d came back as no approval, or of another commit", n)
 	}
 	return err
 }
@@ -208,7 +215,7 @@ func (c *StandaloneLanding) gitlabApprove(ctx context.Context, n int, sha, body 
 		return err
 	}
 	if got.since(me.Login) == nil {
-		return landingDoubt("GitLab took the approval of merge request %d, but doesn't list %s", n, StripControl(me.Login))
+		return landingDoubt("GitLab took the approval of merge request %d, but doesn't list it", n)
 	}
 	if noted {
 		return nil
@@ -308,6 +315,6 @@ func (c *StandaloneLanding) gitlabNoApprover(ctx context.Context, n int, was err
 		return landingDoubt("merge request %d was approved by somebody with the same account meanwhile: look again", n)
 	}
 	return &landingError{kind: ErrStandaloneRefused, status: http.StatusUnauthorized, text: fmt.Sprintf(
-		"GitLab accepts the credential of %s, but not its approval of merge request %d: it is merged, the account's role is too low, "+
-			"it may not approve its own, or an approval needs a password", StripControl(me.Login), n)}
+		"GitLab accepts the credential, but not its approval of merge request %d: it is merged, the account's role is too low, "+
+			"it may not approve its own, or an approval needs a password", n)}
 }

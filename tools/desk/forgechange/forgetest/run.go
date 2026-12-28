@@ -2,6 +2,7 @@ package forgetest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -77,6 +78,7 @@ func Run(t *testing.T, kind string, dial func(*testing.T, forgechange.LandingCon
 		{"a credential for every request", suite.credentials},
 		{"no secret in an error", suite.secrets},
 		{"no redirect", suite.redirect},
+		{"a write that is sent elsewhere", suite.seeOther},
 		{"bad names", suite.badNames},
 		{"many at a time", suite.concurrent},
 	} {
@@ -364,6 +366,7 @@ func (s suite) outcomes(t *testing.T) {
 		"502 page":     {status: 502, body: "<html>bad gateway</html>"},
 		"503":          {status: 503, body: "{}"},
 		"408":          {status: 408, body: "{}"},
+		"499":          {status: 499, body: "{}"},
 		"401":          {status: 401, body: `{"message":"401 Unauthorized"}`},
 		"400":          {status: 400, body: "{}", refused: true},
 		"403":          {status: 403, body: `{"message":"not for you"}`, refused: true},
@@ -532,8 +535,19 @@ func (s suite) credentials(t *testing.T) {
 }
 
 // hidden finds the credential of an account in an error, and any part of it that would help to guess the rest.
+// hidden looks into the errors within, too: a caller may write them down one by one.
 func hidden(t *testing.T, err error, login string) {
 	t.Helper()
+	switch in := err.(type) {
+	case interface{ Unwrap() error }:
+		if e := in.Unwrap(); e != nil {
+			hidden(t, e, login)
+		}
+	case interface{ Unwrap() []error }:
+		for _, e := range in.Unwrap() {
+			hidden(t, e, login)
+		}
+	}
 	text := err.Error()
 	for _, secret := range []string{Token(login), basic("x-access-token", Token(login)), basic("oauth2", Token(login))} {
 		for i := 0; i+10 <= len(secret); i++ {
@@ -547,7 +561,20 @@ func hidden(t *testing.T, err error, login string) {
 func (s suite) secrets(t *testing.T) {
 	f, _, r := s.start(t)
 	all := Token(reviewer) + " " + basic("x-access-token", Token(reviewer)) + " " + basic("oauth2", Token(reviewer))
-	for _, status := range []int{200, 401, 404, 409, 422, 500} {
+	for _, status := range []int{200, 400, 401, 403, 404, 409, 422, 500} {
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": all, "error": all, "errors": []any{all, map[string]string{"message": all}}})
+		})
+		for op, call := range calls(t.Context(), r) {
+			if err := call(); err != nil {
+				hidden(t, err, reviewer)
+			} else if status != 200 {
+				t.Errorf("%s took a %d", op, status)
+			}
+		}
+
 		for _, pad := range []int{0, 900, 960, 985, 5000} { // an error that is cut must not be cut in the middle of a secret
 			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 				w.WriteHeader(status)
@@ -563,6 +590,35 @@ func (s suite) secrets(t *testing.T) {
 					t.Errorf("%s: an error of %d bytes", op, len(err.Error()))
 				}
 			}
+		}
+	}
+
+	// A secret that only the caller knows has to be whole, or the caller can't find it. One behind its name has to be found before
+	// the cut takes the name away.
+	const other, named = "correct-horse-battery-staple", "swordfish"
+	for pad := 900; pad <= 1010; pad++ {
+		for _, end := range []string{" end", ""} {
+			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+				w.WriteHeader(422)
+				_, _ = fmt.Fprint(w, strings.Repeat("y ", 100), "password = ", named, " ", other, end, strings.Repeat("x", pad), end)
+			})
+			_, err := r.IsOpen(t.Context(), 1)
+			if err == nil || !strings.HasSuffix(err.Error(), strings.TrimSpace(end)) || strings.Contains(err.Error(), named) ||
+				strings.Contains(strings.ReplaceAll(err.Error(), other, ""), "staple") {
+				t.Fatalf("%d: %v", pad, err)
+			}
+		}
+	}
+
+	// A good answer with the credential in every place.
+	tok := Token(reviewer)
+	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ref": "refs/heads/" + tok, "name": tok, "state": tok, "sha": tok, "commit_id": tok, "number": 1, "iid": 1,
+			"id": 1, "username": tok, "login": tok, "expires_at": tok, "commit": map[string]string{"id": tok}, "object": map[string]string{"sha": tok}})
+	})
+	for _, call := range calls(t.Context(), r) {
+		if err := call(); err != nil {
+			hidden(t, err, reviewer)
 		}
 	}
 }
@@ -582,6 +638,29 @@ func (s suite) redirect(t *testing.T) {
 		for op, call := range calls(t.Context(), r) {
 			if err := call(); !errors.Is(err, s.out.Refused) || seen.Load() != 0 {
 				t.Errorf("%s: %v, followed %d times", op, err, seen.Load())
+			}
+		}
+	}
+}
+
+// A redirect of a write may mean that it is done, but for the two that ask for the same request again.
+func (s suite) seeOther(t *testing.T) {
+	for status, refused := range map[int]bool{301: false, 302: false, 303: false, 307: true, 308: true} {
+		f, _, r := s.start(t)
+		f.Push("a", SHA("one"))
+		f.Open(Change{Branch: "a", Author: worker})
+		writes := map[string]func() error{"ClosePR": calls(t.Context(), r)["ClosePR"], "Approve": calls(t.Context(), r)["Approve"]}
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			if r.Method == "GET" {
+				forge.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Location", "/elsewhere")
+			w.WriteHeader(status)
+		})
+		for op, call := range writes {
+			if err := call(); err == nil || errors.Is(err, s.out.Refused) != refused {
+				t.Errorf("%s after a %d: %v", op, status, err)
 			}
 		}
 	}

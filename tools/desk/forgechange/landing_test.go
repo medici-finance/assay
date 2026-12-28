@@ -332,6 +332,53 @@ func TestGitLabApprovesOnce(t *testing.T) {
 	}
 }
 
+// The opening was rejected for certain. So a refused search is a refusal, and one that failed is unknown.
+func TestLandingOpensNoSecondOne(t *testing.T) {
+	for _, kind := range kinds {
+		for status, refused := range map[int]bool{http.StatusForbidden: true, http.StatusBadGateway: false} {
+			f := forgetest.New(t, kind)
+			f.Push("a", one)
+			n := f.Open(forgetest.Change{Branch: "a"})
+			f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+				if r.Method == "GET" && (strings.HasSuffix(r.URL.Path, "/pulls") || strings.HasSuffix(r.URL.Path, "/merge_requests")) {
+					http.Error(w, "{}", status)
+					return
+				}
+				forge.ServeHTTP(w, r)
+			})
+			c := landing(t, f.Config("worker"))
+			if _, err := c.OpenPR(t.Context(), "a", "t", ""); err == nil || errors.Is(err, forgechange.ErrRefused) != refused {
+				t.Errorf("%s %d: %v", kind, status, err)
+			}
+			f.Around(nil)
+			if got, err := c.OpenPR(t.Context(), "a", "t", ""); err != nil || got != n {
+				t.Errorf("%s: %d, %v; want %d", kind, got, err, n)
+			}
+		}
+	}
+}
+
+func TestGitHubVersion(t *testing.T) {
+	for _, kind := range kinds {
+		f, asked := forgetest.New(t, kind), 0
+		n := f.Open(forgetest.Change{Branch: "a"})
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			asked++
+			if got := r.Header.Get("X-GitHub-Api-Version"); got != map[string]string{"github": "2022-11-28"}[kind] {
+				t.Errorf("%s %s: version %q", kind, r.Method, got)
+			}
+			forge.ServeHTTP(w, r)
+		})
+		c := landing(t, f.Config("worker"))
+		if _, err := c.IsOpen(t.Context(), n); err != nil {
+			t.Error(err)
+		}
+		if err := c.ClosePR(t.Context(), n); err != nil || asked < 2 {
+			t.Error(asked, err)
+		}
+	}
+}
+
 // A forge may refuse to close what is closed. That is still what was asked for.
 func TestClosingRefused(t *testing.T) {
 	for _, kind := range kinds {
@@ -511,5 +558,34 @@ func TestLandingConfig(t *testing.T) {
 	cfg := forgechange.LandingConfig{Forge: "github", URL: "https://api.github.com", Repository: "g/s/r", Tokens: tokens}
 	if _, err := forgechange.NewLanding(cfg); err == nil {
 		t.Error("GitHub has no subgroups")
+	}
+}
+
+// GitHub keeps showing an approval that the same account took back.
+func TestGitHubApprovalTakenBack(t *testing.T) {
+	f := forgetest.New(t, "github")
+	n := f.Open(forgetest.Change{Branch: "a"})
+	c := landing(t, f.Config(reviewer))
+	row := func(state, sha, login string) string {
+		return fmt.Sprintf(`{"state":%q,"commit_id":%q,"user":{"login":%q}}`, state, sha, login)
+	}
+	for name, tc := range map[string]struct {
+		later string
+		want  bool
+	}{
+		"changes requested":           {row("CHANGES_REQUESTED", one, reviewer), false},
+		"the same at another commit":  {row("CHANGES_REQUESTED", two, reviewer), false},
+		"that request was dismissed":  {row("DISMISSED", one, reviewer), false},
+		"approved again":              {row("CHANGES_REQUESTED", one, reviewer) + "," + row("APPROVED", one, reviewer), true},
+		"a comment":                   {row("COMMENTED", one, reviewer), true},
+		"another commit approved too": {row("APPROVED", two, reviewer), true},
+		"somebody else asks":          {row("CHANGES_REQUESTED", one, "stranger"), true},
+	} {
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			_, _ = fmt.Fprintf(w, "[%s,%s]", row("APPROVED", one, reviewer), tc.later)
+		})
+		if got, err := c.Approved(t.Context(), n, one, reviewer); err != nil || got != tc.want {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
 	}
 }
