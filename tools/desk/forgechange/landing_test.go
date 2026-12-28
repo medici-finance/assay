@@ -361,6 +361,14 @@ func TestGitLabOddAnswers(t *testing.T) {
 	replaced(f, map[string]string{"GET /notes": fmt.Sprintf(`[{"system":true,"author":{"username":%q},"created_at":"2031-01-01T00:00:00Z","body":"<!-- assay:approved-commit %s -->"}]`, reviewer, one)})
 	approved(t, c, n, one, false)
 
+	if err := c.Approve(t.Context(), n, one, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.Around(nil)
+	approved(t, c, n, one, true)
+	replaced(f, map[string]string{"GET /merge_requests/1": fmt.Sprintf(`{"iid":1,"state":"opened","sha":%q}`, two)})
+	approved(t, c, n, one, false)
+	f, c, n = gitlabChange(t)
 	replaced(f, map[string]string{"POST /notes": "{}"})
 	if err := c.Approve(t.Context(), n, one, ""); err == nil {
 		t.Error("a note without a number")

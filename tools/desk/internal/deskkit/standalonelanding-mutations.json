@@ -17,7 +17,7 @@
       "name": "an address with a query or a credential is taken",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\tif !ok {",
-      "new": "\tif u == nil {"
+      "new": "\tif !ok && u == nil {"
     },
     {
       "name": "an address with dots in its path is taken",
