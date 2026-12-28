@@ -330,7 +330,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"another word for a chown":            {"--- FAIL: TestB (0.02s)\n    c_test.go:9: chown /x: operation not permitted\n" + end, fact.Fail},
 	} {
 		e := evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(x.out)}}
-		c := one("1", "ci", "go test ./...")
+		c := one("1", "ci", "rc=0; go vet ./... || rc=1; go test ./... || rc=1; exit $rc")
 		if got := decide(c, e, true, nil, false); got.result != x.want {
 			t.Errorf("%s: %v, want %v", name, got.result, x.want)
 		}
@@ -350,6 +350,41 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		e.Exit = 0
 		if got := decide(c, e, true, nil, false); got.result != fact.Pass {
 			t.Errorf("%s: a pass became %v", name, got.result)
+		}
+	}
+}
+
+// Without -v a line of a test looks like one of another command. It counts unless no other command can have failed.
+func TestALineBesideTestsThatAreAlone(t *testing.T) {
+	const (
+		tests = "an open line\n--- FAIL: TestA (0.01s)\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\nan open line\n"
+		end   = "FAIL\nFAIL\texample.org/m/a\t0.12s\nFAIL\n"
+	)
+	for run, want := range map[string]fact.Result{
+		"go test ./...": fact.Unknown,
+		`cd a && test -z "$(gofmt -l b/ c/)" && go vet ./... && GOWORK=off go test -run 'TestA|TestB' ./... 2>&1`: fact.Unknown,
+		"go test ./a && go test ./b # a; b": fact.Unknown,
+
+		"gofmt -d .; go test ./...":                           fact.Fail,
+		"gofmt -d .\ngo test ./...":                           fact.Fail,
+		"gofmt -d . & go test ./...":                          fact.Fail,
+		"go test ./a || go test ./b":                          fact.Fail,
+		"./lint.sh && { go vet . || true; } && go test ./...": fact.Fail,
+		"./check.sh": fact.Fail,
+	} {
+		for name, x := range map[string]struct {
+			out  string
+			want fact.Result
+		}{
+			"beside the tests":        {tests + end, want},
+			"behind them":             {tests + "FAIL\nan open line\nFAIL\texample.org/m/a\t0.12s\nFAIL\n", fact.Fail},
+			"behind all":              {tests + end + "an open line\n", fact.Fail},
+			"beside another that did": {tests + "--- FAIL: TestD (0.00s)\n    d_test.go:9: got 1, want 2\n" + end, fact.Fail},
+		} {
+			e := evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(x.out)}}
+			if got := decide(one("1", "ci", run), e, true, nil, false); got.result != x.want {
+				t.Errorf("%s, a line %s: %v, want %v", run, name, got.result, x.want)
+			}
 		}
 	}
 }

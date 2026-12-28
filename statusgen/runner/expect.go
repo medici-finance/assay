@@ -388,8 +388,8 @@ var (
 	// what go test itself says beside its tests and packages. In the folder of a package it also says the exit
 	// of the tests, which is 1
 	goSaysRe = regexp.MustCompile(`^(?:PASS|testing: warning: no tests to run|(?:\t\S+\t\t)?coverage: .*)$`)
-	// a part of a command in which a | is no pipe
-	noPipeRe   = regexp.MustCompile(`'[^']*'|"(?:\\.|[^"\\$` + "`" + `]|\$[^("])*\$?"|(?m:(?:^|\s)#.*$)|\\.|\|\|`)
+	// what a shell takes as text and not as a sign of its own
+	textRe     = regexp.MustCompile(`'[^']*'|"(?:\\.|[^"\\$` + "`" + `]|\$[^("])*\$?"|(?m:(?:^|\s)#.*$)|\\.|>&|&>`)
 	testNameRe = regexp.MustCompile(`\b(?:Test|Fuzz|Example|Benchmark)[\w/.#=,:+-]*`)
 )
 
@@ -397,10 +397,11 @@ var (
 // name, and each thing that c expects and did not get is the exit or the word of one of those tests. In doubt
 // c failed.
 func refused(c fact.Check, e evidence) string {
-	if partRe.MatchString(c.Run) || strings.Contains(noPipeRe.ReplaceAllString(c.Run[behindTests(c.Run):], ""), "|") {
+	part, alone := behindTests(c.Run)
+	if part {
 		return ""
 	}
-	words, belongs := refusedAll(e.both())
+	words, belongs := refusedAll(e.both(), alone)
 	for _, x := range c.Expect {
 		if opOf(x) == opUnknown || words == "" {
 			continue
@@ -416,23 +417,29 @@ func refused(c fact.Check, e evidence) string {
 	return words
 }
 
-// behindTests returns the place in a command from which on a pipe may hide a part of what the tests say: the
-// first go test, or the beginning if a script calls it.
-func behindTests(run string) int {
-	if at := goTestRe.FindStringIndex(run); at != nil {
-		return at[0]
+// behindTests says whether a command may hide a part of what its tests say: with a pipe behind the first go test,
+// or anywhere if a script calls it. alone: every command of it is joined by &&, so nothing before a go test that
+// ran, and nothing behind one that failed, is a reason why the check failed.
+func behindTests(run string) (part, alone bool) {
+	at := goTestRe.FindStringIndex(run)
+	signs := func(from int) string { return textRe.ReplaceAllString(run[from:], "") }
+	if at == nil {
+		at = []int{0}
+	} else {
+		alone = !strings.ContainsAny(strings.ReplaceAll(signs(0), "&&", ""), "|&;\n")
 	}
-	return 0
+	return partRe.MatchString(run) || strings.Contains(strings.ReplaceAll(signs(at[0]), "||", ""), "|"), alone
 }
 
 // refusedAll returns those words if they are in the own message of every test that failed, nothing but failed
 // tests made a go test fail, and nobody else said anything. A crash, a build that failed, one test that failed
 // for another reason or one line that is neither go's nor a test's leaves it "": it may be the reason of another
-// command, or of the package itself behind its tests. belongs tells the tests that they explain: one that failed,
+// command, or of the package itself behind its tests. Without -v such a line can also be one that a test printed:
+// it does not count beside the tests if they are alone. belongs tells the tests that they explain: one that failed,
 // and a part that one of them did not get to. The output does not tell t.Log from t.Error, so any message
 // without the words counts as an error of its own. What fails without a word, and an error inside the message
 // that has the words, can't be told apart.
-func refusedAll(out []byte) (words string, belongs func(string) bool) {
+func refusedAll(out []byte, alone bool) (words string, belongs func(string) bool) {
 	type test struct {
 		failed, inner bool // inner: a part of it failed
 		told          bool // it printed something
@@ -495,7 +502,7 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			now = now[:max(0, strings.LastIndex(now, "/"))] // it goes on with the outer test, or beside all
 		}
 		if now == "" && !running && line != "FAIL" && strings.TrimSpace(line) != "" {
-			if tail = line; !goSaysRe.MatchString(line) && !(ended && line == "exit status 1") {
+			if tail = line; !goSaysRe.MatchString(line) && !(ended && line == "exit status 1") && (ended || !alone) {
 				return "", nil
 			}
 		}
