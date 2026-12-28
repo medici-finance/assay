@@ -72,11 +72,18 @@ type Change struct {
 	Merged             time.Time
 	MergedBy           int64
 	Merge, Squash      string
-	Approved           []int64
+	Approved           []Approval
 	Commits            []string
 	Files              []File
 	HeadSince          time.Time
+	Lag                bool // the list of versions does not have the head yet, as for some seconds after a push
 	DetailedMergeState string
+}
+
+// Approval is an account that approves, and since when. A server from before approved_at has no At.
+type Approval struct {
+	By int64
+	At time.Time
 }
 
 // File is one entry of a merge request's diff. GitLab leaves the text out of one that is TooLarge.
@@ -119,6 +126,18 @@ func New(t testing.TB, project string) *Server {
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// Approve is a review as deskpost leaves it: a note with the verdict and then the approval, of which
+// GitLab writes a line of its own.
+func (s *Server) Approve(iid int, by int64, verdict string, at time.Time) {
+	s.Say(true, iid, by, verdict, at)
+	s.Lock()
+	defer s.Unlock()
+	c := s.Changes[iid]
+	at = at.Add(time.Second)
+	c.Approved = append(c.Approved, Approval{By: by, At: at})
+	c.Notes = append(c.Notes, Note{ID: int64(500_000 + 1000*iid + len(c.Notes) + 1), Author: by, Body: "approved this merge request", System: true, Created: at, Updated: at})
 }
 
 // API is the address of the REST interface.
@@ -490,6 +509,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 		for _, sha := range c.Commits {
 			list = append(list, s.commit(s.Commits[sha]))
 		}
+	case more == "versions" && change && c.Lag:
 	case more == "versions" && change:
 		list = append(list, obj{"id": 1, "head_commit_sha": c.SHA, "base_commit_sha": c.Base, "start_commit_sha": c.Base, "created_at": stamp(c.HeadSince), "merge_request_id": 9000 + n, "state": "collected"})
 	case more == "diffs" && change:
@@ -499,8 +519,12 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 		}
 	case more == "approvals" && change:
 		by := []any{}
-		for _, id := range c.Approved {
-			by = append(by, obj{"user": s.basic(id)})
+		for _, a := range c.Approved {
+			one := obj{"user": s.basic(a.By)}
+			if !a.At.IsZero() {
+				one["approved_at"] = stamp(a.At)
+			}
+			by = append(by, one)
 		}
 		send(w, obj{"id": 9000 + n, "iid": n, "project_id": projectID, "title": c.Title, "state": c.State, "approved": true, "approvals_required": 0, "approvals_left": 0, "approved_by": by})
 		return

@@ -46,7 +46,7 @@ func fullGitLab(t *testing.T) *gitlabtest.Server {
 	open.IID, open.State = 8, "opened"
 	s.Issues[8] = &open
 	s.Changes[9] = &gitlabtest.Change{Issue: *s.Issues[7], Source: "feat", Target: "main", SHA: head, Base: strings.Repeat("c", 40), Draft: true,
-		Merged: at(8), MergedBy: 2, Merge: merge, Approved: []int64{1}, Commits: []string{head}, HeadSince: at(1), Files: []gitlabtest.File{{Old: "a", New: "b", Diff: "@@ -1 +1 @@\n-x\n+y\n"}, {Old: "big", New: "big", TooLarge: true}}}
+		Merged: at(8), MergedBy: 2, Merge: merge, Approved: []gitlabtest.Approval{{By: 1, At: at(2)}}, Commits: []string{head}, HeadSince: at(1), Files: []gitlabtest.File{{Old: "a", New: "b", Diff: "@@ -1 +1 @@\n-x\n+y\n"}, {Old: "big", New: "big", TooLarge: true}}}
 	s.Changes[9].IID, s.Changes[9].State = 9, "merged"
 	s.ResetOnPush = true
 	for _, sha := range []string{head, merge} {

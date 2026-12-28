@@ -172,10 +172,11 @@ func (w glWalk) land(iid int, by int64, branch, title, body string) {
 	merge := w.commitIn(w.dir, glAda, fmt.Sprintf("Merge branch '%s' into 'main'\n\n%s\n\nSee merge request acme/app!%d", branch, title, iid), "merge", "-q", "--no-ff", branch)
 	w.git("update-ref", "refs/remotes/origin/main", "main")
 	w.gl.Lock()
-	defer w.gl.Unlock()
 	w.gl.Changes[iid] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: iid, Author: by, Title: title, Body: body, State: "merged", Created: *w.now, Updated: *w.now},
-		Source: branch, Target: "main", SHA: head, Base: base, HeadSince: *w.now, Commits: strings.Fields(w.git("rev-list", base+".."+head)), Approved: []int64{glJudge},
-		Merged: *w.now, MergedBy: glAda, Merge: merge}
+		Source: branch, Target: "main", SHA: head, Base: base, HeadSince: *w.now, Commits: strings.Fields(w.git("rev-list", base+".."+head)),
+		Merged: w.now.Add(10 * time.Second), MergedBy: glAda, Merge: merge}
+	w.gl.Unlock()
+	w.gl.Approve(iid, glJudge, "Verdict: approve\n\nIt does what the brief asks.", w.now.Add(5*time.Second))
 }
 
 func (w glWalk) env(loop string) []string {
@@ -233,7 +234,7 @@ func (w glWalk) dispatched(brief string) string {
 }
 
 // TestAWholeBriefOnGitLab walks one brief from the queue to verified on a self-hosted GitLab, until the
-// brief that waits for it can start.
+// brief that waits for it can start, and on to done.
 func TestAWholeBriefOnGitLab(t *testing.T) {
 	w := newGLWalk(t)
 	const brief = "docs/streams/alpha/brief-01-part.md"
@@ -300,6 +301,20 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 	w.commit(glWorker, "more of it")
 	w.git("checkout", "-q", "main")
 	w.offers("while somebody goes on with the merged branch")
+
+	flip := func() string {
+		_, out, errs := w.statusgen("the-desk", w.dir, "--auto-flip-model", "--dry-run", "--forge")
+		return out + errs
+	}
+	if out := flip(); !strings.Contains(out, "alpha/01 READY verified→done") {
+		t.Errorf("reviewed, merged and verified, and it is not done:\n%s", out)
+	}
+	w.gl.Lock()
+	w.gl.Changes[7].HeadSince = w.now.Add(time.Hour) // the push of the head came after the review
+	w.gl.Unlock()
+	if out := flip(); strings.Contains(out, "READY") {
+		t.Errorf("a review from before the last push closes the brief:\n%s", out)
+	}
 	if len(w.gl.Unknown) > 0 {
 		t.Errorf("asked of GitLab, and not answered by its stand-in: %q", w.gl.Unknown)
 	}
@@ -310,7 +325,7 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 func (w glWalk) neverCounts(line string, check func() (int, string)) {
 	w.Helper()
 	checker := &w.gl.Users[slices.IndexFunc(w.gl.Users, func(u gitlabtest.User) bool { return u.ID == glChecker })]
-	real := *checker
+	real, before := *checker, slices.Clone(w.gl.Changes[7].Notes)
 	for _, c := range []struct {
 		name string
 		by   int64
@@ -343,7 +358,7 @@ func (w glWalk) neverCounts(line string, check func() (int, string)) {
 			w.Errorf("%s: it counts as an approval\n%s", c.name, out)
 		}
 		w.gl.Lock()
-		*checker, w.gl.Changes[7].Notes = real, nil
+		*checker, w.gl.Changes[7].Notes = real, before
 		w.gl.Unlock()
 	}
 }

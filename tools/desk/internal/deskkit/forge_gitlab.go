@@ -1632,16 +1632,18 @@ func gitlabUnwrapGraphQLErr(err error) error {
 // head SHA", and it is the one that most rewards being got right, because the naive version
 // is convincing: GitLab's approvals endpoint returns `approved_by`, the MR carries `sha`, so
 // stamping every approval with the MR's current head "obviously" works. It does not. A
-// GitLab approval carries NO sha and NO timestamp, and whether it survives a push is a
+// GitLab approval carries NO sha, and whether it survives a push is a
 // PROJECT SETTING (`reset_approvals_on_push`). With that setting off, an approval read today
 // may have been given against a head three pushes ago — and stamping it with the current
 // head manufactures exactly the at-head evidence the desk's flip gate exists to require.
 //
 // So the head is established from facts, never assumed:
 //
-//   - APPROVALS are stamped with the MR's head sha only when the project actually resets
+//   - APPROVALS are stamped with the MR's head sha when the project actually resets
 //     approvals on push, which makes "this approval exists" and "it was given at this head"
-//     the same statement. Otherwise CommitID is left EMPTY — the approval is real and is
+//     the same statement, or when GitLab itself says (approved_at) that the approval was given
+//     at or after the current diff VERSION arrived. The Community Edition has no such setting,
+//     and an older server sends no approved_at. Otherwise CommitID is left EMPTY — the approval is real and is
 //     reported, but it is not claimed to be at head, and an at-head filter drops it.
 //     Fail-closed: an unpinned approval never counts as an at-head approval.
 //   - NOTES (the verdict bodies; GitLab approvals carry no body) are stamped with the head
@@ -1659,8 +1661,8 @@ func gitlabUnwrapGraphQLErr(err error) error {
 //
 // System notes are excluded from the returned verdicts (they are GitLab's own timeline
 // entries, not a reviewer's) but ARE read: the "approved this merge request" system note is
-// the only place GitLab records WHEN an approval was given, so it supplies SubmittedAt for
-// the matching approver.
+// the only place where a server without approved_at records WHEN an approval was given, so it
+// supplies SubmittedAt for the matching approver. It never pins one to a head.
 //
 // Cost: this is four reads plus the note pages. Each is golden-pinned, and the alternative
 // is a cheaper answer that is sometimes false.
@@ -1734,7 +1736,17 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 	}
 
 	approvalsPath := fmt.Sprintf("/projects/%s/merge_requests/%d/approvals", proj, number)
-	approvals, _, err := cl.MergeRequests.GetMergeRequestApprovals(repo.Slug(), int64(number))
+	// Read by hand: the client library has no field for approved_at.
+	var approvals struct {
+		ApprovedBy []struct {
+			User       *gitlab.BasicUser `json:"user"`
+			ApprovedAt *time.Time        `json:"approved_at"`
+		} `json:"approved_by"`
+	}
+	req, err := cl.NewRequest(http.MethodGet, fmt.Sprintf("projects/%s/merge_requests/%d/approvals", gitlab.PathEscape(repo.Slug()), number), nil, nil)
+	if err == nil {
+		_, err = cl.Do(req, &approvals)
+	}
 	if err != nil {
 		// Fails the WHOLE read closed, same as any other approvals-read error — including
 		// the case where the config route above also 403'd: if the credential is genuinely
@@ -1783,8 +1795,8 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 		return nil, err
 	}
 
-	// GitLab records the moment of an approval only in its system-note timeline. Collect the
-	// LATEST such note per approver so an approval can carry a real SubmittedAt.
+	// A server without approved_at records the moment of an approval only in its system-note
+	// timeline. Collect the LATEST such note per approver so an approval can carry a real SubmittedAt.
 	approvedAt := map[int64]*time.Time{}
 	for _, n := range notes {
 		if n == nil || !n.System || !gitlabIsApprovalSystemNote(n.Body) {
@@ -1797,8 +1809,12 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 
 	var out []Review
 	for _, a := range approvals.ApprovedBy {
-		if a == nil || a.User == nil {
+		if a.User == nil {
 			continue
+		}
+		at := a.ApprovedAt
+		if at == nil {
+			at = approvedAt[a.User.ID]
 		}
 		r := Review{
 			// GitLab mints no per-approval id; the approver's user id is the only stable
@@ -1807,9 +1823,9 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 			accountIDOnly: true,
 			Author:        gitlabAccount(a.User.ID, a.User.Username),
 			State:         "APPROVED",
-			SubmittedAt:   gitlabTime(approvedAt[a.User.ID]),
+			SubmittedAt:   gitlabTime(at),
 		}
-		if approvalsArePinned {
+		if approvalsArePinned || headArrivedAt != nil && a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) {
 			r.CommitID = headSHA
 		}
 		out = append(out, r)

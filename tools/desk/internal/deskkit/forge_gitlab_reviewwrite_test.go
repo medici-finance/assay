@@ -452,3 +452,38 @@ func TestForgeGitlabEditedVerdict(t *testing.T) {
 		}
 	}
 }
+
+// TestApprovalIsAtTheHeadOnlyByGitLabsOwnTime: a project without the setting that ends approvals with
+// a push keeps an old approval. Only an approval that GitLab dates after the newest version is one of
+// that version.
+func TestApprovalIsAtTheHeadOnlyByGitLabsOwnTime(t *testing.T) {
+	const judge = 13
+	pushed := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, c := range map[string]struct {
+		at     time.Time
+		moved  bool // GitLab names a newer head than its newest version
+		reset  bool
+		pinned bool
+	}{
+		"after the push":        {at: pushed.Add(time.Second), pinned: true},
+		"in the same moment":    {at: pushed, pinned: true},
+		"just before the push":  {at: pushed.Add(-time.Millisecond)},
+		"no time":               {},
+		"the version lags":      {at: pushed.Add(time.Second), moved: true},
+		"a push ends approvals": {reset: true, pinned: true},
+	} {
+		s := gitlabtest.New(t, "acme/app")
+		s.Tokens["fixture"], s.ResetOnPush = judge, c.reset
+		s.Users = []gitlabtest.User{{ID: judge, Username: "judge", Bot: true}}
+		s.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, State: "opened", Notes: []gitlabtest.Note{
+			{ID: 1, Author: judge, Body: "approved this merge request", System: true, Created: pushed.Add(time.Minute), Updated: pushed.Add(time.Minute)}}},
+			SHA: "abc123", HeadSince: pushed, Lag: c.moved, Approved: []gitlabtest.Approval{{By: judge, At: c.at}}}
+		got, err := (&GitLabForge{Token: "fixture", BaseURL: s.API(), Client: s.Client()}).ReviewsAtHead(ForgeRepo{Owner: "acme", Name: "app"}, 7)
+		if err != nil || len(got) != 1 || got[0].State != "APPROVED" || got[0].SubmittedAt == "" {
+			t.Fatalf("%s: %+v %v", name, got, err)
+		}
+		if (got[0].CommitID == "abc123") != c.pinned || !c.pinned && got[0].CommitID != "" {
+			t.Errorf("%s: an approval of commit %q", name, got[0].CommitID)
+		}
+	}
+}
