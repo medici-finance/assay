@@ -146,6 +146,25 @@ func (c *Cell) cellBinShims(tools []string, toolsErr error) (admitted []string, 
 	return admitted, left, kept
 }
 
+// cellBinPlan is what one launch does with <cell>/bin, read once so that it acts on one reading.
+type cellBinPlan struct {
+	tools    []string
+	toolsErr error
+	links    []string // linked into <cell>/shim, admitted there or not
+	left     []shimEntry
+}
+
+func (c *Cell) readCellBin() cellBinPlan {
+	var p cellBinPlan
+	p.tools, p.toolsErr = c.pinnedTools()
+	var kept []shimEntry
+	p.links, p.left, kept = c.cellBinShims(p.tools, p.toolsErr)
+	for _, e := range kept {
+		p.links = append(p.links, e.name)
+	}
+	return p
+}
+
 // refusedShims lists the entries now in <cell>/shim that deskboot refuses.
 func (c *Cell) refusedShims() (refused []shimEntry, err error) {
 	if !c.shimBinChecked() {
@@ -188,26 +207,43 @@ func (c *Cell) clearsShim(name string, left []shimEntry, tools []string, toolsEr
 	return errors.Is(serr, os.ErrNotExist) && c.notLeftOut(name, tools, toolsErr) == ""
 }
 
-// linkCellBin links the cell's own bin entries into <cell>/shim, clears the old links it now
-// leaves out, and names on stderr what is not as an operator would expect.
-func (c *Cell) linkCellBin(link func(name string), stderr io.Writer) {
-	tools, toolsErr := c.pinnedTools()
-	admitted, left, kept := c.cellBinShims(tools, toolsErr)
-	for _, name := range admitted {
-		link(name)
+// clearLink removes the link at p. Another launch may put a shim there after p was read, so the
+// entry is moved into staging first and goes back if it is no longer that link.
+func clearLink(p, staging string) {
+	want, err := os.Readlink(p)
+	if err != nil {
+		return
 	}
-	for _, e := range kept {
-		link(e.name)
+	moved := filepath.Join(staging, filepath.Base(p))
+	if os.Rename(p, moved) != nil {
+		return
+	}
+	if got, err := os.Readlink(moved); err == nil && got == want {
+		_ = os.Remove(moved)
+		return
+	}
+	_ = os.Rename(moved, p)
+}
+
+// linkCellBin links the cell's own bin entries into <cell>/shim, clears the old links it now
+// leaves out, and names on stderr what is not as an operator would expect. staging is this
+// launch's own directory inside <cell>/shim.
+func (c *Cell) linkCellBin(own cellBinPlan, staging string, link func(name string) error, stderr io.Writer) {
+	for _, name := range own.links {
+		if err := link(name); err != nil {
+			_, _ = fmt.Fprintf(stderr, "cellctl NOTICE: cannot link %q into %s: %v\n",
+				filepath.Join(c.Dir, "bin", name), filepath.Join(c.Dir, "shim"), err)
+		}
 	}
 	refused, _ := c.refusedShims() // an unreadable directory is named by noticeRefusedShims
 	for _, e := range refused {
-		if c.clearsShim(e.name, left, tools, toolsErr) {
-			_ = os.Remove(filepath.Join(c.Dir, "shim", e.name)) // one that stays is named below
+		if c.clearsShim(e.name, own.left, own.tools, own.toolsErr) {
+			clearLink(filepath.Join(c.Dir, "shim", e.name), staging) // one that stays is named below
 		}
 	}
-	if len(left) > 0 {
+	if len(own.left) > 0 {
 		_, _ = fmt.Fprintf(stderr, "cellctl NOTICE: left out of this desk's PATH: %s from %s, not pinned desk tools; the files stay where they are (cellctl check %s says why)\n",
-			quotedNames(left), filepath.Join(c.Dir, "bin"), c.Name)
+			quotedNames(own.left), filepath.Join(c.Dir, "bin"), c.Name)
 	}
 	c.noticeRefusedShims(stderr)
 }

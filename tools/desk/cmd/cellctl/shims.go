@@ -149,6 +149,16 @@ func (c *Cell) genShims() {
 			die("desk: cannot write the %s wrapper: %v", name, werr)
 		}
 	}
+	// The cell's other desks run from shim/ while this launch writes it, and another launch may
+	// write it at the same time: every entry is made in a directory of its own there (a name
+	// deskboot skips) and renamed into place, so that none is ever empty, missing or written
+	// through a link into the cell's own files.
+	staging, err := os.MkdirTemp(shimDir, ".new-")
+	if err != nil {
+		die("desk: cannot write in %s: %v", shimDir, err)
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+	own := c.readCellBin()
 	bin := deskToolsBin(c.Env)
 	entries, err := os.ReadDir(bin)
 	if err == nil {
@@ -162,15 +172,16 @@ func (c *Cell) genShims() {
 			if ch := c.hotfixShimChoice(en.Name(), bin, os.Stderr); ch.Hotfix {
 				body = hotfixShimBody(c, ghWrapDir, ch)
 			}
-			dst := filepath.Join(shimDir, en.Name())
-			// A link an earlier launch left here is replaced, never written through: its target
-			// is the cell's own file.
-			if isSymlink(dst) {
-				if rerr := os.Remove(dst); rerr != nil {
-					die("desk: cannot replace the link %s: %v", dst, rerr)
-				}
+			if hasName(own.links, en.Name()) {
+				continue // the cell's own entry of that name takes its place below
 			}
-			if werr := os.WriteFile(dst, []byte(body), 0o755); werr != nil {
+			made := filepath.Join(staging, en.Name())
+			werr := os.WriteFile(made, []byte(body), 0o755)
+			if werr == nil {
+				werr = os.Rename(made, filepath.Join(shimDir, en.Name()))
+			}
+			if werr != nil {
+				_ = os.RemoveAll(staging)
 				die("desk: cannot write shim %s: %v", en.Name(), werr)
 			}
 		}
@@ -190,10 +201,12 @@ func (c *Cell) genShims() {
 		}
 	}
 	cellBin := filepath.Join(c.Dir, "bin")
-	c.linkCellBin(func(name string) {
-		link := filepath.Join(shimDir, name)
-		_ = os.Remove(link)
-		_ = os.Symlink(filepath.Join(cellBin, name), link)
+	c.linkCellBin(own, staging, func(name string) error {
+		made := filepath.Join(staging, name)
+		if err := os.Symlink(filepath.Join(cellBin, name), made); err != nil {
+			return err
+		}
+		return os.Rename(made, filepath.Join(shimDir, name))
 	}, os.Stderr)
 }
 

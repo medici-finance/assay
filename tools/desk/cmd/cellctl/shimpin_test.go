@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -335,6 +336,108 @@ func TestCodexLaunchClearsNothing(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestCodexLaunchKeepsRunningDesksShims: a codex launch with another DESK_TOOLS_BIN leaves the
+// shims a running desk of the cell uses as they are, and names them.
+func TestCodexLaunchKeepsRunningDesksShims(t *testing.T) {
+	w := newPinWorld(t, "claude")
+	names := []string{"deskboard", "deskpost", "deskpr"}
+	w.launch(t, w.tools(t, names...))
+	before := map[string]string{}
+	for _, n := range names {
+		before[n] = readFile(t, w.shim, n)
+	}
+	r := w.launch(t, w.tools(t, names...), "--harness", "codex")
+	for _, n := range names {
+		if readFile(t, w.shim, n) != before[n] {
+			t.Errorf("the codex launch changed shim/%s", n)
+		}
+	}
+	w.wantRefused(t, "deskboard")
+	if !strings.Contains(r.stderr, `deskboot refuses "deskboard", "deskpost", "deskpr" in `+w.shim) {
+		t.Errorf("the launch does not name the refused shims:\n%s", r.stderr)
+	}
+}
+
+// TestGenShimsAtOnce: while several launches write the shims, each one is there and whole at every
+// moment, no launch reports a refusal, none writes into the cell's own files and nothing is left
+// behind.
+func TestGenShimsAtOnce(t *testing.T) {
+	c, shim, bin, _ := shimPinCell(t, "house")
+	c.genShims()
+	want := readFile(t, shim, "deskboard")
+	stop, broken := make(chan struct{}), make(chan string, 1)
+	go func() {
+		defer close(broken)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if b, err := os.ReadFile(filepath.Join(shim, "deskboard")); err != nil || string(b) != want {
+				broken <- fmt.Sprintf("%q (%v)", b, err)
+				return
+			}
+		}
+	}()
+	stderr := captureStderrOf(t, func() {
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for range 40 {
+					c.genShims()
+				}
+			}()
+		}
+		wg.Wait()
+	})
+	close(stop)
+	if got, bad := <-broken; bad {
+		t.Errorf("shim/deskboard was seen as %s", got)
+	}
+	if strings.Contains(stderr, "deskboot refuses") || strings.Contains(stderr, "cannot link") {
+		t.Errorf("a launch reports a refusal:\n%s", stderr)
+	}
+	es, err := os.ReadDir(shim)
+	must(t, err)
+	if len(es) != 3 || exists(filepath.Join(bin, "deskboard")) {
+		t.Errorf("shim/ holds %v, want deskboard, deskpr and hooks", es)
+	}
+}
+
+// TestClearLink: only the link that was read is removed.
+func TestClearLink(t *testing.T) {
+	dir, staging := t.TempDir(), t.TempDir()
+	link, shim := filepath.Join(dir, "deskd"), filepath.Join(dir, "deskpr")
+	must(t, os.Symlink("/cell/bin/deskd", link))
+	must(t, os.WriteFile(shim, []byte("#!/bin/sh\n"), 0o755))
+	clearLink(link, staging)
+	clearLink(shim, staging)
+	wantAbsent(t, link)
+	if readFile(t, dir, "deskpr") != "#!/bin/sh\n" {
+		t.Error("a file was removed")
+	}
+}
+
+// TestCheckCommandShimRows: `cellctl check` itself prints the rows and exits by them.
+func TestCheckCommandShimRows(t *testing.T) {
+	w := newPinWorld(t, "claude")
+	pinned := w.tools(t, "deskboard")
+	check := func() runResult {
+		return w.run(t, []string{"DESK_TOOLS_BIN=" + pinned, "DESK_TOOLS_HOTFIX=" + w.overlay, "PATH=" + w.binDir + ":/usr/bin:/bin"}, "check", "example")
+	}
+	program(t, w.bin, "deskd")
+	if r := check(); !strings.Contains(r.stdout, fmt.Sprintf("  n/a   %q — left out of a desk's PATH", filepath.Join(w.bin, "deskd"))) || strings.Contains(r.stdout, "MISS  desk shims") {
+		t.Errorf("check has no row for the left-out program:\n%s", r.stdout)
+	}
+	program(t, w.bin, "deskboard")
+	if r := check(); r.code == 0 || !strings.Contains(r.stdout, fmt.Sprintf("  MISS  desk shims: deskboot starts no desk with %q", filepath.Join(w.bin, "deskboard"))) {
+		t.Errorf("check does not miss on what stops the boot (exit %d):\n%s", r.code, r.stdout)
 	}
 }
 
