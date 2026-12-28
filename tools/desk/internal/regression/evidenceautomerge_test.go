@@ -58,7 +58,7 @@ func TestEvidenceCompletionCanonicalReaders(t *testing.T) {
 	bodies := []string{"Security-Review: pass", "Security-Review: fail", "Verdict: approve", "Verdict: request-changes", "Undeclared-desk-decision: pending", "Undeclared-desk-decision: none", "Undeclared-desk-decision: none observed \u2014 checked", "Undeclared-desk-decision: none of the above but X", "Undeclared-desk-decision: nonexistent", "Undeclared-desk-decision:", "Undeclared-desk-decision: none\u00a0", "ordinary note"}
 	var cases []map[string]any
 	for _, body := range bodies {
-		for _, form := range []string{body, "**" + body + "**", "`" + body + "`", "> " + body, "* " + body, "```text\n" + body + "\n```", "~~~\n" + body + "\n~~~", "| " + body + " |", strings.ReplaceAll(body, "pass", "pa*ss"), strings.ToUpper(body), strings.ReplaceAll(body, "i", "\u0131"), strings.ReplaceAll(body, "i", "\u0130"), strings.ReplaceAll(body, "s", "\u017f")} {
+		for _, form := range []string{body, "**" + body + "**", "`" + body + "`", "> " + body, "* " + body, "```text\n" + body + "\n```", "~~~\n" + body + "\n~~~", "```" + body, "```text\nquoted\n```" + body, "| " + body + " |", strings.ReplaceAll(body, "pass", "pa*ss"), strings.ToUpper(body), strings.ReplaceAll(body, "i", "\u0131"), strings.ReplaceAll(body, "i", "\u0130"), strings.ReplaceAll(body, "s", "\u017f")} {
 			cases = append(cases, map[string]any{"body": form, "pass": deskkit.HasSecurityReviewPass(form), "fail": deskkit.HasSecurityReviewFail(form), "correctness": deskkit.CorrectnessNoteState(form), "hold": len(deskkit.UndeclaredDeskDecisionLines(form)) > 0})
 		}
 	}

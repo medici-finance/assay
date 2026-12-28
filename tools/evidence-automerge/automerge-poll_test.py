@@ -949,6 +949,9 @@ class CleanMergeTests(unittest.TestCase):
         old = dict(self.review("Verdict: approve", "APPROVED", "2026-10-12T02:00:00Z"), commit_id="b" * 40)
         for reviews in ([security, self.review("Looks fine", "APPROVED")],
                         [security, self.review("```\nVerdict: approve\n```", "APPROVED")],
+                        # What stands on the line of a fence is no grant either, in both lanes.
+                        [security, self.review("```\nquoted\n```Verdict: approve", "APPROVED")],
+                        [self.review("```\nquoted\n```Security-Review: pass", "COMMENTED"), approve],
                         [security, self.review("Please mend this", "CHANGES_REQUESTED"), self.review("Verdict: approve", "APPROVED")],
                         [security, approve, hold, old],
                         [security, self.review("Verdict: approve\nUndeclared-desk-decision:", "APPROVED")]):

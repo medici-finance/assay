@@ -5,7 +5,7 @@ One question for the operator, asked when Assay is installed. The answer can be 
 | Answer | What it means | Value |
 |---|---|---|
 | **Nothing** | You merge everything yourself. This is also what counts when nobody answered, or when the answer can't be read. | `none`, or not set |
-| **Records and version pins** | Reviewed records of checks, and version updates that a rebuild from the signed release confirms, are merged by themselves. | `evidence,versions` |
+| **Records and version pins** | Reviewed records of checks (whatever the verifier's App changes under `docs/streams/`), and version updates that a rebuild from the signed release confirms, are merged by themselves. | `evidence,versions` |
 | **Also low-risk changes** | The same, and also changes that meet every point [below](#what-low-risk-means). | `evidence,versions,low-risk` |
 
 Everything else waits for you, whatever you answer. You can also allow only one kind, for example
